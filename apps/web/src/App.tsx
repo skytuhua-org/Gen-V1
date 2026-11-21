@@ -1,16 +1,18 @@
 import { Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties } from 'react';
-import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleStop, FileDown, Folder, FolderKanban, Laptop, LoaderCircle, Menu, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, WifiOff, X } from 'lucide-react';
+import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleStop, FileDown, Folder, FolderKanban, Laptop, LoaderCircle, Menu, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, Sparkles, WifiOff, X } from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
 import type { ArtifactRecord, InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
 import { ApiError, bootstrap, command, commandIdentity, getModels, getSnapshot, getThreadMessages, searchThreadMessages, subscribe } from './api';
 import { downloadThreadMarkdown } from './thread-export-api';
 import {onAccountCatalogChanged,notifyAccountCatalogChanged,mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import {isConnectionProviderId} from '../../../packages/contracts/connections';
+import {isConnectionProviderId,isSubscriptionProviderId} from '../../../packages/contracts/connections';
 import {WorkspaceNotificationContext,WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
+import { ENHANCE_MAX_DRAFT_BYTES, ENHANCE_UNAVAILABLE_TEXT, useComposerEnhance } from './useComposerEnhance';
 import { applyRuntimeEvent } from './snapshot-events';
 import { journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord, journalSubscribe, journalWrite } from './journal';
+import { ENHANCE_MAX_DRAFT_BYTES, ENHANCE_UNAVAILABLE_TEXT, useComposerEnhance } from './useComposerEnhance';
 import {SavedDrafts} from './SavedDrafts';
 import {savedDraftSlotState} from './saved-drafts';
 import {SourceWorkbenchProvider, SourceMessage, WorkbenchComposer, useSourceWorkbench} from './SourceWorkbench';
@@ -290,6 +292,24 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
   const resources = snapshot.resources.filter(item => item.threadId === thread?.id);
   const catalogEmpty = models.length === 0, selectionMissing = !catalogEmpty && Boolean(modelId) && !models.some(model => model.id === modelId), boundCatalogEmpty = catalogEmpty && Boolean(thread?.modelId), unboundCatalogEmpty = catalogEmpty && !thread?.modelId;
   const unavailable = boundCatalogEmpty || unboundCatalogEmpty || selectionMissing || !models.some(model => model.id === modelId);
+  const enhanceModelId = thread?.modelId ?? modelId;
+  const enhanceSupported = isSubscriptionProviderId(enhanceModelId.split('/')[0]);
+  const draftBytes = useMemo(() => new TextEncoder().encode(draft).length, [draft]);
+  const enhanceEligible = ready && !busy && !working && !unavailable && enhanceSupported;
+  const enhanceButton = useRef<HTMLButtonElement>(null);
+  const [composing, setComposing] = useState(false);
+  const enhance = useComposerEnhance({
+    journalKey: `draft:${draftTarget.current}`,
+    owner: () => JSON.stringify([draftTarget.current, thread?.id ?? null, thread?.projectId ?? null, thread?.workspaceId ?? null, enhanceModelId, shared]),
+    text: () => draftLatest.current,
+    target: () => thread ? { kind: 'thread' as const, threadId: thread.id, ...(thread.modelId ? {} : { modelId }) } : { kind: 'new' as const, modelId },
+    eligible: () => enhanceEligible,
+    input, button: enhanceButton,
+  });
+  useEffect(() => { enhance.invalidate(); }, [key, thread?.id, thread?.epoch, thread?.modelId, thread?.accountId, thread?.projectId, thread?.workspaceId, modelId, shared]);
+  useEffect(() => { if (busy || working || !ready) enhance.invalidate(); }, [busy, working, ready]);
+  const enhanceDisabled = !enhanceEligible || composing || !draft.trim() || draftBytes > ENHANCE_MAX_DRAFT_BYTES;
+  const enhanceReason = draft.trim() && !enhance.pending && ready && !busy && !working && !enhanceSupported ? ENHANCE_UNAVAILABLE_TEXT : '';
   const project=resources.find(resource=>resource.kind==='project');const changes=useMemo(()=>recordedChangeSummary(snapshot.data,thread?.id),[snapshot.data,thread?.id]);
   const historyTitles = useMemo(() => new Map(snapshot.threads.map(item => [item.id, item.title])), [snapshot.threads]);
   useEffect(()=>{const model=models.find(model=>model.id===modelId);if(model&&thinkingLevel&&!model.thinkingLevels?.includes(thinkingLevel))chooseThinking('');},[models,modelId,thinkingLevel]);
@@ -321,7 +341,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
   });
   useEffect(() => shared ? undefined : journalSubscribe(`draft:${key}`, value => { if (draftTarget.current === key) { prediction.dismiss(); setDraft(typeof value === 'string' ? value : ''); } }), [key, shared]);
   const promptHistory = usePromptHistory({ messages: snapshot.messages, threads: snapshot.threads, truncated: snapshot.messagesTruncated?.[thread?.id ?? ''] ?? 0, threadId: thread?.id, draft, write: value => updateDraft(value), input, disabled: !ready || busy });
-  const prediction = useComposerPrediction({ thread, snapshot, modelId, enabled: preferences.composerPredictions, ready, blocked: predictionBlocked || busy || unavailable || contextOpen || promptHistory.browsing, draft, generation: journalGeneration(`draft:${key}`), input });
+  const prediction = useComposerPrediction({ thread, snapshot, modelId, enabled: preferences.composerPredictions, ready, blocked: predictionBlocked || busy || unavailable || contextOpen || promptHistory.browsing || enhance.pending, draft, generation: journalGeneration(`draft:${key}`), input });
   useLayoutEffect(() => {
     const textarea = input.current;
     if (!textarea) return;
@@ -382,6 +402,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{modelId,thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
   };
   const send = async () => {
+    enhance.invalidate();
     if (busy || !skillsReady || !shared&&!excerptsReady || !draft.trim() && !excerpts.length && !retry) return;
     const sideCommand=!retry&&/^\/(?:btw|side)(?:\s|$)/i.exec(draft.trim());
     if(sideCommand){
@@ -485,7 +506,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
 
       <div className="composer-entry-row">
       <div className="composer-input">
-        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => { prediction.dismiss(); const images = pastedImageFiles(event.clipboardData, new Date()); if (!images.length) return; event.preventDefault(); if (busy || retry) return; void upload(images); }} onCompositionStart={prediction.dismiss} onKeyDown={event => {
+        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => { prediction.dismiss(); enhance.invalidate(); const images = pastedImageFiles(event.clipboardData, new Date()); if (!images.length) return; event.preventDefault(); if (busy || retry) return; void upload(images); }} onCompositionStart={() => { prediction.dismiss(); setComposing(true); enhance.invalidate(); }} onCompositionEnd={() => setComposing(false)} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           const submitKey = event.key === 'Enter' && !event.shiftKey && (preferences.sendShortcut === 'enter' || event.ctrlKey || event.metaKey);
           if (submitKey && /^\/(?:btw|side)$/i.test(draft.trim())) { event.preventDefault(); void send(); return; }
@@ -503,7 +524,9 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
       </div>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : prediction.candidate ? `Suggested message: ${prediction.candidate} Tab to accept. Escape to dismiss.` : ''}</span>
       <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
+      {(enhance.message || enhanceReason) && <div className="composer-enhance-status" role="status" aria-live="polite" aria-atomic="true">{enhance.pending && <span className="composer-enhance-ring" aria-hidden="true" />}<span>{enhance.message || enhanceReason}</span>{enhance.phase === 'applied' && <button type="button" className="composer-enhance-undo" onClick={enhance.restore}>Undo</button>}</div>}
       <ComposerToolbar modelPickerRef={modelPicker} models={models} modelId={modelId} onModelChange={id=>{chooseThinking('');setModelId(id);}} modelSource={modelResolution?.source} modelProjectColor={modelResolution?.projectColor} modelProjectName={modelResolution?.projectName} modelScopeHint={modelResolution?.source==='project'?'Project default · applies to this thread only when changed.':thread?'New conversations only.':'Applies to new tasks.'} onModelNewTask={onNewTask} onModelSettings={setup} thinkingLevel={thinkingLevel} onThinkingChange={chooseThinking} projectLabel={thread?.projectName??project?.label} changeSummary={changes} threadProjectId={thread?.projectId??null} onProject={async()=>{if(!selectProject){await addResource();return;}const opener=document.activeElement as HTMLElement|null;selectProject(thread?.id,opener,thread?undefined:id=>migrateDraft(id,draftLatest.current,true));}} onChanges={inspectChanges} onCreatePR={preparePR} onTranscript={text=>{const current=draftLatest.current;updateDraft(current+(current&&!/\s$/.test(current)?' ':'')+text);}} disabled={busy||!ready} working={working} separateActions
+        enhance={<button ref={enhanceButton} type="button" className={`composer-tool composer-enhance ${enhance.pending ? 'is-pending' : ''}`} aria-label={enhance.pending ? 'Cancel enhancement' : 'Enhance prompt'} title={enhance.pending ? 'Cancel enhancement' : 'Rewrite this draft before sending'} disabled={!enhance.pending && enhanceDisabled} onClick={() => { if (enhance.pending) { enhance.cancel(); return; } prediction.dismiss(); enhance.start(); }}>{enhance.pending ? <Square size={11} fill="currentColor" /> : <Sparkles size={16} />}<span className="composer-enhance-text">{enhance.pending ? 'Cancel' : 'Enhance'}</span></button>}
         leading={<>{savedDraftOwner?<SavedDrafts owner={savedDraftOwner} input={input} disabled={busy||!ready||retry||predictionBlocked}/>:savedDraftSlot==='loading'?<button type="button" className="quiet saved-drafts-trigger" disabled title="Loading saved drafts…">Saved drafts</button>:savedDraftSlot==='retry'?<button type="button" className="quiet saved-drafts-trigger" title="Saved drafts are unavailable. Click to retry." onClick={()=>draftProject.refresh()}>Saved drafts</button>:<><button type="button" className="quiet saved-drafts-trigger" disabled aria-describedby={draftsReasonId} title="Start a conversation to save named drafts.">Saved drafts</button><span id={draftsReasonId} className="sr-only">Start a conversation to save named drafts.</span></>}<button type="button" className="icon-button attach-button" aria-label="Attach files" title="Attach files" disabled={busy} onClick={()=>file.current?.click()}><Plus size={18}/></button><input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/></>}
         runtime={<>{thread?.accountId!=null&&<span className="composer-account" title="Account for this task">{snapshot.accounts?.find(account=>account.id===thread.accountId)?.label??'Account unavailable'}</span>}<span className="pill runtime-pill" title="Local workspace"><Laptop size={14}/>Local</span><button type="button" className="mode-toggle" aria-label="Task mode" aria-pressed={(thread?.mode??draftMode)==='plan'} title={(thread?.mode??draftMode)==='plan'?'Switch to Build':'Switch to Plan'} disabled={working||busy} onClick={()=>{void chooseMode((thread?.mode??draftMode)==='plan'?'build':'plan').catch(cause=>setError(messageOf(cause)));}}>{(thread?.mode??draftMode)==='plan'?<PenLine size={15}/>:<Bot size={15}/>}<span>{(thread?.mode??draftMode)==='plan'?'Plan':'Build'}</span></button>{preferences.showUsageFooter&&onShowUsage&&<button type="button" className="composer-tool composer-usage-launcher" aria-label={usageOpen?'Hide live usage':'Show live usage'} title={usageOpen?'Hide live usage':'Show live usage'} aria-pressed={usageOpen} onClick={onShowUsage}><Activity size={15}/></button>}</>}
         context={preferences.showComposerContext&&<span className="context-anchor"><button ref={contextAnchor} type="button" className="icon-button context-button" aria-label="Inspect context usage" aria-expanded={contextOpen} onClick={()=>setContextOpen(value=>!value)}><SlidersHorizontal size={15}/></button><ContextInspector open={contextOpen} anchor={contextAnchor} usage={thread?snapshot.usage[thread.id]:undefined} usageThreadId={thread?.id} thread={thread} hasTranscript={Boolean(thread && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.messagesTruncated?.[thread.id]))} close={()=>setContextOpen(false)} refresh={refresh} memoryRecall={preparedMemory.memoryRecall} memoryPreparation={memoryOwner ? {pending: preparedMemory.pending, error: preparedMemory.error, refresh: preparedMemory.refresh, disabled: busy || working} : undefined}/></span>}
