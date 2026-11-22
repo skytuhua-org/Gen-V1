@@ -11,7 +11,7 @@ import {flagsOff} from '../scripts/rc-review/flags-off.ts';
 import {hash,pnpm,run,sha} from '../scripts/rc-review/common.ts';
 import {archiveProfile,restoreProfile} from '../scripts/rc-review/profile-archive.ts';
 import {assertCleanLifecycle,parseInterruptMs,runRcReview,waitForSetupProcess} from '../scripts/rc-review/run-rc-review.ts';
-import {compareNativeGeometry} from '../scripts/rc-review/upgrade-check.ts';
+import {compareNativeGeometry,reattachNotes} from '../scripts/rc-review/upgrade-check.ts';
 import {closeInstalledSession,withInstalledSessionCleanup} from '../scripts/rc-review/installed-session.ts';
 
 const roots:string[]=[];
@@ -44,6 +44,7 @@ it('bounds RC profile file lookups and preserves first matches within each exact
  expect(result.missingFiles).toEqual([]);
  expect(reads).toBeLessThanOrEqual(2400);
 });
+it('accepts notes reattachment with an empty reply or destroyed sender but propagates live-window errors',async()=>{await reattachNotes(async()=>undefined,()=>true);const closed=Error('Target page, context or browser has been closed');await reattachNotes(async()=>{throw closed;},()=>true);await expect(reattachNotes(async()=>{throw closed;},()=>false)).rejects.toBe(closed);});
 it('compares native geometry in one API space without throwing on a mismatch',()=>{const expected={left:80,top:80,width:1100,height:780};expect(compareNativeGeometry(expected,expected).status).toBe('passed');expect(compareNativeGeometry(expected,{left:72,top:80,width:1116,height:788}).status).toBe('passed');expect(compareNativeGeometry(expected,{...expected,left:113}).status).toBe('failed');expect(compareNativeGeometry(expected,undefined).status).toBe('failed');expect(compareNativeGeometry({},expected).status).toBe('failed');});
 it('removes a previous phase success before a failed retry can reuse it',async()=>{
  const {root}=await fixture(),current=join(root,'flags-phase.json'),other=join(root,'upgrade-phase.json'),attempt=JSON.stringify({phase:'flags',passed:true,candidate:'old'});
