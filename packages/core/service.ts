@@ -1,4 +1,5 @@
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
+import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from 'node:util';
@@ -2042,7 +2043,9 @@ export class Service {
       }
       case "thread.rename": { const next = { ...thread, title: normalizeThreadTitle(text(p, "title", 140)) }; this.store.put("thread", thread.id, thread.id, next); return next; }
       case 'thread.presentation': {
-        if (Object.keys(p).some(key => !['pinned', 'unread', 'settled', 'order'].includes(key)) || Object.entries(p).some(([key, value]) => key === 'order' ? typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000 : typeof value !== 'boolean')) throw new HarnessError('INVALID_INPUT', 'Invalid thread presentation');
+        if (Object.keys(p).some(key => !['pinned', 'unread', 'settled', 'order', 'completionAlertsMuted'].includes(key)) || Object.entries(p).some(([key, value]) => key === 'order' ? typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000 : typeof value !== 'boolean')) throw new HarnessError('INVALID_INPUT', 'Invalid thread presentation');
+        // Fence pending completions on every effective mute change, before the flag is stored.
+        if ('completionAlertsMuted' in p && (p.completionAlertsMuted === true) !== (thread.presentation?.completionAlertsMuted === true)) new AttentionRepository(this.store).prepareCompletionMuteChange(thread.id);
         const next = { ...thread, presentation: { ...thread.presentation, ...p } }; this.store.put('thread', thread.id, thread.id, next); return next;
       }
       case "thread.archive": {
