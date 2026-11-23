@@ -20,6 +20,7 @@ import {
   PanelRight,
   Pencil,
   Pin,
+  BellOff,
   Search,
   Settings2,
   SquarePen,
@@ -386,6 +387,9 @@ export function ShellSidebar({
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
+          {id: 'mute-completions', label: 'Mute completion alerts', icon: <BellOff size={13} />, checked: item.presentation?.completionAlertsMuted === true,
+            title: 'Silence future completion banners and sounds. Failures and requests still follow notification settings.',
+            onSelect: async () => { const next = !(item.presentation?.completionAlertsMuted === true); try { if (await presentation(item, {completionAlertsMuted: next})) toast(next ? `Future completion alerts muted for “${displayThreadTitle(item)}”. Failures and requests still follow notification settings.` : `Completion alerts unmuted for “${displayThreadTitle(item)}”. Earlier completions will not replay.`, {durationMs: 6000}); } catch { toast('Could not save completion alert preference. Try again.', {tone: 'error'}); } }},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
@@ -502,12 +506,14 @@ export function ShellSidebar({
                       ) : <span className="thread-item-status-label">{threadStatus(item)}</span>}
                     </span>
                   )}
+                  {item.presentation?.completionAlertsMuted === true && <span className="thread-completion-muted-icon" title="Completion alerts muted"><BellOff size={11} aria-hidden="true" /></span>}
                   <time dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>
                 </span>
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
                 <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
+                {item.presentation?.completionAlertsMuted === true && <span className="thread-completion-muted-icon" title="Completion alerts muted"><BellOff size={12} aria-hidden="true" /><span className="sr-only">Completion alerts muted</span></span>}
                 {item.presentation?.pinned && <span className="thread-pin-badge"><Pin size={11} aria-hidden="true" /></span>}
               </span>
               {(branch || item.kind === 'delegate') && (
