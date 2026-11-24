@@ -3603,6 +3603,7 @@
     "tests/capture-ui/recording-cursor.test.ts",
     "tests/chat-gesture-audit.test.ts",
     "tests/chat-layout.test.ts",
+    "tests/checkpoint-list-cursor.test.ts",
     "tests/checkpoint-restore-reconcile-v3.test.ts",
     "tests/checkpoint-restore-v3.test.ts",
     "tests/checkpoint-store-atomic-v3.test.ts",
