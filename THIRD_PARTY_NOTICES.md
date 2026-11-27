@@ -39,6 +39,8 @@ packages. Each package is published under the MIT license and ships its own
 LICENSE file in the installed package; copyright belongs to Marijn Haverbeke and
 contributors.
 
+The isolated math renderer uses KaTeX 0.19.1, published by Khan Academy and contributors under the MIT license. The installed package ships its LICENSE; font and stretchy-SVG source assets remain governed by the applicable upstream notices and reserved-name terms.
+
 Historical comparison frames under `docs/reference/` depict their original
 owners' products and are identified in [the reference inventory](docs/reference-videos.md).
 They are reference material, not Gen V1 product screenshots. Current product
