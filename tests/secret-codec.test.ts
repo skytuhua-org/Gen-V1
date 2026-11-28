@@ -15,19 +15,23 @@ function fakeChild() {
   (child.stdout as unknown as { setEncoding: () => void }).setEncoding = () => {};
   return child;
 }
-function asWin32() {
+function asPlatform(platform: NodeJS.Platform) {
   const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
-  Object.defineProperty(process, 'platform', { ...descriptor, value: 'win32' });
+  Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
   return () => Object.defineProperty(process, 'platform', descriptor);
 }
+const asWin32 = () => asPlatform('win32');
 
 describe('windowsSecretCodec on a non-Windows host', () => {
   it('rejects protect and unprotect without spawning a child', async () => {
+    const restore = asPlatform('linux');
     const spawnSpy = vi.spyOn(childProcess, 'spawn');
-    const codec = windowsSecretCodec();
-    await expect(codec.protect('secret')).rejects.toMatchObject({ code: 'SECRET_STORAGE_UNAVAILABLE' });
-    await expect(codec.unprotect('cipher')).rejects.toMatchObject({ code: 'SECRET_STORAGE_UNAVAILABLE' });
-    expect(spawnSpy).not.toHaveBeenCalled();
+    try {
+      const codec = windowsSecretCodec();
+      await expect(codec.protect('secret')).rejects.toMatchObject({ code: 'SECRET_STORAGE_UNAVAILABLE' });
+      await expect(codec.unprotect('cipher')).rejects.toMatchObject({ code: 'SECRET_STORAGE_UNAVAILABLE' });
+      expect(spawnSpy).not.toHaveBeenCalled();
+    } finally { restore(); }
   });
 });
 
