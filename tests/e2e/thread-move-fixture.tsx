@@ -10,7 +10,7 @@ import '../../apps/web/src/shell.css';
 
 const query = new URLSearchParams(location.search);
 const threads: Thread[] = Array.from({ length: query.has('overflow') ? 35 : 6 }, (_, index) => ({
-  id: `thread-${index + 1}`, title: `Thread ${index + 1}`, projectName: 'Synthetic project',
+  id: `thread-${index + 1}`, title: `Thread ${index + 1}`, projectName: query.has('grouped') && index >= 2 ? 'Other project' : 'Synthetic project',
   status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null,
   createdAt: '2026-11-01T00:00:00Z', updatedAt: `2026-11-01T00:00:${String(59 - index).padStart(2, '0')}Z`,
   presentation: { order: index },
@@ -28,7 +28,7 @@ function Fixture() {
     rightPanelWidth: 520, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: { settled: true } });
   const requestedSpeed = Number(query.get('speed'));
   const motionSpeed: .75 | 1 | 1.25 = requestedSpeed === .75 ? .75 : requestedSpeed === 1.25 ? 1.25 : 1;
-  const preferences = useMemo(() => ({ ...DEFAULT_PREFERENCES, projectGrouping: false, showWorkingSection: false, motionSpeed,
+  const preferences = useMemo(() => ({ ...DEFAULT_PREFERENCES, projectGrouping: query.has('grouped'), showWorkingSection: false, motionSpeed,
     projectOrder: query.has('recent') ? 'recent' as const : 'manual' as const }), [motionSpeed]);
   useEffect(() => {
     if (!query.has('speed')) return;
