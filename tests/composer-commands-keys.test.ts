@@ -30,7 +30,7 @@ function Fixture() {
   setDraft(value);
  });
  return <><textarea ref={input} aria-label="Message" onKeyDown={event => commands.current?.keyDown(event)}/>
-  <ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}}/></>;
+  <ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}} skills={[]} onSkill={() => {}}/></>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
@@ -65,7 +65,7 @@ describe('slash-command palette list navigation keys', () => {
     await page.getByRole('option', {name: /Procedure 14/}).waitFor({state: 'attached'});
     await active(page, '-model');
     await box.press('End');
-    await active(page, '-default');
+    await active(page, '-skill-14');
     await box.press('Home');
     await active(page, '-model');
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).calls.filter(url => url.includes('cursor=more')).length)).toBe(1);
@@ -76,9 +76,9 @@ describe('slash-command palette list navigation keys', () => {
     const box = page.locator('textarea[aria-label="Message"]');
     await box.press('Home');
     const rows = await page.evaluate(() => Math.max(1, Math.floor((document.querySelector('.composer-command-list')?.clientHeight ?? 168) / 42)));
-    const index = Math.min(2, rows);
+    const ids = ['model', 'plan', 'default', ...Array.from({length: 12}, (_, index) => 'skill-' + index)];
     await box.press('PageDown');
-    await active(page, '-' + ['model', 'plan', 'default'][index]!);
+    await active(page, '-' + ids[Math.min(rows, ids.length - 1)]!);
     await box.press('PageUp');
     await active(page, '-model');
     await box.press('PageUp');
