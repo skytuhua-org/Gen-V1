@@ -5,6 +5,7 @@ import type {Snapshot} from '../../../packages/contracts/index.ts';
 import type {ProjectContext} from '../../../packages/contracts/workspace.ts';
 import {contextCompanions} from './project-context-summary';
 import {LoadingState,PendingStatus} from './LoadingState';
+import {ConnectFolderNotice} from './WorkspacePanelBodies.tsx';
 import './project-context.css';
 
 const compactCount=new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1});
@@ -30,7 +31,7 @@ export function ProjectContextCard({context,loading,error,threadTitle,plan,planO
  useEffect(()=>{setUndoOpen(false);},[undoHead]);
  const confirmUndo=()=>{if(!onAction||busy||!undo?.eligible||!undo.head||!context?.revision)return;setBusy(true);setActionError('');setNotice('');void onAction('undo',{expectedHead:undo.head,revision:context.revision}).then(result=>{const restored=(result as {result?:{message?:unknown}}|undefined)?.result?.message;setUndoOpen(false);setExpanded('commit');if(typeof restored==='string'&&restored)setCommit(restored);setNotice('Commit undone. Changes are staged.');}).catch(cause=>{setUndoOpen(false);setActionError(cause instanceof Error?cause.message:'The project action could not finish.');}).finally(()=>setBusy(false));};
  const toggle=(name:NonNullable<typeof expanded>)=>setExpanded(value=>value===name?null:name);
- const connected=Boolean(context&&(context.project.rootPath||context.capabilities.git||context.capabilities.terminal||context.editor.available));
+ const connected=Boolean(context&&(context.project.rootPath||context.capabilities.git||context.capabilities.terminal||context.editor.available)),folderless=Boolean(context&&!context.project.rootPath);
  const total=(value:number)=>compactCount.format(value);
  const lineage=context?.lineage.toSorted((a,b)=>Number(b.status==='working')-Number(a.status==='working'))??[];
  const companions=snapshot?contextCompanions(snapshot,threadId):null,agents=companions?.agents??[],sideConversations=companions?.sideConversations??[],summary=companions?.plan;
@@ -67,7 +68,8 @@ export function ProjectContextCard({context,loading,error,threadTitle,plan,planO
   </LoadingState>
   <PendingStatus pending={busy} label="Updating project…"/>
   {notice&&<p role="status" className="project-context-note">{notice}</p>}
-  {(error||context?.error||actionError)&&<p role="alert" className="project-context-note error-text">{actionError||error||context?.error}</p>}
+  {context?.error&&(folderless?<ConnectFolderNotice message={context.error} onConnect={onConnect} className="project-context-note"/>:<p role="alert" className="project-context-note error-text">{context.error}</p>)}
+  {(error||actionError)&&<p role="alert" className="project-context-note error-text">{actionError||error}</p>}
   <Modal open={undoOpen} title="Undo last commit?" onClose={()=>setUndoOpen(false)}><div className="project-undo-confirm">
    <p className="project-undo-subject"><span>{undo?.subject}</span>{undo?.head&&<code>{undo.head.slice(0,8)}</code>}</p>
    <p>This moves the current branch back one commit. Its changes return to staging and its message is restored as a draft. Your files won't be discarded.{commit.trim()?' This replaces the current commit message draft.':''}</p>
