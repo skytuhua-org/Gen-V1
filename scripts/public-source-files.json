@@ -3633,6 +3633,7 @@
     "tests/e2e/agents-workspace.spec.ts",
     "tests/e2e/agents-workspace.vite.config.ts",
     "tests/e2e/app-ready.ts",
+    "tests/e2e/appearance-theme.spec.ts",
     "tests/e2e/artifact-acknowledgment.spec.ts",
     "tests/e2e/artifact-settle-fixture.tsx",
     "tests/e2e/artifact-settle-host.ts",
