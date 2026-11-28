@@ -17,12 +17,12 @@ vi.mock('../packages/core/file-access.ts', async importOriginal => ({
     action(rel ? join(grant.path, rel) : grant.path)),
 }));
 
-const dirs:string[]=[];
-afterEach(()=>{while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true});});
+const dirs:string[]=[];const stores:Store[]=[];
+afterEach(()=>{while(stores.length)stores.pop()!.close();while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true});});
 
 function fixture(){
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'lin-')));dirs.push(dir);
-  const store=new Store(dir),file=join(dir,'source.txt');
+  const store=new Store(dir);stores.push(store);const file=join(dir,'source.txt');
   writeFileSync(file,'captured content');
   const grant={id:'g1',threadId:'t1',kind:'file' as const,path:dir,label:'src',writable:false,createdAt:'2026-11-21'};
   store.internal('fixture',grant.threadId,()=>store.put('resource',grant.id,grant.threadId,grant));
@@ -112,7 +112,7 @@ describe('OperationExecutionAdviceHost',()=>{
  const host=(store:Store)=>new OperationExecutionAdviceHost(store,{assertHostActive(){},sourceCommitment(){return 'commit'}});
  function seeded(){
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'adv-')));dirs.push(dir);
-  const store=new Store(dir);
+  const store=new Store(dir);stores.push(store);
   store.internal('fixture','t1',()=>{store.put('thread','t1','t1',thread());store.put('operation','op1','t1',op());});
   return store;
  }
