@@ -46,6 +46,20 @@ test('filter keyboard owns its listbox without selecting or reading Inbox rows',
   expect(await calls(page)).toEqual([]); expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
+test('arrow keys on a row read-toggle continue list navigation instead of trapping focus', async ({page}) => {
+  await fixture(page);
+  await rows(page).first().click();
+  const firstToggle = page.getByRole('button', {name: 'Mark as read', exact: true}).first();
+  await firstToggle.focus();
+  await expect(firstToggle).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  // List navigation must still own the keys: selection advances and focus leaves
+  // the toggle for the next row, exactly as it does from the row button itself.
+  await expect(firstToggle).not.toBeFocused();
+  await expect(page.locator('.ui-list-row-main').nth(1)).toBeFocused();
+  expect(await page.evaluate(() => window.inboxControls.calls.filter((c: {type: string}) => c.type !== 'refresh').length)).toBe(0);
+});
+
 test('exclusive filters keep the reader honest to the visible list', async ({page}) => {
   await fixture(page);
   await rows(page).filter({hasText: 'Review'}).click();
