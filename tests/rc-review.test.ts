@@ -31,6 +31,19 @@ it('keeps the installed RC action and teardown failures together',async()=>{
 it('still runs owned child cleanup when the browser session close rejects',async()=>{let terminated=false;await expect(closeInstalledSession(true,{close:()=>Promise.reject(Error('close failed'))},runningChild(),async()=>{terminated=true;})).rejects.toThrow('close failed');expect(terminated).toBe(true);});
 it('keeps close and termination failures observable together',async()=>{let terminated=false;const failure=await closeInstalledSession(true,{close:()=>Promise.reject(Error('close failed'))},runningChild(),async()=>{terminated=true;throw Error('terminate failed');}).catch(error=>error);expect(terminated).toBe(true);expect(failure).toBeInstanceOf(AggregateError);expect((failure as AggregateError).errors.map(String)).toEqual([expect.stringContaining('close failed'),expect.stringContaining('terminate failed')]);});
 it('skips termination once the child already exited and leaves an unverified browser session untouched',async()=>{let terminated=false,closed=false;const browser={close:()=>{closed=true;return Promise.reject(Error('must not run'));}};await closeInstalledSession(false,browser,{exitCode:0,signalCode:null} as ChildProcess,async()=>{terminated=true;});expect(terminated).toBe(false);expect(closed).toBe(false);});
+it('bounds RC profile file lookups and preserves first matches within each exact root',()=>{
+ const base={version:2 as const,identifiers:{appId:null,profile:'profile',host:'host',accounts:[]},entities:{},counts:{}};
+ const file=(root:string,path:string,sha256='same')=>({root,path,bytes:1,sha256});
+ const before=Array.from({length:1200},(_,i)=>file('profile','projects/file-'+i));
+ let reads=0;
+ const after=before.map(({root,path,bytes,sha256})=>({root,get path(){reads++;return path;},bytes,sha256}));
+ const owner=before[0]!;
+ const result=compare({...base,files:[...before,file('host',owner.path,'old')]},
+  {...base,files:[file('host',owner.path,'new'),...after,file('profile',owner.path,'duplicate')]});
+ expect(result.changedFiles).toEqual([{...file('host',owner.path,'old'),afterBytes:1,afterSha256:'new'}]);
+ expect(result.missingFiles).toEqual([]);
+ expect(reads).toBeLessThanOrEqual(2400);
+});
 it('compares native geometry in one API space without throwing on a mismatch',()=>{const expected={left:80,top:80,width:1100,height:780};expect(compareNativeGeometry(expected,expected).status).toBe('passed');expect(compareNativeGeometry(expected,{left:72,top:80,width:1116,height:788}).status).toBe('passed');expect(compareNativeGeometry(expected,{...expected,left:113}).status).toBe('failed');expect(compareNativeGeometry(expected,undefined).status).toBe('failed');expect(compareNativeGeometry({},expected).status).toBe('failed');});
 it('removes a previous phase success before a failed retry can reuse it',async()=>{
  const {root}=await fixture(),current=join(root,'flags-phase.json'),other=join(root,'upgrade-phase.json'),attempt=JSON.stringify({phase:'flags',passed:true,candidate:'old'});
