@@ -2,8 +2,9 @@
 // No remote ref is written. Failures remain failures, including expected regressions.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = realpathSync(process.cwd());
@@ -173,11 +174,31 @@ async function validate() {
   const pnpmHome = process.env.PNPM_HOME;
   const hasPnpmHome = pnpmHome && pathEntries.some(entry => entry.toLowerCase() === pnpmHome.toLowerCase());
   const commandPath = pnpmHome && !hasPnpmHome ? [...pathEntries, pnpmHome].join(delimiter) : inheritedPath;
+  // Integrated repair snapshots can predate installed-pnpm admission and choose
+  // Corepack first. Seed an isolated offline cache from the already validated
+  // installed package so those snapshots execute the exact declared version
+  // without network access; the outer `--version` equality check remains the
+  // version authority.
+  let corepackHome = null;
+  const pnpmEntry = pm.prefix.find(arg => /[\\/]bin[\\/]pnpm\.cjs$/i.test(arg));
+  if (pnpmEntry) {
+    const packageRoot = dirname(dirname(realpathSync(pnpmEntry)));
+    const metadata = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+    if (metadata?.name === 'pnpm' && metadata.version === pm.declaredVersion) {
+      corepackHome = mkdtempSync(join(tmpdir(), 'm01-corepack-'));
+      const cached = join(corepackHome, 'v1', 'pnpm', metadata.version);
+      cpSync(packageRoot, cached, { recursive: true });
+      writeFileSync(join(cached, '.corepack'), JSON.stringify({
+        locator: { name: 'pnpm', reference: metadata.version }, bin: metadata.bin,
+      }));
+      process.once('exit', () => rmSync(corepackHome, { recursive: true, force: true }));
+    }
+  }
   const run = async (name, args, timeoutMs = 15 * 60_000, extraEnvironment = {}) => {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
       { cwd: root, timeoutMs, outputLimit: 4 * 1024 * 1024, environment: {
-        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
+        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), ...(corepackHome ? { COREPACK_HOME: corepackHome } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
         GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', ...extraEnvironment,
       } });
     const command = await writeCommandEvidence(observation, evidence, name, statusFromObservation(observation));
