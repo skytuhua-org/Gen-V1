@@ -138,7 +138,9 @@ test('review: a failed detached workspace close retains the editable surface',as
 });
 
 test('review: standalone workspace uses native sizing instead of inactive panel maximize controls',async({page})=>{
- await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'files'});await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('complementary',{name:'Workspace panel',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Maximize workspace panel',exact:true})).toHaveCount(0);await expect(page.getByRole('separator',{name:'Resize workspace panel',exact:true})).toHaveCount(0);
+ await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'files'});await serveTaskFixture(page,fixture());await page.goto('/');const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});await expect(panel).toBeVisible();await expect(page.getByRole('button',{name:'Maximize workspace panel',exact:true})).toHaveCount(0);await expect(page.getByRole('separator',{name:'Resize workspace panel',exact:true})).toHaveCount(0);
+ await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name:'Diff',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
+ await panel.getByRole('button',{name:'Close Diff tab',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveCount(0);await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toHaveAttribute('aria-selected','true');await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toBeFocused();
 });
 
 test('review: detached browser follows saved theme and subsequent system changes',async({page})=>{
