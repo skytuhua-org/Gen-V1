@@ -1,9 +1,11 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useRef, useState} from 'react';
+import {useDisposal, usePolling, type PollingTaskState} from '../usePolling.ts';
 import {Ban, Eye, Play, Square} from 'lucide-react';
 import {Select} from '../../../../packages/ui-shell/Select';
+import {Modal} from '../../../../packages/ui-shell/Modal';
 import {
   getAgentWork, getAgentWorkInputs, getAgentWorkMessages, getAgentWorkOutput, getAgentWorkPlan,
-  sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, postAgentMessage,
+  createAgentWork, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, postAgentMessage,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 
@@ -23,25 +25,31 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [post, setPost] = useState({recipientThreadId: '', topic: '', text: ''});
   const [posting, setPosting] = useState(false);
   const [open, setOpen] = useState(false);
+  const [create, setCreate] = useState({role: 'PLAN_READ' as AgentWorkRow['role'], prompt: '', tokens: '', minutes: ''});
+  const [createIds, setCreateIds] = useState<{payloadKey: string; commandId: string; workId: string; childThreadId: string} | null>(null);
+  const [selectedGrants, setSelectedGrants] = useState<ReadonlySet<string>>(() => new Set());
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const busy = useRef(false);
   const evidenceRequest = useRef(0);
-  const refresh = useCallback(async () => {
+  const lifecycle = useDisposal();
+  const refresh = useCallback(async (polling: PollingTaskState = lifecycle) => {
     if (busy.current) return;
     busy.current = true;
     try {
       const next = await getAgentWork(threadId);
-      setList(next); setPlan(await getAgentWorkPlan(threadId)); setMessages((await getAgentWorkMessages(threadId)).messages);
+      const nextPlan = await getAgentWorkPlan(threadId);
+      const nextMessages = await getAgentWorkMessages(threadId);
       // Every active child's queue is shown — inputs to any child get real
       // delivery status and cancellation controls.
       const targets = next.works.filter(work => work.state === 'RUNNING' || work.state === 'QUEUED').map(work => work.owner.threadId);
-      setInputs((await Promise.all(targets.map(owner => getAgentWorkInputs(threadId, owner)))).flatMap(batch => batch.inputs));
-      setError(null);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Agent work unavailable'); }
+      const nextInputs = (await Promise.all(targets.map(owner => getAgentWorkInputs(threadId, owner)))).flatMap(batch => batch.inputs);
+      if (polling.disposed || lifecycle.disposed) return;
+      setList(next); setPlan(nextPlan); setMessages(nextMessages.messages); setInputs(nextInputs); setError(null);
+    } catch (e) { if (!polling.disposed && !lifecycle.disposed) setError(e instanceof Error ? e.message : 'Agent work unavailable'); throw e; }
     finally { busy.current = false; }
-  }, [threadId]);
-  useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 4000); return () => clearInterval(timer); }, [refresh]);
-  if (error && !list) return null;
-  if (!list || list.works.length === 0) return null;
+  }, [threadId, lifecycle]);
+  usePolling(refresh, 4000);
   const progress = plan?.extension ? plan.progress : undefined;
   const progressLabel = progress ? `${progress.total ? Math.round(progress.completed / progress.total * 100) : 0}% known complete · ${progress.total ? Math.round(progress.unknown / progress.total * 100) : 0}% unknown` : undefined;
 
@@ -75,6 +83,35 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         return next;
       }));
   };
+  const submitCreate = () => {
+    if (!list || creating) return;
+    const prompt = create.prompt.trim();
+    const tokens = create.tokens.trim() ? Number(create.tokens) : null;
+    const ms = create.minutes.trim() ? Number(create.minutes) * 60_000 : null;
+    const validTokens = tokens === null || Number.isInteger(tokens) && tokens > 0;
+    const validMs = ms === null || Number.isInteger(ms) && ms > 0;
+    if (!prompt || !validTokens || !validMs || tokens === null && ms === null) {
+      setCreateError('Enter a prompt and at least one positive whole token budget or positive minute budget.');
+      return;
+    }
+    setCreateError(null);
+    const grantSubset = list.resources.filter(grant => selectedGrants.has(grant.id)).map(grant => grant.id);
+    const payloadKey = JSON.stringify([create.role, prompt, tokens, ms, grantSubset]);
+    const ids = createIds?.payloadKey === payloadKey ? createIds : {payloadKey, commandId: crypto.randomUUID(), workId: crypto.randomUUID(), childThreadId: crypto.randomUUID()};
+    setCreateIds(ids);
+    setCreating(true);
+    void createAgentWork(threadId, {
+      role: create.role, prompt, grantSubset,
+      budget: {tokens, ms}, workId: ids.workId, childThreadId: ids.childThreadId,
+    }, ids.commandId)
+      .then(() => {
+        setCreate(current => current.prompt === prompt ? {...current, prompt: ''} : current);
+        setCreateIds(null);
+        return refresh();
+      })
+      .catch(e => setCreateError(e instanceof Error ? e.message : 'Create failed'))
+      .finally(() => setCreating(false));
+  };
   const submitPost = () => {
     if (posting || !post.recipientThreadId || !post.topic || !post.text) return;
     const submitted = post;
@@ -88,10 +125,12 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       .finally(() => setPosting(false));
   };
   const stateLabel = (work: AgentWorkRow) => {
+    if (work.outputStatus === 'missing' || work.outputStatus === 'changed')
+      return work.verification === 'VERIFIED' ? `verified — reported output ${work.outputStatus}` : `reported output ${work.outputStatus} — not verified`;
     if (work.verification === 'VERIFIED') return 'verified — host evidence accepted';
     if (work.verification === 'REPORTED_BLOCKED') return 'reported blocked — not verified';
     if (work.verification === 'REPORTED_INCOMPLETE') return 'reported incomplete — not verified';
-    if (work.verification === 'REPORTED_UNVERIFIED') return 'reported complete — not verified';
+    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete — not verified' : 'reported outcome unavailable — not verified';
     return work.state.replaceAll('_', ' ');
   };
   const evidenceLabel = (work: AgentWorkRow) => {
@@ -99,15 +138,40 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     if (work.outputStatus === 'changed') return 'reported output changed';
     return work.evidence.refs ? `${work.evidence.stale}/${work.evidence.refs} refs stale` : 'no evidence yet';
   };
-  return <section className="agents-work" aria-label="Agent work">
-    <button type="button" className="agents-disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>Agent work · {list.works.length}</button>
-    {open && <div className="agents-work-body">
-      <div className="agents-work-meta">roles: {Object.entries(list.roles).map(([role, r]) => `${role}${r.available ? '' : ' (unavailable)'}`).join(', ')} · budget reserved {list.budget.reservedTokens}tok</div>
+  return <div className="agents-work" role="group" aria-label="Agent work">
+    <button type="button" className="agents-disclosure" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Agent work · {list ? list.works.length : '…'}</button>
+    <Modal open={open} title={`Agent work · ${list ? list.works.length : '…'}`} onClose={() => setOpen(false)} className="agents-work-modal">
+    <div className="agents-work-body">
+      {!list && !error && <p className="agents-work-meta">Loading agent work…</p>}
+      {list && <div className="agents-work-meta">roles: {Object.entries(list.roles).map(([role, r]) => `${role}${r.available ? '' : ` (unavailable${r.reason ? `: ${r.reason}` : ''})`}`).join(', ')} · budget reserved {list.budget.reservedTokens}tok</div>}
       {progress && <div className="agents-work-progress">
         <progress aria-label="Task progress" aria-valuetext={progressLabel} max={progress.total || 1} value={progress.completed}/><span>{progressLabel}</span>
         <PlanTree plan={plan!}/>
       </div>}
-      {list.works.map(work => <article key={work.workId} className="agents-work-row" data-state={work.state}>
+      {list && list.works.length === 0 && <p className="agents-empty">No admitted agent work yet.</p>}
+      {list && <details className="agents-work-create">
+        <summary>Admit agent work</summary>
+        <div className="agents-work-create-fields">
+          <label className="agents-work-field"><span>Role</span><Select aria-label="Role" value={create.role} onValueChange={value => setCreate(current => ({...current, role: value as AgentWorkRow['role']}))}
+            options={(['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'] as const).filter(role => list.roles[role]?.available).map(role => ({value: role, label: role}))}/></label>
+          <div className="agents-work-budgets">
+            <label className="agents-work-field"><span>Token budget</span><input placeholder="Tokens" inputMode="numeric" value={create.tokens} onChange={e => setCreate(current => ({...current, tokens: e.target.value}))}/></label>
+            <label className="agents-work-field"><span>Minute budget</span><input placeholder="Minutes" inputMode="numeric" value={create.minutes} onChange={e => setCreate(current => ({...current, minutes: e.target.value}))}/></label>
+          </div>
+        </div>
+        <label className="agents-work-field"><span>Prompt</span><textarea placeholder="Task for the child…" rows={4} value={create.prompt} onChange={e => setCreate(current => ({...current, prompt: e.target.value}))}/></label>
+        {list.resources.length > 0 && <div className="agents-work-grants" role="group" aria-label="Resource access">
+          {list.resources.map(grant => <label key={grant.id} className="agents-work-meta"><input type="checkbox" checked={selectedGrants.has(grant.id)} onChange={event => setSelectedGrants(current => {
+            const next = new Set(current);
+            if (event.target.checked) { if (next.size < 16) next.add(grant.id); } else next.delete(grant.id);
+            return next;
+          })}/>{grant.label}{grant.writable ? ' (writable parent grant)' : ''}</label>)}
+        </div>}
+        <p className="agents-work-meta">No resources are shared unless selected here; at most 16 fit one admission. Retrying keeps the same admission identity.</p>
+        {createError && <p className="agents-error" role="alert">{createError}</p>}
+        <button type="button" disabled={creating || !create.prompt.trim() || !(list.roles[create.role]?.available)} onClick={submitCreate}>{creating ? 'Admitting…' : 'Admit work'}</button>
+      </details>}
+      {list?.works.map(work => <article key={work.workId} className="agents-work-row" data-state={work.state}>
         <header>
           <strong>{work.role}</strong>
           <span className="agents-work-meta" title={work.owner.threadId}>owner {work.owner.threadId.slice(0, 8)}</span>
@@ -115,8 +179,8 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? ` — ${work.blockedReason}` : ''}</span>
           <span className="agents-work-meta">{work.budget.tokens !== null ? `${work.budget.tokens}tok ` : ''}{evidenceLabel(work)}</span>
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
-          {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(refresh).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
-          {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(refresh).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
+          {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
+          {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
         </header>
         <div className="agents-work-send">
           <input aria-label={`Message work ${work.workId}`} placeholder="Steer or queue a follow-up…" value={drafts[work.workId]?.text ?? ''} onChange={e => {const text = e.target.value; setDrafts(d => ({...d, [work.workId]: {text}}));}} disabled={work.state !== 'RUNNING' && work.state !== 'QUEUED'}/>
@@ -128,16 +192,18 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         {inputs.filter(input => input.delivery === 'ACCEPTED' || input.delivery === 'ENTERED_RUNTIME').map(input => <div key={input.inputId} className="agents-work-input" data-delivery={input.delivery}>
           <span className="agents-work-meta">#{input.order}</span><span className="agents-input-kind">{input.kind}</span><span className="agents-input-text">{input.text}</span>
           <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}</span>
-          {input.editable && <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(refresh).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>}
+          {input.editable && <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>}
         </div>)}
       </div>}
       {output && <section className="agents-work-output" aria-label="Work output evidence">
         <div className="agents-work-output-header"><strong>Evidence for {output.workId}</strong><button type="button" className="agents-disclosure" onClick={closeEvidence}>Close evidence</button></div>
         <p className="agents-work-meta">
-          {output.verification === 'VERIFIED' ? 'Verified — host evidence accepted.' :
+          {output.outputStatus === 'missing' || output.outputStatus === 'changed' ?
+            output.verification === 'VERIFIED' ? `Verified — reported output ${output.outputStatus} after acceptance.` : `Reported output ${output.outputStatus} — not verified.` :
+            output.verification === 'VERIFIED' ? 'Verified — host evidence accepted.' :
             output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked — not verified.' :
             output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete — not verified.' :
-            output.verification === 'REPORTED_UNVERIFIED' ? 'Reported complete — not verified.' : 'No completed output reported.'}
+            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete — not verified.' : 'Reported outcome unavailable — not verified.' : 'No completed output reported.'}
         </p>
         {output.outputStatus !== 'current' && output.outputStatus !== 'none' && <p className="agents-error" role="alert">The durable reported output is {output.outputStatus}; raw output and evidence are unavailable rather than verified.</p>}
         {output.evidence.length > 0 ? <ul aria-label="Evidence references" className="agents-work-evidence-list">
@@ -151,7 +217,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         </ul> : <p className="agents-work-meta">No usable evidence references are attached to this report.</p>}
         <pre>{JSON.stringify(output.output, null, 2).slice(0, 4000)}</pre>
       </section>}
-      {messages.length > 0 || list.works.length ? <details className="agents-work-board">
+      {list && (messages.length > 0 || list.works.length) ? <details className="agents-work-board">
         <summary>Message board · {messages.length}</summary>
         {messages.map(message => <div key={message.messageId} className="agents-board-row">
           <span className="agents-work-meta">{message.senderTitle} → {message.recipientTitle}</span>
@@ -167,8 +233,9 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         </div>}
       </details> : null}
       {error && <p className="agents-error" role="alert">{error}</p>}
-    </div>}
-  </section>;
+    </div>
+    </Modal>
+  </div>;
 }
 
 /** M09-U03: weighted task tree. Each node shows its allocated units and its
