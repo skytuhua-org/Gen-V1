@@ -213,8 +213,10 @@ export async function runRecordedCommand(file: string, args: string[], options: 
   options.signal?.addEventListener('abort', onAbort, { once: true });
   if (options.signal?.aborted) controller.abort();
   try {
-    const environment = options.environment?.COREPACK_ENABLE_NETWORK === '0' && process.env.COREPACK_HOME
-      ? { COREPACK_HOME: process.env.COREPACK_HOME, ...options.environment } : options.environment;
+    const toolchainHome = Object.fromEntries(['COREPACK_HOME', 'PNPM_HOME']
+      .flatMap(name => process.env[name] ? [[name, process.env[name]]] : []));
+    const environment = options.environment?.COREPACK_ENABLE_NETWORK === '0'
+      ? { ...toolchainHome, ...options.environment } : options.environment;
     const result = await runProcess(resolved.file, args, cwdIdentity, controller.signal, () => {}, options.timeoutMs ?? DEFAULT_TIMEOUT_MS, environment, options.outputLimit ?? OUTPUT_LIMIT);
     return finishObserved({ cwdIdentity, executableIdentity: resolved.identity, exitCode: result.exitCode, termination: result.cancelled ? 'CANCELLED' : result.timedOut ? 'TIMEOUT' : 'NONE', stdout: result.stdout, stderr: result.stderr, truncated: result.truncated, pid: result.pid });
   } catch (error) {

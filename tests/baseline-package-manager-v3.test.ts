@@ -105,21 +105,23 @@ describe('M01 installed package manager admission', () => {
       expect(resolved.prefix).toEqual([shadow.entry]);
     } finally { vi.unstubAllEnvs(); }
   });
-  it('inherits only the configured Corepack cache for offline commands, unless explicitly overridden', async () => {
+  it('inherits only configured toolchain homes for offline commands, unless explicitly overridden', async () => {
     const cache = join(directory, 'configured cache'), override = join(directory, 'other cache');
+    const pnpmHome = join(directory, 'configured pnpm'), pnpmOverride = join(directory, 'other pnpm');
     vi.stubEnv('COREPACK_HOME', cache);
+    vi.stubEnv('PNPM_HOME', pnpmHome);
     vi.stubEnv('M01_UNRELATED_SETTING', 'unrelated');
     try {
       const probe = async (environment: NodeJS.ProcessEnv) => {
         const result = await runRecordedCommand(process.execPath, ['-e',
-          'console.log(JSON.stringify([process.env.COREPACK_HOME, process.env.M01_UNRELATED_SETTING]))',
+          'console.log(JSON.stringify([process.env.COREPACK_HOME, process.env.PNPM_HOME, process.env.M01_UNRELATED_SETTING]))',
         ], { cwd: directory, environment });
         expect(result.exitCode, result.stderr).toBe(0);
         return JSON.parse(result.stdout);
       };
-      expect(await probe({ COREPACK_ENABLE_NETWORK: '0' })).toEqual([cache, null]);
-      expect(await probe({ COREPACK_ENABLE_NETWORK: '0', COREPACK_HOME: override })).toEqual([override, null]);
-      expect(await probe({})).toEqual([null, null]);
+      expect(await probe({ COREPACK_ENABLE_NETWORK: '0' })).toEqual([cache, pnpmHome, null]);
+      expect(await probe({ COREPACK_ENABLE_NETWORK: '0', COREPACK_HOME: override, PNPM_HOME: pnpmOverride })).toEqual([override, pnpmOverride, null]);
+      expect(await probe({})).toEqual([null, null, null]);
     } finally { vi.unstubAllEnvs(); }
   });
 
