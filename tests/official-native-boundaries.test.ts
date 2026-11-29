@@ -9,10 +9,10 @@ it.each(['stdin', 'stdout', 'stderr', 'process'] as const)('contains ACP %s fail
   const rpc = new AcpConnection(child as unknown as ChildProcess, () => {});
   const result = rpc.request('initialize', {}).catch(error => error);
   try {
-    const target = stream === 'process' ? child : child[stream];
-    expect(() => target.emit('error', Object.assign(Error('Private native diagnostic'), { code: 'ENOTCONN' }))).not.toThrow();
+    const emit = (error: Error) => { if (stream === 'process') child.emit('error', error); else child[stream].emit('error', error); };
+    expect(() => emit(Object.assign(Error('Private native diagnostic'), { code: 'ENOTCONN' }))).not.toThrow();
     expect(await result).toMatchObject({ code: 'OFFICIAL_PROCESS_IO_FAILED', message: 'The native Gemini connection closed unexpectedly. Reconnect the provider and refresh models.' });
-    expect(() => target.emit('error', Error('Late private diagnostic'))).not.toThrow();
+    expect(() => emit(Error('Late private diagnostic'))).not.toThrow();
   } finally { rpc.close(); await result; }
 });
 
