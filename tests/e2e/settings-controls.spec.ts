@@ -4,9 +4,10 @@ import type { HostCommand } from '../../packages/contracts';
 import { getPreferences, type UiPreferences } from '../../packages/contracts/preferences';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
-async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark') {
+async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate?: (snapshot: ReturnType<typeof taskFixture>) => void) {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Settings regression fixture' } } } });
   snapshot.settings.theme = theme;
+  mutate?.(snapshot);
   const host = await serveTaskFixture(page, snapshot);
   await page.route('**/api/commands', async route => {
     const command = route.request().postDataJSON() as HostCommand;
@@ -493,6 +494,39 @@ for (const theme of ['dark','light'] as const) test(`keyboard focus stays neutra
   await box.dispatchEvent('dragleave');await expect(box).not.toHaveClass(/dragging/);await expect(host.composer).toHaveValue('Retain this conversation draft');
 });
 
+
+test('grant removal confirmation traps Tab focus inside the strip until resolved (#2744)',async({page})=>{
+  page.on('console',message=>{if(message.text().includes('trap-debug'))console.log('BROWSER:',message.text());});
+  const host=await openSettings(page,'dark',snapshot=>{
+    snapshot.resources=[{id:'grant-1',threadId:'task-thread',kind:'file',path:'/fixture/agreement.pdf',label:'agreement.pdf',writable:false,createdAt:'2026-10-29T23:00:00.000Z'}];
+  });
+  await host.nav.getByRole('button',{name:'Projects & Working Copies',exact:true}).click();
+  const trigger=host.dialog.getByRole('button',{name:'agreement.pdf options',exact:true});
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await host.dialog.locator('.ui-control-option',{hasText:'Remove grant'}).click();
+  const strip=host.dialog.locator('.grant-confirm');
+  await expect(strip).toBeVisible();
+  const removeButton=strip.getByRole('button',{name:'Remove',exact:true});
+  const keepButton=strip.getByRole('button',{name:'Keep',exact:true});
+  await expect(removeButton).toBeFocused();
+  const focusInStrip=()=>page.evaluate(()=>!!document.activeElement?.closest('.grant-confirm'));
+  await page.keyboard.press('Tab');
+  await expect(keepButton).toBeFocused();
+  expect(await focusInStrip()).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(removeButton).toBeFocused();
+  expect(await focusInStrip()).toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(keepButton).toBeFocused();
+  expect(await focusInStrip()).toBe(true);
+  for(let index=0;index<6;index++)await page.keyboard.press(index%2?'Shift+Tab':'Tab');
+  expect(await focusInStrip()).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(strip).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(host.dialog).toBeVisible();
+});
 
 test.describe('touch Settings targets',()=>{
   test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});

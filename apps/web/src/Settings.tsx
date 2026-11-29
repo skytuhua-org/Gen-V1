@@ -172,7 +172,20 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
         <code>{group.path}</code>
       </div>
       <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>
-      {confirming === group.key && <div className="grant-confirm" role="group" aria-label={`Remove ${group.label}?`} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapseConfirm(group.key); } }}>
+      {confirming === group.key && <div className="grant-confirm" role="group" aria-label={`Remove ${group.label}?`} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapseConfirm(group.key); return; }
+        if (event.key === 'Tab') {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+          if (buttons.length === 0) return;
+          // The strip owns Tab while it is open: keep focus cycling on Remove/Keep
+          // and do not let the enclosing modal edge-wrap pull focus out.
+          event.preventDefault();
+          event.stopPropagation();
+          const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          const next = event.shiftKey ? (index <= 0 ? buttons.length - 1 : index - 1) : (index === buttons.length - 1 ? 0 : index + 1);
+          buttons[next]?.focus();
+        }
+      }}>
         <span>{count > 1 ? `Remove all ${count} grants for ${group.label}?` : `Remove ${group.label} from granted resources?`}</span>
         <button type="button" className="danger ghost" autoFocus disabled={busy} onClick={() => revoke(group)}>Remove</button>
         <button type="button" className="ghost" disabled={busy} onClick={() => collapseConfirm(group.key)}>Keep</button>
