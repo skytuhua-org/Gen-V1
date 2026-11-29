@@ -50,7 +50,7 @@ async function host(page:Page,fixture?:ConnectionFixture){
 
 async function openDialog(page:Page){
   await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();
-  await page.locator('.project-context-card').getByRole('button',{name:'Connect project',exact:true}).click();
+  await page.locator('.project-context-card').getByRole('button',{name:'Connect this project to a local folder',exact:true}).click();
   return page.getByRole('dialog',{name:'Connect project',exact:true});
 }
 
