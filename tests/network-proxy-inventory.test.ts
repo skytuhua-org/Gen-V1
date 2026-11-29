@@ -63,6 +63,7 @@ function probe(env: NodeJS.ProcessEnv, args: string[] = []): Promise<{ code: num
       { env, timeout: 15000 });
     let out = '';
     child.stdout.on('data', d => out += d);
+    child.on('error', error => done({ code: null, out: error.message }));
     child.on('exit', code => done({ code, out: out.trim() }));
   });
 }
