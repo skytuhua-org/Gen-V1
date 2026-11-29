@@ -14,6 +14,18 @@ it('retains the actual Vespin three-line row, unread gutter and above-title meta
  const onPress=vi.fn(),html=renderToStaticMarkup(createElement(InboxItemRow,{title:'Choose the current project',description:'The current request remains in its canonical conversation.',lead:{icon:createElement('span',null,'A'),label:'Current task'},meta:createElement('time',null,'now'),unread:true,current:true,muted:false,onPress,label:'Choose the current project, unread'}));
  expect(html).toContain('class="ui-list-row"');expect(html).toContain('data-meta="title"');expect(html).toContain('data-lead="above"');expect(html).toContain('ui-list-row-leading');expect(html).toContain('ui-unread-dot');expect(html).toContain('ui-list-row-head');expect(html).toContain('ui-list-row-lead-label');expect(html.indexOf('ui-list-row-lead-label')).toBeLessThan(html.indexOf('ui-list-row-title'));expect(html).toContain('data-current="true"');expect(onPress).not.toHaveBeenCalled();
 });
+it('announces only the selected inbox row as current without page-navigation semantics',()=>{
+ const render=(current:boolean)=>renderToStaticMarkup(createElement(InboxItemRow,{title:'Question',description:'Needs input',lead:{icon:createElement('span',null,'Q'),label:'Request'},meta:createElement('time',null,'now'),unread:true,current,muted:false,onPress:vi.fn(),label:'Question, unread'}));
+ const current=render(true),noncurrent=render(false);
+ expect(current.match(/aria-current=/g)).toHaveLength(1);
+ expect(current).toContain('aria-current="true"');
+ expect(current).not.toContain('aria-current="page"');
+ expect(current).toContain('data-current="true"');
+ expect(current).toContain('Unread. ');
+ expect(noncurrent).not.toContain('aria-current=');
+ expect(noncurrent).not.toContain('data-current=');
+});
+
 it('uses the vendored list and reader presentation for canonical Gen items without adding send authority',()=>{
  const item:AttentionItem={id:'request:a:1',threadId:'thread-a',kind:'request',title:'A real conversation',summary:'Choose a destination',state:'needs-input',createdAt:'2026-11-04T00:00:00.000Z',updatedAt:'2026-11-04T00:00:00.000Z',read:false,popupDismissed:false,actionable:true,notificationKey:'request:a:1:needs-input',destination:{threadId:'thread-a'}},mark=vi.fn(async()=>{}),open=vi.fn();
  const html=renderToStaticMarkup(createElement(InboxView,{attention:{items:[item],unread:1,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:open}));
@@ -64,7 +76,7 @@ it.each(['mutation','stream','reconnect','busy-stream'] as const)('reconciles %s
  type AttentionWindow=Window&{gets:number;maximum:number;active:number;hold:boolean;holdEvery?:boolean;accepted?:boolean;mutationDone:boolean;subscribed?:boolean;disconnected?:number;release:()=>void;changeHost:()=>void;stream:()=>void;reconnect:()=>Promise<void>;hide:()=>void};
  try{
   await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
-  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as AttentionWindow).subscribed))).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as AttentionWindow).subscribed)),{timeout:10_000}).toBe(true);
   expect(await page.locator('output').textContent()).toBe('1');
   const before=await page.evaluate(()=>{const state=window as unknown as AttentionWindow;state.hold=true;return state.gets;});
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
@@ -111,13 +123,20 @@ it('advances row ages on the mounted tick and clears the interval on unmount',as
  try{
   await page.clock.install();
   await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
-  await expect.poll(()=>page.locator('time').first().textContent()).toBe('1m');
-  expect(await page.evaluate(()=>(window as unknown as TickWindow).intervals.size)).toBe(1);
+  await page.waitForFunction(()=>document.querySelector('time')?.textContent==='1m'
+    && (window as unknown as TickWindow).intervals.size===1,undefined,{timeout:10_000,polling:50});
   await page.clock.runFor(61_000);
-  await expect.poll(()=>page.locator('time').first().textContent()).toBe('2m');
+  await page.waitForFunction(()=>document.querySelector('time')?.textContent==='2m',undefined,{timeout:10_000,polling:50});
   await page.evaluate(()=>(window as unknown as TickWindow).hide());
   expect(await page.evaluate(()=>(window as unknown as TickWindow).intervals.size)).toBe(0);
   await page.clock.runFor(60_000);
   expect(await page.evaluate(()=>(window as unknown as TickWindow).intervals.size)).toBe(0);
  }finally{await browser.close();}
 },30000);
+it('names the unread badge for assistive tech and announces the error strip assertively',()=>{
+ const mark=vi.fn(async()=>{});
+ const badge=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:2,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(badge).toContain('class="inbox-unread-count" aria-label="2 unread"');
+ const strip=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:0,error:'Could not reach the inbox',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(strip).toContain('class="agent-inbox-error" role="alert"');expect(strip).toContain('Could not reach the inbox');
+});

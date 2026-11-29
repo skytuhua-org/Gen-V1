@@ -5,14 +5,16 @@ import {dirname,join,relative,resolve} from 'node:path';
 import {z} from 'zod';
 import {Store} from '../storage/store.ts';
 import {HarnessError,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
-import type {ProjectContext,ProjectSummary} from '../contracts/workspace.ts';
+import type {ProjectContext,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
 import {gitExecutable} from '../capabilities/process.ts';
 import {readBoundFile,withPathGuard} from '../core/file-access.ts';
-import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily,type PrivateGitFamily} from './git-storage.ts';
+import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
+import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
 
@@ -27,14 +29,34 @@ const equal=(a:Identity,b:Identity)=>a.dev===b.dev&&a.ino===b.ino;
 const pathName=z.string().min(1).max(1024).refine(path=>!path.includes('\0')&&!path.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),'Choose a file inside the project.');
 // Git metadata is never project content, whatever its case or nesting depth.
 const gitSegment=(value:string)=>value.split(/[\\/]/).some(part=>part.toLowerCase()==='.git');
-async function untrackedDigest(path:string,signal:AbortSignal){
- return withPathGuard([{path,leaf:true,readOnly:true}],signal,async()=>{
-  const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
-   const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
-   while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
-   return{hash:digest.digest('hex'),binary};
-  }finally{await file.close();}
- });
+async function untrackedDigestBytes(path:string,signal:AbortSignal){
+ const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
+  const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
+  while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
+  return{hash:digest.digest('hex'),binary};
+ }finally{await file.close();}
+}
+// Digest each untracked path under as few guard acquisitions as the broker
+// allows: at most 256 paths and ~48 KiB of JSON per acquire — a request over
+// the broker's 64 KiB line limit makes it exit mid-session. Order and error
+// propagation match the previous per-file loop.
+async function untrackedDigests(paths:string[],signal:AbortSignal){
+ const results:{hash:string,binary:boolean}[]=[];
+ let i=0;
+ while(i<paths.length){
+  let bytes=0,j=i;
+  while(j<paths.length&&j-i<256){
+   const next=paths[j].length+64;
+   if(j>i&&bytes+next>48*1024)break;
+   bytes+=next;j++;
+  }
+  const batch=paths.slice(i,j);
+  await withPathGuard(batch.map(path=>({path,leaf:true,readOnly:true})),signal,async()=>{
+   for(const path of batch)results.push(await untrackedDigestBytes(path,signal));
+  });
+  i=j;
+ }
+ return results;
 }
 
 /** Remove a working copy that preparation did not bind. The branch is deleted only when this call created it. */
@@ -60,13 +82,13 @@ export class ProjectTools{
   return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment));
  }
  /** Serialized, attested access to a managed working copy for M08 workspace services. */
- async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
+ async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv,input?:string)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
   const bound=await this.binding(projectId,threadId);
   if(!bound.workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   const workspace=bound.workspace;
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    if(!managed)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
-   return action({git:(args,environment)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{}),worktree:path,binding:workspace,signal});
+   return action({git:(args,environment,input)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{},input),worktree:path,binding:workspace,signal});
   }));
  }
  private project(projectId:string){const project=this.store.get<ProjectSummary>('workspaceProject',id.parse(projectId));if(!project)throw new HarnessError('NOT_FOUND','Project is unavailable.');if(project.authority.kind!=='local')throw new HarnessError('CAPABILITY_DENIED','Company authority cannot use personal project tools.');return project;}
@@ -88,7 +110,8 @@ export class ProjectTools{
    let project=state.projects.find(item=>item.authority.kind==='local'&&item.rootPath===path);project??={id:randomUUID(),name:p.name,rootPath:path,authority:{kind:'local'},createdAt:new Date().toISOString()};
    this.store.put('workspaceProject',project.id,null,project);this.store.put('workspaceProjectRoot',project.id,null,{path,identity:captured});
    if(p.threadId){const thread=this.store.get<Thread>('thread',p.threadId);if(!thread||thread.runId||thread.sessionPath||thread.workspaceId)throw new HarnessError('PROJECT_BUSY','Connect a project before starting this thread.');this.store.put('thread',thread.id,thread.id,{...thread,projectId:project.id,projectName:project.name});}
-   this.store.put('workspaceState','personal',null,{...state.state,revision:state.state.revision+1});return this.workspace.read();
+   this.store.put('workspaceState','personal',null,{...state.state,revision:state.state.revision+1});
+   return {...this.workspace.read(),connectedProjectId:project.id} satisfies WorkspaceCommandResult;
   });
  }
  async validateRepository(path:string,workspace?:WorkspaceBinding){
@@ -143,19 +166,78 @@ export class ProjectTools{
  }
  private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean):Promise<GitStatus>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-  const head=(await git(['rev-parse','HEAD'])).trim(),branch=(await git(['branch','--show-current'])).trim(),raw=await git(['status','--porcelain=v1','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
-  const entries=raw.split('\0');for(let i=0;i<entries.length;i++){
-   const entry=entries[i];if(!entry)continue;const index=entry[0]!,worktree=entry[1]!,name=entry.slice(3),oldPath=/[RC]/.test(index+worktree)?entries[++i]:undefined;
+  const head=(await git(['rev-parse','HEAD'])).trim(),raw=await git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
+  const entries=raw.split('\0'),header=entries[0]??'';entries.shift();
+  const branch=statusBranch(header);
+  const pending:{name:string,item:GitFile}[]=[];for(let i=0;i<entries.length;i++){
+   const entry=entries[i]!;if(!entry)continue;const index=entry[0]!,worktree=entry[1]!,name=entry.slice(3),oldPath=/[RC]/.test(index+worktree)?entries[++i]:undefined;
    if(!pathName.safeParse(name).success)throw new HarnessError('UNSUPPORTED_PATH',`The Git entry ${JSON.stringify(name.slice(0,80))} is not a supported project path.`);
    if(name.split('/').at(-1)==='.harness-directory-guard')continue;
    const item:GitFile={path:name,...(oldPath?{oldPath}:{}),index,worktree,staged:index!==' '&&index!=='?',untracked:index==='?',binary:false,added:null,removed:null};files.push(item);
-   if(item.untracked){const data=await untrackedDigest(join(path,name),signal);item.binary=data.binary;untracked.push(name+':'+data.hash);}
+   if(item.untracked)pending.push({name,item});
   }
+  const digests=await untrackedDigests(pending.map(({name})=>join(path,name)),signal);
+  pending.forEach(({name,item},i)=>{const data=digests[i]!;item.binary=data.binary;untracked.push(name+':'+data.hash);});
   const stats=(await git(['diff','--numstat','-z','--no-ext-diff','--no-textconv','HEAD'])).split('\0');
   for(let i=0;i<stats.length;i++){const row=stats[i];if(!row)continue;const[added,removed,...parts]=row.split('\t');let name=parts.join('\t');if(!name){i++;name=stats[++i]??'';}const item=files.find(item=>item.path===name);if(item){item.binary=added==='-';item.added=item.binary?null:Number(added);item.removed=item.binary?null:Number(removed);}}
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed};
  }
  async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.status(metadata,path,signal,managed)));}
+ private readonly lastFetched=new Map<string,string>();
+ /** Local-only remote sync read (plan #1626 R1/R2/R5): never runs fetch or touches the network. */
+ private async sync(projectId:string,metadata:string,path:string,signal:AbortSignal,managed:boolean,bound:{workspace?:WorkspaceBinding},threadId?:string):Promise<GitSyncResult>{
+  const current=await this.status(metadata,path,signal,managed),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
+  const family=bound.workspace?privateFamilyForBinding(this.store,bound.workspace)?.privateFamily:this.store.get<PrivateGitFamily>('workspaceGitFamily',projectId),origin=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(family?.origin??'')?.[1];
+  const remote=origin?{name:'origin' as const,repo:origin}:null;
+  let upstream:GitSyncResult['upstream']=null;
+  if(current.branch){
+   const remoteName=(await git(['config','--get','branch.'+current.branch+'.remote']).catch(()=>'')).trim(),merge=(await git(['config','--get','branch.'+current.branch+'.merge']).catch(()=>'')).trim();
+   const candidates:string[]=[];
+   if(remoteName==='origin'&&merge.startsWith('refs/heads/'))candidates.push('refs/remotes/origin/'+merge.slice('refs/heads/'.length));
+   candidates.push('refs/remotes/origin/'+current.branch);
+   for(const ref of candidates){const oid=(await git(['rev-parse','--verify','--quiet',ref]).catch(()=>'')).trim();if(/^[a-f0-9]{40}$/.test(oid)){upstream={ref,short:ref.slice('refs/remotes/'.length),oid};break;}}
+  }
+  let ahead:number|null=null,behind:number|null=null;
+  if(upstream){const[left,right]=(await git(['rev-list','--left-right','--count',upstream.oid+'...'+current.head])).trim().split(/\s+/);behind=Number(left);ahead=Number(right);}
+  const state:GitSyncResult['state']=!current.branch?'detached':!remote?'no-remote':!upstream?'no-upstream':ahead===0&&behind===0?'up-to-date':behind===0?'ahead':ahead===0?'behind':'diverged';
+  const blockers:GitSyncBlocker[]=[];
+  if(threadId){const thread=this.store.get<Thread>('thread',threadId);if(thread&&(thread.runId||thread.status==='working'||thread.status==='awaiting_input'))blockers.push('RUN_ACTIVE');}
+  if(!managed)blockers.push('READ_ONLY');
+  if(!remote)blockers.push('NO_REMOTE');
+  if(state==='detached')blockers.push('DETACHED');
+  if(state==='no-upstream')blockers.push('NO_UPSTREAM');
+  if(state==='up-to-date')blockers.push('UP_TO_DATE');
+  if(state==='ahead')blockers.push('AHEAD_ONLY');
+  if(state==='diverged')blockers.push('DIVERGED');
+  if(state==='behind'&&upstream){
+   const changed=(await git(['-c','diff.renames=false','diff','--name-only','-z',current.head,upstream.oid])).split('\0').filter(Boolean),fold=(p:string)=>process.platform==='win32'?p.toLowerCase():p,remoteChanged=new Set(changed.map(fold)),dirty=new Set(current.files.flatMap(file=>[file.path,...(file.oldPath?[file.oldPath]:[])].map(fold)));
+   // Ignored untracked files are absent from status files but a fast-forward still overwrites them.
+   for(const ignored of (await git(['ls-files','-z','--others','--ignored','--exclude-standard','--',...changed]).catch(()=>'')).split('\0').filter(Boolean))dirty.add(fold(ignored));
+   if([...dirty].some(dirtyPath=>remoteChanged.has(dirtyPath)))blockers.push('DIRTY_OVERLAP');
+  }
+  return{branch:current.branch||null,head:current.head,revision:current.revision,remote,upstream,ahead,behind,state,lastFetchedAt:this.lastFetched.get(bound.workspace?.id??projectId)??null,blockers};
+ }
+ async gitSync(projectId:string,threadId?:string):Promise<GitSyncResult>{const bound=await this.binding(projectId,threadId);return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.sync(projectId,metadata,path,signal,managed,bound,threadId)));}
+ /** User-triggered fetch into the private family (R3): moves only refs/remotes/origin/*, never branches, index or tree. */
+ async gitFetch(projectId:string,threadId:string|undefined,remoteUrl:string,credentialConfig:string[],environment:NodeJS.ProcessEnv):Promise<GitSyncResult>{
+  const bound=await this.binding(projectId,threadId);
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
+   await nativeGit(this.gitExecutable(),metadata,path,[...credentialConfig,'fetch','--no-tags','--prune','--no-write-fetch-head','--no-recurse-submodules','--',remoteUrl,'+refs/heads/*:refs/remotes/origin/*'],signal,environment);
+   this.lastFetched.set(bound.workspace?.id??projectId,new Date().toISOString());
+   return this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+  }));
+ }
+ /** Pull (R4): re-resolve after the fetch, refuse unless strictly behind, then fast-forward. */
+ async gitFastForward(projectId:string,threadId:string|undefined,expected:{revision:string;head:string}):Promise<GitSyncResult>{
+  const bound=await this.binding(projectId,threadId);
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
+   const current=await this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+   if(current.revision!==expected.revision||current.head!==expected.head)throw new HarnessError('REVISION_CHANGED','The working copy changed. Refresh, then pull again.');
+   if(current.blockers.length)throw new HarnessError('PULL_BLOCKED','Pull is not available for this working copy.',{blockers:current.blockers});
+   await nativeGit(this.gitExecutable(),metadata,path,['merge','--ff-only','--no-edit','--no-verify',current.upstream!.oid],signal);
+   return this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+  }));
+ }
  /** Read-only undo eligibility shared by the context preview and the write-time recheck. */
  private async undoEligibility(git:(args:string[])=>Promise<string>,managed:boolean,busy:boolean):Promise<{eligible:boolean;reason?:string;head?:string;branch?:string;subject?:string}>{
   if(!managed)return{eligible:false,reason:'Undo needs a managed working copy.'};
@@ -223,21 +305,23 @@ export class ProjectTools{
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
   }));
  }
- async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string}){
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string},beforeWrite?:()=>void){
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    const current=await this.status(metadata,path,signal,managed);if(input.revision!==current.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh the review before applying this action.');const paths=z.array(pathName).min(1).max(1000).optional().parse(input.paths),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-   if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');await git(['add','--',...paths]);}
-   else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');await git(['restore','--staged','--',...paths]);}
-   else if(input.type==='commit')await git(['-c','commit.gpgsign=false','commit','-m',z.string().trim().min(1).max(4000).parse(input.message)]);
-   else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);await git(['switch','-c',branch]);}
+   if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');beforeWrite?.();await git(['add','--',...paths]);}
+   else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
+   else if(input.type==='commit'){const message=z.string().trim().min(1).max(4000).parse(input.message);beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);}
+   else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);beforeWrite?.();await git(['switch','-c',branch]);}
    else if(input.type==='undo'){
     const eligibility=await this.undoEligibility(git,managed,this.workspaceBusy(binding));
     if(!eligibility.eligible)throw new HarnessError('CAPABILITY_DENIED',eligibility.reason??'The last commit cannot be undone.');
     const message=(await git(['log','-1','--format=%B',eligibility.head!])).trim();
+    if(!undoneCommitResultSchema.shape.message.safeParse(message).success)throw new HarnessError('INVALID_INPUT','The commit message is too large to restore here.');
     // Runs are admitted without this lock, so re-fence right before and right
     // after the reset; a run that landed in between rolls the pointer back.
     if(this.workspaceBusy(binding))throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+    beforeWrite?.();
     await git(['reset','--soft','HEAD^']);
     if(this.workspaceBusy(binding)){await git(['reset','--soft',eligibility.head!]).catch(()=>{});throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');}
     // A patch larger than the read cap would fail status after the write;

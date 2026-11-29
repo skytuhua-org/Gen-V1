@@ -150,7 +150,7 @@ test('provider search selects its detail and repeats without probing unrelated p
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
     const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
     await expect(target.locator('.connection-account-auth')).toHaveAttribute('data-state','unknown');await expect(target.locator('.connection-auth-summary strong')).toHaveText('Status unknown');await expect(dialog.locator('.connection-row')).toHaveCount(1);
-    await expect(dialog.getByRole('navigation',{name:'Subscription providers'}).getByRole('button',{name:provider.query,exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(dialog.getByRole('radiogroup',{name:'Provider'}).getByRole('radio',{name:provider.query,exact:true})).toHaveAttribute('aria-checked','true');
     await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
   }
   expect(reads).toEqual(['gemini-cli','cursor-sdk','gemini-cli']);
@@ -160,6 +160,35 @@ for(const provider of [{query:'OpenCode runtime',id:'opencode',name:/^OpenCode r
   const {dialog,search}=await openSettings(page);await search.fill(provider.query);await dialog.getByRole('button',{name:provider.name}).click();
   const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
   await expect(target.locator('summary')).toBeFocused();
+});
+
+test('provider radio group supports roving keyboard selection (#2743 T01/T03)',async({page})=>{
+  const {dialog,nav}=await openSettings(page);
+  await nav.getByRole('button',{name:'Models & Accounts',exact:true}).click();
+  const group=dialog.getByRole('radiogroup',{name:'Provider',exact:true}),radios=group.getByRole('radio');
+  await expect(radios).toHaveCount(11);
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toHaveAttribute('tabindex','0');
+  await expect(radios.nth(1)).toHaveAttribute('tabindex','-1');
+  await radios.first().focus();await page.keyboard.press('ArrowRight');
+  await expect(radios.nth(1)).toHaveAttribute('aria-checked','true');
+  await expect(radios.nth(1)).toHaveAttribute('tabindex','0');
+  await expect(radios.nth(1)).toBeFocused();
+  await expect(dialog.locator('[data-provider="openai-codex"]')).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(radios.last()).toHaveAttribute('aria-checked','true');
+  await expect(radios.last()).toBeFocused();
+  await expect(dialog.locator('[data-provider="meta"]')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(radios.last()).toHaveAttribute('aria-checked','true');
+  await expect(radios.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toBeFocused();
+  await expect(dialog.locator('[data-provider="openai"]')).toBeVisible();
 });
 
 test('runtime search reveals one environment controls target and keeps focus in its section',async({page})=>{
@@ -341,6 +370,41 @@ test('appearance preview, cancel, failed apply and retry preserve accepted prefe
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('html')).toHaveAttribute('data-density','comfortable');
   expect(await page.locator('html').evaluate(node=>node.style.getPropertyValue('--chat-font-size'))).toBe('19px');
+});
+
+test('a pending post-save refresh does not hold closing or reopening Settings', async ({ page }) => {
+  const { dialog, nav, commands, snapshot } = await openSettings(page);
+  await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/snapshot', async route => { await gate; await route.fallback(); });
+  await dialog.getByRole('spinbutton', { name: 'Chat size', exact: true }).fill('19');
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'settings.update').length).toBe(1);
+  await expect.poll(() => getPreferences(snapshot.settings).chatFontSize).toBe(19);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+  release();
+  await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(dialog.getByRole('spinbutton', { name: 'Chat size', exact: true })).toHaveValue('19');
+});
+
+test('a transient post-save refresh failure retries and recovers the accepted settings view', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+  let reads = 0;
+  await page.route('**/api/snapshot', async route => {
+    reads++;
+    if (reads === 1) return route.fulfill({ status: 503, json: { error: { message: 'Synthetic refresh failure' } } });
+    await route.fallback();
+  });
+  await dialog.getByRole('spinbutton', { name: 'Chat size', exact: true }).fill('19');
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await expect.poll(() => page.locator('html').evaluate(node => node.style.getPropertyValue('--chat-font-size'))).toBe('19px');
+  await expect(dialog.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 });
 
 for(const theme of ['dark','light'] as const) test(`${theme} short narrow settings keep nav, controls and keyboard menus within the modal`,async({page},info)=>{

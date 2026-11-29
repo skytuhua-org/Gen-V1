@@ -49,6 +49,12 @@ describe('Workspace tab strip (#1741)', () => {
       const sr = await strip().evaluate(el => el.getBoundingClientRect());
       return tr.right <= sr.right + 1;
     }).toBe(true);
+    await expect.poll(async () => {
+      const close = page.getByRole('button', {name: 'Close Usage tab', exact: true});
+      const tr = await close.evaluate(el => el.getBoundingClientRect());
+      const sr = await strip().evaluate(el => el.getBoundingClientRect());
+      return tr.right <= sr.right + 1;
+    }).toBe(true);
     expect(await strip().evaluate(el => el.scrollLeft)).toBeGreaterThan(before);
   });
 

@@ -11,7 +11,7 @@ import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import { mkdir, readFile, writeFile, stat, open } from "node:fs/promises";
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
@@ -49,7 +49,7 @@ import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
 import { computeAssessment, observationMatchesThreadOwner, SecurityFindingLedger } from "./verification-gate.ts";
-import { assertVerificationSourceRoot, sourceDigestSync } from "./project-verification.ts";
+import { assertVerificationSourceRoot, readVerificationSourceCut } from "./project-verification.ts";
 import { verificationDeclarationV1Schema, securityFindingV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1, type VisualObservationV1 } from "../contracts/verification.ts";
 const securityFindingInput = securityFindingV1Schema.omit({ updatedAt: true });
 import type { ToolEffectRecord, ToolOwner } from "../contracts/tool-effects.ts";
@@ -59,7 +59,7 @@ import { ToolEffectLedger, createToolEffectFlags, ownerFor, type ToolEffectFlag 
 import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
 import { recoverEffects, disableEffects } from "./effect-recovery.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
-import { EditJournal, workspaceOwnerScope } from "../workspace/edit-journal.ts";
+import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
 import { createCompactionCandidateRegistry, applyCompactionCandidate } from './context-compaction.ts';
@@ -87,6 +87,12 @@ import type {BackgroundWorkKind} from '../contracts/background-work.ts';
 type Outbox = WorkbenchQueuedInput & {messageId?:string;completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1};
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
 type FinishRecord = { inputIds: string[]; invalidated?: boolean; [key: string]: unknown };
+type CompletionEvidenceFailure = 'changed' | 'unreadable' | 'invalid' | 'unavailable';
+type CompletionEvidence = {
+  declarationDigest: string;
+  cut: Awaited<ReturnType<typeof readVerificationSourceCut>> | null;
+  failure: CompletionEvidenceFailure | null;
+};
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
@@ -179,6 +185,19 @@ export class Service {
   private readonly teardowns=new Map<string,RunTeardown>();
   private readonly backgroundSourceOwners=new Map<string,{ctx:RunContext;threadEpoch:number}>();
   private readonly publishingStops=new Set<string>();
+  private readonly runEndHooks=new Set<(threadId:string,status:'cancelled'|'failed'|'interrupted')=>void>();
+
+  /** Subscribes to a thread run ending cancelled, failed or interrupted — the
+   * surfaces owner-scoped registries (edit previews) use to discard run-bound
+   * state. 'review_required' settlements do not fire the hooks. */
+  onRunEnd(hook:(threadId:string,status:'cancelled'|'failed'|'interrupted')=>void):()=>void{
+    this.runEndHooks.add(hook);
+    return ()=>{this.runEndHooks.delete(hook);};
+  }
+  private endRun(ctx:RunContext,status:'cancelled'|'failed'|'interrupted'|'review_required'):void{
+    this.planning.endRun(ctx,status);
+    if(status!=='review_required')for(const hook of this.runEndHooks)try{hook(ctx.threadId,status);}catch{/* run-bound discard hooks never break the run ledger */}
+  }
   private readonly authority:ToolAuthority;
   private readonly hostToolRegistryDigest:string;
   private readonly effects:ToolEffectLedger;
@@ -234,10 +253,10 @@ export class Service {
     this.research=new PersonalResearchRepository(store,{assertHostActive:()=>{if(this.closed||this.updateClosing)throw new HarnessError('HOST_CLOSING','Gen is closing. Saved work is retained.');}});
     this.predictions=new ComposerPredictions({factory:()=>{if(!options.predictionRuntimeFactory)throw new HarnessError('PREDICTION_UNAVAILABLE','Composer predictions are unavailable in this host.');return options.predictionRuntimeFactory();},current:id=>this.predictionBasis(id)});
     this.planning=new PlanningCoordinator({store,assertRun:ctx=>this.assertRun(ctx),domainContext:(ctx,signal)=>this.context(ctx.threadId,signal,undefined,ctx),runtimeFactory:options.planningRuntimeFactory,canonicalJobs:options.canonicalPlanJobs,observeTool:(call,parent,execute)=>{this.effects.assertAdmissionsEnabled();return this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:parent,thread:this.thread(parent.threadId),role:"planning_child"},execute):execute();}});
-    // M09: typed multi-agent work. No registered M08 managed-worktree profile
-    // or M06 typed-verification proof exists on this host, so CODE_WORKTREE
-    // and QA expose ROLE_UNAVAILABLE while PLAN_READ/RESEARCH_READ run
-    // read-only through the restricted resolver below.
+    // M09: typed multi-agent work. Native child allocation and exact M02/M03
+    // proof are not registered on this host. Keep CODE_WORKTREE and QA
+    // unavailable; parent workspace identity is not native execution proof.
+    // PLAN_READ/RESEARCH_READ retain the restricted read-only resolver.
     this.planExtensions=new PlanExtensionStore({store});
     this.agentWork=new AgentWorkCoordinator({store,assertRun:ctx=>this.assertRun(ctx),isEnabled:capabilityEnabled,
       resourceResolver:async(_grant,_write,call)=>{const domain=await import('../capabilities/index.ts');return domain.handleDomainTool(call.name,call.args,this.agentReadDomain(_grant.threadId));},
@@ -247,16 +266,28 @@ export class Service {
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
     this.backgroundWork=new BackgroundWorkCoordinator({store,isEnabled:key=>capabilityEnabled(key),currentThread:id=>this.store.get<Thread>('thread',id)??null,
-      enqueueFollowUp:input=>{this.enqueueInput({id:input.id,threadId:input.threadId,content:input.content,status:'persisted',runId:null});queueMicrotask(()=>this.background(this.deliverOutbox(input.threadId)));},
+      enqueueFollowUp:input=>{
+        const accept=()=>{
+          if(this.store.get('outbox',input.id))return false;
+          this.enqueueInput({id:input.id,threadId:input.threadId,content:input.content,status:'persisted',runId:null});
+          return true;
+        };
+        // Human responses already own an answer transaction. Scheduled work
+        // commits the accepted input independently of the occurrence receipt.
+        const accepted=this.store.inTransaction?accept():this.store.internal('background.input.accepted',input.threadId,accept);
+        if(accepted)queueMicrotask(()=>this.background(this.deliverOutbox(input.threadId)));
+      },
       gate:options.background?.gate,executionGate:options.background?.executionGate,idleExecutor:options.background?.idleExecutor,forkApi:options.background?.forkApi,
       revalidateAuthority:work=>{try{const thread=this.store.get<Thread>('thread',work.owner.threadId);if(thread?.modelId)assertAccountAvailable(this.store,modelProvider(thread.modelId),thread.accountId??null);return{ok:true};}catch(error){return{ok:false,blockedReason:error instanceof HarnessError?error.code:'ACCOUNT_UNAVAILABLE'};}},
+      publishOutput:input=>this.contextResultsHost.publishOutput(input),
       onPaused:()=>{this.intake.stop();}});
     this.intake=new ExternalIntakeCoordinator({store,auth:options.background?.intakeAuth,fetchImpl:options.background?.intakeFetch,
       createTask:async request=>{
         // S10: the approved external task enters the same project, role and
         // execution gates as a manual task; external text carries no authority.
         const created=await this.command({id:request.threadCommandId,type:'thread.create',payload:{title:request.title.slice(0,140),...(request.projectId?{projectId:request.projectId}:{})}});
-        const thread=created.result as Thread;
+        const thread=created.result as Thread|null;
+        if(created.expired||!thread||typeof thread.id!=='string')throw new HarnessError('INTAKE_RECOVERY_UNCERTAIN','The approved task may already exist, but its durable creation result is unavailable; manual recovery is required.',{commandId:request.threadCommandId});
         await this.command({id:request.messageCommandId,type:'message.send',threadId:thread.id,payload:{content:request.content,modelId:request.modelId}});
         return {threadId:thread.id};
       }});
@@ -488,7 +519,7 @@ export class Service {
         if(detail.status!=='pending'||input?.runId!==ctx.runId)return detail;
         changed=true;return {...detail,status:'failed' as const,error};
       });
-      if(changed)this.store.put('request',request.id,ctx.threadId,{...request,revision:request.revision+1,detailRequests:details});
+      if(changed)this.store.put('request',request.id,ctx.threadId,{...request,detailRequests:details});
     }
   }
   thread(id: string | undefined): Thread {
@@ -991,7 +1022,7 @@ export class Service {
   }
   private m08Journal?: EditJournal;
   private m08Checkpoints?: CheckpointService;
-  private m08PreimageDigests = new Map<string, string>();
+  private m08PreimageDigests = new Map<string, {digest: string; ref: string | null}>();
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
@@ -1020,6 +1051,9 @@ export class Service {
     // workId, messageId) dedupe a retried op itself.
     const run = async (): Promise<unknown> => {
       switch (command.type) {
+        case 'agentWork.admit':
+          if (p.commandId !== command.id) throw new HarnessError('INVALID_INPUT', 'Admission commandId must match the admitted command');
+          return this.agentWork.admit(ctx, p, new AbortController().signal);
         case 'agentWork.input':
           return this.agentWork.sendInput(ctx, {
             inputId: text(p, 'inputId', 160), workId: text(p, 'workId', 160),
@@ -1259,7 +1293,7 @@ export class Service {
       this.publishingStops.add(thread.id);
       try{
         receipt=this.store.command(command,()=>{
-          this.planning.endRun(ctx,'cancelled');
+          this.endRun(ctx,'cancelled');
           this.failUnansweredDetails(ctx,"The explanation was stopped. Resume the task to retry.");
           this.store.put("thread",thread.id,thread.id,{...thread,epoch:thread.epoch+1,runId:null,status:"stopped",updatedAt:now()});
           return {stopped:true,nativeOwner:ctx};
@@ -1483,7 +1517,7 @@ export class Service {
         const request=this.request(thread.id,p.requestId,p.revision);
         if(!request.presentation||!['explain','examples','more-options'].includes(String(p.kind)))throw new HarnessError('INVALID_INPUT','This question has no requested detail');
         if(p.kind!=='more-options'&&!request.presentation.options.some(option=>option.id===p.optionId))throw new HarnessError('INVALID_INPUT','Unknown option');
-        const prior=request.detailRequests?.find(detail=>detail.kind===p.kind&&detail.optionId===p.optionId&&this.store.get<Outbox>('outbox',detail.id)?.status!=='handled');if(prior){if(prior.status!=='pending')this.store.put('request',request.id,thread.id,{...request,revision:request.revision+1,detailRequests:request.detailRequests?.map(item=>item.id===prior.id?{...item,status:'pending',error:undefined}:item)});return {inputId:prior.id,pending:true};}
+        const prior=request.detailRequests?.find(detail=>detail.kind===p.kind&&detail.optionId===p.optionId&&this.store.get<Outbox>('outbox',detail.id)?.status!=='handled');if(prior){if(prior.status!=='pending')this.store.put('request',request.id,thread.id,{...request,detailRequests:request.detailRequests?.map(item=>item.id===prior.id?{...item,status:'pending',error:undefined}:item)});return {inputId:prior.id,pending:true};}
         if((request.detailRequests?.filter(detail=>detail.status==='pending').length??0)>=4)throw new HarnessError('REQUEST_BUSY','Wait for the pending explanation before adding more');
         const detail={id:command.id,kind:p.kind as 'explain'|'examples'|'more-options',...(p.kind!=='more-options'?{optionId:String(p.optionId)}:{}),status:'pending' as const};
         this.store.put('request',request.id,thread.id,{...request,detailRequests:[...(request.detailRequests??[]).filter(item=>item.status==='pending'),detail]});
@@ -1846,7 +1880,7 @@ export class Service {
       const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", ctx.runId);
       const stamp=now();
       if(intent?.kind!=="compaction"){
-        this.planning.endRun(ctx,"failed");
+        this.endRun(ctx,"failed");
         if(!this.store.get('runFailure',ctx.runId))this.store.put('runFailure',ctx.runId,thread.id,{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch,projectId:thread.projectId??null,occurredAt:stamp});
       }
       this.store.put("thread", thread.id, thread.id, { ...thread, runId: null, status: intent?.kind === "compaction" ? this.afterMaintenance(thread.id, intent.previousStatus) : "interrupted", error: error instanceof Error ? error.message : String(error), updatedAt: stamp });
@@ -2048,7 +2082,7 @@ export class Service {
         const handled = new Set([...(finished?.inputIds ?? []), ...(finalized?.inputIds ?? [])]);
         for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.runId === event.runId && i.status !== "handled" && i.enteredRuntime && handled.has(i.id))) this.store.put("outbox", input.id, thread.id, { ...input, status:"handled" });
         const unresolved = this.store.all<Outbox>("outbox", thread.id).some(i => i.runId === event.runId && i.status !== "handled");
-        if(intent?.kind!=="compaction")this.planning.endRun(event,event.aborted?"cancelled":unresolved?"interrupted":"review_required");
+        if(intent?.kind!=="compaction")this.endRun(event,event.aborted?"cancelled":unresolved?"interrupted":"review_required");
         const queuedNext = this.store.all<Outbox>('outbox', thread.id).some(input => input.status === 'persisted' && (input.sendMode === 'AFTER_CURRENT' || input.sourceFailure || input.sourceRecovery?.resumeRequired));
         this.store.put("thread", thread.id, thread.id, { ...thread, runId: null, status: event.aborted ? "stopped" : unresolved ? "interrupted" : intent?.kind === "compaction" ? this.afterMaintenance(thread.id, intent.previousStatus) : this.hasGate(thread.id) ? "awaiting_input" : finished && !finished.invalidated && !queuedNext ? "completed" : "ready", updatedAt: now() });
         const old = this.store.get<{ value: RuntimeUsage }>("usage", thread.id)?.value ?? EMPTY_USAGE; this.store.put("usage", thread.id, thread.id, { id: thread.id, value: { ...old, activity: "idle" } });
@@ -2148,7 +2182,7 @@ export class Service {
     }
     if (call.name === "ui_discover") return discoverCapabilities(args);
     if (call.name === "ui_inspect") return inspectTask(this.store, this.thread(ctx.threadId), this.planning.inspect(ctx.threadId), args);
-    if (call.name.startsWith("ui_") || call.name === "task_finish" || call.name === "verification_declare" || call.name === "security_finding_record") return this.uiTool(call, ctx);
+    if (call.name.startsWith("ui_") || call.name === "task_finish" || call.name === "verification_declare" || call.name === "security_finding_record") return this.uiTool(call, ctx, controller?.signal);
     if (call.name === "operation_execute") {
       this.assertMutation(ctx.threadId); const op = this.store.get<Operation>("operation", text(args, "operationId", 200));
       if (!op || op.threadId !== ctx.threadId || !op.approved) throw new HarnessError("APPROVAL_REQUIRED", "The user must approve the exact prepared operation");
@@ -2159,7 +2193,7 @@ export class Service {
     const context = this.context(ctx.threadId, controller?.signal, undefined, { ...ctx });
     return domain.handleDomainTool(call.name, args, lineage ? lineage.wrap(context) : context);
   }
-  private async uiTool(call: ToolCall, ctx: RunContext): Promise<unknown> {
+  private async uiTool(call: ToolCall, ctx: RunContext, signal?: AbortSignal): Promise<unknown> {
     if (call.name === "ui_create_widget" && !GENERATED_APPS_ENABLED) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Generated apps are disabled until execution isolation passes its integrity gates");
     const a = call.args;
     if (Buffer.byteLength(JSON.stringify(a)) > 128 * 1024) throw new HarnessError("INVALID_SPEC", "UI transaction exceeds 128 KiB");
@@ -2177,6 +2211,8 @@ export class Service {
     }
     const widget = call.name === "ui_create_widget" ? widgetDefinition(a) : null;
     this.assertRun(ctx);
+    if (call.name === "task_finish") this.assertCompletionReady(ctx);
+    const completionEvidence = call.name === "task_finish" && hostFlagEnabled("verification.workflowV1") ? await this.prepareCompletionEvidence(ctx, signal) : null;
     const apply = () => {
       this.assertRun(ctx);
       if (["ui_present", "ui_create_widget"].includes(call.name)) {
@@ -2240,13 +2276,10 @@ export class Service {
         return { findingId: recorded.findingId, status: recorded.status };
       }
       if (call.name === "task_finish") {
-        if (this.hasGate(ctx.threadId) || this.store.all<Operation>("operation", ctx.threadId).some(o => ["running", "unknown", "prepared"].includes(o.status))) throw new HarnessError("REQUEST_GATED", "Resolve decisions and outstanding operations before completion");
-        const current = this.store.all<Outbox>("outbox", ctx.threadId).filter(i => i.status !== "handled" && !(i.status === 'persisted' && (i.sendMode === 'AFTER_CURRENT' || i.sourceFailure || i.sourceRecovery?.resumeRequired) && i.runId === null));
-        const pending = current.filter(i => i.runId !== ctx.runId || !i.enteredRuntime);
-        if (pending.length) throw new HarnessError("REQUEST_GATED", "There is unfinished input");
+        const current = this.assertCompletionReady(ctx);
         this.store.put("finish", ctx.runId, ctx.threadId, { outcome: a.outcome ?? a.summary, evidence: a.evidence ?? [], assessment: true, inputIds: current.map(i => i.id) });
         if (hostFlagEnabled("verification.workflowV1")) {
-          const assessment = this.completionAssessment(ctx, call);
+          const assessment = this.completionAssessment(ctx, call, completionEvidence);
           if (assessment) this.store.put("assessment", assessment.assessmentId, ctx.threadId, assessment);
         }
         return { accepted: true, settlesAfterRuntime: true };
@@ -2255,11 +2288,54 @@ export class Service {
     };
     return command ? this.store.command(command, apply).result : this.store.internal(call.name, ctx.threadId, apply);
   }
+  private assertCompletionReady(ctx: RunContext): Outbox[] {
+    if (this.hasGate(ctx.threadId) || this.store.all<Operation>("operation", ctx.threadId).some(o => ["running", "unknown", "prepared"].includes(o.status))) throw new HarnessError("REQUEST_GATED", "Resolve decisions and outstanding operations before completion");
+    const current = this.store.all<Outbox>("outbox", ctx.threadId).filter(i => i.status !== "handled" && !(i.status === 'persisted' && (i.sendMode === 'AFTER_CURRENT' || i.sourceFailure || i.sourceRecovery?.resumeRequired) && i.runId === null));
+    if (current.some(i => i.runId !== ctx.runId || !i.enteredRuntime)) throw new HarnessError("REQUEST_GATED", "There is unfinished input");
+    return current;
+  }
+
+  private completionEvidenceFailure(error: unknown): CompletionEvidenceFailure {
+    if (error instanceof HarnessError) {
+      if (error.code === 'BLOCKED_SOURCE_DRIFT') return 'changed';
+      if (error.code === 'CAPABILITY_DENIED') return 'invalid';
+      if (error.code === 'INVALID_RESOURCE' || error.code === 'RESOURCE_LIMIT') return 'unreadable';
+      throw error;
+    }
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    if (typeof error === 'object' && error !== null && typeof (error as {code?: unknown}).code === 'string') return 'unreadable';
+    throw error;
+  }
+
+  private async prepareCompletionEvidence(ctx: RunContext, signal?: AbortSignal): Promise<CompletionEvidence | null> {
+    const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
+    if (!declaration) return null;
+    const declarationDigest = digest(declaration);
+    try {
+      signal?.throwIfAborted();
+      this.assertRun(ctx);
+      const cut = await readVerificationSourceCut(this.store, ctx.threadId, declaration, signal);
+      this.assertRun(ctx);
+      return { declarationDigest, cut, failure: null };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return { declarationDigest, cut: null, failure: this.completionEvidenceFailure(error) };
+    }
+  }
+
+  private completionEvidenceMessage(failure: CompletionEvidenceFailure): string {
+    if (failure === 'changed') return 'completion source evidence changed before the completion write';
+    if (failure === 'unreadable') return 'completion source evidence is unreadable or invalid';
+    if (failure === 'invalid') return 'completion source evidence authority is invalid';
+    return 'current authorized source inputs are unavailable';
+  }
+
   /** M06 additive completion projection. Runs synchronously inside the
-   * task_finish store transaction — no awaits. Verified only when every
-   * declared requirement carries a fresh PASS observation against the current
+   * task_finish store transaction after asynchronous source preparation — no
+   * awaits or file-content reads. Verified only when every declared
+   * requirement carries a fresh PASS observation against the current
    * source/environment digests and no external effect is unresolved. */
-  private completionAssessment(ctx: RunContext, call: ToolCall): DeliverableAssessmentV1 | null {
+  private completionAssessment(ctx: RunContext, call: ToolCall, prepared: CompletionEvidence | null = null): DeliverableAssessmentV1 | null {
     const thread = this.assertRun(ctx);
     const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
     const observations: (CheckObservationV1 | VisualObservationV1)[] = [
@@ -2278,18 +2354,27 @@ export class Service {
       .map(effect => effect.invocationId);
     const empty = "0".repeat(64);
     let sourceAvailable = false;
+    let evidenceFailure: CompletionEvidenceFailure = 'unavailable';
     let sourceCut: { headSha: string | null; codeDigest: string; dependencyDigest: string; environmentId: string };
     if (declaration) {
       sourceCut = { headSha: null, codeDigest: empty, dependencyDigest: empty, environmentId: declaration.environmentId };
+      evidenceFailure = prepared?.failure ?? 'unavailable';
       try {
-        assertVerificationSourceRoot(this.store, ctx.threadId, declaration.rootPath);
-        sourceCut = { headSha: null, codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles), dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles), environmentId: declaration.environmentId };
-        sourceAvailable = true;
-      } catch { /* Unavailable or revoked sources cannot establish verification. */ }
+        if (!prepared || prepared.declarationDigest !== digest(declaration)) evidenceFailure = 'changed';
+        else if (prepared.cut) {
+          prepared.cut.assertCurrent();
+          sourceCut = { headSha: null, codeDigest: prepared.cut.codeDigest, dependencyDigest: prepared.cut.dependencyDigest, environmentId: prepared.cut.environmentId };
+          sourceAvailable = true;
+        }
+      } catch (error) {
+        evidenceFailure = this.completionEvidenceFailure(error);
+        sourceAvailable = false;
+      }
     } else {
       const last = observations.at(-1)!;
       sourceCut = { headSha: null, codeDigest: last.codeDigest, dependencyDigest: last.dependencyDigest, environmentId: last.environmentId };
     }
+    const evidenceMessage = sourceAvailable ? null : this.completionEvidenceMessage(evidenceFailure);
     const assessment = computeAssessment({
       threadId: ctx.threadId,
       sourceCut,
@@ -2298,12 +2383,12 @@ export class Service {
       artifactAttestations: attestVerificationArtifacts(this.store, observations, declaration?.requirements ?? []),
       unresolvedEffects,
       verifierIdentity: "service/" + ctx.runId,
-      provenance: "task_finish completion projection",
+      provenance: "task_finish completion projection" + (evidenceMessage ? "; " + evidenceMessage : ""),
     });
     if (!sourceAvailable) {
       for (const requirement of assessment.requirements) {
         if (requirement.assessment === 'VERIFIED') requirement.assessment = 'UNVERIFIED';
-        requirement.missing = [...requirement.missing, 'current authorized source inputs are unavailable'].slice(0, 64);
+        requirement.missing = [...requirement.missing, evidenceMessage ?? 'current authorized source inputs are unavailable'].slice(0, 64);
       }
       if (assessment.label === 'VERIFIED') assessment.label = 'COMPLETED_UNVERIFIED';
     }
@@ -2422,7 +2507,13 @@ export class Service {
     const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
     if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
     const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/');
-    this.m08PreimageDigests.set(op.id,evidence.sha256);
+    // Preserve the preimage under bounded blob custody so a later receipt can
+    // prove the exact region its write covered — a digest alone cannot bound it.
+    let preimageRef: string | null = null;
+    try{
+      if(capabilityEnabled('workspace.provenanceV1'))preimageRef=(this.m08Journal??=new EditJournal(this.store)).writeBlob(Buffer.from(evidence.bytes));
+    }catch{/* blob custody is best effort */}
+    this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef});
     try{
       if(capabilityEnabled('workspace.checkpointsV1')){
         const info=await stat(evidence.path).catch(()=>null);
@@ -2441,9 +2532,18 @@ export class Service {
       if(!thread?.projectId||!thread.workspaceId)return;
       const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
       if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
-      const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/'),beforeDigest=this.m08PreimageDigests.get(operation.id)??null;
+      const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/'),preimage=this.m08PreimageDigests.get(operation.id)??null;
       this.m08PreimageDigests.delete(operation.id);
-      (this.m08Journal??=new EditJournal(this.store)).recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:null,beforeDigest,afterDigest:evidence.sha256,boundedBlobRefs:[]});
+      const boundedBlobRefs:{ref:string;bytes:number;retention:'AVAILABLE'}[]=[];
+      const journal=this.m08Journal??=new EditJournal(this.store);
+      try{
+        // The postimage bytes were already verified by the write evidence; read
+        // them back bounded so the receipt's refs survive restarts.
+        const post=readFileSync(evidence.path);
+        if(post.length<=8*1024*1024&&sha256hex(post)===evidence.sha256)boundedBlobRefs.push({ref:journal.writeBlob(post),bytes:post.length,retention:'AVAILABLE'});
+      }catch{/* blob custody is best effort */}
+      if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:0,retention:'AVAILABLE'});
+      journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
     }catch{/* journal receipts never block the outbox */}
   }
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
