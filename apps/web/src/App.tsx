@@ -638,7 +638,12 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
         const preferred = owner?.modelId ?? snapshotRef.current.settings.modelId;
         return result.models.some(item => item.id === preferred) ? preferred! : result.models[0]?.id ?? preferred ?? '';
       });
-    } catch (error) { if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) { setModels(current=>mergeAccountModels(current,[],target)); setModelError(messageOf(error)); } }
+    } catch (error) {
+      if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) {
+        if (!(error instanceof ApiError && error.code === 'RATE_LIMITED')) setModels(current=>mergeAccountModels(current,[],target));
+        setModelError(messageOf(error));
+      }
+    }
     finally { if(modelRead.current===controller)modelRead.current=null; }
   }, []);
   const acceptedModel = useRef<string | null | undefined>(undefined);

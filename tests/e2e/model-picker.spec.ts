@@ -135,6 +135,31 @@ test('an active run closes model selection and locks the trigger', async ({ page
   expect(host.commands).toHaveLength(0);
 });
 
+test('a rate-limited active model refresh keeps the advertised model and allows sending', async ({ page }) => {
+  const host = await mount(page);
+  const activeRefresh = (url: URL) => url.pathname === '/api/models' && url.searchParams.get('refresh') === '1' &&
+    url.searchParams.get('threadId') === host.snapshot.threads[0].id && url.searchParams.get('providerId') === 'openai';
+  await page.route(activeRefresh, route => route.fulfill({
+    status: 429, headers: { 'Retry-After': '55' },
+    json: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait before retrying.' } },
+  }));
+  const [response] = await Promise.all([
+    page.waitForResponse(response => activeRefresh(new URL(response.url()))),
+    page.evaluate(async () => {
+      const entry = '/src/account-api.ts';
+      const { notifyAccountCatalogChanged } = await import(entry);
+      await notifyAccountCatalogChanged({ providerId: 'openai', accountId: null }, 'reconciled');
+    }),
+  ]);
+  expect(response.status()).toBe(429);
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('GPT-6.1 Sol');
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Send with the known model');
+  const send = page.getByRole('button', { name: 'Send message', exact: true });
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(() => host.commands.find(command => command.type === 'message.send')?.payload.modelId).toBe('openai/sol');
+});
+
 test('model selection fits both themes on a phone and removes spatial motion when requested', async ({ page }, testInfo) => {
   const host = await mount(page);
   for (const motion of ['no-preference', 'reduce'] as const) for (const width of [1440, 390]) for (const theme of ['dark', 'light'] as const) {
