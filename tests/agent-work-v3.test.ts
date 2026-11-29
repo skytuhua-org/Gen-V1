@@ -1,4 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import Ajv from 'ajv';
 import {mkdtempSync, realpathSync, lstatSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve, sep} from 'node:path';
@@ -6,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, Thread} from '../packages/contracts/index.ts';
 import {AgentWorkCoordinator, type AgentWorkChild} from '../packages/core/agent-work.ts';
-import {CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
+import {agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {AgentWorkV1} from '../packages/contracts/agent-work.ts';
 
@@ -180,6 +181,58 @@ describe('AgentWorkV1 admission and role gates', () => {
 });
 
 describe('output schema, repair and verification', () => {
+  it('compiles canonical role schemas with the coordinator Ajv and keeps their strict result fields', () => {
+    const ajv = new Ajv({allErrors: true, strict: false, validateFormats: false});
+    const result = {outcome: 'COMPLETED', summary: 'Fixture result', evidenceRefs: [], requirementIds: []};
+    const roleFields = {
+      PLAN_READ: {},
+      RESEARCH_READ: {citationRefs: []},
+      CODE_WORKTREE: {worktreeId: 'fixture-worktree', commits: []},
+      QA: {observations: [{checkId: 'fixture-check', outcome: 'PASS', evidenceRef: null}]},
+    } as const;
+    for (const role of ['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'] as const) {
+      const validate = ajv.compile(agentResultJsonSchemaFor(role));
+      const output = {...result, ...roleFields[role]};
+      expect(validate(output), role).toBe(true);
+      expect(validate({...output, outcome: 'UNKNOWN'}), role).toBe(false);
+      expect(validate({...output, extra: true}), role).toBe(false);
+    }
+  });
+
+  it('settles the work even when child teardown rejects', async () => {
+    const rejecting: AgentWorkChild = {supportsLiveSteer: false, send: async () => {}, cancel: async () => { throw new Error('unconfirmed broker close'); }, dispose: async () => { throw new Error('unconfirmed broker close'); }};
+    const f = fixture({runtimeFactory: () => rejecting});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
+  });
+
+  it('fails work when the child run settles without submitting a result', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    expect(work.state).toBe('RUNNING');
+    f.coordinator.onChildEvent(work.workId, {type: 'settled', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch});
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
+  });
+  it('fails work on a runtime error event and keeps terminal work settled', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
+    // A second event for the already-terminal work is ignored, not re-failed.
+    const revision = f.coordinator.inspect(work.workId)!.revision;
+    f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'late'});
+    expect(f.coordinator.inspect(work.workId)!.revision).toBe(revision);
+  });
+  it('ignores child events whose run binding does not match the live run', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    f.coordinator.onChildEvent(work.workId, {type: 'settled', threadId: work.childOwner.threadId, runId: 'stale-run', epoch: work.childOwner.epoch});
+    f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: 'other-thread', runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'x'});
+    expect(f.coordinator.inspect(work.workId)!.state).toBe('RUNNING');
+  });
+
   it('repairs invalid output exactly once, then fails with OUTPUT_SCHEMA_INVALID and a private bounded artifact', async () => {
     const f = fixture();
     const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);

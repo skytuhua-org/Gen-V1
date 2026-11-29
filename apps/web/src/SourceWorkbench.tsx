@@ -1,4 +1,5 @@
 import {createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode} from 'react';
+import { storageKeys, readString, writeString } from './local-store';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import type {Snapshot} from '../../../packages/contracts';
@@ -23,7 +24,7 @@ const messageOf=(cause:unknown)=>cause instanceof Error?cause.message:'The sourc
 const shortRevision=(value:string)=>value.length>16?`${value.slice(0,12)}\u2026`:value;
 const formatCaptured=(iso:string)=>{const time=Date.parse(iso);return Number.isNaN(time)?iso:new Date(time).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});};
 function sourceRange(ref:SourceRefV1){const source=ref.source;switch(source.kind){case 'MESSAGE':return `UTF-16 [${source.range.start}, ${source.range.end})`;case 'FILE_RANGE':return `Lines ${source.range.startLine} to ${source.range.endLine}`;case 'DIFF_HUNK':return `Hunk lines ${source.range.startLine} to ${source.range.endLine}`;case 'ARTIFACT_REGION':return `Binding ${source.binding}, pointer ${source.range.pointer||'(root)'}`;}}
-function localDevice(){try{const key='harness:workbench-device',existing=localStorage.getItem(key);if(existing)return existing;const id=crypto.randomUUID();localStorage.setItem(key,id);return id;}catch{return 'local-window';}}
+function localDevice(){const existing=readString(storageKeys.workbenchDevice);if(existing)return existing;const id=crypto.randomUUID();return writeString(storageKeys.workbenchDevice,id)?id:'local-window';}
 type PanelTab=WorkbenchPanelTab;
 interface WorkbenchContext {
  owner?:LogicalOwnerV1; enabled:boolean; draft?:SourceDraftSnapshot; error:string;
@@ -178,6 +179,7 @@ export function WorkbenchComposer({title,working=false,disabled=false}:{title:st
 
 function WorkbenchDialog({initialTab,snapshot,owner,enabled,candidates,capabilities,selected,evidence,error,api,view,persistView,close,onSelect,attach,open,report}:{initialTab:PanelTab;snapshot?:Snapshot;owner:LogicalOwnerV1;enabled:boolean;candidates:SourceCandidateV1[];capabilities:SourceCapabilityV1[];selected?:SourceDescriptorV1|SourceOpenV1;evidence?:{items:WorkbenchEvidenceItemV1[];modules:WorkbenchModuleV1[]};error:string;api:WorkbenchApi;view?:WorkbenchViewV1;persistView:(type:'SOURCES'|'EVIDENCE',selectedItem?:string|null,anchor?:WorkbenchViewV1['scrollAnchor'])=>void;close:()=>void;onSelect:(candidate:SourceCandidateV1)=>Promise<void>;attach:(source:SelectedSourceV1,action:SourceSelectionAction)=>Promise<void>;open:(ref:SourceRefV1)=>Promise<void>;report:(cause:unknown)=>void}) {
  const [tab,setTab]=useState<PanelTab>(initialTab);
+ const selectedTab=useRef<HTMLButtonElement>(null);
  const [Content,setContent]=useState<ComponentType<WorkbenchPanelContentProps>>(),[loadError,setLoadError]=useState('');
  const thread=snapshot?.threads.find(value=>value.id===owner.threadId&&value.projectId===owner.projectId&&(value.workspaceId??null)===owner.workspaceId&&(!value.kind||value.kind==='main')&&!value.parentThreadId&&!value.sideParentId&&!value.jobId);
  const memoryOwner:MemoryOwner|undefined=owner.projectId&&thread?{projectId:owner.projectId,threadId:owner.threadId,accountId:thread.accountId??null}:undefined;
@@ -198,9 +200,9 @@ function WorkbenchDialog({initialTab,snapshot,owner,enabled,candidates,capabilit
  const memoryOpen=Boolean(memoryOwner&&memoryRequest?.key===memoryKey),MemoryReview=memoryReview?.key===memoryKey?memoryReview.Component:undefined;
  const openMemoryReview=memoryOwner?()=>{setMemoryReview(undefined);setMemoryError('');setMemoryRequest({key:memoryKey});}:undefined;
  const activate=(next:PanelTab)=>{setTab(next);if(next==='sources')persistView('SOURCES');else if(next==='evidence')persistView('EVIDENCE');};
- return <><Modal open title="Sources and evidence" onClose={close} className="workbench-panel">
+ return <><Modal open title="Sources and evidence" onClose={close} className="workbench-panel" initialFocusRef={selectedTab}>
   <p>Task {owner.threadId} · Workspace {owner.workspaceId??'none'}</p>
-  <div role="tablist" aria-label="Workbench views">{WB_TABS.map(([id,label],index)=><button key={id} type="button" role="tab" id={`wb-tab-${id}`} aria-selected={tab===id} aria-controls={tab===id?`wb-panel-${id}`:undefined} tabIndex={tab===id?0:-1} autoFocus={tab===id} onClick={()=>activate(id)} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?WB_TABS.length-1:(index+(event.key==='ArrowRight'?1:-1)+WB_TABS.length)%WB_TABS.length;activate(WB_TABS[next][0]);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();}}>{label}</button>)}</div>
+  <div role="tablist" aria-label="Workbench views">{WB_TABS.map(([id,label],index)=><button key={id} type="button" role="tab" id={`wb-tab-${id}`} aria-selected={tab===id} aria-controls={tab===id?`wb-panel-${id}`:undefined} tabIndex={tab===id?0:-1} ref={tab===id?selectedTab:undefined} onClick={()=>activate(id)} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?WB_TABS.length-1:(index+(event.key==='ArrowRight'?1:-1)+WB_TABS.length)%WB_TABS.length;activate(WB_TABS[next][0]);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();}}>{label}</button>)}</div>
   <div role="tabpanel" id={`wb-panel-${tab}`} aria-labelledby={`wb-tab-${tab}`} tabIndex={0}>
    {error&&<p role="alert">{error}</p>}
    {memoryOpen&&memoryError?<p role="alert">{memoryError}</p>:memoryOpen&&!MemoryReview&&<p role="status">Loading memory review.</p>}

@@ -16,10 +16,24 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { Store } from '../packages/storage/store.ts';
 
-const args = process.argv.slice(2);
-const sweepKeep = (() => { const flag = args.find(arg => arg.startsWith('--sweep=')); return flag ? Number(flag.slice(8)) : null; })();
-if (sweepKeep !== null && (!Number.isSafeInteger(sweepKeep) || sweepKeep < 1)) throw new Error('--sweep must be a positive integer');
-const sizes = args.filter(arg => !arg.startsWith('--')).map(Number).filter(n => Number.isSafeInteger(n) && n > 0);
+const positiveInteger = (raw: string) => {
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+};
+const sizes: number[] = [];
+let sweepKeep: number | null = null;
+for (const arg of process.argv.slice(2)) {
+  if (arg.startsWith('--sweep=')) {
+    if (sweepKeep !== null) throw new Error('--sweep can only be specified once');
+    sweepKeep = positiveInteger(arg.slice('--sweep='.length));
+    if (sweepKeep === null) throw new Error('--sweep must be a positive integer');
+    continue;
+  }
+  if (arg.startsWith('--')) throw new Error('Unknown option: ' + arg);
+  const size = positiveInteger(arg);
+  if (size === null) throw new Error('Invalid event count: expected a positive integer, got ' + JSON.stringify(arg));
+  sizes.push(size);
+}
 const targets = sizes.length ? sizes : [1000, 10000, 50000, 100000];
 const THREADS = 20;
 
@@ -58,8 +72,9 @@ function plan(db: Store['db'], sql: string, ...args: (string | number)[]) {
 
 for (const events of targets) {
   const dir = mkdtempSync(join(tmpdir(), `gen-growth-${events}-`));
+  let owned: Store | undefined;
   try {
-    const store = new Store(dir);
+    const store = owned = new Store(dir);
     const seededIn = ms(() => seed(store, events));
     const counts = {
       entities: (store.db.prepare('SELECT COUNT(*) c FROM entities').get() as { c: number }).c,
@@ -98,12 +113,14 @@ for (const events of targets) {
     const bytes = dirSize(dir);
     const swept = sweepKeep === null ? null : (() => {
       const result = ms(() => store.retentionSweep({ keepEvents: sweepKeep }));
-      store.db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM;');
+      // VACUUM writes the compacted pages into WAL. Checkpoint them before
+      // comparing the on-disk footprint with the already-checkpointed baseline.
+      store.db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);');
       return { sweepMs: result, ...measure() };
     })();
     console.log(JSON.stringify({ events, seededInMs: seededIn, counts, bytes, timingsMs: timings, plans, swept }));
-    store.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try { owned?.close(); }
+    finally { rmSync(dir, { recursive: true, force: true }); }
   }
 }

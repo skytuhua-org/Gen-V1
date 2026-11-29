@@ -63,8 +63,9 @@ test('model search has an empty state, Escape and outside click dismiss, and Tab
   await search.press('Enter'); await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await search.press('Escape'); await expect(trigger).toBeFocused();
   await trigger.click(); await expect(search).toHaveValue('');
-  const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.click({ position: { x: 8, y: 8 } });
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false'); await expect(message).toBeFocused();
+  await page.getByRole('main', { name: 'Chat', exact: true }).click({ position: { x: 20, y: 20 } });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.click(); await expect(message).toBeFocused();
   await trigger.click(); await search.press('Tab');
   const dialog=page.getByRole('dialog',{name:'Model and reasoning',exact:true});await expect(dialog).toBeVisible();await expect.poll(()=>dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
@@ -135,6 +136,31 @@ test('an active run closes model selection and locks the trigger', async ({ page
   expect(host.commands).toHaveLength(0);
 });
 
+test('a rate-limited active model refresh keeps the advertised model and allows sending', async ({ page }) => {
+  const host = await mount(page);
+  const activeRefresh = (url: URL) => url.pathname === '/api/models' && url.searchParams.get('refresh') === '1' &&
+    url.searchParams.get('threadId') === host.snapshot.threads[0].id && url.searchParams.get('providerId') === 'openai';
+  await page.route(activeRefresh, route => route.fulfill({
+    status: 429, headers: { 'Retry-After': '55' },
+    json: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait before retrying.' } },
+  }));
+  const [response] = await Promise.all([
+    page.waitForResponse(response => activeRefresh(new URL(response.url()))),
+    page.evaluate(async () => {
+      const entry = '/src/account-api.ts';
+      const { notifyAccountCatalogChanged } = await import(entry);
+      await notifyAccountCatalogChanged({ providerId: 'openai', accountId: null }, 'reconciled');
+    }),
+  ]);
+  expect(response.status()).toBe(429);
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('GPT-6.1 Sol');
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Send with the known model');
+  const send = page.getByRole('button', { name: 'Send message', exact: true });
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(() => host.commands.find(command => command.type === 'message.send')?.payload.modelId).toBe('openai/sol');
+});
+
 test('model selection fits both themes on a phone and removes spatial motion when requested', async ({ page }, testInfo) => {
   const host = await mount(page);
   for (const motion of ['no-preference', 'reduce'] as const) for (const width of [1440, 390]) for (const theme of ['dark', 'light'] as const) {
@@ -152,6 +178,74 @@ test('model selection fits both themes on a phone and removes spatial motion whe
     await page.screenshot({ path: testInfo.outputPath(`model-picker-${width}-${theme}-${motion}.png`) });
     await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
   }
+});
+
+test('the popover stays mounted through the exit animation and rapid cycles do not stick it', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-26T00:00:00Z') });
+  await mount(page);
+  const trigger = page.getByRole('combobox', { name: 'Model', exact: true }), popover = page.locator('.model-picker-popover');
+  await trigger.click();
+  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
+  await expect(search).toBeFocused();
+  // Measure the component's timer, independent of protocol round-trip latency.
+  await page.clock.pauseAt(new Date('2026-11-26T00:10:00Z'));
+  await search.press('Escape');
+  await expect(popover).toHaveAttribute('data-state', 'closed');
+  await expect(popover).toHaveAttribute('aria-hidden', 'true');
+  await page.clock.runFor(139);
+  await expect(popover).toHaveCount(1);
+  await page.clock.runFor(1);
+  await expect(popover).toHaveCount(0);
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await trigger.click();
+    await expect(search).toBeVisible();
+    await search.press('Escape');
+    await expect(popover).toHaveAttribute('data-state', 'closed');
+    await page.clock.runFor(60);
+    await trigger.click();
+    await page.clock.runFor(200);
+    await expect(search).toBeVisible();
+    await search.press('Escape');
+    await page.clock.runFor(140);
+    await expect(popover).toHaveCount(0);
+  }
+});
+
+test('an unnamed provider renders a title-cased label in the rail and group header', async ({ page }) => {
+  const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic model selection fixture' } } } });
+  snapshot.settings = { theme: 'dark', modelId: 'recording-fixture/alpha' };
+  snapshot.threads[0].modelId = 'recording-fixture/alpha';
+  await serveTaskFixture(page, snapshot);
+  await page.route('**/api/models*', route => route.fulfill({ json: { models: [{ id: 'recording-fixture/alpha', provider: 'recording-fixture', name: 'Alpha' }] } }));
+  await page.goto('/');
+  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
+  await trigger.click();
+  await expect(page.getByRole('button', { name: /Recording Fixture/ })).toBeVisible();
+  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('group', { name: 'Recording Fixture', exact: true })).toBeVisible();
+});
+
+test('reopening resets a picked type filter back to All', async ({ page }) => {
+  await mount(page);
+  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
+  const listbox = page.getByRole('listbox', { name: 'Available models', exact: true });
+  await trigger.click();
+  await page.locator('.model-picker-rail-item', { hasText: 'ChatGPT / Codex' }).click();
+  await expect(listbox.getByRole('option')).toHaveCount(2);
+  await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
+  await trigger.click();
+  await expect(listbox.getByRole('option')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /All models/ })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('an empty catalog disables the chip with a stated reason', async ({ page }) => {
+  const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic model selection fixture' } } } });
+  snapshot.settings = { theme: 'dark', modelId: null };
+  await serveTaskFixture(page, snapshot);
+  await page.route('**/api/models*', route => route.fulfill({ json: { models: [] } }));
+  await page.goto('/');
+  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute('title', 'No models available — check the provider connection');
 });
 
 test('the model picker never paints over the sidebar at supported widths', async ({ page }, testInfo) => {

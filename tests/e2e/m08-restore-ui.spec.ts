@@ -34,6 +34,7 @@ test('plan shows confirmation with planned paths; cancel resets; confirm applies
  await confirm.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(page.getByRole('region',{name:'Confirm file restore'})).toHaveCount(0);
  await expect(button).toBeEnabled();
+ await expect(button).toBeFocused();
  // Confirm applies and shows the APPLIED result.
  await button.click();
  await page.getByRole('button',{name:'Restore 2 files',exact:true}).click();
@@ -44,6 +45,29 @@ test('plan shows confirmation with planned paths; cancel resets; confirm applies
  expect(calls.map((c:{kind:string})=>c.kind)).toEqual(['plan','plan','apply']);
  expect(calls[2].planId).toBe('rst-fixture-1');
  expect(calls[2].approvalId).toBe(calls[1].approvalId);
+});
+
+test('Escape cancels restore confirmation and backs out with focus restored',async({page})=>{
+ await review(page);
+ const opener=page.getByRole('button',{name:'Review Before a guarded file edit',exact:true});
+ await page.getByRole('checkbox',{name:'Restore notes.txt',exact:true}).check();
+ const button=page.locator('.file-checkpoints-footer .file-checkpoints-primary');
+ await button.click();
+ const confirm=page.getByRole('region',{name:'Confirm file restore'});
+ await expect(confirm.getByRole('button',{name:'Restore 1 file',exact:true})).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(confirm).toHaveCount(0);
+ await expect(button).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('region',{name:'Checkpoint review'})).toHaveCount(0);
+ await expect(opener).toBeFocused();
+ await opener.click();
+ await page.getByRole('checkbox',{name:'Restore notes.txt',exact:true}).check();
+ await button.click();
+ await confirm.getByRole('button',{name:'Restore 1 file',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Checkpoint restore result'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(opener).toBeFocused();
 });
 
 test('conflict apply result names the skipped files',async({page})=>{
