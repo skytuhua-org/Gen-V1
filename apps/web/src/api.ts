@@ -156,15 +156,19 @@ export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-p
 // evicts so backoff retries reach the network. Consumer abort signals deliberately do not
 // cancel the shared read: callers already discard stale results after await.
 const modelsReads = new Map<string, { time: number; promise: Promise<{ models: ModelInfo[]; error?: string }> }>();
-export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget) => {
+export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget, binding?: string) => {
   const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
   const read = (sharedSignal?: AbortSignal) => authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal: sharedSignal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
   if (refresh) return read(signal);
-  const key = `${threadId ?? ''}|${target ? `${target.accountId ?? ''}/${target.providerId}` : ''}`;
-  const cached = modelsReads.get(key);
-  if (cached && Date.now() - cached.time < 3000) return cached.promise;
+  // The catalog a conversation is offered narrows to its account/provider once the first
+  // send binds it, so the binding state is part of the reuse key: reusing the unbound
+  // catalog after binding would offer models the server then rejects at send time.
+  const key = `${threadId ?? ''}|${target ? `${target.accountId ?? ''}/${target.providerId}` : ''}|${binding ?? ''}`;
+  const now = Date.now(), cached = modelsReads.get(key);
+  if (cached && now - cached.time < 3000) return cached.promise;
+  for (const [staleKey, entry] of modelsReads) if (now - entry.time >= 3000) modelsReads.delete(staleKey);
   const promise = read();
-  modelsReads.set(key, { time: Date.now(), promise });
+  modelsReads.set(key, { time: now, promise });
   promise.catch(() => { if (modelsReads.get(key)?.promise === promise) modelsReads.delete(key); });
   return promise;
 };
