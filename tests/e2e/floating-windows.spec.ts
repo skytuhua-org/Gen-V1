@@ -33,11 +33,11 @@ test('minimizing and Escape retain the same task content without a delete contro
 });
 
 test('live usage stays available and remembers its minimized state without close or resize controls',async({page})=>{
- await page.setViewportSize({width:1440,height:1000});await serveTaskFixture(page,fixture());await page.goto('/');let usage=await openUsage(page);await expect(usage).toHaveAttribute('data-collapsed','true');
+ await page.setViewportSize({width:1440,height:1000});await serveTaskFixture(page,fixture());await page.goto('/');const usage=await openUsage(page);await expect(usage).toHaveAttribute('data-collapsed','true');
  await expect(usage.getByRole('button',{name:/^Move |^Resize |^Close Live usage$|^Detach |^Reset /})).toHaveCount(0);
  await usage.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(usage).toHaveAttribute('data-collapsed','false');
  await page.keyboard.press('Escape');await expect(usage).toHaveAttribute('data-collapsed','true');await expect(usage.getByRole('button',{name:'Inspect live usage',exact:true})).toBeFocused();
- await page.reload();usage=await openUsage(page);await expect(usage).toBeVisible();await expect(usage).toHaveAttribute('data-collapsed','true');
+ await page.reload();await expect(usage).toBeVisible();await expect(usage).toHaveAttribute('data-collapsed','true');
 });
 
 test('both summaries fit a narrow viewport, retain keyboard access and leave Stop available',async({page})=>{
