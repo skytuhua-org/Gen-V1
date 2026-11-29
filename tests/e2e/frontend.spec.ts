@@ -281,7 +281,7 @@ test('accepted preferences survive reload and preserve the composer and structur
   await page.getByRole('option', { name: 'Full available width', exact: true }).click();
   await settings.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.chatWidth).toBe('full');
-  await settings.getByRole('button', { name: 'Chat & Composer', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Chat & Composer', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Send shortcut', exact: true }).click();
   await page.getByRole('option', { name: 'Ctrl / ⌘ Enter to send', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.sendShortcut).toBe('mod-enter');

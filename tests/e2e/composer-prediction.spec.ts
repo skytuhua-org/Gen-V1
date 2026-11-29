@@ -91,7 +91,7 @@ test('context changes, disabling, blur and a new real run invalidate pending res
 
 test('the Chat setting defaults off and exposes the selected-model quota control', async ({ page }) => {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Settings fixture' } } } });
-  const host = await serveTaskFixture(page, snapshot); await page.goto('/'); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Chat & Composer', exact: true }).click();
+  const host = await serveTaskFixture(page, snapshot); await page.goto('/'); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('tab', { name: 'Chat & Composer', exact: true }).click();
   const toggle = page.getByRole('switch', { name: 'Suggest my next message', exact: true }); await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByText('Uses the selected model and subscription quota.', { exact: true })).toBeVisible(); await toggle.click();
   await expect.poll(() => host.commands.find(c => c.type === 'settings.update')?.payload).toMatchObject({ preferences: { composerPredictions: true } });

@@ -381,9 +381,9 @@ test('workspace surface tabs close by button, middle-click and Delete with a sta
   await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toBeFocused();
-  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
-  await panel.getByRole('tab', { name: 'Notes', exact: true }).click({ button: 'middle' });
-  await expect(panel.getByRole('tab', { name: 'Notes', exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Memory', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Memory', exact: true }).click({ button: 'middle' });
+  await expect(panel.getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('tab')).toHaveCount(1);
   await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -404,11 +404,11 @@ test('closing the only restored surface selects Artifact and keeps focus in the 
   await expect(artifact).toHaveAttribute('aria-selected', 'true');
   await expect(artifact).toBeFocused();
 
-  for (const name of ['Files', 'Plan', 'Notes']) {
+  for (const name of ['Files', 'Plan', 'Memory']) {
     await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
     await page.getByRole('menuitem', { name, exact: true }).click();
   }
-  await panel.getByRole('button', { name: 'Close Notes tab', exact: true }).click();
+  await panel.getByRole('button', { name: 'Close Memory tab', exact: true }).click();
   const plan = panel.getByRole('tab', { name: 'Plan', exact: true });
   await expect(plan).toHaveAttribute('aria-selected', 'true');
   await expect(plan).toBeFocused();
