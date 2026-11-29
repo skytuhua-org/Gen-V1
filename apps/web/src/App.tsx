@@ -972,10 +972,15 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
   const usageOwner=snapshot.threads.find(item=>item.id===usageThreadId);
   const usageReport=runtimeUsageReport(usageOwner,usageThreadId?snapshot.usage[usageThreadId]:undefined);
   useEffect(()=>{
-    if(!loaded||!workspaceEnvelope||pinnedThreadId||navigationOnly||layout.activeTab!=='usage'||splitEnabled&&!convSplitState.layout)return;
-    if(layout.rightPanelOpen&&!splitEnabled&&!canvasActive&&!customDock&&!selectedPluginId){setUsageThreadId(thread?.id??null);setUsageOpen(true);}
-    setLayout(value=>value.activeTab==='usage'?{...value,activeTab:'notes'}:value);
-  },[loaded,workspaceEnvelope,pinnedThreadId,navigationOnly,layout.activeTab,layout.rightPanelOpen,canvasActive,customDock,splitEnabled,convSplitState.layout,selectedPluginId,thread?.id]);
+    const legacyUsage=layout.activeTab==='usage'||layout.openTabs.includes('usage');
+    if(!loaded||!workspaceEnvelope||pinnedThreadId||navigationOnly||!legacyUsage||splitEnabled&&!convSplitState.layout)return;
+    if(layout.activeTab==='usage'&&layout.rightPanelOpen&&!splitEnabled&&!canvasActive&&!customDock&&!selectedPluginId){setUsageThreadId(thread?.id??null);setUsageOpen(true);}
+    setLayout(value=>{
+      const openTabs=value.openTabs.filter(tab=>tab!=='usage');
+      if(value.activeTab!=='usage')return openTabs.length===value.openTabs.length?value:{...value,openTabs};
+      return {...value,activeTab:'notes',openTabs:openTabs.includes('notes')?openTabs:[...openTabs,'notes']};
+    });
+  },[loaded,workspaceEnvelope,pinnedThreadId,navigationOnly,layout.activeTab,layout.openTabs,layout.rightPanelOpen,canvasActive,customDock,splitEnabled,convSplitState.layout,selectedPluginId,thread?.id]);
   const [reviewRequest,setReviewRequest]=useState<ReviewRequest>();
   const pendingReviewId=useRef<number|undefined>(undefined);
   const handleReviewRequest=useCallback((id:number)=>{if(pendingReviewId.current===id)pendingReviewId.current=undefined;setReviewRequest(current=>current?.id===id?undefined:current);},[]);
