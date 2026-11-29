@@ -109,14 +109,19 @@ describe("web guard panels", () => {
 		await browserExpect(panel.getByRole("button", { name: "Stop" })).toBeDisabled();
 		await page.close();
 	});
-	it("consent: pending consent names mode, observe/interact and origins; Stop stays disabled", async () => {
+	it("consent: pending consent names mode, observe/interact and origins; nothing to stop yet", async () => {
 		const page = await render({ controlResponse: { control: consentModel }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Needs permission");
 		await browserExpect(panel).toContainText("Consented existing tab");
 		await browserExpect(panel).toContainText("Observe: requested · Interact: click, type");
 		await browserExpect(panel).toContainText("Origins: https://example.test");
-		await browserExpect(panel.getByRole("button", { name: "Stop" })).toBeDisabled();
+		// Consent state has no active control, so there is nothing to stop: the
+		// surface offers Approve (disabled until an explicit target is chosen,
+		// S02) and Decline instead of a Stop button.
+		expect(await panel.getByRole("button", { name: "Stop" }).count()).toBe(0);
+		await browserExpect(panel.getByRole("button", { name: "Approve" })).toBeDisabled();
+		await browserExpect(panel.getByRole("button", { name: "Decline" })).toBeEnabled();
 		await page.close();
 	});
 	it("consent: an active grant shows the controlled target and Stop sends control.stop", async () => {
