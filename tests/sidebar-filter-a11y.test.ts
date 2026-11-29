@@ -155,7 +155,7 @@ it('keeps pinned settled rows in Settled and restores focus after menu migration
    await page.getByRole('button',{name:`Options for ${title}`}).focus();
    await page.keyboard.press('Enter');
    await expect.poll(()=>page.getByRole('menu').count()).toBe(1);
-   await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('End');await page.keyboard.press('ArrowUp');
    await page.keyboard.press('Enter');
   };
   const activeThread=()=>page.evaluate(()=>document.activeElement?.closest('[data-thread-id]')?.getAttribute('data-thread-id')??null);
@@ -170,7 +170,8 @@ it('keeps pinned settled rows in Settled and restores focus after menu migration
   await page.evaluate(()=>(window as unknown as {setSettledFolded:(value:boolean)=>void}).setSettledFolded(true));
   await expect.poll(()=>page.locator('.thread-group-settled h2 button').getAttribute('aria-expanded')).toBe('false');
   await chooseSettle('Move me');
-  await expect.poll(()=>page.evaluate(()=>document.activeElement?.textContent?.includes('Settled')??false)).toBe(true);
+  await expect.poll(async()=>inSection('settled','move')).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>document.activeElement?.matches('.thread-group-settled h2 button')??false)).toBe(true);
   expect(await page.evaluate(()=>document.activeElement?.getAttribute('aria-expanded'))).toBe('false');
   await page.evaluate(()=>(window as unknown as {setSettledFolded:(value:boolean)=>void}).setSettledFolded(false));
   await expect.poll(async()=>inSection('settled','move')).toBe(1);
