@@ -168,7 +168,7 @@ async function validate() {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
       { cwd: root, timeoutMs, outputLimit: 4 * 1024 * 1024, environment: {
-        COREPACK_ENABLE_NETWORK: '0', CI: 'true', HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
+        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
         GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', ...extraEnvironment,
       } });
     const command = await writeCommandEvidence(observation, evidence, name, statusFromObservation(observation));
