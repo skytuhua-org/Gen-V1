@@ -48,10 +48,11 @@ function DiffBody({base,query,active,fallback}:{base:string;query:URLSearchParam
 function ChangesBody({base,query,active,recorded,fallback,preferences}:{base:string;query:URLSearchParams;active:boolean;recorded:ReactNode;fallback:ReactNode;preferences:UiPreferences}){
  // Enable History only with a host adapter and the context's exact workingCopy.id.
  const threadId=query.get('threadId')??undefined;
- const{value}=useProjectRequest<{available:boolean;restore:boolean;owner?:CheckpointOwner}>(base+'/checkpoints/capability?'+query,active);
+ const{value,error}=useProjectRequest<{available:boolean;restore:boolean;owner?:CheckpointOwner}>(base+'/checkpoints/capability?'+query,active);
  const adapter=useMemo(()=>value?.available?createHttpCheckpointAdapter(base,threadId,value.restore===true):disabledCheckpointAdapter,[value?.available,value?.restore,base,threadId]);
  const history=<GitHistory key={base+'?'+query} base={base} query={query} preferences={preferences}/>;
- return <FileCheckpoints preferences={preferences} owner={value?.available?value.owner:undefined} adapter={adapter} current={<DiffBody base={base} query={query} active={active} fallback={fallback}/>} recorded={recorded} history={history}/>;
+ const historyState=error||value?.available===false?'unavailable':value?undefined:'loading';
+ return <FileCheckpoints preferences={preferences} owner={value?.available?value.owner:undefined} adapter={adapter} historyState={historyState} current={<DiffBody base={base} query={query} active={active} fallback={fallback}/>} recorded={recorded} history={history}/>;
 }
 export type ReviewRequest = {id:number;repo:string;number:number;threadId:string;projectId:string;panelId:string};
 export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,preferences,onSelectThread,onOpenTool,onConnect,panelId,excerptComposer,reviewRequest,onReviewHandled}:{reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;excerptComposer?:TerminalExcerptComposer;kind:WorkspacePanelKind;binding:PanelBinding;snapshot:Snapshot;refresh:()=>Promise<void>;active?:boolean;preferences?:UiPreferences;panelId?:string;onSelectThread?:(id:string)=>void|Promise<void>;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>;onConnect?:()=>void}){

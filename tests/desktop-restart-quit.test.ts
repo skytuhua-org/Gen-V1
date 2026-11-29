@@ -131,7 +131,7 @@ class Sidecar extends EventEmitter {
 let directory: string | undefined;
 afterEach(async () => {
   vi.useRealTimers(); vi.unstubAllEnvs(); vi.resetModules(); vi.resetAllMocks();
-  if (directory) await rm(directory, { recursive: true, force: true });
+  if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   directory = undefined;
 });
 

@@ -14,14 +14,15 @@ const jobs=starts.map((match,index)=>{
 });
 const requiredJobs=['checks','test-1','test-2','test-3','test-4','browser','installed-memory'];
 const linuxCleanupJob='linux-path-guard-cleanup';
-const pullRequestJobs=[linuxCleanupJob,'checks','select','selected'];
+const pullRequestJobs=[linuxCleanupJob,'checks','browser-paths','select','selected'];
 const types=/^  pull_request:\n    types:\s*\[([^\]\n]+)\]/m.exec(workflow)?.[1].split(',').map(value=>value.trim())??['opened','synchronize','reopened'];
-type CiEvent={name:'pull_request'|'push'|'workflow_dispatch'|'merge_group';action?:string;draft?:boolean;ref?:string;selectedShards?:number;queueProof?:'true'|'false'};
+type CiEvent={name:'pull_request'|'push'|'workflow_dispatch'|'merge_group';action?:string;draft?:boolean;ref?:string;selectedShards?:number;queueProof?:'true'|'false';browserDetection?:{result:string;skip?:string}};
 function context(event:CiEvent){return {workflow:'CI',ref:event.ref??'refs/pull/42/merge',event_name:event.name,event:event.name==='pull_request'?{action:event.action,pull_request:{number:42,draft:event.draft}}:{}};}
 function evaluate(expression:string,event:CiEvent,inputs:Record<string,boolean>={}):unknown {
   // The policy uses boolean/string comparisons and property access, whose
   // JavaScript and Actions semantics agree for these boolean/string fixtures.
-  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{select:{outputs:{total:String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}}}},{timeout:100});
+  const detection=event.browserDetection??{result:'success',skip:'true'};
+  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{select:{outputs:{total:String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}},'browser-paths':{result:detection.result,outputs:{skip:detection.skip??''}}}},{timeout:100});
 }
 function scheduledJobs(event:CiEvent):string[]|null {
   if(event.name==='pull_request'&&!types.includes(event.action??''))return null;
@@ -39,6 +40,15 @@ it.each(['opened','synchronize','reopened'])('keeps draft %s events out of every
 });
 it.each(['opened','synchronize','reopened'])('runs checks and diff-selected tests for reviewable %s events',action=>{
   expect(scheduledJobs({name:'pull_request',action,draft:false})).toEqual(pullRequestJobs);
+});
+it.each([
+  {result:'success',skip:'false'},
+  {result:'success'},
+  {result:'failure',skip:'true'},
+  {result:'skipped'},
+])('runs Browser tests for reviewable PRs without a successful skip result (%j)',browserDetection=>{
+  expect(scheduledJobs({name:'pull_request',action:'opened',draft:false,browserDetection})).toEqual([linuxCleanupJob,'checks','browser-paths','browser','select','selected']);
+  expect(scheduledJobs({name:'pull_request',action:'opened',draft:true,browserDetection})).toEqual([]);
 });
 it('starts pull-request feedback when a draft becomes ready without another commit',()=>{
   expect(scheduledJobs({name:'pull_request',action:'opened',draft:true})).toEqual([]);
@@ -80,7 +90,7 @@ it('looks for proof only on pushes to main, read-only, and never lets the lookup
   for(const job of [proof,caches])expect(job).not.toMatch(/continue-on-error|always\(\)/);
   // Every required job waits for the lookup and runs unless it proved the commit.
   for(const id of requiredJobs){
-    expect(jobSource.slice(jobSource.indexOf('  '+id+':\n')).split(/^  [^ \n]/m)[1]).toMatch(/^    needs: proof$/m);
+    expect(jobSource.slice(jobSource.indexOf('  '+id+':\n')).split(/^  [^ \n]/m)[1]).toMatch(id==='browser'?/^    needs: \[proof, browser-paths\]$/m:/^    needs: proof$/m);
     expect(jobs.find(job=>job.id===id)?.condition).toContain("!cancelled() && needs.proof.outputs.verified != 'true' && ");
   }
   for(const event of [{name:'merge_group'},{name:'workflow_dispatch',ref:'refs/heads/main'},{name:'pull_request',action:'opened',draft:false},{name:'push',ref:'refs/heads/agent/m05-v3'}] as CiEvent[])
@@ -166,10 +176,11 @@ it('selects pull-request tests from the merge commit diff and keeps the full sui
   for(const job of [select,selected])expect(job).not.toContain('^');
   expect(selected).toContain('shard: ${{ fromJSON(needs.select.outputs.shards) }}');
   for(const job of [select,selected])expect(job).not.toMatch(/continue-on-error|always\(\)|--passWithNoTests(?!=false\b)/);
-  for(const id of ['test-1','test-2','test-3','test-4','browser','installed-memory'])expect(jobs.find(job=>job.id===id)?.condition).toBe("${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}");
+  for(const id of ['test-1','test-2','test-3','test-4','installed-memory'])expect(jobs.find(job=>job.id===id)?.condition).toBe("${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}");
 });
-it('books no Windows test runner when the diff reaches no test',()=>{
-  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,selectedShards:0})).toEqual([linuxCleanupJob,'checks','select']);
+it('books no extra Windows test runner when the diff reaches no test or Browser paths',()=>{
+  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,selectedShards:0})).toEqual([linuxCleanupJob,'checks','browser-paths','select']);
+  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,selectedShards:0,browserDetection:{result:'success',skip:'false'}})).toEqual([linuxCleanupJob,'checks','browser-paths','browser','select']);
 });
 it('uses single-install verification by default and retains the manual two-install control',()=>{
   const installed=jobSource.split(/^  installed-memory:\n/m)[1]??'';
@@ -191,7 +202,7 @@ it('uses single-install verification by default and retains the manual two-insta
 });
 it('fails any job that exceeds its time budget',()=>{
   const budgets=Object.fromEntries(starts.map((match,index)=>[match[1],Number(/^    timeout-minutes: (\d+)$/m.exec(jobSource.slice(match.index,starts[index+1]?.index))?.[1])]));
-  expect(budgets).toEqual({proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,browser:30,'installed-memory':60,select:5,selected:22});
+  expect(budgets).toEqual({proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,'browser-paths':3,browser:30,'installed-memory':60,select:5,selected:22});
 });
 
 it('gives every job skipped on pull requests a literal name so its required check still reports',()=>{

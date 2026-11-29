@@ -264,9 +264,8 @@ it("pages without gaps or repeats and rejects a tampered cursor", async () => {
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", path, ...args], { encoding: "utf8", windowsHide: true }).trim();
   for (let i = 0; i < 60; i++) {
-    await writeFile(join(path, `file-${String(i).padStart(2, "0")}.txt`), `${i}\n`);
-    git("add", ".");
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", `Commit ${i}`);
+    await writeFile(join(path, "one.txt"), `${i}\n`);
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.autocrlf=false", "commit", "-a", "-m", `Commit ${i}`);
   }
   const first = await tools.gitHistory(projectId, "main", {});
   expect(first.commits.length).toBe(50);
@@ -335,9 +334,8 @@ it("refuses continuation after the tip moves and expires served snapshots", asyn
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", path, ...args], { encoding: "utf8", windowsHide: true }).trim();
   for (let i = 0; i < 55; i++) {
-    await writeFile(join(path, `f${i}.txt`), `${i}\n`);
-    git("add", ".");
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", `c${i}`);
+    await writeFile(join(path, "one.txt"), `${i}\n`);
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.autocrlf=false", "commit", "-a", "-m", `c${i}`);
   }
   const first = await tools.gitHistory(projectId, "main", {});
   await writeFile(join(path, "new.txt"), "new\n");
