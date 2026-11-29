@@ -68,13 +68,17 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
   const onClose = () => { current.exited = true; confirmClose(); };
   child.once("close", onClose);
   let cancelPendingRpc: (() => void) | undefined;
+  // Coldness is a property of this child, not of the caller: PowerShell startup
+  // plus C# initialization affects the first round-trip of every freshly spawned
+  // guard, so it gets the cold-acquire budget even outside application startup.
+  let childCold = true;
   let queue = Promise.resolve();
   current.rpc = (request,startupAcquisition=false) => {
     const pending = queue.then(() => new Promise<readonly GuardEntry[]>((accept, reject) => {
       if (current.exited) return reject(denied());
       let output = "";
       const metadataImport = Array.isArray(request.paths) && (request.paths as GuardPath[]).some(path => path.gitMetadataImport);
-      const timer = setTimeout(() => finish(denied()), pathGuardRpcDeadline(request.command,metadataImport,startupAcquisition));
+      const timer = setTimeout(() => finish(denied()), pathGuardRpcDeadline(request.command,metadataImport,startupAcquisition||(childCold&&request.command==='acquire')));
       let exitFailureTimer: NodeJS.Timeout | undefined;
       const failed = () => {
         if (exitFailureTimer) clearTimeout(exitFailureTimer);
@@ -100,6 +104,7 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
         } catch { finish(denied()); }
       };
       const finish = (error?: Error, manifest: readonly GuardEntry[] = []) => {
+        if (!error) childCold = false;
         clearTimeout(timer);
         if (exitFailureTimer) clearTimeout(exitFailureTimer);
         cancelPendingRpc = undefined;
