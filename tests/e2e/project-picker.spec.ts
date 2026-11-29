@@ -116,11 +116,16 @@ test('the color editor distinguishes automatic from a stored override',async({pa
  await input.press('Enter');await expect(panel).toBeVisible();
  expect(await page.evaluate(()=>localStorage.getItem('synthetic-project-colors'))).toBeNull();
  await panel.getByRole('button',{name:'rose',exact:true}).click();
- await expect(panel).toHaveCount(0);await expect(color).toBeFocused();
- await color.press('Enter');
- await expect(panel.getByText('Current: Custom #E84876',{exact:true})).toBeVisible();
+ // A swatch click applies instantly but keeps the popover open, with a persistent selected state.
+ await expect(panel).toBeVisible();
  await expect(panel.getByRole('button',{name:'rose',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(panel.getByText('Current: rose',{exact:true})).toBeVisible();
+ await expect(panel.locator('.project-picker-swatch-check')).toHaveCount(1);
  await expect(automatic).toHaveAttribute('aria-pressed','false');await expect(save).toBeDisabled();
+ await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(color).toBeFocused();
+ await color.press('Enter');
+ await expect(panel.getByText('Current: rose',{exact:true})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'rose',exact:true})).toHaveAttribute('aria-pressed','true');
  await automatic.click();await expect(color).toBeFocused();await color.press('Enter');
  await expect(automatic).toHaveAttribute('aria-pressed','true');await expect(input).toHaveValue('');
 });
