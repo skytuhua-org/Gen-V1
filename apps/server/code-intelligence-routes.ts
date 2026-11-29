@@ -11,15 +11,15 @@ import {
   type LanguageServerAdapter, type LanguageServerDescriptor,
 } from '../../packages/core/code-intelligence.ts';
 import { EditPreviewRegistry } from '../../packages/core/edit-preview.ts';
-import { DebugRegistry, type DebugAdapter } from '../../packages/core/debug-session.ts';
-import { assertProvenBackend, type ExecutionBackend } from '../../packages/core/execution-policy.ts';
+import { DebugRegistry, debugOwnerKey, type DebugAdapter } from '../../packages/core/debug-session.ts';
+import { assertProvenBackend, selectBackend, type ExecutionBackend } from '../../packages/core/execution-policy.ts';
 import { hostFlagEnabled, type RegisteredHostFlag } from '../../packages/core/host-flags.ts';
 import { ProjectVerificationService } from '../../packages/core/project-verification.ts';
 import type { CheckObservationV1 } from '../../packages/contracts/verification.ts';
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
 import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { CODE_INTELLIGENCE_LIMITS, renamePlanIdSchema, renamePlanV1Schema } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, renamePlanIdSchema, renamePlanV1Schema } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
 import { realpath } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -98,6 +98,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   const debug = options.debugAdapterFor
     ? new DebugRegistry(options.backends ?? [], options.approvedBackendId ?? '', options.debugAdapterFor)
     : null;
+  // A debug owner is fenced to the current run generation whenever the caller
+  // is acting for a thread. A later epoch cannot inherit or address handles
+  // owned by an earlier run; project-level hosts keep a project-scoped owner.
+  const debugOwner = (projectId: string, threadId?: string) => {
+    const thread = threadId ? service.store.get<Thread>('thread', threadId) : undefined;
+    return debugOwnerKey({ projectId, threadId, runId: thread?.runId ?? null, epoch: thread?.epoch ?? 0 });
+  };
   const journalRoot = service.store.dataDir;
   const profileDigest = sha('workspace-execute-no-network');
   const verification = new ProjectVerificationService(service.store, env);
@@ -346,34 +353,68 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       gate('coding.debuggerV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = debugSchema.parse(request.body);
-      const owner = sha(projectId);
+      const owner = debugOwner(projectId, input.threadId);
       if (!debug) throw new HarnessError('UNSUPPORTED', 'No proven debugger backend is installed on this host.');
-      const feedDebug = (command: string, outcome: 'PASS' | 'FAIL' | 'UNKNOWN', detail: string) =>
+      const debugEvidence = (recipe: { recipeId: string; executableDigest: string; confinementProfile: string }) => {
+        const selection = selectBackend(options.approvedBackendId, options.backends ?? []);
+        const backend = selection.status === 'SELECTED' ? selection.backend : null;
+        const proof = backend?.proof ?? null;
+        const backendRecord = {
+          version: 1, kind: 'debug-backend-environment', backendId: backend?.backendId ?? null,
+          platform: backend?.platform ?? null, platformProofRef: proof?.platformProofRef ?? null,
+          proofStatus: proof?.status ?? null, proofRecordedAt: proof?.recordedAt ?? null,
+        };
+        return {
+          codeDigest: recipe.executableDigest,
+          dependencyDigest: sha(JSON.stringify(backendRecord)),
+          recipeDigest: sha(JSON.stringify(recipe)),
+          environmentId: `debug-env-${sha(JSON.stringify(backendRecord)).slice(0, 32)}`,
+        };
+      };
+      const feedDebug = (command: string, outcome: 'PASS' | 'FAIL' | 'UNKNOWN', detail: string, recipe: { recipeId: string; executableDigest: string; confinementProfile: string }) => {
+        const evidence = debugEvidence(recipe);
         feed({ threadId: input.threadId ?? projectId, runId: null, epoch: 0, projectId, workspaceId: null, accountBinding: null }, {
-          version: 1, executionId: `debug-${randomUUID()}`, codeDigest: sha(command), dependencyDigest: sha('debug-adapter'),
-          recipeDigest: input.recipe ? sha(JSON.stringify(input.recipe)) : advisoryRecipeDigest('debug'),
-          environmentId: advisoryEnvironment(), argv: ['debug', command], cwdIdentity: projectId,
+          version: 1, executionId: `debug-${randomUUID()}`, codeDigest: evidence.codeDigest, dependencyDigest: evidence.dependencyDigest,
+          recipeDigest: evidence.recipeDigest,
+          environmentId: evidence.environmentId, argv: ['debug', command], cwdIdentity: projectId,
           phase: 'TEST', startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), exitCode: null,
           outcome, artifactRefs: [], detail: detail.slice(0, 2000),
         });
+      };
+      const sessionRecipe = (sessionId: string) => {
+        const session = debug.get(sessionId, owner);
+        return session ? { recipeId: session.approvedRecipe, executableDigest: session.executableIdentity, confinementProfile: session.confinementProfile } : null;
+      };
       if (input.command === 'launch') {
         if (!input.recipe || !input.approvalId) throw new HarnessError('INVALID_INPUT', 'Launch requires the approved recipe and its approval.');
         const bound = await binding(projectId, input.threadId);
         consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
           'code-intelligence.debug.launch', { recipeDigest: digest(input.recipe), workspaceIdentity: bound.workspaceIdentity });
         const launched = await debug.launch({ owner, recipe: input.recipe, signal: signal() });
-        feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`);
+        feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`, input.recipe);
         return launched;
       }
       if (!input.sessionId) throw new HarnessError('INVALID_INPUT', 'The command requires a sessionId.');
       if ((['threads', 'stackTrace', 'scopes', 'variables'] as const).includes(input.command as never)) {
         const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, signal());
-        feedDebug(input.command, 'PASS', `debug inspect ${input.command}`);
+        const recipeForEvidence = sessionRecipe(input.sessionId);
+        if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug inspect ${input.command}`, recipeForEvidence);
         return inspected;
       }
-      if (input.command === 'terminate') { await debug.terminate(input.sessionId, owner, signal()); feedDebug('terminate', 'PASS', 'debug session terminated'); return { terminated: true }; }
-      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, signal());
-      feedDebug(input.command, 'PASS', `debug effect ${input.command}`);
+      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, signal()); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
+      if (!(DEBUG_EFFECT_COMMANDS as readonly string[]).includes(input.command))
+        throw new HarnessError('CAPABILITY_DENIED', 'Unknown debug command.');
+      if (!input.approvalId) throw new HarnessError('APPROVAL_REQUIRED', 'Effectful debug commands require current approval.');
+      const bound = await binding(projectId, input.threadId);
+      const effectInput = {
+        sessionId: input.sessionId, command: input.command,
+        argsDigest: digest(input.args ?? {}), workspaceIdentity: bound.workspaceIdentity,
+      };
+      const admission = () => consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId!,
+        'code-intelligence.debug.effect', effectInput);
+      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, signal(), admission);
+      const recipeForEvidence = sessionRecipe(input.sessionId);
+      if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug effect ${input.command}`, recipeForEvidence);
       return effected;
     });
   });
