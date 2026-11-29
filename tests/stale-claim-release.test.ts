@@ -6,18 +6,18 @@ import {publicSourceAllowed,publicRuntimeSourceAllowed} from '../scripts/public-
 const workflow=readFileSync(new URL('../.github/workflows/stale-claim-release.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
 const script=(workflow.split('          script: |\n')[1]??'').split('\n').map(line=>line.replace(/^ {12}/,'')).join('\n');
 const now=Date.UTC(2026,10,25,22),a='codex-cloud-alpha',b='devin-web-bravo';
-type Comment={id:number;body:string;created_at:string;updated_at?:string;html_url:string;user:{type:string;id:number};author_association:string};
+type Comment={id:number;body:string;created_at:string;updated_at?:string;html_url:string;user:{type:string;id:number;login?:string};author_association:string};
 const comment=(id:number,body:string,age=120):Comment=>({id,body,created_at:new Date(now-age*60000).toISOString(),html_url:'https://github.com/owner/repo/issues/42#issuecomment-'+id,user:{type:'User',id:123},author_association:'COLLABORATOR'});
 const claim=(worker:string,scope:string)=>`[${worker}] CLAIM | SCOPE=${scope} | OWNER=${worker}`;
 const release=(worker:string,scope='')=>`[${worker}] RELEASE | ${scope?'SCOPE='+scope+' | ':''}OWNER=NONE`;
 type Issue={number:number;title:string;html_url:string;assignees:{login:string}[];labels:string[];pull_request?:object;body?:string};
 const issue=(number=42):Issue=>({number,title:'Shared work',html_url:'https://github.com/owner/repo/issues/'+number,assignees:[{login:'worker-a'},{login:'worker-b'}],labels:['in-progress','active']});
-async function execute(comments:Comment[],options:{eventName?:string;dryRun?:boolean|string;issues?:Issue[];readError?:boolean}={}){
+async function execute(comments:Comment[],options:{eventName?:string;dryRun?:boolean|string;issues?:Issue[];readError?:boolean;permission?:string;permissionError?:boolean}={}){
   const writes:{method:string;args:unknown}[]=[],reads:number[]=[],logs:string[]=[],tables:string[][][]=[],raw:string[]=[];
   let summaryWrites=0;
   const record=(method:string)=>async(args:unknown)=>{writes.push({method,args});};
   const methods={listForRepo:async()=>{},listComments:async()=>{},removeAssignees:record('removeAssignees'),removeLabel:record('removeLabel'),createComment:record('createComment')};
-  const github={rest:{issues:methods},paginate:async(method:unknown,args:{owner:string;repo:string;issue_number?:number;per_page:number;state?:string})=>{
+  const github={rest:{issues:methods,repos:{getCollaboratorPermissionLevel:async()=>{if(options.permissionError)throw Error('permission denied');return {data:{permission:options.permission??'write',role_name:options.permission??'write'}};}}},paginate:async(method:unknown,args:{owner:string;repo:string;issue_number?:number;per_page:number;state?:string})=>{
     expect(args.owner).toBe('owner');expect(args.repo).toBe('repo');expect(args.per_page).toBe(100);
     if(method===methods.listForRepo){expect(args.state).toBe('open');return options.issues??[issue()];}
     expect(method).toBe(methods.listComments);reads.push(args.issue_number!);
@@ -154,6 +154,13 @@ it('does not allow a legacy or ALL release to remove an explicit lease',async()=
 it('only honors an exact owner-authored maintainer release of the current target record',async()=>{
   const result=await execute([comment(1,claim(a,'T01,T02'),180),comment(2,`[${a}] CHECKPOINT | SCOPE=T01 | OWNER=${a}`,100),comment(3,ownerRelease(b,a,'T01',2),50),{...comment(4,ownerRelease(b,a,'T01',1),40),author_association:'OWNER'},{...comment(5,ownerRelease(b,a,'T01',2),30),author_association:'OWNER'}]);
   expect(result.overdue).toEqual([{worker:a,scope:'T02'}]);expect(result.diagnostics).toHaveLength(2);expect(result.writes).toEqual([]);
+});
+it('verifies actual repository maintainer permission rather than relying on MEMBER association',async()=>{
+  const disposition={...comment(2,ownerRelease(b,a,'T01',1),10),author_association:'MEMBER',user:{type:'User',id:456,login:'maintainer'}};
+  const comments=[comment(1,claim(a,'T01'),180),disposition];
+  for(const permission of ['admin','maintain'])expect((await execute(comments,{permission})).overdue).toEqual([]);
+  expect((await execute(comments,{permission:'write'})).overdue).toEqual([{worker:a,scope:'T01'}]);
+  expect((await execute(comments,{permissionError:true})).overdue).toEqual([{worker:a,scope:'T01'}]);
 });
 it('lists every open issue and candidate PR without treating a merge or reference as acceptance',async()=>{
   const result=await execute([],{issues:[{...issue(42),body:'Related PR #43'},{...issue(43),pull_request:{},body:'Related issue: #42'},issue(44)]});
