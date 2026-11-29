@@ -1,6 +1,6 @@
-.task-map { --map-land:#f1f0e9; --map-park:#dfebd4; --map-water:#c7e1e8; --map-block:#e6e3da; --map-street:#fffef8; --map-ink:#92978f; --map-route:#54634c; min-width:0; }
-.task-map[data-map-theme="terrain"] { --map-land:#e9eedc; --map-park:#bcd3ac; --map-water:#a9d4d2; --map-block:#d8dfca; --map-street:#f8faed; --map-ink:#7e8d76; }
-.task-map[data-map-theme="night"] { --map-land:#252d36; --map-park:#253e37; --map-water:#243e56; --map-block:#303a43; --map-street:#46505b; --map-ink:#8f9d9f; --map-route:#bcc8b5; }
+.task-map { --map-land:#e8e4da; --map-park:#9fb98f; --map-water:#c7e1e8; --map-block:#e6e3da; --map-street:#b8b2a4; --map-ink:#92978f; --map-route:#54634c; min-width:0; }
+.task-map[data-map-theme="terrain"] { --map-land:#d9cfc0; --map-park:#bcd3ac; --map-water:#a9d4d2; --map-block:#d8dfca; --map-street:#c2a97e; --map-ink:#7e8d76; --map-route:#b89b6a; }
+.task-map[data-map-theme="night"] { --map-land:#14171c; --map-park:#253e37; --map-water:#2e4a5f; --map-block:#303a43; --map-street:#3a4150; --map-ink:#8f9d9f; --map-route:#bcc8b5; }
 .task-map-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
 .task-map-heading h4,.task-map-heading>span { margin:0; font-size:13px; font-weight:550; }
 .task-map-themes { display:flex; gap:2px; padding:3px; background:var(--subtle); border:1px solid var(--control-border); border-radius:8px; }
@@ -40,6 +40,7 @@
 .task-map-dots span { width:4px; height:4px; border-radius:50%; background:var(--border); }
 .task-map-dots .is-selected { background:var(--text); }
 .task-map-feedback,.task-map-source { margin-top:8px; font-size:10px; color:var(--muted); }
+.task-map-source-link { color:var(--accent); }
 @keyframes task-map-route-in { from { stroke-dasharray:1; stroke-dashoffset:1; } to { stroke-dasharray:1; stroke-dashoffset:0; } }
 @media(max-width:600px) { .task-map-plan { height:245px; } .task-map-heading { align-items:flex-start; flex-direction:column; } .task-map-point-label { max-width:180px; overflow:hidden; text-overflow:ellipsis; } }
 @media(prefers-reduced-motion:reduce) { .task-map-route { animation:none; } .task-map * { transition-duration:1ms!important; } .task-map-point-label { transition:none; } }

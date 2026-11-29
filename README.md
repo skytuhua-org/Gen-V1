@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/public/brand/gen-v1-logo.svg" width="360" alt="Gen V1">
+
 <p><strong>GEN V1 · WINDOWS PREVIEW</strong></p>
 
 # Agent runs you can inspect, review and recover
@@ -101,7 +103,7 @@ Use the [development setup guide](docs/public/getting-started.md#develop-from-a-
 
 - OpenAI has recorded live task verification. Other provider routes need their own entitlement and inference checks.
 - Installed upgrade/update acceptance, the broader generation-quality pilot and physical mixed-DPI/multi-monitor acceptance remain open.
-- On desktop, conversations can detach into pinned windows. Canvas panel detachment is unavailable; context and usage tools minimize within the workspace.
+- On desktop, conversations and canvas panels can detach into pinned windows. Context and usage tools minimize within the workspace.
 - The composer can browse installed skills. Binding a selected skill to a new message is unavailable.
 - Gemini/Cursor native compaction, the separate OpenCode agent runtime and Meta/Muse access are unavailable.
 - Generated-code interfaces use opaque workers, validated messages and a termination watchdog. This is not a hard operating-system memory quota. Approved native runtimes and project tests execute with local-user privileges.
@@ -120,6 +122,7 @@ Read [release status](docs/public/release-notes.md), [security and local data](S
 | Understand the current preview | [Release notes and limitations](docs/public/release-notes.md) |
 | Understand the host and recovery model | [Architecture](docs/architecture.md) |
 | Build a workspace extension | [Plug-in API](docs/plugin-api.md) |
+| Use the Gen V1 logo | [Logo and brand assets](docs/public/brand/README.md) |
 | Report a bug or suggest a feature | [Issue forms](#report-an-issue) |
 | Report a security issue privately | [Security policy](SECURITY.md) |
 | Make a useful contribution | [Contributor guide](CONTRIBUTING.md) |
