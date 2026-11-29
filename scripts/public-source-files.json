@@ -3516,6 +3516,7 @@
     "tests/agent-file-policy-store.test.ts",
     "tests/agent-file-policy.test.ts",
     "tests/agent-input-v3.test.ts",
+    "tests/agent-work-admission-ui.test.ts",
     "tests/agent-work-dispatch-v3.test.ts",
     "tests/agent-work-join-v1.test.ts",
     "tests/agent-work-v3.test.ts",
