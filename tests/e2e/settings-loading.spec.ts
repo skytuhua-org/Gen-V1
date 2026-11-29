@@ -65,10 +65,12 @@ test('a failed Settings chunk preserves the conversation and remains recoverable
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
   await expect(dialog.getByRole('alert')).toContainText('If this keeps happening, reload the app.');
+  await expect(dialog.locator('h2', { hasText: 'Settings' })).toBeFocused();
   await expect(composer).toHaveValue('Keep the composer draft'); await expect(note).toHaveValue('Keep the artifact draft');
   let navigations = 0; page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
   await dialog.getByRole('button', { name: 'Reload settings', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
+  await expect(dialog.locator('h2', { hasText: 'Settings' })).toBeFocused();
   expect(navigations).toBe(0); expect(pageErrors).toEqual([]);
   expect(await note.evaluate((node, previous) => node === previous, original)).toBe(true);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -77,9 +79,9 @@ test('a failed Settings chunk preserves the conversation and remains recoverable
 
 test('a hanging Settings chunk reaches the bounded error state and retry remains manual', async ({ page }) => {
   await serveTaskFixture(page, taskFixture({ root: 'note', elements: { note: { type: 'Input', props: { label: 'Review note', stateKey: 'note' } } } }));
-  let release!: () => void, requests = 0;
+  let release!: () => void, requests = 0, completed = 0;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/src/Settings.tsx*', async route => { requests++; await gate; await route.continue(); });
+  await page.route('**/src/Settings.tsx*', async route => { requests++; await gate; await route.continue(); completed++; });
   try {
     await page.goto('/');
     await openFixtureConversation(page);
@@ -88,9 +90,14 @@ test('a hanging Settings chunk reaches the bounded error state and retry remains
     await expect(dialog.getByRole('status').filter({ hasText: 'Opening settings' })).toBeVisible();
     const started = Date.now();
     await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.", { timeout: 11_000 });
+    await expect(dialog.locator('h2', { hasText: 'Settings' })).toBeFocused();
     expect(Date.now() - started).toBeGreaterThanOrEqual(7_000);
     await expect(dialog.getByRole('button', { name: 'Reload settings', exact: true })).toBeEnabled();
+    const chunkResponse = page.waitForResponse(response => response.url().includes('/src/Settings.tsx'));
     release();
+    await chunkResponse;
+    await expect.poll(() => completed).toBe(1);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
     await dialog.getByRole('button', { name: 'Reload settings', exact: true }).click();
     await expect(dialog.getByRole('searchbox', { name: 'Search all settings', exact: true })).toBeVisible();

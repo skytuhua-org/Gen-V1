@@ -20,7 +20,7 @@ export function Dialog({ title, children, close, initialFocusRef }: { title: str
 }
 
 export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
-  const opener = useRef(document.activeElement as HTMLElement | null);
+  const opener = useRef(document.activeElement as HTMLElement | null), heading = useRef<HTMLHeadingElement | null>(null);
   const [Settings, setSettings] = useState(() => loadedSettings);
   const [error, setError] = useState(''), [reloading, setReloading] = useState(false);
   useEffect(() => () => {
@@ -33,7 +33,7 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
     const controller = new AbortController();
     read.current = controller;
     setReloading(true);
-    void withTimeout(import('./Settings'), 8_000, controller.signal).then(module => { loadedSettings = module.Settings; if (!controller.signal.aborted) setSettings(() => module.Settings); }).catch(() => { if (!controller.signal.aborted) setError(SETTINGS_LOAD_ERROR); }).finally(() => { if (!controller.signal.aborted) setReloading(false); });
+    void withTimeout(import('./Settings'), 8_000, controller.signal).then(module => { loadedSettings = module.Settings; if (!controller.signal.aborted) setSettings(() => module.Settings); }).catch(cause => { if (!controller.signal.aborted) { setError(SETTINGS_LOAD_ERROR); setReloading(false); if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort(); } }).finally(() => { if (!controller.signal.aborted) setReloading(false); });
   }, []);
   useEffect(() => {
     if (Settings) return;
@@ -41,7 +41,8 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
     return () => { read.current?.abort(); };
   }, [Settings, load]);
   const retry = () => { setError(''); load(); };
-  return <Modal open title="Settings" onClose={props.close} className="settings-dialog">{Settings ? <Settings {...props} /> : <>{error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>}</>}</Modal>;
+  useEffect(() => { if (error) heading.current?.focus({ preventScroll: true }); }, [error]);
+  return <Modal open title="Settings" onClose={props.close} className="settings-dialog" titleRef={heading}>{Settings ? <Settings {...props} /> : <>{error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>}</>}</Modal>;
 }
 
 export const AssistantProse = memo(function AssistantProse({message,arrivals,active,onJump}:{message:Message;arrivals:Set<string>;active:boolean;onJump?:(top:number)=>void}){

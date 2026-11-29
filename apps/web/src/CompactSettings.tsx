@@ -1,4 +1,4 @@
-import {useCallback, useLayoutEffect, useRef, useState, type ComponentProps} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject} from 'react';
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {SettingsView, type SettingsActions} from './Settings';
 import {EnvironmentSettings} from './EnvironmentSettings';
@@ -16,11 +16,13 @@ const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try
 export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'openBrowser' | 'environmentSettings'> & {
   /** Host identity. Changing it disposes this Settings view and its metadata scope. */
   scopeKey: string;
+  /** Dialog heading that receives focus when the bounded load enters its error state. */
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 };
 export function CompactSettings({scopeKey, ...actions}: CompactSettingsProps) {
   return <ScopedSettings key={scopeKey} {...actions}/>;
 }
-function ScopedSettings(actions: Omit<CompactSettingsProps, 'scopeKey'>) {
+function ScopedSettings({headingRef, ...actions}: Omit<CompactSettingsProps, 'scopeKey'>) {
   const [data, setData] = useState<SettingsData>(), [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const generation = useRef(0), read = useRef<AbortController | null>(null), lifetime = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
@@ -45,6 +47,7 @@ function ScopedSettings(actions: Omit<CompactSettingsProps, 'scopeKey'>) {
     void refresh().catch(() => {});
     return () => {generation.current++; read.current?.abort(); lifetime.current?.abort();};
   }, [refresh]);
+  useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
   const draftReferences = useCallback(async (keys: string[]) => {
     const signal = lifetime.current!.signal;
     signal.throwIfAborted();
