@@ -142,7 +142,7 @@ async function runWorker(job: Record<string, unknown>, ctx: DomainContext): Prom
       else if (message.error) finish(new HarnessError(message.outcomeUnknown ? "OPERATION_OUTCOME_UNKNOWN" : "DATABASE_ERROR", message.error));
       else if (message.result) finish(undefined, message.result);
     });
-    worker.once("error", error => finish(error as Error));
+    worker.once("error", error => finish(error instanceof Error ? error : new HarnessError("DATABASE_ERROR", String(error))));
     worker.once("exit", code => { if (!finished) finish(new HarnessError("DATABASE_WORKER_EXIT", `Database worker exited without result (${code})`)); });
     if (ctx.signal.aborted) abort();
   });
