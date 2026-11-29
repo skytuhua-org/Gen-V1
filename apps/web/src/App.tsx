@@ -953,7 +953,7 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
   useEffect(()=>{
     if(!loaded||!workspaceEnvelope||pinnedThreadId||navigationOnly||layout.activeTab!=='usage'||splitEnabled&&!convSplitState.layout)return;
     if(layout.rightPanelOpen&&!splitEnabled&&!canvasActive&&!customDock&&!selectedPluginId){setUsageThreadId(thread?.id??null);setUsageOpen(true);}
-    setLayout(value=>value.activeTab==='usage'?{...value,activeTab:'notes'}:value);
+    setLayout(value=>value.activeTab==='usage'?{...value,activeTab:'notes',openTabs:value.openTabs.includes('notes')?value.openTabs:[...value.openTabs,'notes']}:value);
   },[loaded,workspaceEnvelope,pinnedThreadId,navigationOnly,layout.activeTab,layout.rightPanelOpen,canvasActive,customDock,splitEnabled,convSplitState.layout,selectedPluginId,thread?.id]);
   const [reviewRequest,setReviewRequest]=useState<ReviewRequest>();
   const pendingReviewId=useRef<number|undefined>(undefined);
