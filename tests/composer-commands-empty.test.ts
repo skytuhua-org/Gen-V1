@@ -28,7 +28,7 @@ function Fixture() {
   element.dispatchEvent(new Event('input', {bubbles: true}));
   setDraft(value);
  });
- return <><textarea ref={input} aria-label="Message" onKeyDown={event => window.keyResults.push(commands.current?.keyDown(event))}/><ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}}/></>;
+ return <><textarea ref={input} aria-label="Message" onKeyDown={event => window.keyResults.push(commands.current?.keyDown(event))}/><ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}} skills={[]} onSkill={() => {}}/></>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `;

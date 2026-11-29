@@ -11,7 +11,7 @@ import {flagsOff} from '../scripts/rc-review/flags-off.ts';
 import {hash,pnpm,run,sha} from '../scripts/rc-review/common.ts';
 import {archiveProfile,restoreProfile} from '../scripts/rc-review/profile-archive.ts';
 import {assertCleanLifecycle,collectNativeVerification,parseInterruptMs,runRcReview,waitForSetupProcess} from '../scripts/rc-review/run-rc-review.ts';
-import {compareNativeGeometry} from '../scripts/rc-review/upgrade-check.ts';
+import {compareNativeGeometry,reattachNotes} from '../scripts/rc-review/upgrade-check.ts';
 import {closeInstalledSession,withInstalledSessionCleanup} from '../scripts/rc-review/installed-session.ts';
 
 const roots:string[]=[];
@@ -44,6 +44,7 @@ it('bounds RC profile file lookups and preserves first matches within each exact
  expect(result.missingFiles).toEqual([]);
  expect(reads).toBeLessThanOrEqual(2400);
 });
+it('accepts notes reattachment with an empty reply or destroyed sender but propagates live-window errors',async()=>{await reattachNotes(async()=>undefined,()=>true);const closed=Error('Target page, context or browser has been closed');await reattachNotes(async()=>{throw closed;},()=>true);await expect(reattachNotes(async()=>{throw closed;},()=>false)).rejects.toBe(closed);});
 it('compares native geometry in one API space without throwing on a mismatch',()=>{const expected={left:80,top:80,width:1100,height:780};expect(compareNativeGeometry(expected,expected).status).toBe('passed');expect(compareNativeGeometry(expected,{left:72,top:80,width:1116,height:788}).status).toBe('passed');expect(compareNativeGeometry(expected,{...expected,left:113}).status).toBe('failed');expect(compareNativeGeometry(expected,undefined).status).toBe('failed');expect(compareNativeGeometry({},expected).status).toBe('failed');});
 it('removes a previous phase success before a failed retry can reuse it',async()=>{
  const {root}=await fixture(),current=join(root,'flags-phase.json'),other=join(root,'upgrade-phase.json'),attempt=JSON.stringify({phase:'flags',passed:true,candidate:'old'});
@@ -161,7 +162,13 @@ it('rejects installed flags-off registry byte drift even when the keys and defau
  const quiet=vi.spyOn(console,'log').mockImplementation(()=>{});
  try{await expect(flagsOff(install,out)).rejects.toThrow('Flags-off');expect(JSON.parse(await readFile(join(out,'flags-off.json'),'utf8'))).toMatchObject({passed:false,keySetMatches:true,registryBytesMatch:false});}finally{quiet.mockRestore();}
 },60000);
-it('runs Windows corepack without shell interpolation and handles stdin/empty/error exits',async()=>{expect(await pnpm(['--version'],true)).toMatch(/^\d+\.\d+\.\d+$/);expect(await run(process.execPath,[],{capture:true,input:"console.log('stdin probe')"})).toBe('stdin probe');expect(await run(process.execPath,['-e',''],{capture:true})).toBe('');await expect(run(process.execPath,['-e','process.exit(2)'],{capture:true})).rejects.toThrow('exited 2');});
+it('runs Windows corepack without shell interpolation and handles stdin/empty/error exits',async()=>{
+ vi.stubEnv('COMSPEC',join(tmpdir(),'missing-comspec-cmd.exe'));
+ try{expect(await pnpm(['--version'],true)).toMatch(/^\d+\.\d+\.\d+$/);}finally{vi.unstubAllEnvs();}
+ expect(await run(process.execPath,[],{capture:true,input:"console.log('stdin probe')"})).toBe('stdin probe');
+ expect(await run(process.execPath,['-e',''],{capture:true})).toBe('');
+ await expect(run(process.execPath,['-e','process.exit(2)'],{capture:true})).rejects.toThrow('exited 2');
+});
 it('hashes empty, multi-chunk and missing files with identical digests and unchanged errors',async()=>{const {root}=await fixture(),empty=join(root,'empty'),body=join(root,'multi-chunk'),missing=join(root,'missing');await writeFile(empty,'');await writeFile(body,randomBytes(200*1024+13));expect(await hash(empty)).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');expect(await hash(body)).toBe(sha(await readFile(body)));await expect(hash(missing)).rejects.toMatchObject({code:'ENOENT'});});
 it('hashes a sparse file above the 2 GiB whole-read limit without an allocation error',async()=>{const {root}=await fixture(),path=join(root,'sparse.bin');await writeFile(path,'');if(process.platform==='win32')await run('fsutil',['sparse','setflag',path]);await truncate(path,2*1024*1024*1024+1024*1024);expect(await hash(path)).toBe('f9c8466cdac8f598a9dbbe999b62b47c2745c7b7368cd6bfcee1b636368a9071');},90000);
 it('inventories SQLite WAL sidecars created by a read-only connection before archiving',async()=>{const {root,profile,host}=await fixture(),db=new DatabaseSync(join(host,'harness.sqlite'));db.exec("PRAGMA journal_mode=WAL;CREATE TABLE entities(kind TEXT,id TEXT,body TEXT);INSERT INTO entities VALUES('thread','wal-thread','{}')");db.close();const before=await snapshot(profile,host);expect(before.files.map(file=>file.path)).toContain('harness.sqlite-wal');expect(before.files.map(file=>file.path)).toContain('harness.sqlite-shm');const seed=join(root,'seed.json'),manifest=join(root,'before.json'),archive=join(root,'archive');await writeFile(seed,'{}');await writeFile(manifest,JSON.stringify(before));await archiveProfile(profile,host,seed,manifest,archive);await rm(profile,{recursive:true});await rm(host,{recursive:true});expect((await restoreProfile(archive,profile,host,join(root,'restored'))).passed).toBe(true);});
