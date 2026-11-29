@@ -6,6 +6,8 @@ const fixture = '/@fs/' + encodeURI(resolve(import.meta.dirname, 'sidebar-shared
 const calls = (page: Page) => page.evaluate(() => (window as unknown as {sidebarMenuCalls: unknown[]}).sidebarMenuCalls);
 const options = (page: Page, title = 'Other conversation') => page.getByRole('button', {name: `Options for ${title}`, exact: true});
 const menu = (page: Page, title = 'Other conversation') => page.getByRole('menu', {name: `Options for ${title}`, exact: true});
+// Real-user physics: the pointer must arrive over the row (revealing its actions) before an action click can land.
+const openOptions = async (page: Page, title = 'Other conversation') => { await page.locator('.sidebar-thread-row', {has: options(page, title)}).hover(); await options(page, title).click(); };
 for (const width of [1024, 1440]) test(`sidebar focus and hover cards stay opaque throughout entry at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height: 1000});
   const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
@@ -25,7 +27,7 @@ test.beforeEach(async ({page}) => {
 });
 
 test('options open a shared menu without selecting or detaching its thread', async ({page}) => {
-  await options(page).click();
+  await openOptions(page);
   await expect(menu(page)).toBeVisible();
   await expect(options(page)).toHaveAttribute('aria-haspopup', 'menu');
   const items=menu(page).getByRole('menuitem');
@@ -56,13 +58,13 @@ test('keyboard navigation reaches disabled archive, supports typeahead and ignor
   await page.keyboard.press('Escape'); await expect(menu(page)).toHaveCount(0); await expect(trigger).toBeFocused();
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Tab'); await expect(menu(page)).toHaveCount(0);
   await expect(trigger).not.toBeFocused();
-  await trigger.click(); await page.getByRole('button', {name: 'Outside target', exact: true}).click();
+  await page.locator('.sidebar-thread-row', {has: trigger}).hover(); await trigger.click(); await page.getByRole('button', {name: 'Outside target', exact: true}).click();
   await expect(menu(page)).toHaveCount(0); await expect(page.getByRole('button', {name: 'Outside target', exact: true})).toBeFocused();
 });
 
 for (const [label, value] of [['Pin thread', {pinned: true}], ['Mark as unread', {unread: true}], ['Settle thread', {settled: true}]] as const) {
   test(`${label} preserves the exact thread owner and presentation payload`, async ({page}) => {
-    await options(page).click(); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
+    await openOptions(page); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
     expect(await calls(page)).toEqual([{presentation: expect.objectContaining({id: 'thread-1', projectId: 'project-1', workspaceId: 'copy-1', runId: 'run-other'}), value}]);
     await expect(menu(page)).toHaveCount(0);
     if(label==='Settle thread')await expect(page.getByRole('button',{name:'Other conversation Working',exact:true})).toBeFocused();
@@ -73,17 +75,17 @@ for (const [label, value] of [['Pin thread', {pinned: true}], ['Mark as unread',
 test('inverse flags and fallback ordering preserve existing payloads', async ({page}) => {
   await page.goto('/sidebar-shared-menu-check?flags');
   for (const label of ['Unpin thread', 'Mark as read', 'Return to inbox']) {
-    await options(page).click(); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
+    await openOptions(page); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
   }
   expect((await calls(page)).map(value => (value as {value: unknown}).value)).toEqual([{pinned: false}, {unread: false}, {settled: false}]);
 });
 
 test('placement and rename hand off the original owner while runless working archive stays enabled', async ({page}) => {
   for (const label of ['Place in workspace', 'Rename thread']) {
-    await options(page).click(); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
+    await openOptions(page); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
   }
   const working = 'Working without run';
-  await options(page, working).click(); await menu(page, working).getByRole('menuitem', {name: 'Archive thread'}).click();
+  await openOptions(page, working); await menu(page, working).getByRole('menuitem', {name: 'Archive thread'}).click();
   expect(await calls(page)).toEqual([{place: expect.objectContaining({id: 'thread-1', projectId: 'project-1', workspaceId: 'copy-1'})}, {rename: expect.objectContaining({id: 'thread-1', projectId: 'project-1', workspaceId: 'copy-1'})}, {archive: 'thread-2'}]);
   await expect(options(page, working)).toBeFocused();
   await page.getByRole('button', {name: 'Other conversation Working', exact: true}).focus(); await page.keyboard.press('Alt+Enter');
@@ -98,13 +100,13 @@ test('Custom has no placement action or shortcut and row context keys add no men
   await row.dispatchEvent('keydown', {key: 'ContextMenu'}); await expect(page.getByRole('menu')).toHaveCount(0);
   await page.keyboard.press('Alt+Enter'); expect(await calls(page)).toEqual([]);
   await expect(row).toHaveAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
-  await options(page).click(); await expect(menu(page).getByRole('menuitem', {name: 'Place in workspace'})).toHaveCount(0);
+  await openOptions(page); await expect(menu(page).getByRole('menuitem', {name: 'Place in workspace'})).toHaveCount(0);
 });
 
 test('hover is suppressed while the menu is open and drag retains its scoped payload', async ({page}) => {
   const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
   await row.hover(); await expect(page.locator('.thread-hover-card[data-state="open"]')).toBeVisible();
-  await options(page).click(); await expect(menu(page)).toBeVisible();
+  await openOptions(page); await expect(menu(page)).toBeVisible();
   await expect(page.locator('.thread-hover-card[data-state="open"]')).toHaveCount(0);
   await row.hover(); await expect(page.locator('.thread-hover-card[data-state="open"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -142,7 +144,7 @@ test('fold, hide, collapse and removed owners dismiss without leaving a popup', 
 });
 
 test('short viewport keeps the portalled menu bounded and its last item reachable', async ({page}, info) => {
-  await page.setViewportSize({width: 760, height: 240}); await options(page).click();
+  await page.setViewportSize({width: 760, height: 240}); await openOptions(page);
   const popup = menu(page); await expect(popup).toBeVisible();
   const box = (await popup.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(8); expect(box.y).toBeGreaterThanOrEqual(8);
@@ -153,7 +155,7 @@ test('short viewport keeps the portalled menu bounded and its last item reachabl
 });
 
 for (const theme of ['dark', 'light']) test(`${theme} menu retains shared surface colors and the compact trigger`, async ({page}, info) => {
-  await page.goto('/sidebar-shared-menu-check?theme=' + theme); await options(page).click();
+  await page.goto('/sidebar-shared-menu-check?theme=' + theme); await openOptions(page);
   await expect(menu(page)).toHaveCSS('background-color', theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)');
   expect((await options(page).boundingBox())!.width).toBe(23);
   expect((await options(page).boundingBox())!.height).toBe(23);
@@ -166,7 +168,7 @@ for(const settled of [false,true])for(const outcome of ['accepted','rejected'] a
   if(settled)await page.goto('/sidebar-shared-menu-check?settled');
   await expect(options(page,'Selected conversation')).toBeVisible();
   await page.evaluate(()=>{window.sidebarPresentation.mode='hold';});
-  await options(page,'Selected conversation').click();
+  await openOptions(page,'Selected conversation');
   await menu(page,'Selected conversation').getByRole('menuitem',{name:settled?'Return to inbox':'Settle thread',exact:true}).click();
   await expect.poll(()=>calls(page)).toHaveLength(1);
   const settledRow=page.locator('.thread-group-settled .thread-item[aria-current="page"]');
@@ -192,7 +194,7 @@ test('empty Pinned group names the keyboard path and the options menu provides i
   const hint = page.locator('.thread-group-pinned .sidebar-pinned-empty');
   await expect(hint).toHaveText('Pin a thread from its ⋯ menu, or drag it here.');
   await expect(hint).toHaveAttribute('role', 'note');
-  await options(page).click();
+  await openOptions(page);
   await expect(menu(page).getByRole('menuitem', {name: 'Pin thread', exact: true})).toBeVisible();
 });
 

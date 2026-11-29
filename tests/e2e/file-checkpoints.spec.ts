@@ -35,6 +35,35 @@ test('Recorded empty state explains what appears there (#2767)',async({page})=>{
  const empty=page.locator('.panel-empty').filter({hasText:'No recorded diffs'});await expect(empty.getByText('No recorded diffs',{exact:true})).toBeVisible();await expect(empty).toContainText('Diffs the agent records while working in this conversation appear here.');
  expect(await empty.locator('p').evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
 });
+test('Git history unavailable states are informational while real failures keep Retry (#2773)',async({page})=>{
+ let failure={code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'};
+ await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
+ await page.route('**/api/projects/project-one/git/history**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/commit'))return route.fulfill({status:400,json:{error:failure}});
+  if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  return route.fulfill({status:400,json:{error:failure}});
+ });
+ await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
+ const unavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
+ await expect(unavailable).toBeVisible();
+ await expect(unavailable).toContainText('Connect this project to a local folder.');
+ await expect(page.locator('.ui-error')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ failure={code:'HTTP_ERROR',message:'The history service is unavailable.'};
+ await page.getByRole('button',{name:'Refresh history',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('The history service is unavailable.');
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+ failure={code:'LIST_OK',message:''};await page.getByRole('button',{name:'Retry',exact:true}).click();
+ const commit=page.getByRole('button',{name:/Open commit Fixture commit/});await expect(commit).toBeVisible();
+ failure={code:'CAPABILITY_DENIED',message:'Reconnect this project to read its Git history.'};
+ await commit.click();
+ const detailUnavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
+ await expect(detailUnavailable).toBeVisible();
+ await expect(detailUnavailable).toContainText('Reconnect this project to read its Git history.');
+ await expect(page.locator('.ui-error')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+});
 test('empty, failed/retry, denied and unavailable are honest read states',async({page})=>{
  await page.goto('/file-checkpoints?state=empty');await expect(page.getByText('No file checkpoints available.',{exact:true})).toBeVisible();
  await page.goto('/file-checkpoints?state=error');await expect(page.getByRole('alert')).toContainText('could not be read');

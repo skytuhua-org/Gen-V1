@@ -318,7 +318,7 @@ test('workspace layout persists and context unknowns never appear as zero', asyn
   await expect(page.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
-  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText('Usage is not reported until the first response completes.');
+  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText("Context use isn't reported for this session yet.");
   await expect(page.getByRole('progressbar', { name: 'Context used' })).toHaveCount(0);
 });
 
@@ -376,11 +376,13 @@ test('sidebar presentation, ordering and keyboard resize leave runtime status un
   const initial = populated();
   initial.threads[1]!.status = 'working';
   const state = await host(page, initial); await page.goto('/');
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task'})}).hover();
   await page.getByRole('button', { name: 'Options for First task' }).click();
   await page.getByRole('menuitem', { name: 'Pin thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[0]?.presentation?.pinned).toBe(true);
   expect(state.snapshot.threads[0]!.status).toBe('ready');
   await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Second task'})}).hover();
   await page.getByRole('button', { name: 'Options for Second task' }).click();
   await page.getByRole('menuitem', { name: 'Settle thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[1]?.presentation?.settled).toBe(true);
@@ -983,6 +985,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Preserve before archive');
   await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to checkpoint' }).click();
@@ -990,6 +993,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.',{exact:true}).count()).toBe(0);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click(); await expect(frame.locator('#receipt')).toHaveText('Saved revision 1'); expect(await unloadIsGuarded(page)).toBe(false);
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Explicitly discarded'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
   await expect(page.getByText('Lease release failed; retain your draft.',{exact:true})).toBeVisible();
@@ -1019,7 +1023,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1074,11 +1078,12 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('button', { name: 'Connect a model to get started' }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();
   await page.getByRole('dialog', { name: 'Select project', exact: true }).getByRole('option', { name: 'No project', exact: true }).click();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for New thread', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for New thread', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rename thread' }).click();
   await page.getByRole('textbox', { name: 'Thread name' }).fill('My local task');

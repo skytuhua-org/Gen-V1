@@ -122,6 +122,12 @@ export type M13FlagKey = (typeof M13_FLAG_KEYS)[number];
 export const M17_FLAG_KEYS = ["remote.readSyncV1", "remote.submitInputV1"] as const;
 export type M17FlagKey = (typeof M17_FLAG_KEYS)[number];
 
+// M18 flag set: CI failure log excerpts and one-click fix-with-agent sends.
+// Off until the host excerpt/redaction proof and the quoted-data send path
+// carry their own evidence; no route or UI unlocks before it.
+export const M18_FLAG_KEYS = ["workspace.ciFixV1"] as const;
+export type M18FlagKey = (typeof M18_FLAG_KEYS)[number];
+
 // Publish flag set: one reviewed thread action that commits the managed
 // worktree's changes, pushes its branch and opens a draft pull request.
 // Off until the publish review, fenced operation steps and recovery slices
@@ -134,7 +140,7 @@ export type PublishFlagKey = (typeof PUBLISH_FLAG_KEYS)[number];
 export const DATA_FLAG_KEYS = ["data.databaseBrowserV1"] as const;
 export type DataFlagKey = (typeof DATA_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | PublishFlagKey | DataFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M18FlagKey | PublishFlagKey | DataFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
@@ -167,6 +173,7 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "plugins.isolatedV1", owner: "m13", description: "Isolated extension worker lane: leased registrations and lifecycle over private authenticated pipes; activation requires a proven M03 backend." },
   { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
   { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },
+  { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },
   { key: "workspace.publishV1", owner: "publish", description: "Reviewed publish operation: commit, push and draft-PR steps with receipts and recovery behind one approval." },
   { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },
 ];
