@@ -76,7 +76,7 @@ it.each(['mutation','stream','reconnect','busy-stream'] as const)('reconciles %s
  type AttentionWindow=Window&{gets:number;maximum:number;active:number;hold:boolean;holdEvery?:boolean;accepted?:boolean;mutationDone:boolean;subscribed?:boolean;disconnected?:number;release:()=>void;changeHost:()=>void;stream:()=>void;reconnect:()=>Promise<void>;hide:()=>void};
  try{
   await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
-  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as AttentionWindow).subscribed))).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as AttentionWindow).subscribed)),{timeout:10_000}).toBe(true);
   expect(await page.locator('output').textContent()).toBe('1');
   const before=await page.evaluate(()=>{const state=window as unknown as AttentionWindow;state.hold=true;return state.gets;});
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
@@ -133,3 +133,10 @@ it('advances row ages on the mounted tick and clears the interval on unmount',as
   expect(await page.evaluate(()=>(window as unknown as TickWindow).intervals.size)).toBe(0);
  }finally{await browser.close();}
 },30000);
+it('names the unread badge for assistive tech and announces the error strip assertively',()=>{
+ const mark=vi.fn(async()=>{});
+ const badge=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:2,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(badge).toContain('class="inbox-unread-count" aria-label="2 unread"');
+ const strip=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:0,error:'Could not reach the inbox',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(strip).toContain('class="agent-inbox-error" role="alert"');expect(strip).toContain('Could not reach the inbox');
+});

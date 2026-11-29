@@ -82,3 +82,9 @@ it('prevents a competing host from changing live flags and retains an identical 
   first(); first(); expect(capabilityEnabled('memory.projectV1')).toBe(true);
   second(); expect(Object.values(registeredCapabilityFlags()).every(value => value === false)).toBe(true);
 });
+
+it('registers the data.databaseBrowserV1 flag disabled by default behind the finite env channel', () => {
+  expect(capabilityFlagEnvName('data.databaseBrowserV1')).toBe('HARNESS_FLAG_DATA_DATABASE_BROWSER_V1');
+  expect(capabilityEnabled('data.databaseBrowserV1')).toBe(false);
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_DATA_DATABASE_BROWSER_V1: 'true' })).toEqual({ 'data.databaseBrowserV1': true });
+});
