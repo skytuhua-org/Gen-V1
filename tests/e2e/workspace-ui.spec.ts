@@ -167,7 +167,7 @@ test('native dock refuses a panel retargeted by a concurrent profile change',asy
  await fixture(page,[original],(type,envelope)=>{if(raceEnabled&&type==='workspace.panel.update'){raceEnabled=false;original.binding={...original.binding,threadId:'side'};original.visible=false;envelope.state.revision++;}});
  const ghost=page.locator('[data-panel-id="origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();raceEnabled=true;
  await returnSavedNative(page,surface);
- await expect(page.getByRole('status').filter({hasText:'owning panel changed'})).toBeVisible();
+ await expect(page.getByRole('alert').filter({hasText:'owning panel changed'})).toBeVisible();
  expect(original).toMatchObject({binding:{threadId:'side'},placement:'native',visible:false});
 });
 
