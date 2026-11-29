@@ -36,8 +36,13 @@ function requireValue(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 const hiddenIndexMessage = 'Checkout index must not contain assume-unchanged or skip-worktree entries.';
+const controlledMessages = new Set([
+  hiddenIndexMessage,
+  'Source lock must be valid UTF-8.',
+  'Vitest report must be valid UTF-8.',
+]);
 function controlledEvidenceMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message === hiddenIndexMessage ? hiddenIndexMessage : fallback;
+  return error instanceof Error && controlledMessages.has(error.message) ? error.message : fallback;
 }
 function git(root: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], {
@@ -60,7 +65,7 @@ function trackedBlob(root: string, head: string, path: string): string {
   requireValue(git(root, 'hash-object', '--no-filters', '--', absolute) === match[2], 'Working source differs from locked source: ' + path);
   return match[2]!;
 }
-function sourceReceipt(root: string, lock: SourceLockV3, lockBytes: string, testIds: string[]): SourceReceipt {
+function sourceReceipt(root: string, lock: SourceLockV3, lockBytes: Buffer, testIds: string[]): SourceReceipt {
   requireValue(git(root, 'rev-parse', 'HEAD') === lock.executionBaseSha, 'HEAD must equal executionBaseSha.');
   // Git status can omit tracked paths marked assume-unchanged or skip-worktree.
   // Reject those index states rather than accept a misleading clean-source receipt.
@@ -163,8 +168,11 @@ export async function runDependencyContracts(sourceLockPath: string, outputDirec
   }
   let lock: SourceLockV3 | undefined;
   try {
-    const lockBytes = readFileSync(sourceLockPath, 'utf8');
-    lock = sourceLockV3Schema.parse(JSON.parse(lockBytes));
+    const lockBytes = readFileSync(sourceLockPath);
+    let lockText: string;
+    try { lockText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(lockBytes); }
+    catch { throw new Error('Source lock must be valid UTF-8.'); }
+    lock = sourceLockV3Schema.parse(JSON.parse(lockText));
     requireValue(lock.publicContracts.length > 0, 'No dependency contracts were declared.');
     const testIds = [...new Set(lock.publicContracts.flatMap(contract => contract.testIds))].sort();
     requireValue(testIds.length > 0 && testIds.length <= 64, 'Declare between 1 and 64 exact test files.');
@@ -205,21 +213,24 @@ export async function runDependencyContracts(sourceLockPath: string, outputDirec
       receipt.issues.push({ code: 'COMMAND_NOT_SUCCESSFUL', message: 'Contract command termination=' + observation.termination + ', exitCode=' + observation.exitCode });
     try {
       requireValue(statSync(rawReportPath).size <= 16 * 1024 * 1024, 'Vitest report exceeds the 16 MiB bound.');
-      const rawReportBytes = readFileSync(rawReportPath, 'utf8');
-      const inspected = inspectTestReport(JSON.parse(rawReportBytes), root, testIds);
-      const projectionBytes = JSON.stringify(inspected.projection, null, 2) + '\n';
-      await writeFile(reportPath, projectionBytes, { encoding: 'utf8', flag: 'wx' });
+      const rawReportBytes = readFileSync(rawReportPath);
+      let rawReportText: string;
+      try { rawReportText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rawReportBytes); }
+      catch { throw new Error('Vitest report must be valid UTF-8.'); }
+      const inspected = inspectTestReport(JSON.parse(rawReportText), root, testIds);
+      const projectionBytes = Buffer.from(JSON.stringify(inspected.projection, null, 2) + '\n', 'utf8');
+      await writeFile(reportPath, projectionBytes, { flag: 'wx' });
       receipt.report = { path: reportPath, digest: digest(projectionBytes) };
       receipt.tests = inspected.tests;
       if (receipt.tests.some(test => test.status === 'BLOCKED'))
         receipt.issues.push({ code: 'CONTRACT_TEST_NOT_EXECUTED', message: 'Every declared file needs at least one passed assertion, with no skipped, pending, or todo cases.' });
     } catch (error) {
-      receipt.issues.push({ code: 'CURRENT_TEST_RECEIPTS_MISSING', message: 'Current dependency test report is unavailable or invalid.' });
+      receipt.issues.push({ code: 'CURRENT_TEST_RECEIPTS_MISSING', message: controlledEvidenceMessage(error, 'Current dependency test report is unavailable or invalid.') });
     } finally {
       await rm(rawReportPath, { force: true });
     }
     try {
-      requireValue(readFileSync(sourceLockPath, 'utf8') === lockBytes, 'Source-lock bytes changed during execution.');
+      requireValue(readFileSync(sourceLockPath).equals(lockBytes), 'Source-lock bytes changed during execution.');
       requireValue(readFileSync(configPath, 'utf8') === config, 'Exact test selection changed during execution.');
       const after = sourceReceipt(root, lock, lockBytes, testIds);
       requireValue(JSON.stringify(after) === JSON.stringify(receipt.source), 'Source custody changed during execution.');
