@@ -260,6 +260,7 @@ test('native return waits for canonical placement and keeps delayed source work 
   await expect(view(h.owners.a.threadId).getByRole('article',{name:'Selected source Owner A message',exact:true})).toBeVisible();
   const delayed=h.holdNextDescription(h.owners.a.threadId);await selectSource(h.owners.a.threadId,'reply');
   await page.getByRole('button',{name:'Attach to prompt',exact:true}).click();await delayed.arrived;
+  await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Native return A',exact:true})}).hover();
   await page.getByRole('button',{name:'Options for Native return A',exact:true}).click();
   await page.getByRole('menuitem',{name:'Detach thread',exact:true}).click();
   await expect.poll(h.nativeCalls).toContainEqual({type:'detach',surface:{kind:'thread',threadId:h.owners.a.threadId}});
