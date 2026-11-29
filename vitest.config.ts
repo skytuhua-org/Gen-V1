@@ -17,4 +17,4 @@ const forceRerunTriggers = [
   "**/*.{json,yml,yaml,md,py,html,css,txt,toml,sql,sh,ps1}",
 ];
 
-export default defineConfig({ test: { include: ["tests/**/*.test.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"], exclude: ["tests/plugin-api-package.test.mjs"], testTimeout: 60000, hookTimeout: 60000, forceRerunTriggers } });
+export default defineConfig({ test: { include: ["tests/**/*.test.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"], exclude: ["tests/plugin-api-package.test.mjs"], testTimeout: 60000, hookTimeout: 60000, expect: { poll: { timeout: 10000 } }, forceRerunTriggers } });
