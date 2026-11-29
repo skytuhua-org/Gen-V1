@@ -299,7 +299,7 @@ test('desktop sign-in targets the chosen provider and account only on an explici
   await provider.getByRole('radio', { name: 'Work', exact: true }).check(); await provider.getByRole('button', { name: 'Use account', exact: true }).click();
   expect(await page.evaluate(() => (window as any).__signIns)).toEqual([]);
   await provider.getByRole('button', { name: 'Connect Work', exact: true }).click();
-  expect(await page.evaluate(() => (window as any).__signIns)).toEqual([['openai', work]]);
+  await expect.poll(() => page.evaluate(() => (window as any).__signIns)).toEqual([['openai', work]]);
 });
 
 test('shows per-account readiness without turning model counts or local labels into authenticated identity',async({page})=>{
@@ -373,6 +373,24 @@ for(const failedRefresh of [false,true])test(`auth invalidation reaches the save
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'Model',exact:true})).toContainText(failedRefresh?'openai/shared':'Refreshed Personal model');
   if(failedRefresh)await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
+});
+
+test('a rate-limited refresh retains the saved retained-canvas conversation catalog',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('harness:workspace-mode:v3','retained-canvas'));
+  await host(page);
+  const activeRefresh=(url:URL)=>url.pathname==='/api/models'&&url.searchParams.get('refresh')==='1'&&url.searchParams.get('threadId')==='task-thread'&&url.searchParams.get('providerId')==='openai';
+  await page.route('**/api/models*',route=>activeRefresh(new URL(route.request().url()))?route.fulfill({status:429,json:{error:{code:'RATE_LIMITED',message:'Too many requests. Wait before retrying.'}}}):route.fulfill({json:{models:[model('Personal model')]}}));
+  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[],state:{version:1,revision:0,activeCanvasId:'saved-canvas',canvases:[{version:1,id:'saved-canvas',name:'Saved canvas',preset:'custom',viewport:{x:0,y:0,zoom:1},panels:[{id:'saved-thread',kind:'thread',binding:{authority:{kind:'local'},threadId:'task-thread'},canvasId:'saved-canvas',placement:'canvas',visible:true,collapsed:false,bounds:{x:0,y:0,width:600,height:560},order:0,alwaysOnTop:false}],filter:'active',projectIds:[]}],profiles:[],disabledKinds:[],integrations:{}}}}));
+  await page.goto('/');const picker=page.getByRole('combobox',{name:'Model',exact:true});
+  await expect(picker).toContainText('Personal model',{timeout:15000});
+  const [response]=await Promise.all([
+    page.waitForResponse(response=>activeRefresh(new URL(response.url()))),
+    page.evaluate(async accountId=>{const entry='/src/account-api.ts';const{notifyAccountCatalogChanged}=await import(entry);await notifyAccountCatalogChanged({providerId:'openai',accountId},'reconciled');},personal),
+  ]);
+  expect(response.status()).toBe(429);
+  await expect(picker).toContainText('Personal model');
+  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Send with the retained catalog');
+  await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
 });
 
 test('auth refresh retains an unavailable explicit model and unsent draft until a new selection',async({page})=>{

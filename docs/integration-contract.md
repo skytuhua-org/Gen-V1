@@ -12,7 +12,7 @@ Shared types live in [packages/contracts/index.ts](../packages/contracts/index.t
 - POST /api/commands -> CommandReceipt; body HostCommand.
 - GET /api/artifacts/:id/source -> current source text. Inspect a held revision from its immutable ArtifactRecord, not this latest endpoint.
 - GET /api/resources/:id/content?path=<relative-file> -> granted attachment/file content, bounded to 20 MiB. Omit path for a direct file/attachment; use a URL-encoded relative path for a file below a directory grant. Resource guards apply through final I/O; this is not an arbitrary-URL proxy.
-- GET /api/artifacts/:id/mount -> {url,token,mountId,revision}; currently rejects with CAPABILITY_UNAVAILABLE because generated apps remain disabled. Once accepted, the URL uses the separate loopback origin http://localhost:4318/widget/:artifactId/:revision, a short-lived one-use ticket query and mount credentials in its fragment. It carries no host credentials.
+- GET /api/artifacts/:id/mount -> {url,token,mountId,revision}. Mounts an active generated widget in the [generated-app preview](public/release-notes.md). The URL uses the separate loopback widget origin from bootstrap, a short-lived one-use ticket query and mount credentials in its fragment. The host returns CAPABILITY_UNAVAILABLE when the generated-app gate is disabled.
 
 Command types / payload:
 - thread.create {title?,projectName?}; thread.rename {title}; thread.archive {}.
@@ -142,3 +142,7 @@ Host-owned WIDGET_BASE_CSS in packages/widgets/theme.ts supplies task classes an
 Request actions carry the host-pinned `requestRevision` returned by inspection. Explicit republication may bind a current decision; unrelated artifact updates retain the original binding. A changed/consumed decision or a legacy action without a pinned revision fails closed, without accepting submitted state. Native `request.respond` still uses its displayed revision. Pi's strict action schema supports round-tripping this field.
 
 Backend PDF inspection and preparation/export run in a resource-limited, terminable worker, with a 15-second deadline and the task AbortSignal. Input/output are bounded to 32 MiB, page/form trees are checked before expansion, and inspection data is limited to 2 MiB. Supported limits are 200 pages, 500 fields and 100 edits. These limits are explicit failures, not silent document truncation. Worker heap limits are not hard external-memory isolation.
+
+The bundled integration manifest preserves the original hashes for source and installed assets. Humanizer's release validator is retained as `upstream-validator` source. It needs the upstream repository's README, changelog and plugin manifests at their original paths, so the installed Windows payload excludes it. The installed `humanizer` command continues to use its pinned skill and agent assets.
+
+Superpowers' condition-based waiting TypeScript excerpt is a `reference-example`. The adjacent guidance links to it. Its example-project imports remain as published, and it is available for reading rather than through an installed command.
