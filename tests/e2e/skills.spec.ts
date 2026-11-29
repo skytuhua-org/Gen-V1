@@ -91,6 +91,9 @@ test('review interval keeps invalid drafts and saves only settled whole numbers'
  const hint=page.getByRole('alert').filter({hasText:'Enter a whole number from 0 to 100.'});
  const saved=await field.inputValue();
  const next=page.getByRole('switch',{name:'Require approval for agent writes',exact:true});
+ // The bundled-integrations loading status unmounts whenever its read settles; wait for
+ // it so that settling cannot pollute the hint layout-shift measurement below.
+ await expect(page.locator('.integration-settings p[role=status]')).toHaveCount(0);
  const before=(await next.boundingBox())!.y;
  await field.fill('');await field.pressSequentially('999');
  await expect(field).toHaveValue('999');
