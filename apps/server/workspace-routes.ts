@@ -1,16 +1,19 @@
 import type {FastifyInstance} from 'fastify';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
-import {ComparisonFileRequestSchema,ComparisonScopeSchema} from '../../packages/contracts/code-review.ts';
+import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
 import {workspaceHost,githubFor} from './workspace-host.ts';
 import {registerEnvironmentRoutes} from './environment-routes.ts';
+import {registerAgentFilePolicyRoutes} from './agent-file-policy-routes.ts';
 import {registerIntegrationSecretReferenceRoutes} from './integration-secret-reference-routes.ts';
 import {registerGitHubAuthRoutes} from './github-auth-routes.ts';
 import {SplitWorkspaceRepository} from '../../packages/core/split-workspace.ts';
 import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.ts';
+import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
 import {workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
@@ -29,9 +32,26 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/split-workspace',async request=>{const query=z.strictObject({workspaceId:identifier.optional()}).parse(request.query);return split.read(query.workspaceId??'workspace');});
  app.post('/api/split-workspace/commands',{bodyLimit:128*1024},async request=>split.command(envelope.parse(request.body)));
  registerEnvironmentRoutes(app,service);
+ registerAgentFilePolicyRoutes(app,service);
  const host=workspaceHost(service),{projects,terminals}=host,github=githubFor(host);projects.workspace.migrateProjects();
  registerIntegrationSecretReferenceRoutes(app,host);
  const actionOutcomes=new WorkspaceActionOutcomes(projects,github);
+ const publish=new PublishService(projects,github,actionOutcomes),publishQuery=z.strictObject({threadId:identifier});
+ app.get('/api/projects/:projectId/publish/draft',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=publishQuery.parse(request.query);
+  return publish.draft(projectId,threadId);
+ });
+ app.post('/api/projects/:projectId/publish',{bodyLimit:128*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params);
+  return publish.execute(projectId,request.body);
+ });
+ app.get('/api/projects/:projectId/publish',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=publishQuery.parse(request.query);
+  return publish.read(projectId,threadId);
+ });
  // Read-only inspection uses POST so private journal payloads never enter URLs.
  app.post('/api/projects/:projectId/action-outcomes/inspect',{bodyLimit:1024*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -45,6 +65,12 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.post('/api/workspace/commands',{bodyLimit:1024*1024},async request=>{const input=envelope.parse(request.body);return input.type==='workspace.project.connect'?projects.connect(input):projects.workspace.command(input);});
  app.get('/api/projects/:projectId/context',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.context(projectId,threadId);});
  app.get('/api/projects/:projectId/git',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.gitStatus(projectId,threadId);});
+ // Local-only remote sync read (plan #1626 R1/R7): never fetches; always recompute.
+ app.get('/api/projects/:projectId/git/sync',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);
+  return projects.gitSync(projectId,threadId);
+ });
  // Read-only comparison dependencies; retain existing action/review routes verbatim.
  app.get('/api/projects/:projectId/git/comparison',async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -55,6 +81,22 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   reply.header('Cache-Control','no-store');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...input}=ComparisonFileRequestSchema.extend({threadId:identifier.optional()}).parse(request.query);
   return projects.gitComparisonFile(projectId,threadId,input);
+ });
+ // Read-only Git history. The server owns paging cursors and snapshot expiry.
+ app.get('/api/projects/:projectId/git/history',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,cursor}=GitHistoryQuerySchema.parse(request.query);
+  return projects.gitHistory(projectId,threadId,{cursor});
+ });
+ app.get('/api/projects/:projectId/git/history/commit',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...input}=GitHistoryCommitQuerySchema.parse(request.query);
+  return projects.gitHistoryCommit(projectId,threadId,input);
+ });
+ app.get('/api/projects/:projectId/git/history/file',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...input}=GitHistoryFileQuerySchema.parse(request.query);
+  return projects.gitHistoryFile(projectId,threadId,input);
  });
  app.get('/api/projects/:projectId/pull-requests/:number/comparison',async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -77,7 +119,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=querySchema.parse(request.query);return github.details(projectId,threadId,number);});
  // M08 managed-workspace checkpoints. The owner is always recomputed from the
  // thread's managed binding server-side; a client-supplied owner must match.
- const ownerPayload=z.strictObject({projectId:identifier,threadId:identifier.nullable(),workingCopyId:identifier.nullable(),binding:z.string().regex(/^[a-f0-9]{64}$/)});
+ const ownerPayload=z.strictObject({projectId:identifier,threadId:identifier.nullable(),workingCopyId:identifier.nullable(),binding:Sha256Hex});
  const checkpointBody=z.strictObject({owner:ownerPayload,threadId:identifier.optional()});
  const checkpointOwner=async(projectId:string,threadId:string|undefined)=>{
   const bound=await projects.binding(projectId,threadId);
@@ -126,6 +168,15 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{owner,root}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
   return checkpoints.applyRestore(owner,{planId:input.planId,approvalId:input.approvalId,root});
  });
+ app.post('/api/projects/:projectId/checkpoints/restore/reconcile',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.restoreV1'))throw new HarnessError('CAPABILITY_DENIED','Checkpoint restore is disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({planId:identifier}).parse(request.body);
+  const{owner,root}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
+  // Reconcile reads only: it reports what an interrupted apply left on disk
+  // and settles the plan into a terminal state, so it needs no approval.
+  return checkpoints.reconcileRestore(owner,{planId:input.planId,root});
+ });
  app.post('/api/projects/:projectId/actions',{bodyLimit:1024*1024},async(request,reply)=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=envelope.parse(request.body);
   if(workspaceActionTypeSchema.safeParse(input.type).success){
@@ -137,12 +188,19 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    const message=outcome.state==='revoked'?'Project access changed. Refresh before acting.':outcome.state==='not-applied'?'The reviewed changes are out of date. Refresh before acting.':'The outcome is uncertain. Inspect the original action before retrying.';
    return{...outcome,error:{code,message,details:{state:outcome.state,operationId:input.id}}};
   }
+  if(input.type==='run-script'){
+   reply.header('Cache-Control','no-store');
+   const {scriptId,expectedThreadEpoch}=z.strictObject({
+    scriptId:identifier,
+    expectedThreadEpoch:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+   }).parse(input.payload);
+   return terminals.runScript(projectId,input.threadId,scriptId,input.id,expectedThreadEpoch);
+  }
   const existing=service.store.receipt({...input,type:'project.'+input.type,payload:{...input.payload,projectId}});if(existing)return existing;
   const command={...input,type:'project.'+input.type,payload:{...input.payload,projectId}},p=input.payload,binding=await projects.binding(projectId,input.threadId);
   if(input.type==='refresh'){const context=await projects.context(projectId,input.threadId);return service.store.command(command,()=>context);}
   if(input.type==='link-pr'){const pullNumber=z.number().int().positive().parse(p.number),details=await github.details(projectId,input.threadId,pullNumber),key=JSON.stringify([projectId,input.threadId??null,details.repo,pullNumber]);return service.store.command(command,()=>{service.store.put('linkedPullRequest',key,input.threadId??null,{projectId,threadId:input.threadId,...details,linkedAt:new Date().toISOString()});return details;});}
   if(input.type==='add-script'){const script={id:randomUUID(),projectId,name:z.string().trim().min(1).max(100).parse(p.name),command:z.string().trim().min(1).max(8000).parse(p.command)};return service.store.command(command,()=>{service.store.put('projectScript',script.id,null,script);return script;});}
-  if(input.type==='run-script'){const script=service.store.get<{projectId:string;command:string}>('projectScript',identifier.parse(p.scriptId));if(!script||script.projectId!==projectId)throw new HarnessError('NOT_FOUND','Project script is unavailable.');return terminals.open({projectId,threadId:input.threadId,command:script.command});}
   if(input.type==='branch'){
    const intent=service.store.get('workspaceAction',input.id);if(intent)throw new HarnessError('ACTION_UNCERTAIN','This action already started. Refresh Git status before trying a new action.');
    service.store.internal('project.action.started',input.threadId??null,()=>service.store.put('workspaceAction',input.id,input.threadId??null,{command,status:'started'}));
