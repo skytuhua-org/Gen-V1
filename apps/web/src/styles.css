@@ -395,7 +395,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.message[data-arrival="true"], .resource-chip, .thread-item, [role="tabpanel"], [role="tabpanel"] > *) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
+  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
   :where(details)::details-content { transition:none; content-visibility:visible; block-size:auto; }
   :where(details:not([open]))::details-content { display:none; }
 }
