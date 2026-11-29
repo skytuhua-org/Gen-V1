@@ -3,7 +3,7 @@ import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, Workspa
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public details?: unknown) { super(message); }
+  constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
 }
 
 // A same-origin endpoint bug or hostile response must not grow renderer memory
@@ -37,7 +37,10 @@ export async function read<T>(response: Response): Promise<T> {
     throw cause;
   });
   const failure = body as { error?: { code?: string; message?: string; details?: unknown } } | null;
-  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details);
+  const retryAfterHeader = response.headers.get('Retry-After');
+  const retryAfterSeconds = retryAfterHeader === null ? NaN : Number(retryAfterHeader);
+  const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0 ? retryAfterSeconds * 1000 : undefined;
+  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details, retryAfterMs);
 }
 
 const invalidResponse = () => new ApiError('INVALID_RESPONSE', 'The host returned an unexpected response.');
@@ -149,9 +152,33 @@ export function getComposerPrediction(input: { threadId: string; replyId: string
 }
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillDetail>);};
 export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillProposal>);
-export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget) => {
+// Identical catalog reads are deduplicated in flight: concurrent composers and
+// owner-context refreshes otherwise multiply requests against the host's
+// per-session budget (issue #2808). The shared fetch is not tied to any single
+// caller's signal — an aborted caller detaches without cancelling the read its
+// siblings still await, and the completed result remains shareable.
+const inflightModelReads = new Map<string, Promise<{ models: ModelInfo[]; error?: string }>>();
+export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget): Promise<{ models: ModelInfo[]; error?: string }> => {
   const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
-  return authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+  let shared = inflightModelReads.get(query);
+  if (!shared) {
+    const promise = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    inflightModelReads.set(query, promise);
+    const cleanup = () => { if (inflightModelReads.get(query) === promise) inflightModelReads.delete(query); };
+    promise.then(cleanup, cleanup);
+    shared = promise;
+  }
+  if (!signal) return shared;
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(new DOMException('The read was aborted.', 'AbortError'));
+    if (signal.aborted) { aborted(); return; }
+    const onAbort = () => aborted();
+    signal.addEventListener('abort', onAbort, { once: true });
+    shared.then(
+      value => { signal.removeEventListener('abort', onAbort); if (signal.aborted) aborted(); else resolve(value); },
+      cause => { signal.removeEventListener('abort', onAbort); reject(cause); },
+    );
+  });
 };
 export interface ResourceTree { path: string; entries: { name: string; path: string; kind: 'file' | 'directory'; bytes: number }[]; truncated: boolean }
 export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(resourceTreeSchema));
