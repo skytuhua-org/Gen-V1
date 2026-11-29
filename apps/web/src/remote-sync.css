@@ -23,3 +23,5 @@
 @keyframes remote-sync-pop{from{transform:scale(.6)}to{transform:scale(1)}}
 @container (max-width:360px){.remote-sync-btn .remote-sync-label{display:none}}
 @media (prefers-reduced-motion:reduce){.remote-sync-spin,.remote-sync-nudge,.remote-sync-flash,.remote-sync-flash svg:first-child{animation:none}.remote-sync-error{animation-duration:var(--ui-motion-press)}}
+
+.remote-sync-btn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
