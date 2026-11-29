@@ -186,6 +186,20 @@ test('compact Settings reserves sections while metadata loads and retains its se
   } finally {release();}
 });
 
+test('compact Settings metadata timeout moves focus to the dialog heading', async ({page}) => {
+  await fixture(page);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {release = resolve;});
+  await page.route('**/api/shell/settings', async route => {await gate; await route.fallback();});
+  try {
+    await page.getByRole('button', {name: 'Settings', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+    await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.", {timeout: 11_000});
+    await expect(dialog.locator('h2', {hasText: 'Settings'})).toBeFocused();
+    await dialog.getByRole('button', {name: 'Close dialog', exact: true}).click();
+  } finally {release();}
+});
+
 test('Settings opens over the monitor with compact metadata and preserves the owner', async ({page}) => {
   const h = await fixture(page);
   await expect(page.getByRole('region', {name: 'Agent workspace', exact: true})).toBeVisible();
@@ -780,23 +794,19 @@ test('monitor Settings code loads only on open and remains reusable after closin
  }finally{release();await opening.catch(()=>{});}
 });
 
-for(const blocker of ['assets','journal','handoff'] as const)test(`monitor Settings chunk recovery retains ${blocker} before reloading`,async({page})=>{
- if(blocker==='journal')await page.addInitScript(()=>{
-  const transaction=IDBDatabase.prototype.transaction,setItem=Storage.prototype.setItem;
-  IDBDatabase.prototype.transaction=function(...args:Parameters<IDBDatabase['transaction']>){if(window.failSettingsWrites&&args[1]==='readwrite')throw Error('Synthetic journal unavailable');return transaction.apply(this,args);};
-  Storage.prototype.setItem=function(key,value){if(window.failSettingsWrites&&key.startsWith('harness:journal-pending:'))throw Error('Synthetic staging unavailable');return setItem.call(this,key,value);};
- });
- await page.route('**/src/CompactSettings.tsx*',route=>route.abort('failed'));
+test('monitor Settings chunk failure remains manual without reloading the app',async({page})=>{
+ let requests=0;
+ await page.route('**/src/CompactSettings.tsx*',route=>{requests++;void route.abort('failed');});
  const h=await fixture(page);await expect(page.getByRole('region',{name:'Agent workspace',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await expect(dialog.getByRole('alert')).toContainText('Settings could not load');
- if(blocker==='assets')await page.evaluate(()=>localStorage.setItem('harness:signature-assets:v1:unmounted-owner:state',JSON.stringify([{id:'pending',stateKey:'signature',base64:'YQ=='}])));
- if(blocker==='handoff')await page.evaluate(async()=>{const path='/src/editor-handoff.ts';window.releaseSettingsGuard=(await import(path)).registerEditorHandoff('settings-reload',async()=>{throw Error('Synthetic handoff refused');});});
- if(blocker==='journal')expect(await page.evaluate(async()=>{window.failSettingsWrites=true;const path='/src/journal.ts';return (await import(path)).journalWrite('settings-reload-test',{draft:'Retain memory draft'}).then(()=>false,()=>true);})).toBe(true);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+ await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
+ await expect(dialog.getByRole('alert')).toContainText('If this keeps happening, reload the app.');
+ await expect(dialog.locator('h2',{hasText:'Settings'})).toBeFocused();
  let navigations=0;page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigations++;});
- await dialog.getByRole('button',{name:'Reload to retry',exact:true}).click();
- await expect(dialog.getByRole('alert')).toContainText(blocker==='assets'?'signature mark':'Drafts could not be saved');expect(navigations).toBe(0);expect(h.requests.some(path=>path.startsWith('/api/snapshot'))).toBe(false);
- if(blocker==='journal')expect(await page.evaluate(async()=>{const path='/src/journal.ts';return (await import(path)).journalRead('settings-reload-test');})).toEqual({draft:'Retain memory draft'});
- await page.evaluate(()=>{localStorage.removeItem('harness:signature-assets:v1:unmounted-owner:state');window.failSettingsWrites=false;window.releaseSettingsGuard?.();});
+ await dialog.getByRole('button',{name:'Reload settings',exact:true}).click();
+ await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
+ await expect(dialog.locator('h2',{hasText:'Settings'})).toBeFocused();
+ expect(navigations).toBe(0);expect(h.requests.some(path=>path.startsWith('/api/snapshot'))).toBe(false);
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(dialog).toHaveCount(0);
 });
 
