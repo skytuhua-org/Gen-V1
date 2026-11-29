@@ -164,11 +164,20 @@ async function importPinnedBaseline() {
 async function validate() {
   const { resolvePackageManager, runRecordedCommand, statusFromObservation, writeCommandEvidence } = await importPinnedBaseline();
   const pm = resolvePackageManager(root);
+  // Older repair snapshots inside the audited tree resolve pnpm from PATH only.
+  // Re-admit the already validated action-setup location there without changing
+  // normal PATH ordering or exposing any other process environment entries.
+  const pathKey = process.env.PATH !== undefined ? 'PATH' : 'Path';
+  const inheritedPath = process.env.PATH ?? process.env.Path ?? '';
+  const pathEntries = inheritedPath.split(process.platform === 'win32' ? ';' : ':').filter(Boolean);
+  const pnpmHome = process.env.PNPM_HOME;
+  const hasPnpmHome = pnpmHome && pathEntries.some(entry => entry.toLowerCase() === pnpmHome.toLowerCase());
+  const commandPath = pnpmHome && !hasPnpmHome ? [...pathEntries, pnpmHome].join(process.platform === 'win32' ? ';' : ':') : inheritedPath;
   const run = async (name, args, timeoutMs = 15 * 60_000, extraEnvironment = {}) => {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
       { cwd: root, timeoutMs, outputLimit: 4 * 1024 * 1024, environment: {
-        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
+        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
         GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', ...extraEnvironment,
       } });
     const command = await writeCommandEvidence(observation, evidence, name, statusFromObservation(observation));
