@@ -2,7 +2,7 @@ import {SentenceReveal} from './SentenceReveal';
 import {WindowDocument} from './DocumentWindow';
 import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
-import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft } from 'lucide-react';
+import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Markdown } from './Markdown';
 import { ArtifactTitle, ChoiceList, RelationshipGraph, Status, Steps } from './task-interface';
 export { ArtifactTitle } from './task-interface';
@@ -53,6 +53,7 @@ function useData(props: Record<string, unknown>) {
   return typeof name === 'string' ? store.get(`/inputs/${name.replace(/~/g, '~0').replace(/\//g, '~1')}`) : undefined;
 }
 export const ArtifactElements = createContext<Record<string, { type: string }>>({});
+const FormBusy = createContext(false);
 function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
   return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
 }
@@ -98,18 +99,18 @@ function Text({ element: { props } }: ComponentRenderProps) { return <SentenceRe
 function Heading({ element: { props } }: ComponentRenderProps) { return <h3>{string(props.text, string(props.title))}</h3>; }
 function Panel({ element: { props }, children }: ComponentRenderProps) { const artifactTitle = useContext(ArtifactTitle); return <section className={`surface-section${props.align === 'center' ? ' surface-section-centered' : ''}`}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{props.description ? <p className="muted">{string(props.description)}</p> : null}{children}</section>; }
 function Input({ element: { props }, bindings }: ComponentRenderProps) {
-  const [value, setValue] = useField(props, bindings);
+  const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy);
   const inputType = props.inputType ?? props.type;
   const multiline = props.multiline === true || inputType === 'textarea';
-  const control = multiline ? <textarea required={props.required === true} value={value == null ? '' : String(value)} placeholder={string(props.placeholder)} disabled={props.disabled === true} onChange={event => setValue(event.target.value)} /> : <input required={props.required === true} type={['number', 'email', 'date', 'password', 'url'].includes(string(inputType)) ? string(inputType) : 'text'} value={value == null ? '' : String(value)} placeholder={string(props.placeholder)} disabled={props.disabled === true} onChange={event => setValue(inputType === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} />;
+  const control = multiline ? <textarea required={props.required === true} value={value == null ? '' : String(value)} placeholder={string(props.placeholder)} disabled={props.disabled === true || formBusy} onChange={event => setValue(event.target.value)} /> : <input required={props.required === true} type={['number', 'email', 'date', 'password', 'url'].includes(string(inputType)) ? string(inputType) : 'text'} value={value == null ? '' : String(value)} placeholder={string(props.placeholder)} disabled={props.disabled === true || formBusy} onChange={event => setValue(inputType === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} />;
   return <label className="field">{string(props.label)}{control}{props.help ? <small>{string(props.help)}</small> : null}</label>;
 }
-function Checkbox({ element: { props }, bindings }: ComponentRenderProps) { const [value, setValue] = useField(props, bindings); return <label className="check-field"><input type="checkbox" checked={value === true} required={props.required === true} disabled={props.disabled === true} onChange={event => setValue(event.target.checked)} />{string(props.label)}</label>; }
+function Checkbox({ element: { props }, bindings }: ComponentRenderProps) { const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy), id = useId(); return <div className="check-field"><input id={id} type="checkbox" checked={value === true} required={props.required === true} disabled={props.disabled === true || formBusy} onChange={event => setValue(event.target.checked)} /><label htmlFor={id}>{string(props.label)}</label></div>; }
 function Select({ element: { props }, bindings }: ComponentRenderProps) {
-  const [value, setValue] = useField(props, bindings);
+  const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy);
   const options = [{value: '', label: string(props.placeholder, 'Choose an option')}, ...list(props.options).map(option => { const item = obj(option); return {value: typeof option === 'string' ? option : display(item.value), label: typeof option === 'string' ? option : string(item.label, display(item.value))}; })];
   const selected = value == null ? '' : String(value);
-  return <label className="field">{string(props.label)}<ShellSelect aria-label={string(props.label, 'Choose an option')} value={selected} onValueChange={setValue} options={options}/></label>;
+  return <label className="field">{string(props.label)}<ShellSelect aria-label={string(props.label, 'Choose an option')} value={selected} onValueChange={setValue} options={options} disabled={props.disabled === true || formBusy} required={props.required === true}/></label>;
 }
 function Button({ element: { props } }: ComponentRenderProps) {
   const action = useTaskAction(), store = useStateStore();
@@ -189,6 +190,7 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
   const action = useTaskAction(), store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const restoreFocus = useRef<HTMLElement | null>(null);
   const hintId = useId();
   const [unmet, setUnmet] = useState('');
   useLayoutEffect(() => {
@@ -196,18 +198,34 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
     if (!node) return;
     const invalid = node.querySelector<HTMLElement>(':invalid');
     if (!invalid) { if (unmet) setUnmet(''); return; }
-    const label = invalid.closest('label')?.textContent?.trim() || invalid.getAttribute('aria-label') || 'the required field';
+    const explicit = invalid.id ? node.querySelector(`label[for="${CSS.escape(invalid.id)}"]`) : null;
+    const label = invalid.closest('label')?.textContent?.trim() || explicit?.textContent?.trim() || invalid.getAttribute('aria-label') || 'the required field';
     const phrasing = invalid.getAttribute('type') === 'checkbox' ? `Check "${label}" to continue.` : `Complete "${label}" to continue.`;
     if (phrasing !== unmet) setUnmet(phrasing);
   });
   useLayoutEffect(() => { if (action.error) errorRef.current?.focus(); }, [action.error]);
-  return <form ref={form} className="surface-form" aria-busy={action.busy} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onKeyDown={event => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} onSubmit={event => {
+  useLayoutEffect(() => {
+    const node = form.current;
+    if (!node || !action.busy) return;
+    const controls = [...node.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>('input,textarea,select,button')].filter(control => control.type !== 'submit' && !control.disabled);
+    for (const control of controls) control.disabled = true;
+    return () => { for (const control of controls) control.disabled = false; };
+  }, [action.busy]);
+  useLayoutEffect(() => {
+    if (action.busy || action.error) return;
+    const target = restoreFocus.current, node = form.current, active = node?.ownerDocument.activeElement;
+    restoreFocus.current = null;
+    if (target?.isConnected && node?.contains(target) && (active === node.ownerDocument.body || active && node.contains(active))) target.focus();
+  }, [action.busy, action.error]);
+  return <form ref={form} className="surface-form" aria-busy={action.busy} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onKeyDown={event => { if (event.key !== 'Enter') return; if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.preventDefault(); return; } const target = event.target; if (!(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLButtonElement)) { event.preventDefault(); event.currentTarget.requestSubmit(); } }} onSubmit={event => {
     event.preventDefault(); if (!props.actionId || composing.current || action.busy) return;
+    const active = event.currentTarget.ownerDocument.activeElement;
+    restoreFocus.current = active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
     const submitted = { ...obj(store.getSnapshot().values) };
     void action.run(string(props.actionId), mapActionPayload(props, submitted)).then(accepted => {
       if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{children}{action.error && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}><span className="form-submit-label">{action.busy ? 'Submitting…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}>{children}</FormBusy.Provider>{action.error && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }

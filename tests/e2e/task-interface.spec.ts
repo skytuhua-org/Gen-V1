@@ -167,14 +167,18 @@ test('a pending question cannot duplicate or erase a newer draft and source erro
   await expect(page.getByText('Use a separate destination for each package.')).toBeVisible();
   const question = page.getByRole('textbox', { name: 'Ask another question' });
   await question.fill('Can I change the date?'); await question.press('Enter');
-  await expect(page.getByRole('button', { name: 'Submitting…', exact: true })).toBeDisabled();
-  // Busy feedback precedes draft flush and HTTP delivery. Exercise duplicate
-  // input only after the first request actually reaches the held host fixture.
+  await expect(page.locator('.surface-form button[type=submit]')).toBeDisabled();
+  await expect(page.locator('.surface-form button[type=submit]')).toContainText('Saving…');
+  // Busy feedback precedes draft flush and HTTP delivery. The pending input is
+  // disabled, so it cannot duplicate the action or accrue a conflicting draft.
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask').length).toBe(1);
-  await question.press('Enter'); await question.fill('A newer question I am still writing');
+  await expect(question).toBeDisabled();
   expect(fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask')).toHaveLength(1);
-  release(); await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
-  await expect(question).toHaveValue('A newer question I am still writing'); await expect(question).toBeFocused();
+  release(); await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeDisabled();
+  await expect(question).toBeEnabled(); await expect(question).toHaveValue(''); await expect(question).toBeFocused();
+  await question.fill('A newer question I am still writing');
+  await expect(question).toHaveValue('A newer question I am still writing');
+  await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
 });
 
 test('a differently worded nested composition uses the same registry without scenario routing', async ({ page }) => {
