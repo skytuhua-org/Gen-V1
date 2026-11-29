@@ -36,6 +36,7 @@ test('desktop context and usage minimize in the workspace while thread detachmen
  await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeHidden();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:/^Detach (thread|artifact|workspace|plan|navigation|browser)|^Minimize chat window$/})).toHaveCount(0);
+ await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Detach thread',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
@@ -72,6 +73,7 @@ test('sidebar detaches a thread into its own window and the main workspace stays
  await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
  const input=page.getByRole('textbox',{name:'Review name',exact:true});
  await input.fill('Sidebar edit');
+ await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true}).click();
  await page.getByRole('menuitem',{name:'Detach thread',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['detach',{kind:'thread',threadId:'task-thread'}]);

@@ -132,6 +132,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  it('archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
    await page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
+   // Real-user physics: the pointer must arrive over the row (revealing its actions) before the action click can land.
+   await page.getByRole('button',{name:'First investigation Ready',exact:true}).hover();
    await page.getByRole('button',{name:'Options for First investigation',exact:true}).click();
    await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();
    await page.getByRole('button',{name:'Archive thread',exact:true}).click();
