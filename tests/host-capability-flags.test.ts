@@ -64,6 +64,17 @@ it('rejects nonboolean host overrides before changing the current configuration'
   expect(registeredCapabilityFlags()).toEqual(before);
 });
 
+it('keeps workspace.publishV1 registered and off by default, enabled only by an explicit host override', () => {
+  expect(registeredCapabilityFlags()).toHaveProperty('workspace.publishV1', false);
+  expect(capabilityEnabled('workspace.publishV1')).toBe(false);
+  expect(capabilityFlagEnvName('workspace.publishV1')).toBe('HARNESS_FLAG_WORKSPACE_PUBLISH_V1');
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_PUBLISH_V1: 'true' })).toEqual({ 'workspace.publishV1': true });
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_PUBLISH_V1: '1' })).toEqual({ 'workspace.publishV1': true });
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_PUBLISH_V1: '0' })).toEqual({ 'workspace.publishV1': false });
+  cleanup.push(configureHostCapabilityFlags({ 'workspace.publishV1': true }));
+  expect(capabilityEnabled('workspace.publishV1')).toBe(true);
+});
+
 it('prevents a competing host from changing live flags and retains an identical shared configuration until both owners close', () => {
   const first = configureHostCapabilityFlags({ 'memory.projectV1': true }); cleanup.push(first);
   expect(() => configureHostCapabilityFlags({})).toThrowError('Another host owns a different capability configuration');
