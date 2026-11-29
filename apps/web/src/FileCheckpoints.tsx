@@ -19,7 +19,7 @@ export function FileCheckpoints({owner,preferences,current,recorded,adapter=disa
   const panels:Record<Source,ReactNode>={
     Current:current,
     Recorded:recorded,
-    History:source==='History'&&(owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:<p className="file-checkpoints-note">Checkpoint history unavailable.</p>),
+    History:source==='History'&&(owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:<div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>),
     'Git history':source==='Git history'&&(history??<p className="file-checkpoints-note">Git history unavailable.</p>),
   };
   return <div className="file-checkpoints">
