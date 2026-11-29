@@ -69,6 +69,30 @@ it('flags DIRTY_OVERLAP only when an uncommitted path changes in the pull range'
  expect(sync.blockers).toContain('DIRTY_OVERLAP');
  remote.restore();
 },60000);
+it('flags DIRTY_OVERLAP when upstream replaces a directory that holds only ignored files',async()=>{
+ const f=await fixture(),remote=await remoteCommit(f,'sub','replacement file\n');f.pushRemote(f.branch,remote.tip);
+ // Locally sub/ is a directory holding only ignored files; a fast-forward replacing it
+ // with the upstream file would silently discard them.
+ const{mkdir:mk}=await import('node:fs/promises');
+ await mk(join(f.worktree,'sub'),{recursive:true});
+ await writeFile(join(f.worktree,'sub','local.txt'),'ignored local work\n');
+ await writeFile(join(f.worktree,'.gitignore'),'local.txt\n');
+ const sync=await f.tools.gitSync(f.projectId,f.threadId);
+ expect(sync.state).toBe('behind');
+ expect(sync.blockers).toContain('DIRTY_OVERLAP');
+ remote.restore();
+},60000);
+it('does not flag DIRTY_OVERLAP for ignored files outside the pull range',async()=>{
+ const f=await fixture(),remote=await remoteCommit(f,'elsewhere.txt','remote\n');f.pushRemote(f.branch,remote.tip);
+ const{mkdir:mk}=await import('node:fs/promises');
+ await mk(join(f.worktree,'sub'),{recursive:true});
+ await writeFile(join(f.worktree,'sub','local.txt'),'ignored local work\n');
+ await writeFile(join(f.worktree,'.gitignore'),'local.txt\n');
+ const sync=await f.tools.gitSync(f.projectId,f.threadId);
+ expect(sync.state).toBe('behind');
+ expect(sync.blockers).not.toContain('DIRTY_OVERLAP');
+ remote.restore();
+},60000);
 it('blocks Pull while the thread has an active run and reports detached/no-remote states',async()=>{
  const f=await fixture(),head=f.git(f.path,'rev-parse','HEAD');f.pushRemote(f.branch,head);
  const thread=f.store.get<{runId?:string}>('thread',f.threadId)!;
