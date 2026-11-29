@@ -46,6 +46,20 @@ test('filter keyboard owns its listbox without selecting or reading Inbox rows',
   expect(await calls(page)).toEqual([]); expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
+test('arrow keys on a row read-toggle continue list navigation instead of trapping focus', async ({page}) => {
+  await fixture(page);
+  await rows(page).first().click();
+  const firstToggle = page.getByRole('button', {name: 'Mark as read', exact: true}).first();
+  await firstToggle.focus();
+  await expect(firstToggle).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  // List navigation must still own the keys: selection advances and focus leaves
+  // the toggle for the next row, exactly as it does from the row button itself.
+  await expect(firstToggle).not.toBeFocused();
+  await expect(page.locator('.ui-list-row-main').nth(1)).toBeFocused();
+  expect(await page.evaluate(() => window.inboxControls.calls.filter((c: {type: string}) => c.type !== 'refresh').length)).toBe(0);
+});
+
 test('exclusive filters keep the reader honest to the visible list', async ({page}) => {
   await fixture(page);
   await rows(page).filter({hasText: 'Review'}).click();
@@ -84,7 +98,7 @@ test('Escape, outside click, focus departure and Tab dismiss without changing th
   await filter(page).click(); await page.getByRole('searchbox').focus();
   await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('searchbox')).toBeFocused();
   await filter(page).click(); await page.keyboard.press('Tab');
-  await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('button', {name: 'Refresh inbox', exact: true})).toBeFocused();
+  await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('button', {name: 'Mark all as read', exact: true})).toBeFocused();
   await expect(filter(page)).toHaveText('Completed');
   expect(await calls(page)).toEqual([]);
 });
@@ -106,7 +120,7 @@ for (const mode of ['reject', 'throw', 'source-error'] as const) {
     const {errors} = await fixture(page);
     await page.evaluate(mode => {window.inboxControls.refreshMode = mode;}, mode);
     await choose(page, 'Unread'); await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
-    await expect(page.getByRole('status').filter({hasText:mode === 'source-error' ? 'Inbox could not load.' : 'Refresh failed.'})).toBeVisible();
+    await expect(page.getByRole('alert').filter({hasText:mode === 'source-error' ? 'Inbox could not load.' : 'Refresh failed.'})).toBeVisible();
     await expect(filter(page)).toHaveText('Unread'); await expect(rows(page)).toHaveCount(3);
     expect(await calls(page)).toEqual([{type: 'refresh'}]); expect(errors).toEqual([]);
   });
@@ -119,7 +133,7 @@ test('reading and failed canonical navigation never approve or falsely mark an u
   await page.getByRole('button', {name: 'Mark unread'}).click();
   await page.evaluate(() => {window.inboxControls.openMode = 'reject';});
   await page.getByRole('button', {name: 'Open conversation'}).click();
-  await expect(page.getByRole('status').filter({hasText:'Navigation failed.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Navigation failed.'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Question, Needs your input, unread', exact: true})).toHaveAttribute('aria-current', 'true');
   expect(await calls(page)).toEqual([{type: 'read', id: 'question'}, {type: 'unread', id: 'question'}, {type: 'open', id: 'thread-question'}]);
   expect(await page.evaluate(() => window.inboxControls.items.find(item => item.id === 'question'))).toMatchObject({read: false, state: 'needs-input', actionable: true});
@@ -129,7 +143,7 @@ test('reading and failed canonical navigation never approve or falsely mark an u
 test('read-state rejection remains visible without changing read state or invoking navigation', async ({page}) => {
   await fixture(page); await page.evaluate(() => {window.inboxControls.readMode = 'reject';});
   await rows(page).filter({hasText: 'Question'}).first().click();
-  await expect(page.getByRole('status').filter({hasText:'Read state could not save.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Read state could not save.'})).toBeVisible();
   expect(await calls(page)).toEqual([{type: 'read', id: 'question'}]);
   expect(await page.evaluate(() => window.inboxControls.items[0])).toMatchObject({read: false, state: 'needs-input', actionable: true});
 });

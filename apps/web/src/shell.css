@@ -34,7 +34,7 @@
 .shell-workarea>.workspace>.workspace-header {width:100%;min-width:0;gap:10px;padding-inline:20px;}
 .shell-workarea .workspace-header>.breadcrumb {flex:1;}
 .conversation-heading { display:flex;flex-direction:column;justify-content:center;gap:1px;flex:1;min-width:0; }
-.conversation-metadata { margin:0;font-size:11px;line-height:1.2;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.conversation-metadata { margin:0;font-size:11px;line-height:1.2;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%; }
 .shell-workarea .workspace-header>.header-actions {flex-shrink:0;margin-left:auto;gap:7px;}
 /* Expanded tools get room beside the chat; minimized bars reserve no column. */
 @media(min-width:1101px) {
@@ -149,10 +149,20 @@
 .workspace-right-header [role=tablist][data-overflow-start=true][data-overflow-end=true] { mask-image:linear-gradient(to right,transparent,black 24px,black calc(100% - 24px),transparent); -webkit-mask-image:linear-gradient(to right,transparent,black 24px,black calc(100% - 24px),transparent); }
 .workspace-right-header [role=tab] { flex-shrink:0; white-space:nowrap; color:var(--muted); font-size:12px; padding:17px 8px 15px; border-bottom:2px solid transparent; transition:color var(--ui-motion-tab) var(--ui-ease-move),border-bottom-color var(--ui-motion-tab) var(--ui-ease-move); }
 .workspace-right-header [role=tab][aria-selected=true] { color:var(--text); border-bottom-color:var(--muted); }
+.workspace-tab-item { display:flex; flex-shrink:0; }
+.workspace-tab-close { flex:none; align-self:center; width:18px; height:18px; display:flex; align-items:center; justify-content:center; padding:0; margin:0 4px 0 2px; border:0; border-radius:4px; background:transparent; color:var(--muted); opacity:0; transition:opacity 100ms var(--ui-ease-enter), color var(--ui-motion-hover) var(--ui-ease-enter), background-color var(--ui-motion-hover) var(--ui-ease-enter); }
+.workspace-tab-item:hover .workspace-tab-close, .workspace-tab-item:focus-within .workspace-tab-close, .workspace-tab-item:has([role=tab][aria-selected=true]) .workspace-tab-close { opacity:1; }
+.workspace-tab-close:hover, .workspace-tab-close:focus-visible { color:var(--text); background:var(--hover); }
+.workspace-tab-close:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
+@media(prefers-reduced-motion:reduce) { .workspace-tab-close { transition:none; } }
 .workspace-panel-content { flex:1; min-height:0; overflow:auto; }
 .panel-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 13px; }
 .panel-toolbar label { min-width:0; flex:1; }
 .panel-toolbar select { font-size:12px; padding:6px 8px; width:100%; }
+.panel-artifact-picker { display:inline-flex; min-width:0; }
+.panel-artifact-picker .ui-select-trigger:disabled { font-size:11px; color:var(--muted); background:var(--surface); border-color:var(--control-border); cursor:default; }
+.panel-artifact-picker .ui-select-trigger:disabled>svg { color:var(--subtle); }
+.panel-artifact-empty { font-size:11px; color:var(--muted); }
 .panel-empty { padding:35px 24px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px; color:var(--muted); font-size:12px; }
 .panel-empty strong { color:var(--text); font-size:14px; font-weight:500; }
 .panel-empty p { max-width:340px; }

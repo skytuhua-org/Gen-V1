@@ -30,6 +30,11 @@ test('Current and Recorded remain separate, keyboard reachable sources',async({p
  await page.keyboard.press('End');await expect(last).toBeFocused();
  expect(await last.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
 });
+test('Recorded empty state explains what appears there (#2767)',async({page})=>{
+ await page.goto('/file-checkpoints?state=empty-recorded');await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+ const empty=page.locator('.panel-empty').filter({hasText:'No recorded diffs'});await expect(empty.getByText('No recorded diffs',{exact:true})).toBeVisible();await expect(empty).toContainText('Diffs the agent records while working in this conversation appear here.');
+ expect(await empty.locator('p').evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
+});
 test('empty, failed/retry, denied and unavailable are honest read states',async({page})=>{
  await page.goto('/file-checkpoints?state=empty');await expect(page.getByText('No file checkpoints available.',{exact:true})).toBeVisible();
  await page.goto('/file-checkpoints?state=error');await expect(page.getByRole('alert')).toContainText('could not be read');
