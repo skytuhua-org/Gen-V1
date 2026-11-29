@@ -1,6 +1,8 @@
 import {expect,it} from 'vitest';
 import {existsSync,readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {publicSourceAllowed,publicRuntimeSourceAllowed} from '../scripts/public-source.ts';
 
 const workflow=readFileSync(new URL('../.github/workflows/ci.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
@@ -12,19 +14,21 @@ const jobs=starts.map((match,index)=>{
   return {id:match[1],condition:/^    if:\s*(.+)$/m.exec(block)?.[1]??'true',needs:/^    needs:\s*(.+)$/m.exec(block)?.[1],shards:shards?JSON.parse(shards) as number[]:null};
 });
 const requiredJobs=['checks','test-1','test-2','test-3','test-4','browser','installed-memory'];
-const pullRequestJobs=['changes','checks','select','selected'];
+const linuxCleanupJob='linux-path-guard-cleanup';
+const pullRequestJobs=['changes',linuxCleanupJob,'checks','browser-paths','select','selected'];
 const types=/^  pull_request:\n    types:\s*\[([^\]\n]+)\]/m.exec(workflow)?.[1].split(',').map(value=>value.trim())??['opened','synchronize','reopened'];
-type CiEvent={name:'pull_request'|'push'|'workflow_dispatch'|'merge_group';action?:string;draft?:boolean;ref?:string;selectedShards?:number;plansOnly?:string;classificationResult?:string};
+type CiEvent={name:'pull_request'|'push'|'workflow_dispatch'|'merge_group';action?:string;draft?:boolean;ref?:string;selectedShards?:number;queueProof?:'true'|'false';browserDetection?:{result:string;skip?:string};plansOnly?:string;classificationResult?:string};
 function context(event:CiEvent){return {workflow:'CI',ref:event.ref??'refs/pull/42/merge',event_name:event.name,event:event.name==='pull_request'?{action:event.action,pull_request:{number:42,draft:event.draft}}:{}};}
 function classifierResult(event:CiEvent){return event.classificationResult??(event.name==='pull_request'&&event.draft===false?'success':'skipped');}
-function evaluate(expression:string,event:CiEvent,dependencySuccess=true):unknown {
+function evaluate(expression:string,event:CiEvent,inputs:Record<string,boolean>={},dependencySuccess=true):unknown {
   // The policy uses boolean/string comparisons and property access, whose
   // JavaScript and Actions semantics agree for these boolean/string fixtures.
   // Actions adds success() when the condition has no explicit status function.
   // A failed/skipped ancestor still matters after an intermediate job recovers.
   if(!/\b(?:success|failure|always|cancelled)\s*\(/.test(expression)&&!dependencySuccess)return false;
+  const detection=event.browserDetection??{result:'success',skip:'true'};
   const skipPlans=event.plansOnly==='true'&&classifierResult(event)==='success';
-  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),cancelled:()=>false,needs:{changes:{result:classifierResult(event),outputs:{plans_only:event.plansOnly??'false'}},select:{result:skipPlans?'skipped':'success',outputs:{total:skipPlans?'':String(event.selectedShards??1)}}}},{timeout:100});
+  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{changes:{result:classifierResult(event),outputs:{plans_only:event.plansOnly??'false'}},select:{result:skipPlans?'skipped':'success',outputs:{total:skipPlans?'':String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}},'browser-paths':{result:detection.result,outputs:{skip:detection.skip??''}}}},{timeout:100});
 }
 function scheduledJobs(event:CiEvent):string[]|null {
   if(event.name==='pull_request'&&!types.includes(event.action??''))return null;
@@ -35,7 +39,7 @@ function scheduledJobs(event:CiEvent):string[]|null {
   if(event.name==='workflow_dispatch'&&!/^  workflow_dispatch:/m.test(workflow))return null;
   if(event.name==='merge_group'&&!/^  merge_group:/m.test(workflow))return null;
   const classifierSucceeded=classifierResult(event)==='success';
-  return jobs.filter(job=>evaluate(job.condition,event,!job.needs||classifierSucceeded)).flatMap(job=>job.shards?job.shards.map(shard=>job.id+'/'+shard):[job.id]);
+  return jobs.filter(job=>evaluate(job.condition,event,{},!job.needs?.includes('changes')||classifierSucceeded)).flatMap(job=>job.shards?job.shards.map(shard=>job.id+'/'+shard):[job.id]);
 }
 
 it.each(['opened','synchronize','reopened'])('keeps draft %s events out of every runner job',action=>{
@@ -44,15 +48,15 @@ it.each(['opened','synchronize','reopened'])('keeps draft %s events out of every
 it.each(['opened','synchronize','reopened'])('runs checks and diff-selected tests for reviewable %s events',action=>{
   expect(scheduledJobs({name:'pull_request',action,draft:false})).toEqual(pullRequestJobs);
 });
-it('uses only the lightweight classifier for a proven plan-only pull request',()=>{
-  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,plansOnly:'true'})).toEqual(['changes']);
+it('uses no Windows runner for a proven plan-only pull request',()=>{
+  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,plansOnly:'true'})).toEqual(['changes',linuxCleanupJob,'browser-paths']);
 });
 it('keeps application checks enabled when classification is absent or invalid',()=>{
   for(const plansOnly of ['','false','unknown'])expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,plansOnly})).toEqual(pullRequestJobs);
   for(const classificationResult of ['failure','skipped',''])expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,plansOnly:'true',classificationResult})).toEqual(pullRequestJobs);
   for(const id of ['checks','select']){
     const block=jobSource.split(new RegExp('^  '+id+':\\n','m'))[1]?.split(/^  \S/m)[0]??'';
-    expect(block).toMatch(/^    needs: changes$/m);
+    expect(block).toMatch(/^    needs: (?:\[proof, changes\]|changes)$/m);
     expect(block).toContain('!cancelled()');
   }
 });
@@ -62,10 +66,19 @@ it('runs selected tests after selection recovers from a failed or skipped classi
   }
 });
 it('classifies the merge diff without installing or executing application dependencies',()=>{
-  const changes=jobSource.split(/^  changes:\n/m)[1]?.split(/^  checks:\n/m)[0]??'';
+  const changes=jobSource.split(/^  changes:\n/m)[1]?.split(/^  proof:\n/m)[0]??'';
   expect(changes).toContain('node scripts/ci-plan-scope.mjs');
   expect(changes).toMatch(/^          fetch-depth: 2$/m);
   expect(changes).not.toMatch(/\.\/\.github\/actions\/setup|pnpm|npm install|continue-on-error/);
+});
+it.each([
+  {result:'success',skip:'false'},
+  {result:'success'},
+  {result:'failure',skip:'true'},
+  {result:'skipped'},
+])('runs Browser tests for reviewable PRs without a successful skip result (%j)',browserDetection=>{
+  expect(scheduledJobs({name:'pull_request',action:'opened',draft:false,browserDetection})).toEqual(['changes',linuxCleanupJob,'checks','browser-paths','browser','select','selected']);
+  expect(scheduledJobs({name:'pull_request',action:'opened',draft:true,browserDetection})).toEqual([]);
 });
 it('starts pull-request feedback when a draft becomes ready without another commit',()=>{
   expect(scheduledJobs({name:'pull_request',action:'opened',draft:true})).toEqual([]);
@@ -85,14 +98,43 @@ it('cancels the same PR run when reviewable work becomes draft and admits no rep
   expect(groupFor(draft)).not.toBe(groupFor({...draft,ref:'refs/pull/43/merge'}));
   expect(evaluate(cancel!,draft)).toBe(true);
 });
-it.each(['main','agent/m05-v3'])('preserves every job for pushes to %s without a pull request payload',branch=>{
-  expect(scheduledJobs({name:'push',ref:'refs/heads/'+branch})).toEqual(requiredJobs);
+it('preserves every job for pushes to agent/m05-v3 without a pull request payload or a proof lookup',()=>{
+  expect(scheduledJobs({name:'push',ref:'refs/heads/agent/m05-v3'})).toEqual([linuxCleanupJob,...requiredJobs]);
+});
+it.each([undefined,'false'] as const)('runs every job for a push to main when the proof lookup reports %s',queueProof=>{
+  // An absent output is what a failed, timed-out or skipped lookup job leaves behind.
+  expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof})).toEqual(['proof',linuxCleanupJob,...requiredJobs]);
+});
+it('skips the repeat suite on main only for a commit the merge queue already passed, and still refreshes the caches',()=>{
+  expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof:'true'})).toEqual(['proof','caches',linuxCleanupJob]);
+});
+it('looks for proof only on pushes to main, read-only, and never lets the lookup hide or replace a job',()=>{
+  const proof=jobSource.split(/^  proof:\n/m)[1]?.split(/^  \S/m)[0]??'';
+  expect(jobs.find(job=>job.id==='proof')?.condition).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  expect(proof).toMatch(/^    permissions:\n      actions: read\n      contents: read\n    outputs:\n      verified: \$\{\{ steps\.proof\.outputs\.verified \}\}$/m);
+  expect(proof).toContain('run: node scripts/ci-queue-verified.mjs');
+  expect(proof).toMatch(/^          sparse-checkout: scripts\/ci-queue-verified\.mjs$/m);
+  const caches=jobSource.split(/^  caches:\n/m)[1]?.split(/^  \S/m)[0]??'';
+  expect(jobs.find(job=>job.id==='caches')?.condition).toBe("needs.proof.outputs.verified == 'true'");
+  expect(caches).toMatch(/uses: \.\/\.github\/actions\/setup\n        with:\n          python: 'true'\n          playwright: 'true'$/m);
+  for(const job of [proof,caches])expect(job).not.toMatch(/continue-on-error|always\(\)/);
+  // Every required job waits for the lookup and runs unless it proved the commit.
+  for(const id of requiredJobs){
+    expect(jobSource.slice(jobSource.indexOf('  '+id+':\n')).split(/^  [^ \n]/m)[1]).toMatch(id==='checks'?/^    needs: \[proof, changes\]$/m:id==='browser'?/^    needs: \[proof, browser-paths\]$/m:/^    needs: proof$/m);
+    expect(jobs.find(job=>job.id===id)?.condition).toContain("!cancelled() && needs.proof.outputs.verified != 'true' && ");
+  }
+  for(const event of [{name:'merge_group'},{name:'workflow_dispatch',ref:'refs/heads/main'},{name:'pull_request',action:'opened',draft:false},{name:'push',ref:'refs/heads/agent/m05-v3'}] as CiEvent[])
+    expect(scheduledJobs(event)).not.toContain('proof');
+});
+it('requires the lookup to find exactly the jobs this workflow names as required',async()=>{
+  const {requiredJobs:proven}=await import(pathToFileURL(resolve('scripts/ci-queue-verified.mjs')).href) as {requiredJobs:string[]};
+  expect(proven).toEqual(requiredJobs.map(id=>/^    name:\s*(.+)$/m.exec(jobSource.slice(jobSource.indexOf('  '+id+':\n')))?.[1]));
 });
 it('preserves every job for a manual dispatch without a pull request payload',()=>{
-  expect(scheduledJobs({name:'workflow_dispatch',ref:'refs/heads/main'})).toEqual(requiredJobs);
+  expect(scheduledJobs({name:'workflow_dispatch',ref:'refs/heads/main'})).toEqual([linuxCleanupJob,...requiredJobs]);
 });
 it('runs every job for a merge queue entry before it reaches main',()=>{
-  expect(scheduledJobs({name:'merge_group',ref:'refs/heads/gh-readonly-queue/main/pr-42-'+'a'.repeat(40)})).toEqual(requiredJobs);
+  expect(scheduledJobs({name:'merge_group',ref:'refs/heads/gh-readonly-queue/main/pr-42-'+'a'.repeat(40)})).toEqual([linuxCleanupJob,...requiredJobs]);
 });
 it('reports every failing check in the folded job instead of stopping at the first',()=>{
   const checks=jobSource.split(/^  checks:\n/m)[1]?.split(/^  \S/m)[0]??'';
@@ -163,18 +205,41 @@ it('selects pull-request tests from the merge commit diff and keeps the full sui
   const select=jobSource.split(/^  select:\n/m)[1]?.split(/^  selected:\n/m)[0]??'';
   const selected=jobSource.split(/^  selected:\n/m)[1]??'';
   for(const job of [select,selected])expect(job).toMatch(/^          fetch-depth: 2$/m);
-  expect(select).toContain('vitest list --changed HEAD^1 --filesOnly');
-  expect(selected).toContain('pnpm test --maxWorkers=1 --changed HEAD^1 --shard $env:SHARD');
+  // HEAD~1 names the same first parent as HEAD^1 but survives cmd.exe, which
+  // pnpm.cmd runs through on Windows and which drops a caret: the shards then
+  // compared against "HEAD1", found no changed file and passed with no test.
+  expect(select).toContain('vitest list --changed HEAD~1 --filesOnly');
+  expect(selected).toContain('pnpm test --maxWorkers=1 --changed HEAD~1 --passWithNoTests=false --shard $env:SHARD');
+  for(const job of [select,selected])expect(job).not.toContain('^');
   expect(selected).toContain('shard: ${{ fromJSON(needs.select.outputs.shards) }}');
-  for(const job of [select,selected])expect(job).not.toMatch(/continue-on-error|always\(\)|--passWithNoTests/);
-  for(const id of ['test-1','test-2','test-3','test-4','browser','installed-memory'])expect(jobs.find(job=>job.id===id)?.condition).toBe("github.event_name != 'pull_request'");
+  for(const job of [select,selected])expect(job).not.toMatch(/continue-on-error|always\(\)|--passWithNoTests(?!=false\b)/);
+  for(const id of ['test-1','test-2','test-3','test-4','installed-memory'])expect(jobs.find(job=>job.id===id)?.condition).toBe("${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}");
 });
-it('books no Windows test runner when the diff reaches no test',()=>{
-  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,selectedShards:0})).toEqual(['changes','checks','select']);
+it('books no extra Windows test runner when the diff reaches no test or Browser paths',()=>{
+  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,selectedShards:0})).toEqual(['changes',linuxCleanupJob,'checks','browser-paths','select']);
+  expect(scheduledJobs({name:'pull_request',action:'synchronize',draft:false,selectedShards:0,browserDetection:{result:'success',skip:'false'}})).toEqual(['changes',linuxCleanupJob,'checks','browser-paths','browser','select']);
+});
+it('uses single-install verification by default and retains the manual two-install control',()=>{
+  const installed=jobSource.split(/^  installed-memory:\n/m)[1]??'';
+  const single=/^          INSTALLED_SINGLE_INSTALL: (.+)$/m.exec(installed)?.[1]??'';
+  const control=/^      - name: Verify installed default-off retention and separate enabled opt-in\n        if: (.+)$/m.exec(installed)?.[1]??'';
+  const dispatchDefault=/^      installed_single_install:\n(?:^        .*\n)*?^        default: (true|false)$/m.exec(workflow)?.[1];
+  expect(dispatchDefault).toBe('true');
+  expect(installed).toContain("if ($env:INSTALLED_SINGLE_INSTALL -eq 'true') { $verifyArgs += '--single-install-acceptance' }");
+  for(const name of ['merge_group','push'] as const){
+    expect(evaluate(single,{name})).toBe(true);
+    expect(evaluate(control,{name})).toBe(false);
+  }
+  for(const input of [dispatchDefault==='true',false]){
+    const event={name:'workflow_dispatch'} as const;
+    const inputs={installed_single_install:input};
+    expect(evaluate(single,event,inputs)).toBe(input);
+    expect(evaluate(control,event,inputs)).toBe(!input);
+  }
 });
 it('fails any job that exceeds its time budget',()=>{
   const budgets=Object.fromEntries(starts.map((match,index)=>[match[1],Number(/^    timeout-minutes: (\d+)$/m.exec(jobSource.slice(match.index,starts[index+1]?.index))?.[1])]));
-  expect(budgets).toEqual({changes:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,browser:30,'installed-memory':60,select:5,selected:22});
+  expect(budgets).toEqual({changes:5,proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,'browser-paths':3,browser:30,'installed-memory':60,select:5,selected:22});
 });
 
 it('gives every job skipped on pull requests a literal name so its required check still reports',()=>{

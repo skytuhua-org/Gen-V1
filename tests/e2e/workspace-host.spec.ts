@@ -862,3 +862,87 @@ test('an unavailable main layout gives the user a retry without reloading the pa
   expect(reads).toBeGreaterThan(failedReads);
   expect(navigations).toBe(0);
 });
+
+test('pressing ? opens Settings at the keyboard reference', async ({ page }) => {
+  await fixture(page);
+  await page.waitForSelector('input[aria-label="Search threads"]');
+  await page.evaluate(() => document.body.focus());
+  await page.keyboard.press('Shift+Slash');
+  const reference = page.locator('[data-setting-id="harness-keyboard-reference"]');
+  await expect(reference).toBeVisible();
+  await expect(reference).toContainText('Show keyboard shortcuts');
+});
+
+test('rebinding a global shortcut rejects reserved keys and updates the control tooltip', async ({ page }) => {
+  const h = await fixture(page);
+  await page.waitForSelector('input[aria-label="Search threads"]');
+  await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Ctrl\+K/);
+  await page.keyboard.press('Control+,');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Keyboard Shortcuts' }).click();
+  const input = page.getByRole('textbox', { name: 'Search threads shortcut' });
+  const original = await input.inputValue();
+  const writes = () => h.commands.filter(command => command.type === 'settings.update');
+  await input.click();
+  await page.keyboard.press('F5');
+  await expect(input).toHaveValue(original);
+  await expect(page.getByText('Chrome keeps that shortcut — pick another.', {exact: true})).toBeVisible();
+  expect(writes()).toHaveLength(0);
+  await page.keyboard.press('Alt+K');
+  await expect(input).toHaveValue('Alt+K');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {search: 'Alt+K'}}});
+  await page.keyboard.press('Escape');
+  await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Alt\+K/);
+});
+
+
+test('closing Settings returns focus to the invoker', async ({page}) => {
+  await fixture(page);
+  const search = page.getByRole('textbox', {name: 'Search threads'});
+  await search.focus();
+  await page.keyboard.press('Control+,');
+  const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(search).toBeFocused();
+});
+
+test('closing Settings with a gone invoker falls back to the sidebar Settings button', async ({page}) => {
+  await fixture(page);
+  const search = page.getByRole('textbox', {name: 'Search threads'});
+  await search.focus();
+  await page.keyboard.press('Control+,');
+  const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => document.querySelector('input[aria-label="Search threads"]')?.remove());
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
+});
+
+
+test('paged and unanchored artifacts stay single when earlier messages load', async ({page}) => {
+  const h = await fixture(page);
+  await page.getByRole('button', {name: 'Project investigation Working', exact: true}).click();
+  const source = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Paged artifact anchor contents'}}}});
+  const artifact = {...source.artifacts[0], id: 'artifact-paged', threadId: 'parent-a', messageId: 'older-artifact-message', stateId: 'state-artifact-paged', title: 'Paged artifact'};
+  const unanchored = {...source.artifacts[0], id: 'artifact-unanchored', threadId: 'parent-a', messageId: 'missing-message', stateId: 'state-artifact-unanchored', title: 'Unanchored artifact'};
+  h.snapshot.artifacts.push(artifact, unanchored);
+  h.snapshot.userStates.push(
+    {...source.userStates[0], id: 'state-artifact-paged', threadId: 'parent-a'},
+    {...source.userStates[0], id: 'state-artifact-unanchored', threadId: 'parent-a'},
+  );
+  h.snapshot.messagesTruncated = {'parent-a': 1};
+  await h.publish();
+  const rendered = page.locator('[data-artifact-id="artifact-paged"]');
+  const renderedUnanchored = page.locator('[data-artifact-id="artifact-unanchored"]');
+  await expect(rendered).toHaveCount(1);
+  await expect(renderedUnanchored).toHaveCount(1);
+  const older = {...source.messages[0], id: 'older-artifact-message', threadId: 'parent-a', content: 'Older artifact anchor', createdAt: '2026-11-05T00:00:00.000Z'};
+  await page.route('**/api/threads/parent-a/messages?*', route => route.fulfill({json: {messages: [older], truncated: 0}}));
+  await page.getByRole('button', {name: 'Load earlier messages', exact: true}).click();
+  await expect(page.getByText('Older artifact anchor', {exact: true})).toBeVisible();
+  await expect(rendered).toHaveCount(1);
+  await expect(renderedUnanchored).toHaveCount(1);
+});

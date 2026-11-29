@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import { storageKeyFor, readJson, writeJson } from './local-store';
 import {pluginSurfaceSchema,type PluginManifest,type PluginSurface,type PluginWorkspaceContribution} from '../../../packages/plugins/contracts';
 import type {ExtensionViewV1} from '../../../packages/contracts/plugin-worker';
 import {parsePluginFrameRequest,pluginFrameReply,pluginFrameSource,pluginWindowOperation} from '../../../packages/plugins/frame-protocol';
@@ -10,7 +11,7 @@ import {desktopSurfaceKey} from '../../../packages/desktop-contract';
 type PluginFrameProps={plugin:PluginManifest;theme:'light'|'dark';active?:boolean;surface?:PluginSurface;workspace?:PluginWorkspaceContribution;projectColors?:Record<string,string>;onReady?:()=>void};
 /** Presentation preferences live host-side: the sandboxed frame has an opaque origin and no storage. */
 function readPluginPresentation(pluginId:string):{introDismissed:boolean} {
-  try{const value:unknown=JSON.parse(localStorage.getItem(`harness:plugin-ui:${pluginId}`)??'null');return {introDismissed:Boolean(value&&typeof value==='object'&&(value as Record<string,unknown>).introDismissed===true)};}catch{return {introDismissed:false};}
+  {const value=readJson<unknown>(storageKeyFor.pluginUi(pluginId),null);return {introDismissed:Boolean(value&&typeof value==='object'&&(value as Record<string,unknown>).introDismissed===true)};}
 }
 export function PluginFrame(props:PluginFrameProps){const [generation,reload]=useState(0);return <PluginFrameBody key={`${props.surface?desktopSurfaceKey(props.surface):props.plugin.id}:${props.workspace?.id??'conversation'}:${generation}`} {...props} reload={()=>reload(value=>value+1)}/>;}
 function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColors={},onReady,reload}:PluginFrameProps&{reload:()=>void}) {
@@ -33,6 +34,10 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
   useLayoutEffect(()=>{if(!surface&&focusSurface?.kind==='plugin'&&focusSurface.pluginId===plugin.id){if(focused.current?.target!==focusSurface)focused.current={target:focusSurface,id:crypto.randomUUID()};}else focused.current=null;},[surface,focusSurface,plugin.id]);
   const sendFocusedSurface=()=>{const focus=focused.current;if(focus)bridge.current?.postMessage({type:'gen.plugin.focus-surface',session,id:focus.id,surface:focus.target});};
   const flush=async()=>{
+    // A frame that never bootstrapped its port could never accept edits or
+    // saves, so nothing remains to confirm; a connected document that lost its
+    // bridge may still hold unsaved work and keeps the guard.
+    if(!bootstrapped.current)return;
     if(!bridge.current||revoked.current)throw Error('The plug-in could not confirm saved state.');
     await new Promise<void>((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>{flushes.current.delete(id);reject(Error('The plug-in could not confirm saved state. Keep this window open.'));},20000);flushes.current.set(id,{resolve,reject:()=>reject(Error('The plug-in has unsaved work.')),timer});bridge.current!.postMessage({type:'gen.plugin.flush',session,id});});
     if(pendingData.current.size)throw Error('Wait for the plug-in request to finish before closing.');
@@ -73,7 +78,7 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
           const input=request.input;
           if(!input||typeof input!=='object'||Array.isArray(input)||typeof (input as Record<string,unknown>).introDismissed!=='boolean')throw Error('Invalid plug-in presentation preference.');
           uiPresentation.current={introDismissed:(input as Record<string,unknown>).introDismissed===true};
-          try{localStorage.setItem(`harness:plugin-ui:${plugin.id}`,JSON.stringify(uiPresentation.current));}catch{/* Storage may be unavailable; the preference still applies to this session. */}
+          writeJson(storageKeyFor.pluginUi(plugin.id),uiPresentation.current);/* Storage may be unavailable; the preference still applies to this session. */
           return null;
         }
         if(request.operation==='window.capabilities')return desktop?{available:true}:{available:false,reason:'Native windows are only available in the desktop app.'};
