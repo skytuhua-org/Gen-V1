@@ -35,6 +35,10 @@ const exactTestPath = /^tests\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][
 function requireValue(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
+const hiddenIndexMessage = 'Checkout index must not contain assume-unchanged or skip-worktree entries.';
+function controlledEvidenceMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message === hiddenIndexMessage ? hiddenIndexMessage : fallback;
+}
 function git(root: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], {
     encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
@@ -61,8 +65,7 @@ function sourceReceipt(root: string, lock: SourceLockV3, lockBytes: string, test
   // Git status can omit tracked paths marked assume-unchanged or skip-worktree.
   // Reject those index states rather than accept a misleading clean-source receipt.
   const indexEntries = git(root, 'ls-files', '-v', '-z').split('\0');
-  requireValue(!indexEntries.some(entry => /^[a-zS] /.test(entry)),
-    'Checkout index must not contain assume-unchanged or skip-worktree entries.');
+  requireValue(!indexEntries.some(entry => /^[a-zS] /.test(entry)), hiddenIndexMessage);
   requireValue(git(root, 'status', '--porcelain', '--untracked-files=all') === '', 'Checkout must have no changed tracked files or untracked files.');
   for (const sha of [lock.auditAncestorSha, ...lock.acceptedDependencyCommits]) {
     try { git(root, 'merge-base', '--is-ancestor', sha, lock.executionBaseSha); }
@@ -221,12 +224,12 @@ export async function runDependencyContracts(sourceLockPath: string, outputDirec
       const after = sourceReceipt(root, lock, lockBytes, testIds);
       requireValue(JSON.stringify(after) === JSON.stringify(receipt.source), 'Source custody changed during execution.');
     } catch (error) {
-      receipt.issues.push({ code: 'SOURCE_CHANGED_DURING_EXECUTION', message: 'Source custody changed during execution.' });
+      receipt.issues.push({ code: 'SOURCE_CHANGED_DURING_EXECUTION', message: controlledEvidenceMessage(error, 'Source custody changed during execution.') });
     }
     receipt.status = receipt.tests.some(test => test.status === 'FAIL') ? 'FAIL'
       : receipt.issues.length === 0 && receipt.tests.length === testIds.length ? 'PASS' : 'BLOCKED';
   } catch (error) {
-    receipt.issues.push({ code: 'COMPATIBILITY_SETUP_BLOCKED', message: 'Evidence output setup failed.' });
+    receipt.issues.push({ code: 'COMPATIBILITY_SETUP_BLOCKED', message: controlledEvidenceMessage(error, 'Evidence output setup failed.') });
   }
   receipt.contracts = (lock?.publicContracts ?? []).map<DependencyExecutionReceipt['contracts'][number]>(contract => ({
     ...contract, status: contract.testIds.some(id => receipt.tests.some(test => test.testId === id && test.status === 'FAIL')) ? 'FAIL'
