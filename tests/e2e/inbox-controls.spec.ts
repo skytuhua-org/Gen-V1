@@ -232,17 +232,20 @@ for(const outcome of ['success','reject'] as const){
     await page.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);});
     await expect(page.locator('.agent-inbox-error')).toHaveText('Read state could not save.');
   });
-  test(`late refresh ${outcome} cannot overwrite a newer refresh result`,async({page})=>{
+  test(`repeated activations during a refresh issue exactly one fetch (${outcome})`,async({page})=>{
     await fixture(page);
-    await page.evaluate(outcome=>{window.inboxControls.refreshMode=outcome;window.inboxControls.holdRefresh=new Promise(resolve=>window.addEventListener('release-refresh',()=>resolve(),{once:true}));},outcome);
-    const refresh=page.getByRole('button',{name:'Refresh inbox',exact:true});await refresh.click();
-    await expect.poll(()=>calls(page)).toEqual([{type:'refresh'}]);
-    await page.evaluate(outcome=>{window.inboxControls.holdRefresh=undefined;window.inboxControls.refreshMode=outcome==='success'?'reject':'success';},outcome);
+    await page.evaluate(()=>{window.inboxControls.holdRefresh=new Promise(resolve=>window.addEventListener('release-refresh',()=>resolve(),{once:true}));});
+    const refresh=page.getByRole('button',{name:'Refresh inbox',exact:true});
     await refresh.click();
-    if(outcome==='success')await expect(page.locator('.agent-inbox-error')).toContainText('Refresh failed.');else await expect(page.locator('.agent-inbox-error')).toHaveCount(0);
+    await expect.poll(()=>calls(page)).toEqual([{type:'refresh'}]);
+    // issue #2337: the in-flight refresh disables the action so double-clicks cannot queue another fetch
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toHaveAttribute('aria-busy','true');
+    await expect(refresh).toHaveAttribute('title','Refreshing…');
+    await page.keyboard.press('Enter');
     await page.evaluate(()=>window.dispatchEvent(new Event('release-refresh')));
-    await page.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);});
-    if(outcome==='success')await expect(page.locator('.agent-inbox-error')).toContainText('Refresh failed.');else await expect(page.locator('.agent-inbox-error')).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    expect(await calls(page)).toEqual([{type:'refresh'}]);
   });
 }
 
@@ -441,3 +444,21 @@ test('single-column: a filtered-out open item does not linger when the pane narr
   await expect(page.getByRole('region', {name: 'Review', exact: true})).toHaveCount(0);
   await expect(rows(page)).toHaveCount(2);
 });
+test('a successful refresh confirms Updated HH:MM then reverts to the unread count', async ({page}) => {
+  await fixture(page);
+  const count = page.locator('.inbox-unread-count');
+  await expect(count).toHaveText('3');
+  await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
+  await expect(count).toHaveText(/^Updated \d{2}:\d{2}$/);
+  await expect(count).toHaveText('3', {timeout: 6000});
+});
+
+test('a source-failed refresh reports Refresh failed briefly', async ({page}) => {
+  await fixture(page);
+  await page.evaluate(() => {window.inboxControls.refreshMode = 'source-error';});
+  const count = page.locator('.inbox-unread-count');
+  await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
+  await expect(count).toHaveText('Refresh failed');
+  await expect(count).toHaveText('3', {timeout: 6000});
+});
+
