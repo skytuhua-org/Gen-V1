@@ -6,11 +6,11 @@ import {publicSourceAllowed,publicRuntimeSourceAllowed} from '../scripts/public-
 const workflow=readFileSync(new URL('../.github/workflows/stale-claim-release.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
 const script=(workflow.split('          script: |\n')[1]??'').split('\n').map(line=>line.replace(/^ {12}/,'')).join('\n');
 const now=Date.UTC(2026,10,25,22),a='codex-cloud-alpha',b='devin-web-bravo';
-type Comment={id:number;body:string;created_at:string;html_url:string;user:{type:string};author_association:string};
-const comment=(id:number,body:string,age=120):Comment=>({id,body,created_at:new Date(now-age*60000).toISOString(),html_url:'https://github.com/owner/repo/issues/42#issuecomment-'+id,user:{type:'User'},author_association:'COLLABORATOR'});
+type Comment={id:number;body:string;created_at:string;updated_at?:string;html_url:string;user:{type:string;id:number};author_association:string};
+const comment=(id:number,body:string,age=120):Comment=>({id,body,created_at:new Date(now-age*60000).toISOString(),html_url:'https://github.com/owner/repo/issues/42#issuecomment-'+id,user:{type:'User',id:123},author_association:'COLLABORATOR'});
 const claim=(worker:string,scope:string)=>`[${worker}] CLAIM | SCOPE=${scope} | OWNER=${worker}`;
 const release=(worker:string,scope='')=>`[${worker}] RELEASE | ${scope?'SCOPE='+scope+' | ':''}OWNER=NONE`;
-type Issue={number:number;title:string;html_url:string;assignees:{login:string}[];labels:string[];pull_request?:object};
+type Issue={number:number;title:string;html_url:string;assignees:{login:string}[];labels:string[];pull_request?:object;body?:string};
 const issue=(number=42):Issue=>({number,title:'Shared work',html_url:'https://github.com/owner/repo/issues/'+number,assignees:[{login:'worker-a'},{login:'worker-b'}],labels:['in-progress','active']});
 async function execute(comments:Comment[],options:{eventName?:string;dryRun?:boolean|string;issues?:Issue[];readError?:boolean}={}){
   const writes:{method:string;args:unknown}[]=[],reads:number[]=[],logs:string[]=[],tables:string[][][]=[],raw:string[]=[];
@@ -115,6 +115,51 @@ it('escapes issue and scope text in the rendered summary',async()=>{
   const result=await execute([comment(1,claim(a,'<img src=x onerror=alert(1)>'))],{issues:[{...issue(),title:'<script>bad</script>'}]});
   const rendered=JSON.stringify(result.tables);expect(rendered).not.toContain('<script>');expect(rendered).not.toContain('<img');expect(rendered).toContain('&lt;img');expect(rendered).toContain('&lt;script&gt;');
 });
+const leasedClaim=(worker:string,scope:string)=>claim(worker,scope)+' | LEASE=120M';
+const renew=(worker:string,scope:string,id:number)=>`[${worker}] CHECKPOINT | SCOPE=${scope} | OWNER=${worker} | LEASE=120M | CLAIM_ID=${id}`;
+const leasedRelease=(worker:string,scope:string,id:number)=>release(worker,scope)+' | CLAIM_ID='+id;
+const ownerRelease=(worker:string,target:string,scope:string,id:number)=>`[${worker}] MAINTAINER_RELEASE | TARGET_WORKER=${target} | SCOPE=${scope} | RECORD_ID=${id} | OWNER=NONE`;
+
+it('expires only explicit leases at the 120-minute boundary and preserves older legacy claims',async()=>{
+  const result=await execute([comment(1,leasedClaim(a,'T01'),120),comment(2,leasedClaim(b,'T02'),119),comment(3,claim(a,'T03'),200)]);
+  expect(result.overdue).toEqual([{worker:a,scope:'T03'},{worker:b,scope:'T02'}]);
+  expect(result.tables[2].slice(1).map(row=>[row[1],row[2],row[4]])).toEqual([[a,'T01','1']]);
+  expect(result.tables[3][1].slice(1,5)).toEqual(['2','2','1','0']);expect(result.writes).toEqual([]);
+});
+it('renews only the specified lease scope with its original claim ID before expiry',async()=>{
+  const result=await execute([comment(1,leasedClaim(a,'T01,T02'),170),comment(2,renew(a,'T02',1),70)]);
+  expect(result.overdue).toEqual([{worker:a,scope:'T02'}]);
+  expect(result.tables[2].slice(1).map(row=>row[2])).toEqual(['T01']);
+  expect(result.diagnostics).toEqual([]);
+});
+it('cannot revive an expired lease or replace it with a mismatched checkpoint',async()=>{
+  const result=await execute([comment(1,leasedClaim(a,'T01'),170),comment(2,renew(a,'T01',1),50),comment(3,renew(a,'T01',2),10)]);
+  expect(result.tables[2].slice(1).map(row=>row[4])).toEqual(['1']);
+  expect(result.diagnostics.join(' ')).toMatch(/late checkpoint/i);expect(result.diagnostics.join(' ')).toMatch(/original CLAIM_ID/i);
+});
+it('requires the original GitHub author and rejects edited custody records',async()=>{
+  const edited=comment(3,renew(a,'T01',1),5);
+  const result=await execute([comment(1,leasedClaim(a,'T01'),100),{...comment(2,renew(a,'T01',1),10),user:{type:'User',id:456}},{...edited,updated_at:new Date(now).toISOString()}]);
+  expect(result.overdue).toEqual([{worker:a,scope:'T01'}]);
+  expect(result.diagnostics.join(' ')).toMatch(/original CLAIM_ID/i);expect(result.diagnostics.join(' ')).toMatch(/edited custody/i);
+});
+it('accepts exact scoped lease release and withdrawal without affecting other worker scopes',async()=>{
+  const result=await execute([comment(1,leasedClaim(a,'T01,T02'),130),comment(2,claim(b,'T03'),150),comment(3,leasedRelease(a,'T01',1),20),comment(4,`[${a}] CLAIM_WITHDRAWN | SCOPE=T02 | OWNER=NONE | CLAIM_ID=1`,10)]);
+  expect(result.overdue).toEqual([{worker:b,scope:'T03'}]);expect(result.tables[2].slice(1)).toEqual([]);expect(result.diagnostics).toEqual([]);
+});
+it('does not allow a legacy or ALL release to remove an explicit lease',async()=>{
+  const result=await execute([comment(1,leasedClaim(a,'T01'),150),comment(2,release(a,'T01'),20),comment(3,leasedRelease(a,'ALL',1),10)]);
+  expect(result.tables[2].slice(1).map(row=>row[2])).toEqual(['T01']);expect(result.diagnostics).toHaveLength(2);
+});
+it('only honors an exact owner-authored maintainer release of the current target record',async()=>{
+  const result=await execute([comment(1,claim(a,'T01,T02'),180),comment(2,`[${a}] CHECKPOINT | SCOPE=T01 | OWNER=${a}`,100),comment(3,ownerRelease(b,a,'T01',2),50),{...comment(4,ownerRelease(b,a,'T01',1),40),author_association:'OWNER'},{...comment(5,ownerRelease(b,a,'T01',2),30),author_association:'OWNER'}]);
+  expect(result.overdue).toEqual([{worker:a,scope:'T02'}]);expect(result.diagnostics).toHaveLength(2);expect(result.writes).toEqual([]);
+});
+it('lists every open issue and candidate PR without treating a merge or reference as acceptance',async()=>{
+  const result=await execute([],{issues:[{...issue(42),body:'Related PR #43'},{...issue(43),pull_request:{},body:'Related issue: #42'},issue(44)]});
+  const rows=result.tables[3].slice(1);expect(rows).toHaveLength(2);expect(rows[0][5]).toContain('#43');expect(rows[0][6]).toBe('REVIEW_EXISTING_PR');expect(rows[1][6]).toBe('VERIFY_OR_BACKLOG');expect(result.reads).toEqual([42,44]);expect(result.writes).toEqual([]);
+});
+
 it('admits the workflow, regression suite and complete plan as source-only inputs',()=>{
   for(const path of ['.github/workflows/stale-claim-release.yml','tests/stale-claim-release.test.ts','docs/agent-plans/stale-claim-audit-2026-11-25.md']){expect(publicSourceAllowed(path),path).toBe(true);expect(publicRuntimeSourceAllowed(path),path).toBe(false);}
 });
