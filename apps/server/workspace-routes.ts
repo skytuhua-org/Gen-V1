@@ -18,8 +18,6 @@ import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.
 import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
-import {lstat} from 'node:fs/promises';
-import {join} from 'node:path';
 import {workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
 import {CheckpointService} from '../../packages/workspace/checkpoints.ts';
 import type {CheckpointScope} from '../../packages/contracts/workspace-checkpoints.ts';
@@ -131,10 +129,9 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=manualEditSaveRequestV1.parse(request.body);
   const checkpointsOn=capabilityEnabled('workspace.checkpointsV1'),bound=await projects.binding(projectId,input.threadId),owner=workspaceOwnerScope(projectId,input.threadId,bound.workspace);
   let checkpoint:'captured'|'excluded'|'unavailable'|'disabled'=checkpointsOn?'excluded':'disabled',checkpointId:string|undefined;
-  const result=await projects.saveFile(projectId,input.threadId,input.path,input.text,input.expectedSha256,checkpointsOn?async preimage=>{
+  const result=await projects.saveFile(projectId,input.threadId,input.path,input.text,input.expectedSha256,checkpointsOn?async (preimage,identity)=>{
    try{
-    const info=await lstat(join(bound.path,input.path),{bigint:true});
-    const stored=await checkpoints.createFromBytes({owner,files:[{path:input.path,data:preimage,identity:{dev:String(info.dev),ino:String(info.ino)}}],label:'Manual edit: '+input.path,provenance:{kind:'manual_edit',operationId:'man-'+randomUUID()}});
+    const stored=await checkpoints.createFromBytes({owner,files:[{path:input.path,data:preimage,identity}],label:'Manual edit: '+input.path,provenance:{kind:'manual_edit',operationId:'man-'+randomUUID()}});
     checkpointId=stored.id;checkpoint=stored.files.length>0?'captured':'excluded';
    }catch{checkpoint='unavailable';}
   }:undefined);
