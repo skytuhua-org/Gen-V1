@@ -68,6 +68,7 @@
 .grant-row>.ui-action-trigger:hover:not(:disabled) { color:var(--text); }
 .grant-row.removing { opacity:0;transform:translateY(-2px); }
 :root:is([data-motion=reduced],[data-motion=off]) .grant-row.removing { transition:none; }
+@media(prefers-reduced-motion:reduce) { .grant-row { transition:none; } }
 .grant-confirm { display:flex;align-items:center;gap:8px;min-height:32px;margin-top:6px;font-size:12px;flex-basis:100%; }
 .grant-confirm>span { flex:1;color:var(--text); }
 .grant-confirm .danger { color:var(--danger);font-weight:600;font-size:11px; }
