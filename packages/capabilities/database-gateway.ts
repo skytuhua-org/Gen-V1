@@ -1,5 +1,5 @@
-// Adapter contracts from the published T03 gateway (PR #1440). Runtime gateway
-// integration is a separate prerequisite; this file does not expose a host API.
+// Published T03 adapter contracts with a focused MySQL gateway integration.
+// HTTP routes, attachment authorization and other engines are separate stages.
 import { createHash } from 'node:crypto';
 import { DATABASE_LIMITS, databaseConnectionV1Schema, type DatabaseCell, type DatabaseColumn, type DatabaseConnectionV1, type DatabaseQueryResultV1, type DatabaseSchemaV1 } from '../contracts/database.ts';
 import { HarnessError } from '../contracts/index.ts';
