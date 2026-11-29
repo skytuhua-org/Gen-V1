@@ -26,7 +26,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [posting, setPosting] = useState(false);
   const [open, setOpen] = useState(false);
   const [create, setCreate] = useState({role: 'PLAN_READ' as AgentWorkRow['role'], prompt: '', tokens: '', minutes: ''});
-  const [createIds, setCreateIds] = useState<{commandId: string; workId: string; childThreadId: string} | null>(null);
+  const [createIds, setCreateIds] = useState<{payloadKey: string; commandId: string; workId: string; childThreadId: string} | null>(null);
   const [selectedGrants, setSelectedGrants] = useState<ReadonlySet<string>>(() => new Set());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -95,11 +95,13 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       return;
     }
     setCreateError(null);
-    const ids = createIds ?? {commandId: crypto.randomUUID(), workId: crypto.randomUUID(), childThreadId: crypto.randomUUID()};
+    const grantSubset = list.resources.filter(grant => selectedGrants.has(grant.id)).map(grant => grant.id);
+    const payloadKey = JSON.stringify([create.role, prompt, tokens, ms, grantSubset]);
+    const ids = createIds?.payloadKey === payloadKey ? createIds : {payloadKey, commandId: crypto.randomUUID(), workId: crypto.randomUUID(), childThreadId: crypto.randomUUID()};
     setCreateIds(ids);
     setCreating(true);
     void createAgentWork(threadId, {
-      role: create.role, prompt, grantSubset: list.resources.filter(grant => selectedGrants.has(grant.id)).map(grant => grant.id),
+      role: create.role, prompt, grantSubset,
       budget: {tokens, ms}, workId: ids.workId, childThreadId: ids.childThreadId,
     }, ids.commandId)
       .then(() => {
@@ -150,7 +152,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       {list && <details className="agents-work-create">
         <summary>Admit agent work</summary>
         <div className="agents-work-create-fields">
-          <label className="agents-work-field"><span>Role</span><Select aria-label="New work role" value={create.role} onValueChange={value => setCreate(current => ({...current, role: value as AgentWorkRow['role']}))}
+          <label className="agents-work-field"><span>Role</span><Select aria-label="Role" value={create.role} onValueChange={value => setCreate(current => ({...current, role: value as AgentWorkRow['role']}))}
             options={(['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'] as const).filter(role => list.roles[role]?.available).map(role => ({value: role, label: role}))}/></label>
           <div className="agents-work-budgets">
             <label className="agents-work-field"><span>Token budget</span><input placeholder="Tokens" inputMode="numeric" value={create.tokens} onChange={e => setCreate(current => ({...current, tokens: e.target.value}))}/></label>
@@ -158,7 +160,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           </div>
         </div>
         <label className="agents-work-field"><span>Prompt</span><textarea placeholder="Task for the child…" rows={4} value={create.prompt} onChange={e => setCreate(current => ({...current, prompt: e.target.value}))}/></label>
-        {list.resources.length > 0 && <div className="agents-work-grants" aria-label="Resource access">
+        {list.resources.length > 0 && <div className="agents-work-grants" role="group" aria-label="Resource access">
           {list.resources.map(grant => <label key={grant.id} className="agents-work-meta"><input type="checkbox" checked={selectedGrants.has(grant.id)} onChange={event => setSelectedGrants(current => {
             const next = new Set(current);
             if (event.target.checked) { if (next.size < 16) next.add(grant.id); } else next.delete(grant.id);

@@ -64,7 +64,7 @@ describe('AgentWorkPanel admission UI', () => {
     await expect(page.locator('.agents-work')).toBeVisible();
   });
 
-  it('posts exactly one typed admission and retries uncertainty with the same durable identity', async () => {
+  it('posts exactly one typed admission, retries unchanged uncertainty with durable identity, and rekeys edited retries', async () => {
     const page = await open();
     await page.locator('.agents-disclosure').click();
     await page.getByText('Admit agent work').click();
@@ -78,14 +78,23 @@ describe('AgentWorkPanel admission UI', () => {
     await expect(page.getByRole('alert')).toContainText('synthetic uncertain failure');
     await page.waitForTimeout(4300);
     await expect(page.getByRole('alert')).toContainText('synthetic uncertain failure');
-    await page.evaluate(() => { (window as unknown as FixtureWindow).__failCreate = false; });
     await page.getByRole('button', {name: 'Admit work'}).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).__sent.length)).toBe(2);
+    await page.getByLabel('Prompt').fill('Repair the retry identity');
+    await page.getByRole('button', {name: 'Admit work'}).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).__sent.length)).toBe(3);
+    await page.evaluate(() => { (window as unknown as FixtureWindow).__failCreate = false; });
+    await page.getByRole('button', {name: 'Admit work'}).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).__sent.length)).toBe(4);
     const sent = await page.evaluate(() => (window as unknown as FixtureWindow).__sent);
+    const identity = (command: {id: string; payload: Record<string, any>}) => ({id: command.id, workId: command.payload.workId, childThreadId: command.payload.childThreadId});
     expect(sent[0]).toMatchObject({threadId: 'thread-1', type: 'agentWork.admit'});
     expect(sent[0].payload).toMatchObject({commandId: sent[0].id, role: 'PLAN_READ', prompt: 'Inspect the plan evidence', grantSubset: ['grant-1'], budget: {tokens: 1000, ms: 600000}});
     expect(sent[0].payload.expectedOutputSchema).toMatchObject({type: 'object'});
     expect(sent[0].payload.expectedOutputSchema.required).toEqual(expect.arrayContaining(['outcome', 'summary', 'evidenceRefs', 'requirementIds']));
-    expect({id: sent[1].id, workId: sent[1].payload.workId, childThreadId: sent[1].payload.childThreadId}).toEqual({id: sent[0].id, workId: sent[0].payload.workId, childThreadId: sent[0].payload.childThreadId});
+    expect(identity(sent[1])).toEqual(identity(sent[0]));
+    expect(sent[2].payload.prompt).toBe('Repair the retry identity');
+    expect(identity(sent[2])).not.toEqual(identity(sent[0]));
+    expect(identity(sent[3])).toEqual(identity(sent[2]));
   });
 });
