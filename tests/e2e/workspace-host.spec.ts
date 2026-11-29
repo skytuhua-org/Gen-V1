@@ -873,19 +873,26 @@ test('pressing ? opens Settings at the keyboard reference', async ({ page }) => 
   await expect(reference).toContainText('Show keyboard shortcuts');
 });
 
-test('rebinding a global shortcut updates the control tooltip', async ({ page }) => {
-  await fixture(page);
+test('rebinding a global shortcut rejects reserved keys and updates the control tooltip', async ({ page }) => {
+  const h = await fixture(page);
   await page.waitForSelector('input[aria-label="Search threads"]');
   await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Ctrl\+K/);
   await page.keyboard.press('Control+,');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button', { name: 'Keyboard Shortcuts' }).click();
   const input = page.getByRole('textbox', { name: 'Search threads shortcut' });
+  const original = await input.inputValue();
+  const writes = () => h.commands.filter(command => command.type === 'settings.update');
   await input.click();
-  await page.keyboard.press('Control+L');
-  await expect(input).toHaveValue('Ctrl+L');
+  await page.keyboard.press('F5');
+  await expect(input).toHaveValue(original);
+  await expect(page.getByText('Chrome keeps that shortcut — pick another.', {exact: true})).toBeVisible();
+  expect(writes()).toHaveLength(0);
+  await page.keyboard.press('Alt+K');
+  await expect(input).toHaveValue('Alt+K');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {search: 'Alt+K'}}});
   await page.keyboard.press('Escape');
-  await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Ctrl\+L/);
+  await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Alt\+K/);
 });
 
 
