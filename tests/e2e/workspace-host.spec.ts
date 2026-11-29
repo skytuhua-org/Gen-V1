@@ -914,3 +914,28 @@ test('closing Settings with a gone invoker falls back to the sidebar Settings bu
   await expect(page.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
 });
 
+
+test('paged and unanchored artifacts stay single when earlier messages load', async ({page}) => {
+  const h = await fixture(page);
+  await page.getByRole('button', {name: 'Project investigation Working', exact: true}).click();
+  const source = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Paged artifact anchor contents'}}}});
+  const artifact = {...source.artifacts[0], id: 'artifact-paged', threadId: 'parent-a', messageId: 'older-artifact-message', stateId: 'state-artifact-paged', title: 'Paged artifact'};
+  const unanchored = {...source.artifacts[0], id: 'artifact-unanchored', threadId: 'parent-a', messageId: 'missing-message', stateId: 'state-artifact-unanchored', title: 'Unanchored artifact'};
+  h.snapshot.artifacts.push(artifact, unanchored);
+  h.snapshot.userStates.push(
+    {...source.userStates[0], id: 'state-artifact-paged', threadId: 'parent-a'},
+    {...source.userStates[0], id: 'state-artifact-unanchored', threadId: 'parent-a'},
+  );
+  h.snapshot.messagesTruncated = {'parent-a': 1};
+  await h.publish();
+  const rendered = page.locator('[data-artifact-id="artifact-paged"]');
+  const renderedUnanchored = page.locator('[data-artifact-id="artifact-unanchored"]');
+  await expect(rendered).toHaveCount(1);
+  await expect(renderedUnanchored).toHaveCount(1);
+  const older = {...source.messages[0], id: 'older-artifact-message', threadId: 'parent-a', content: 'Older artifact anchor', createdAt: '2026-11-05T00:00:00.000Z'};
+  await page.route('**/api/threads/parent-a/messages?*', route => route.fulfill({json: {messages: [older], truncated: 0}}));
+  await page.getByRole('button', {name: 'Load earlier messages', exact: true}).click();
+  await expect(page.getByText('Older artifact anchor', {exact: true})).toBeVisible();
+  await expect(rendered).toHaveCount(1);
+  await expect(renderedUnanchored).toHaveCount(1);
+});
