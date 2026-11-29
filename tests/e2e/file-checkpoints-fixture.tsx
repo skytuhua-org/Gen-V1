@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
 import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
+import {GitHistory} from '../../apps/web/src/GitHistory';
 import {ComposerTaskActions} from '../../apps/web/src/ComposerToolbar';
 import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
 import {taskFixture} from './task-interface-fixture';
@@ -70,7 +71,8 @@ function Fixture(){
   </section><section className="wo5-checkpoints-tool" aria-label="Changes">
    <FileCheckpoints owner={currentOwner} preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}} initialSource="History" adapter={state==='unavailable'?undefined:adapter}
     current={<div className="panel-empty"><strong>Live working-copy changes</strong><p>Synthetic current Git source · work-one</p></div>}
-    recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={recordedPreferences}/>}/>
+    recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={recordedPreferences}/>}
+    history={<GitHistory base="/api/projects/project-one" query={new URLSearchParams({threadId:'task-thread'})} preferences={recordedPreferences}/>}/>
   </section></div>
  </main>;
 }
