@@ -13,7 +13,7 @@ import {withTimeout} from './with-timeout';
 
 const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
 
-export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'openBrowser' | 'environmentSettings'> & {
+export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'openBrowser' | 'environmentSettings' | 'leaveGuard'> & {
   /** Host identity. Changing it disposes this Settings view and its metadata scope. */
   scopeKey: string;
   /** Dialog heading that receives focus when the bounded load enters its error state. */
