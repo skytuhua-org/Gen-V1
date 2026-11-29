@@ -4271,6 +4271,7 @@
     "tests/selective-commit-attribution-v3.test.ts",
     "tests/selective-commit-staged-v3.test.ts",
     "tests/selective-commit-v3.test.ts",
+    "tests/server-agent-input.test.ts",
     "tests/server-attention-inventory.test.ts",
     "tests/server-host-lease.test.ts",
     "tests/server-project-memory.test.ts",
