@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { delimiter, isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = realpathSync(process.cwd());
@@ -167,12 +167,12 @@ async function validate() {
   // Older repair snapshots inside the audited tree resolve pnpm from PATH only.
   // Re-admit the already validated action-setup location there without changing
   // normal PATH ordering or exposing any other process environment entries.
-  const pathKey = process.env.PATH !== undefined ? 'PATH' : 'Path';
-  const inheritedPath = process.env.PATH ?? process.env.Path ?? '';
-  const pathEntries = inheritedPath.split(process.platform === 'win32' ? ';' : ':').filter(Boolean);
+  const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path') ?? 'PATH';
+  const inheritedPath = process.env[pathKey] ?? '';
+  const pathEntries = inheritedPath.split(delimiter).filter(Boolean);
   const pnpmHome = process.env.PNPM_HOME;
   const hasPnpmHome = pnpmHome && pathEntries.some(entry => entry.toLowerCase() === pnpmHome.toLowerCase());
-  const commandPath = pnpmHome && !hasPnpmHome ? [...pathEntries, pnpmHome].join(process.platform === 'win32' ? ';' : ':') : inheritedPath;
+  const commandPath = pnpmHome && !hasPnpmHome ? [...pathEntries, pnpmHome].join(delimiter) : inheritedPath;
   const run = async (name, args, timeoutMs = 15 * 60_000, extraEnvironment = {}) => {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
