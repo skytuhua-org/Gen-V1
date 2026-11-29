@@ -125,7 +125,7 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     if (existing) existing.grants.push({id: resource.id, threadId: resource.threadId});
     else groups.push({key, label: resource.label, kind: resource.kind, path: resource.path, writable: resource.writable, grants: [{id: resource.id, threadId: resource.threadId}]});
   }
-  const [menu, setMenu] = useState<{key: string; mode: 'root' | 'permission'} | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const rows = useRef(new Map<string, HTMLDivElement>());
@@ -149,32 +149,30 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     const reduced = typeof document !== 'undefined' && document.documentElement.matches(':is([data-motion=reduced],[data-motion=off])');
     const delay = reduced ? 0 : 150;
     run(async () => {
-      await new Promise(resolve => setTimeout(resolve, delay));
-      for (const grant of group.grants) await command('resource.revoke', {resourceId: grant.id}, grant.threadId);
-      await refresh();
-      toast(`${group.label} removed from granted resources.`);
+      try {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        for (const grant of group.grants) await command('resource.revoke', {resourceId: grant.id}, grant.threadId);
+        await refresh();
+        toast(`${group.label} removed from granted resources.`);
+      } finally { setRemoving(null); }
     });
   };
   if (groups.length === 0) return <p className="settings-empty">No granted resources.</p>;
   return <>{groups.map(group => {
     const count = group.grants.length;
-    const items = menu?.mode === 'permission'
-      ? [
-          {id: 'read-only', label: 'Read only', checked: !group.writable, onSelect: () => changePermission(group, false)},
-          {id: 'approved-changes', label: 'Approved changes allowed', checked: group.writable, onSelect: () => changePermission(group, true)},
-        ]
-      : [
-          {id: 'change-permission', label: 'Change permission', onSelect: () => setMenu({key: group.key, mode: 'permission'})},
-          {id: 'remove-grant', label: 'Remove grant', onSelect: () => setConfirming(group.key)},
-        ];
+    const items = [
+      {id: 'read-only', label: 'Read only', checked: !group.writable, onSelect: () => changePermission(group, false)},
+      {id: 'approved-changes', label: 'Approved changes allowed', checked: group.writable, onSelect: () => changePermission(group, true)},
+      {id: 'remove-grant', label: 'Remove grant', onSelect: () => setConfirming(group.key)},
+    ];
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
         <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
         <span>{group.kind} · {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
         <code>{group.path}</code>
       </div>
-      <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu?.key === group.key} onOpenChange={open => setMenu(open ? {key: group.key, mode: 'root'} : null)} disabled={busy} items={items}/>
-      {confirming === group.key && <div className="grant-confirm" role="group" aria-label={`Remove ${group.label}?`} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); collapseConfirm(group.key); } }}>
+      <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>
+      {confirming === group.key && <div className="grant-confirm" role="group" aria-label={`Remove ${group.label}?`} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapseConfirm(group.key); } }}>
         <span>{count > 1 ? `Remove all ${count} grants for ${group.label}?` : `Remove ${group.label} from granted resources?`}</span>
         <button type="button" className="danger ghost" autoFocus disabled={busy} onClick={() => revoke(group)}>Remove</button>
         <button type="button" className="ghost" disabled={busy} onClick={() => collapseConfirm(group.key)}>Keep</button>
