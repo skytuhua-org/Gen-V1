@@ -4,7 +4,7 @@ import type {UiPreferences} from '../../../packages/contracts/preferences';
 import type {GitHistoryCommit,GitHistoryCommitDetail,GitHistoryPage,GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
 import {ApiError,authenticated,read} from './api.ts';
 import {displayFilePath} from './files/FilesView';
-import {CheckpointDiff,errorMessage,formatTime,plural} from './FileCheckpoints';
+import {CheckpointDiff,errorMessage,escapeAction,formatTime,plural} from './FileCheckpoints';
 import {CopyButton} from './CopyButton';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import './git-history.css';
@@ -70,7 +70,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
       .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause)});});
     return()=>controller.abort();
   },[base,queryKey,snapshotId,commit.oid,attempt]);
-  return <section aria-label="Commit review" className="file-checkpoints-review git-history-commit">
+  return <section aria-label="Commit review" className="file-checkpoints-review git-history-commit" onKeyDown={escapeAction(onBack)}>
     <button ref={back} type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back to Git history</button>
     <h3>{commit.subject||commit.oid.slice(0,10)}</h3>
     <p className="file-checkpoints-meta">{commit.author||'Unknown author'}{commit.authoredAt&&<> · <time dateTime={commit.authoredAt}>{formatTime(commit.authoredAt,preferences)}</time></>}</p>
