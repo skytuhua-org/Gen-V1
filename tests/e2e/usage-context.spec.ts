@@ -11,6 +11,7 @@ const usage = (page: Page) => page.getByRole('dialog', { name: 'Usage', exact: t
 const verification = (page: Page) => page.getByRole('region', {name: 'Verification', exact: true});
 const verificationResult = (requirement: string, freshness = 'CURRENT') => ({verification: {
   label: 'VERIFIED', staleBanner: false,
+  findings: {rows: [], omitted: 0},
   summary: {verified: 1, failed: 0, unverified: 0, blocked: 0, missing: []},
   rows: [{requirement, checkId: 'check-one', check: 'node verify.js', phase: 'TEST', sourceRevision: 'abc123', outcome: 'PASS', freshness, verifier: 'execution-one', evidence: [], missing: []}],
   findings: {rows: [], omitted: 0},
@@ -435,8 +436,8 @@ test('scope/provider filters remain in the owning modal and refresh preserves ta
 });
 test('loading, empty, provider failure and refresh failure preserve honest per-metric state', async ({ page }) => {
   await page.goto('/usage-context'); await update(page, 'loading'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await expect(usage(page).getByRole('status')).toContainText('Loading usage'); await expect(usage(page)).not.toContainText('No usage reported');
-  await update(page, 'empty'); await expect(usage(page)).toContainText('No usage reported');
+  await expect(usage(page).getByRole('status')).toContainText('Loading usage'); await expect(usage(page)).not.toContainText('No usage recorded');
+  await update(page, 'empty'); await expect(usage(page)).toContainText('No usage recorded');
   await update(page, 'error'); await expect(usage(page).getByRole('alert')).toContainText('Synthetic provider failure');
   await update(page, 'refresh-error'); await usage(page).getByRole('button', { name: 'Refresh usage', exact: true }).click();
   await expect(usage(page).getByRole('alert')).toContainText('Synthetic refresh failure'); await expect(usage(page)).toContainText('0.00123456 USD');

@@ -18,7 +18,9 @@ export function toast(message: string, options: ToastOptions = {}) {
   const text = message.trim();
   if (!text) return 0;
   const id = nextId++;
-  publish([...entries.filter(entry => entry.message !== text).slice(-(MAX_VISIBLE - 1)), { ...options, id, message: text, leaving: false }]);
+  const next = [...entries.filter(entry => entry.message !== text), { ...options, id, message: text, leaving: false }];
+  let visible = next.filter(entry => !entry.leaving).length;
+  publish(next.map(entry => (visible > MAX_VISIBLE && !entry.leaving ? (visible--, { ...entry, leaving: true }) : entry)));
   return id;
 }
 export function dismissToast(id: number) { publish(entries.map(entry => entry.id === id ? { ...entry, leaving: true } : entry)); }
@@ -27,11 +29,11 @@ const remove = (id: number) => publish(entries.filter(entry => entry.id !== id))
 const icons = { info: Info, success: CheckCircle2, error: AlertCircle };
 
 function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
-  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? VISIBLE_MS);
+  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : VISIBLE_MS));
   useEffect(() => {
-    if (paused || entry.leaving) return;
+    if (paused || entry.leaving || remaining.current === Infinity) return;
     const started = Date.now(), timer = setTimeout(() => dismissToast(entry.id), remaining.current);
-    return () => { clearTimeout(timer); remaining.current = Math.max(1000, remaining.current - (Date.now() - started)); };
+    return () => { clearTimeout(timer); remaining.current = Math.max(0, remaining.current - (Date.now() - started)); };
   }, [paused, entry.leaving, entry.id]);
   useEffect(() => {
     if (!entry.leaving) return;

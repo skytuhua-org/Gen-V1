@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -7,6 +7,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SourceLockV3 } from '../packages/contracts/implementation-evidence.ts';
 import { runDependencyContracts } from '../scripts/run-dependency-contracts.ts';
+import { runRecordedCommand } from '../scripts/research-baseline.ts';
+
+vi.mock('../scripts/research-baseline.ts', { spy: true });
 
 const repository = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const directories: string[] = [];
@@ -78,7 +81,10 @@ function fixture(body = passingTest) {
 describe('M01 current dependency compatibility execution', () => {
   it('executes exactly the declared files and records current source, commands, and complete assertions', async () => {
     const value = fixture();
-    const originalLock = readFileSync(value.lockPath, 'utf8');
+    const entry = value.lock.inspectedPaths[0]!;
+    value.lock.approvedDrift.push({path: entry.path, fromBlob: entry.blobSha, toBlob: entry.blobSha, note: 'Exact fixture bytes: café 測試 🚲'});
+    value.saveLock();
+    const originalLock = readFileSync(value.lockPath);
     const receipt = await value.run();
     expect(receipt.status, JSON.stringify(receipt.issues)).toBe('PASS');
     expect(receipt.releaseApproved).toBe(false);
@@ -99,8 +105,23 @@ describe('M01 current dependency compatibility execution', () => {
     }
     expect(receipt.report?.digest).toBe(createHash('sha256').update(readFileSync(receipt.report!.path)).digest('hex'));
     expect(JSON.parse(readFileSync(join(value.out, 'compatibility.json'), 'utf8'))).toEqual(receipt);
-    expect(readFileSync(value.lockPath, 'utf8')).toBe(originalLock);
-    expect(readFileSync(join(value.out, 'source-lock.json'), 'utf8')).toBe(originalLock);
+    expect(readFileSync(value.lockPath)).toEqual(originalLock);
+    expect(readFileSync(join(value.out, 'source-lock.json'))).toEqual(originalLock);
+  }, 120_000);
+
+  it('blocks malformed UTF-8 in a source lock rather than hashing substituted bytes', async () => {
+    const value = fixture();
+    const entry = value.lock.inspectedPaths[0]!;
+    value.lock.approvedDrift.push({path: entry.path, fromBlob: entry.blobSha, toBlob: entry.blobSha, note: 'UNICODE_MARKER'});
+    value.saveLock();
+    const raw = readFileSync(value.lockPath);
+    const offset = raw.indexOf('UNICODE_MARKER');
+    expect(offset).toBeGreaterThan(0);
+    raw[offset] = 0xff;
+    writeFileSync(value.lockPath, raw);
+    const receipt = await value.run();
+    expect(receipt).toMatchObject({status: 'BLOCKED', source: null, commands: [], issues: [{code: 'COMPATIBILITY_SETUP_BLOCKED', message: expect.stringContaining('valid UTF-8')}]});
+    expect(existsSync(join(value.out, 'source-lock.json'))).toBe(false);
   }, 120_000);
 
   it('reports a missing evidence parent as blocked before executing tests', async () => {
@@ -281,4 +302,39 @@ describe('M01 current dependency compatibility execution', () => {
     });
     expect(readFileSync(join(value.out, 'compatibility.json'), 'utf8')).toBe('immutable earlier evidence\n');
   });
+
+  it('hashes the exact report bytes for a Unicode assertion title', async () => {
+    const value = fixture(passingTest.replace('current contract', 'current contract – café'));
+    const receipt = await value.run();
+    expect(receipt.status, JSON.stringify(receipt.issues)).toBe('PASS');
+    const reportBytes = readFileSync(join(value.out, 'vitest.json'));
+    expect(reportBytes.includes(Buffer.from('current contract – café'))).toBe(true);
+    expect(receipt.report?.digest).toBe(createHash('sha256').update(reportBytes).digest('hex'));
+  }, 120_000);
+
+  it('blocks a Vitest report with malformed UTF-8', async () => {
+    const value = fixture(passingTest.replace('current contract', 'current contract – café'));
+    const reportPath = join(value.out, 'vitest.json');
+    const actual = await vi.importActual<typeof import('../scripts/research-baseline.ts')>('../scripts/research-baseline.ts');
+    const command = vi.mocked(runRecordedCommand).mockImplementation(async (...args) => {
+      const observation = await actual.runRecordedCommand(...args);
+      if (args[1].includes('vitest')) {
+        const bytes = readFileSync(reportPath);
+        const titleOffset = bytes.indexOf(Buffer.from('current contract – café'));
+        expect(titleOffset).toBeGreaterThanOrEqual(0);
+        bytes[titleOffset] = 0xff;
+        writeFileSync(reportPath, bytes);
+      }
+      return observation;
+    });
+    try {
+      const receipt = await value.run();
+      expect(receipt.commands[1]?.status, JSON.stringify(receipt.issues)).toBe('PASS');
+      expect(receipt.status).toBe('BLOCKED');
+      expect(receipt.tests).toEqual([]);
+      expect(receipt.issues).toEqual([{ code: 'CURRENT_TEST_RECEIPTS_MISSING', message: 'Vitest report must be valid UTF-8.' }]);
+    } finally {
+      command.mockRestore();
+    }
+  }, 120_000);
 });
