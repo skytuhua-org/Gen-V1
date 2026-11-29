@@ -52,7 +52,7 @@ export function signingSpec(resourceId: string): SurfaceSpec {
     mark: node('SignaturePad', { stateKey: 'signature', nameStateKey: 'name', label: 'Add your signature', initialMode: 'generate' }),
     review: node('Form', { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { name: 'name', email: 'email', signature: 'signature', accepted: 'accepted' } }, ['ready', 'accept']),
     ready: node('Text', { text: 'Your details are ready. Review the prepared local export before saving.', size: 'sm' }),
-    accept: node('Toggle', { stateKey: 'accepted', label: 'I have reviewed these details' }),
+    accept: node('Toggle', { stateKey: 'accepted', label: 'I have reviewed these details', required: true }),
   } };
 }
 export { graphSpec, graphData, type PRPhase } from './review-pr.ts';

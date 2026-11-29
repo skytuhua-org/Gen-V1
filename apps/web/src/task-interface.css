@@ -60,3 +60,8 @@
 .surface-form:has(>.field:only-of-type)>button .form-submit-icon { display:block; }
 .surface-form:has(>.field:only-of-type)>.error-text { grid-column:1 / -1; }
 @media(max-width:700px) { .task-node { padding-left:64px; } .task-node-copy small { font-size:10px; } }
+
+.form-submit-hint { display:block; margin-top:8px; font-size:12px; color:var(--muted); }
+.surface-form .error-text { animation:form-error-in var(--ui-motion-insert) var(--ui-ease-enter); }
+@keyframes form-error-in { from { opacity:0; } to { opacity:1; } }
+.surface-form button[type="submit"]:disabled { opacity:.55; cursor:not-allowed; }
