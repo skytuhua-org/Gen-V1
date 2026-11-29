@@ -125,13 +125,13 @@ export class DebugRegistry {
       session.processIdentity = await adapter.launch(input.recipe, input.signal);
       session.state = adapter.state();
     } catch (error) {
-      session.state = "STOPPED";
       // A failed launch can still own a partially started adapter, and an
       // unreachable session id leaves nobody able to terminate it. Release it
       // here; an unconfirmed cleanup keeps the session listed so revoke/dispose
       // can retry instead of pretending it is gone.
       const released = await adapter.terminate(new AbortController().signal).then(() => true, () => false);
       if (released) this.sessions.delete(session.sessionId);
+      else session.state = "UNKNOWN";
       throw error;
     }
     return this.view(session);

@@ -367,7 +367,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         return {
           codeDigest: recipe.executableDigest,
           dependencyDigest: sha(JSON.stringify(backendRecord)),
-          recipeDigest: sha(JSON.stringify(recipe)),
+          recipeDigest: digest(recipe),
           environmentId: `debug-env-${sha(JSON.stringify(backendRecord)).slice(0, 32)}`,
         };
       };
