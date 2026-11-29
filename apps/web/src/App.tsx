@@ -458,8 +458,8 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
     setError(value.error??'');}
    catch(cause){if(generation===request.current&&!control.signal.aborted){if(target)setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));}}
   };
-  void load();const unsubscribe=onAccountCatalogChanged(async target=>{if((thread.accountId??null)===target.accountId&&thread.modelId?.split('/')[0]===target.providerId)await load(true,target);});
-  return()=>{unsubscribe();request.current++;controller?.abort();};
+  void load();const unsubscribe=onAccountCatalogChanged(async target=>{if((thread.accountId??null)===target.accountId&&thread.modelId?.split('/')[0]===target.providerId)await load(true,target);});const unsubscribeChoice=journalSubscribe(modelChoiceKey(thread.id),()=>{choiceJournal.current=null;});
+  return()=>{unsubscribe();unsubscribeChoice();request.current++;controller?.abort();};
  },[owner,readOnly,visible,projectContextKey]);
  const messages=snapshot.messages.filter(message=>message.threadId===thread.id),working=Boolean(thread.runId)||thread.status==='working';
  const run=async(action:()=>Promise<void>)=>{setBusy(true);try{await action();}finally{setBusy(false);}};
