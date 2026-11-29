@@ -31,6 +31,7 @@ import {usePluginCatalog} from './PluginFrame';
 import {ShellNotice} from './ShellNotice';
 import type {ThreadHoverPRTarget} from './thread-hover/host';
 import type {ThreadHoverScope} from './thread-hover/facts';
+import type {LeaveGuardChannel} from './Settings';
 import './workspace-host.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 
@@ -232,8 +233,9 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   useLayoutEffect(() => {if (searchFocusRequest) focusSidebarSearch(searchRef.current);}, [searchFocusRequest]);
   const action = (kind: ConversationIntent) => fail(() => openConversation(undefined, kind));
   const settingsInvoker = useRef<HTMLElement | null>(null), settingsHeading = useRef<HTMLHeadingElement | null>(null);
+  const settingsLeaveGuard = useRef<LeaveGuardChannel['current']>(null);
   const openSettings = (target?: string) => fail(async () => {settingsInvoker.current = document.activeElement as HTMLElement | null; setSettingsTarget(target); await prepare(); setSettingsOpen(true);});
-  const toggleShortcuts = () => {if (settingsOpen) {void closeSettings(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
+  const toggleShortcuts = () => {if (settingsOpen) {closeSettingsGuarded(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
 
   const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(agent&&agent.status==='working')void composers.stop(agent);};
   const shortcuts = useRef({action, openSettings, stopFocused, toggleShortcuts, settingsOpen}); shortcuts.current = {action, openSettings, stopFocused, toggleShortcuts, settingsOpen};
@@ -284,6 +286,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     const active = document.activeElement as HTMLElement | null;
     if (!active || active === document.body || !active.isConnected || !active.getClientRects().length || active.closest('[inert], [hidden], [aria-hidden="true"]')) restoreSettingsFocus();
   });
+  const closeSettingsGuarded = () => { const guard = settingsLeaveGuard.current; if (guard?.dirty()) { if (!guard.pending()) guard.confirm(closeSettings); } else closeSettings(); };
   const openBrowser = desktop?.context.surface.kind === 'main' ? async (url: string) => {
     const owner = desktop.context.windowId;
     await prepare();
@@ -336,8 +339,8 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
         onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))}/></div>
     </div>
-    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettings} titleRef={settingsHeading}>
-      {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser}/>}
+    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>
+      {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser} leaveGuard={settingsLeaveGuard}/>}
     </Modal>
     <Modal open={Boolean(rename)} title="Rename thread" initialFocusRef={renameInput} onClose={() => {if (!mutationPending.current) setRename(undefined);}}><form onSubmit={event => {event.preventDefault(); if (rename && title.trim()) mutate(async () => {await command('thread.rename', {title: title.trim()}, rename.id); await navigation.refresh(); setRename(undefined);});}}>
       <label>Thread name<input ref={el => { renameInput.current = el; if (el && !renameSelected.current) { renameSelected.current = true; el.select(); } }} autoFocus disabled={mutationBusy} value={title} maxLength={180} onChange={event => setTitle(event.target.value)}/></label><button disabled={mutationBusy || !title.trim()}>Save name</button>
