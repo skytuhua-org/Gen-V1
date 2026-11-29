@@ -955,6 +955,17 @@ test('closing Settings with a gone invoker falls back to the sidebar Settings bu
   await expect(page.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
 });
 
+test('Workspace artifact picker is disabled with an explanatory empty state when no artifacts exist',async({page})=>{
+ await fixture(page,{working:false});await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
+ await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
+ const chooser=page.getByRole('combobox',{name:'Workspace artifact',exact:true});
+ await expect(chooser).toBeDisabled();
+ await expect(chooser).toContainText('Choose an artifact');
+ await expect(page.locator('.panel-artifact-empty')).toHaveText('Artifacts the agent creates appear here.');
+ await expect(page.getByRole('listbox',{name:'Workspace artifact'})).toHaveCount(0);
+ await expect(page.getByTitle('No artifacts yet', {exact:true})).toBeVisible();
+});
+
 
 test('paged and unanchored artifacts stay single when earlier messages load', async ({page}) => {
   const h = await fixture(page);
