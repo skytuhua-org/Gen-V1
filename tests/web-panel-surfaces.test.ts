@@ -88,7 +88,12 @@ describe('web panel surfaces (#1360)', () => {
       expect(text).toContain('Fresh verification browser');
       expect(text).toContain('Observe: requested · Interact: CLICK · Expires 10 minutes after approval.');
       expect(text).toContain('Origins: https://example.com');
-      expect(await section.getByRole('button', {name: 'Stop'}).isDisabled()).toBe(true);
+      // Consent state has no active control, so there is nothing to stop: the
+      // surface offers Approve (disabled until an explicit target is chosen,
+      // S02) and Decline instead of a Stop button.
+      expect(await section.getByRole('button', {name: 'Stop'}).count()).toBe(0);
+      expect(await section.getByRole('button', {name: 'Approve'}).isDisabled()).toBe(true);
+      expect(await section.getByRole('button', {name: 'Decline'}).isEnabled()).toBe(true);
     } finally { await target.close(); }
   });
 
