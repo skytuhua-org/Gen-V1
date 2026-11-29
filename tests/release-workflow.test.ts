@@ -49,7 +49,7 @@ describe('draft desktop release workflow',()=>{
  });
  it('transfers only assets and metadata through SHA-pinned artifact actions and cross-checks identity',()=>{
   expect(workflow).toContain('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02');
-  expect(workflow).toContain('actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093');
+  expect(workflow).toContain('actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333');
   expect(workflow).toContain("($installer + '.blockmap'), $feed, 'build-manifest.json'");
   expect(workflow).toContain('release-metadata.json');
   for(const field of ['tag','sha','channel','version']){
