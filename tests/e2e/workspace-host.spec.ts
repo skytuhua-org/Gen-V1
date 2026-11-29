@@ -344,6 +344,7 @@ test('a finished resource grant does not close a reopened picker', async ({page}
 
 test('monitor preserves unpin confirmation with a shared dialog and cancellation', async ({page}) => {
   const h = await fixture(page, {pinned: true});
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Project investigation', exact: true})}).hover();
   await page.getByRole('button', {name: 'Options for Project investigation', exact: true}).click();
   await page.getByRole('menuitem', {name: 'Unpin thread', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Unpin thread', exact: true});
@@ -356,6 +357,7 @@ test('monitor preserves unpin confirmation with a shared dialog and cancellation
 
 test('monitor honors disabled archive confirmation without creating an extra dialog', async ({page}) => {
   const h = await fixture(page, {archiveConfirmation: false, working: false});
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Project investigation', exact: true})}).hover();
   await page.getByRole('button', {name: 'Options for Project investigation', exact: true}).click();
   await page.getByRole('menuitem', {name: 'Archive thread', exact: true}).click();
   await expect.poll(() => h.commands.filter(command => command.type === 'thread.archive').length).toBe(1);
@@ -409,6 +411,7 @@ test('Settings close waits for an accepted preference save before applying monit
   await page.keyboard.press('Escape');
   try {await expect(dialog).toBeVisible();} finally {release();}
   await expect(dialog).toHaveCount(0);
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Project investigation', exact: true})}).hover();
   await page.getByRole('button', {name: 'Options for Project investigation', exact: true}).click();
   await page.getByRole('menuitem', {name: 'Archive thread', exact: true}).click();
   await expect(page.getByRole('dialog', {name: 'Archive thread', exact: true})).toBeVisible();
