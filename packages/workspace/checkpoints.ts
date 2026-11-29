@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
@@ -83,6 +84,10 @@ const exclusionReason = (path: string, data: Buffer | null, statBytes?: number):
 // adapter's 128 KiB response limit and reports truncation.
 export function unifiedDiff(path: string, before: Buffer | null, after: Buffer | null): { diff: string | null; truncated: boolean } {
   if (before !== null && after !== null && before.equals(after)) return { diff: null, truncated: false };
+  // A lossy decode can map different byte revisions to the same text. Keep
+  // the original checkpoint intact and report that its preview is unavailable.
+  if ((before !== null && !isUtf8(before)) || (after !== null && !isUtf8(after)))
+    return { diff: `Text preview unavailable for non-UTF-8 file ${path}.`, truncated: true };
   // Split without the phantom empty line a trailing newline produces. A last
   // line that lacks one is a different line from the same text that ends with
   // one, so it carries a sentinel: the sentinel is compared, never printed.
@@ -110,14 +115,19 @@ export function unifiedDiff(path: string, before: Buffer | null, after: Buffer |
   while (j < n) ops.push({ kind: "+", text: b[j++]! });
   // Group changes with 3 lines of context into hunks.
   const hunks: string[] = [];
+  const context = 3;
   let at = 0, covered = 0, oldCursor = 0, newCursor = 0;
   while (at < ops.length) {
     while (at < ops.length && ops[at]!.kind === " ") at++;
     if (at >= ops.length) break;
-    const start = Math.max(covered, at - 3);
-    let end = at;
-    while (end < ops.length && (ops[end]!.kind !== " " || end - at < 7)) end = ops[end]!.kind !== " " ? end + 1 : end + 1;
-    const slice = ops.slice(start, Math.min(ops.length, end));
+    const start = Math.max(covered, at - context);
+    let lastChange = at;
+    // Adjacent edits belong to one hunk when their context windows meet.
+    for (let scan = at + 1; scan < ops.length && scan - lastChange <= context * 2 + 1; scan++) {
+      if (ops[scan]!.kind !== " ") lastChange = scan;
+    }
+    const end = Math.min(ops.length, lastChange + context + 1);
+    const slice = ops.slice(start, end);
     while (covered < start) { if (ops[covered]!.kind !== "+") oldCursor++; if (ops[covered]!.kind !== "-") newCursor++; covered++; }
     const oldLines = slice.filter((o) => o.kind !== "+").length;
     const newLines = slice.filter((o) => o.kind !== "-").length;
