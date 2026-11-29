@@ -29,7 +29,7 @@ export function ScopedConversationComposer({context,composers,openConversation,r
  useEffect(()=>{void composers.prepare(target);},[composers,target]);
  useEffect(()=>{
   const controller=new AbortController();setModels([]);setError('');
-  void getModels(false,context.owner.threadId,controller.signal).then(result=>{
+  void getModels(false,context.owner.threadId,controller.signal,undefined,`${context.owner.modelId??''}`).then(result=>{
    if(controller.signal.aborted)return;setModels(result.models);setError(result.error??'');setModelId(current=>result.models.some(model=>model.id===current)?current:result.models.some(model=>model.id===context.owner.modelId)?context.owner.modelId!:'');
   }).catch(()=>{if(!controller.signal.aborted)setError('Models could not load. Open the conversation to retry.');});
   return()=>controller.abort();
