@@ -63,8 +63,9 @@ test('model search has an empty state, Escape and outside click dismiss, and Tab
   await search.press('Enter'); await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await search.press('Escape'); await expect(trigger).toBeFocused();
   await trigger.click(); await expect(search).toHaveValue('');
-  const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.click({ position: { x: 8, y: 8 } });
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false'); await expect(message).toBeFocused();
+  await page.getByRole('main', { name: 'Chat', exact: true }).click({ position: { x: 20, y: 20 } });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.click(); await expect(message).toBeFocused();
   await trigger.click(); await search.press('Tab');
   const dialog=page.getByRole('dialog',{name:'Model and reasoning',exact:true});await expect(dialog).toBeVisible();await expect.poll(()=>dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
