@@ -2,15 +2,15 @@
 
 ## Current execution state
 
-Plan status revision `cleanup-2026-11-23-r2`; reviewed 2026-11-24 against `main@a5f81d8efc5f23d6336c37b2b1eb9115388ed693`. Canonical issue: [#1618](https://github.com/skytuhua-org/Gen-V1/issues/1618). This section supersedes publication-time progress statements below; accepted requirements and acceptance checks remain binding.
+Plan status revision `1618-rev2-2026-11-29`; canonical issue: [#1618](https://github.com/skytuhua-org/Gen-V1/issues/1618). This section supersedes publication-time progress statements below; accepted requirements and acceptance checks remain binding.
 
-Compact-now eligibility/feedback work exists in [#1684](https://github.com/skytuhua-org/Gen-V1/pull/1684), unmerged. Empty context and actual completion/error behavior remain the accepted checks.
+Compact-now eligibility/feedback work exists in [#1684](https://github.com/skytuhua-org/Gen-V1/pull/1684), unmerged. Empty context and actual completion/error behavior remain the accepted checks. Rev 2 is a requirements clarification, not a scope expansion: unreported provider token usage is not by itself proof that a session has no compactable transcript context.
 
 ### Reviewed implementation references
 
-- [PR #1684](https://github.com/skytuhua-org/Gen-V1/pull/1684): open; head `92e70a8e8b69b00aa305ef89a4735c6691e54aaa`; base `main`; not recorded as merged into the audit baseline.
+- [PR #1684](https://github.com/skytuhua-org/Gen-V1/pull/1684): open; branch `devin/cf8a51-1618-compact-now-dead-control`; base `main`; not merged. Exact current head and validation evidence are in the latest issue checkpoint.
 
-Latest journal read: [7088473946](https://github.com/skytuhua-org/Gen-V1/issues/1618#issuecomment-7088473946). Earlier claims, tests, review findings and releases remain in the append-only journal.
+Earlier claims, tests, review findings and releases remain in the append-only journal.
 
 ---
 
