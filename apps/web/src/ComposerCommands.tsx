@@ -4,7 +4,7 @@ import {Popover} from '../../../packages/ui-shell/Popover';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {workareaBoundary} from './popover-boundary';
 import type {SkillCatalogEntry, SkillCatalogPage} from '../../../packages/contracts/skill-catalog';
-import {builtinOptions, commandToken, replaceCommandToken, type BuiltinCommand, type CommandMode, type CommandToken, type SkillBinding} from './composer-commands';
+import {builtinOptions, commandPaletteHeight, commandToken, replaceCommandToken, type BuiltinCommand, type CommandMode, type CommandToken, type SkillBinding} from './composer-commands';
 import {getSkillCatalog, mergeSkillCatalogPages} from './skill-catalog-api';
 import './composer-commands.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
@@ -16,14 +16,16 @@ interface Props {
   mode?: CommandMode;
   onDraft(text: string): void;
   onModel(): void | Promise<void>; onMode(mode: 'plan' | 'build'): void | Promise<void>;
+  skills: readonly SkillBinding[]; onSkill(entry: SkillCatalogEntry, binding: SkillBinding): void | Promise<void>;
 }
 type Option = {id: string; builtin: BuiltinCommand} | {id: string; skill: SkillCatalogEntry};
-const available = (option: Option) => 'builtin' in option;
+const selectableSkill = (item: SkillCatalogEntry, bindings: readonly SkillBinding[]) => item.availability.status === 'available' && item.ref !== null && item.ref.scope.kind === 'personal' && !bindings.some(binding => binding.ref.skillId === item.id) && bindings.length < 8;
+const available = (option: Option, bindings: readonly SkillBinding[]) => 'builtin' in option || selectableSkill(option.skill, bindings);
 const availabilityLabel = {disabled: 'Disabled', disconnected: 'Disconnected', unsupported: 'Unavailable', denied: 'No access', changed: 'Changed', limit: 'Limit reached', invalid: 'Unavailable', missing: 'Not installed'};
-const reason = (item: SkillCatalogEntry) => item.availability.status === 'unavailable' ? availabilityLabel[item.availability.reason] : '';
+const reason = (item: SkillCatalogEntry, bindings: readonly SkillBinding[]) => bindings.some(binding => binding.ref.skillId === item.id) ? 'Selected' : item.availability.status === 'unavailable' ? availabilityLabel[item.availability.reason] : item.ref === null || item.ref.scope.kind !== 'personal' ? 'Unavailable' : bindings.length >= 8 ? 'Limit reached' : '';
 
-/** Readable catalog metadata does not imply that the runtime admits selected skills. */
-export function ComposerCommands({ref, input, draft, threadId, projectId, disabled = false, mode, onDraft, onModel, onMode}: Props) {
+/** Personal available catalog entries can be bound to the outgoing message. */
+export function ComposerCommands({ref, input, draft, threadId, projectId, disabled = false, mode, onDraft, onModel, onMode, skills, onSkill}: Props) {
   const id = useId(), content = useRef<HTMLDivElement>(null), request = useRef(0), loadingMore = useRef(false);
   const [position, setPosition] = useState({caret: 0, end: 0, focused: false, composing: false});
   const [dismissed, setDismissed] = useState(''), [closedAt, setClosedAt] = useState(''), [captured, setCaptured] = useState<{owner: string; query: string; page: SkillCatalogPage} | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState(''), [active, setActive] = useState('model'), [reload, setReload] = useState(0);
@@ -47,7 +49,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
   const canLoadMore = Boolean(page?.nextCursor && !stale && !loading);
   const unavailableSources = page?.sources.filter(source => source.availability.status === 'unavailable') ?? [];
   const options: Option[] = [...(token?.query.toLowerCase().startsWith('skill:') ? [] : builtinOptions(query, mode).map(builtin => ({id: builtin.id, builtin}))), ...(page?.skills ?? []).map(skill => ({id: skill.id, skill}))];
-  const selected = options.find(option => option.id === active && available(option)) ?? options.find(available);
+  const selected = options.find(option => option.id === active && available(option, skills)) ?? options.find(option => available(option, skills));
   const close = () => setDismissed(tokenKey);
   // The dismissal keys on the token's start; read the live DOM here because a
   // caret update can render before `draft` catches up, and the transient
@@ -116,21 +118,21 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
   };
   const choose = async (option: Option) => {
     const element = input.current;
-    if (!element || disabled || !available(option)) return;
+    if (!element || disabled || !available(option, skills)) return;
     const current = commandToken(element.value, element.selectionStart, element.selectionEnd); if (!current) return;
-    close(); setError('');
+    setError('');
     try {
       if (element.value !== draft) return;
       const replacement = replaceCommandToken(element.value, current); onDraft(replacement.text);
       await new Promise<void>(resolve => requestAnimationFrame(() => {if (element.isConnected) {element.focus(); element.setSelectionRange(replacement.caret, replacement.caret);} resolve();}));
-      if (option.builtin.id === 'model') await onModel(); else await onMode(option.builtin.id === 'plan' ? 'plan' : 'build');
+      if ('skill' in option) await onSkill(option.skill, {id: crypto.randomUUID(), name: option.skill.name, source: page?.sources.find(source => source.id === option.skill.sourceId)?.label ?? option.skill.sourceId, ref: option.skill.ref!}); else if (option.builtin.id === 'model') await onModel(); else await onMode(option.builtin.id === 'plan' ? 'plan' : 'build');
     } catch (cause) {setError(cause instanceof Error ? cause.message : 'The command could not finish.');}
   };
   useImperativeHandle(ref, () => ({keyDown(event) {
     if (!open || isComposing(event)) return false;
     if (event.key === 'Escape' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {event.preventDefault(); event.stopPropagation(); close(); return true;}
     if (['ArrowUp', 'ArrowDown'].includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      event.preventDefault(); const selectable = options.filter(available), index = selectable.findIndex(option => option.id === selected?.id);
+      event.preventDefault(); const selectable = options.filter(option => available(option, skills)), index = selectable.findIndex(option => option.id === selected?.id);
       if (selectable.length) setActive(selectable[(index + (event.key === 'ArrowDown' ? 1 : -1) + selectable.length) % selectable.length].id);
       if (event.key === 'ArrowDown' && index === selectable.length - 1 && page?.nextCursor) void loadMore();
       return true;
@@ -138,7 +140,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
     if (['Home', 'End', 'PageUp', 'PageDown'].includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
       if (event.shiftKey) return false;
       if (event.key === 'End' && canLoadMore) {event.preventDefault(); void loadMore(); return true;}
-      const selectable = options.filter(available); if (!selectable.length) return false;
+      const selectable = options.filter(option => available(option, skills)); if (!selectable.length) return false;
       event.preventDefault();
       const index = selectable.findIndex(option => option.id === selected?.id);
       if (event.key === 'Home') setActive(selectable[0]!.id);
@@ -154,7 +156,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
       if (event.key === 'Enter' && error) {event.preventDefault(); setReload(value => value + 1); return true;}
       if (selected) {event.preventDefault(); void choose(selected); return true;}
-      if (event.key === 'Enter') {event.preventDefault(); close(); return true;}
+      if (event.key === 'Enter') {event.preventDefault(); if (!options.length) close(); return true;}
     }
     return false;
   }}));
@@ -167,14 +169,14 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
     if (selected) element.setAttribute('aria-activedescendant', id + '-' + selected.id); else element.removeAttribute('aria-activedescendant');
     return () => {element.removeAttribute('aria-haspopup'); element.removeAttribute('aria-controls'); element.removeAttribute('aria-autocomplete'); element.removeAttribute('aria-activedescendant');};
   }, [open, selected?.id, id, input]);
+  const paletteHeight = commandPaletteHeight({options: options.length, loading, error: Boolean(error), skillStatus: Boolean(page?.skills.length), unavailableSources: unavailableSources.length, nextCursor: Boolean(page?.nextCursor)});
   return <>
-    <Popover anchor={input} contentRef={content} open={open} getBoundary={()=>workareaBoundary(input.current)} width={600} height={Math.min(352, Math.max(110, options.length * 42 + 44))} preferredSide="above" align="start" onDismiss={() => setClosedAt(editKey)} className="composer-command-popover">
+    <Popover anchor={input} contentRef={content} open={open} getBoundary={()=>workareaBoundary(input.current)} width={600} height={paletteHeight} preferredSide="above" align="start" onDismiss={() => setClosedAt(editKey)} className="composer-command-popover">
       <div id={id} role="listbox" aria-label="Commands and skills" className="composer-command-list" aria-busy={loading || undefined} data-stale={stale && loading || undefined} onScroll={event => {const list = event.currentTarget; if (list.scrollHeight - list.scrollTop - list.clientHeight < 80) void loadMore();}}>
-        {options.map(option => <div key={option.id} id={id + '-' + option.id} role="option" aria-selected={selected?.id === option.id} aria-disabled={!available(option)} className="composer-command-option" onPointerMove={() => {if (available(option)) setActive(option.id);}} onPointerDown={event => event.preventDefault()} onClick={() => void choose(option)}>
-          {'builtin' in option ? <><span className="composer-command-name">/{option.builtin.id}</span><span className="composer-command-description">{option.builtin.description}</span></> : <><span className="composer-command-name">/skill:{option.skill.name}</span><span className="composer-command-description" title={option.skill.description}>{reason(option.skill) || option.skill.description}</span><span className="composer-command-source">{page?.sources.find(source => source.id === option.skill.sourceId)?.label}</span></>}
+        {options.map(option => <div key={option.id} id={id + '-' + option.id} role="option" aria-selected={selected?.id === option.id} aria-disabled={!available(option, skills)} className="composer-command-option" onPointerMove={() => {if (available(option, skills)) setActive(option.id);}} onPointerDown={event => event.preventDefault()} onClick={() => void choose(option)}>
+          {'builtin' in option ? <><span className="composer-command-name">/{option.builtin.id}</span><span className="composer-command-description">{option.builtin.description}</span></> : <><span className="composer-command-name">/skill:{option.skill.name}</span><span className="composer-command-description" title={option.skill.description}>{reason(option.skill, skills) || option.skill.description}</span><span className="composer-command-source">{page?.sources.find(source => source.id === option.skill.sourceId)?.label}</span></>}
         </div>)}
       </div>
-      {Boolean(page?.skills.length) && <div role="status" aria-label="Skill selection unavailable" className="composer-command-status">Skill selection is unavailable for this runtime. You can still browse installed skills.</div>}
       {loading && <div role="status" className="composer-command-status"><LoaderCircle size={13} className="spinning"/>Loading skills…</div>}
       {error ? <ErrorState className="composer-command-status" message={error} retryLabel="Reload" onRetry={() => {setReload(value => value + 1);}}/> : !loading && !options.length && <div role="status" className="composer-command-status"><Search size={14}/>No commands or skills found</div>}
       {Boolean(unavailableSources.length) && <div role="status" aria-label="Unavailable skill sources" className="composer-command-unavailable">{unavailableSources.map(source => <div key={source.id}><span>{source.label}</span><span>{source.availability.status === 'unavailable' ? availabilityLabel[source.availability.reason] : ''}</span></div>)}</div>}
@@ -189,7 +191,6 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
 export function ComposerSkillBindings({bindings, onRemove, disabled = false, retry = false}: {bindings: readonly SkillBinding[]; onRemove(id: string): void; disabled?: boolean; retry?: boolean}) {
   if (!bindings.length && !retry) return null;
   return <>
-    {Boolean(bindings.length) && <p role="status" aria-label="Selected skills unavailable" className="composer-command-status">Selected skills are unavailable. Remove them to send a new message without skills.</p>}
     {retry && <p role="status" className="composer-command-status">Retry keeps the original message and skill selections, including selections removed from this draft.</p>}
     {Boolean(bindings.length) && <div role="group" aria-label="Selected skills" className="composer-skill-bindings">{bindings.map(binding => <span className="composer-skill-chip" key={binding.id}><Bot size={13} aria-hidden="true"/><span title={binding.source}>{binding.name}</span><button type="button" aria-label={`Remove skill ${binding.name}`} disabled={disabled} onClick={() => onRemove(binding.id)}><X size={12}/></button></span>)}</div>}
   </>;

@@ -339,7 +339,6 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .decision-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:16px; }
 .working-status,.resume-row { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:12px; margin:22px 0 0; line-height:1.6; }
 .run-spinner { display:inline-block; flex:none; box-sizing:border-box; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:spin 1200ms linear infinite; }
-@media (prefers-reduced-motion:reduce) { .run-spinner,.run-progress-card,.run-strip,.thread-run-badge { animation:none; } }
 .run-progress-card { margin:auto; max-width:340px; padding:24px 28px; text-align:center; background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:var(--elevation); animation:ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
 .run-progress-title { font-size:15px; font-weight:600; color:var(--text); margin-top:12px; }
 .run-progress-status { font-size:12.5px; color:var(--muted); margin-top:4px; }
@@ -353,6 +352,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .run-strip .quiet:hover { text-decoration:underline; }
 @keyframes run-strip-in { from { transform:translateY(8px); opacity:0; } }
 .thread-run-badge { display:inline-block; flex:none; width:14px; height:14px; box-sizing:border-box; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:spin 1200ms linear infinite; }
+@media (prefers-reduced-motion:reduce) { .run-spinner,.run-progress-card,.run-strip,.thread-run-badge { animation:none; } }
 .resume-row { justify-content:space-between; }
 .working-status .quiet { padding:4px 7px; min-height:25px; }
 .dialog { width:440px; max-width:calc(100vw - 32px); max-height:calc(100dvh - 50px); padding:22px; border:1px solid var(--border); border-radius:16px; color:var(--text); background:var(--surface); box-shadow:var(--elevation); }
@@ -381,7 +381,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 
 /* List and disclosure motion: new rows, chips and native details get the documented insert/remove timings. */
 @keyframes ui-item-in { from { opacity:0; transform:translateY(4px); } }
-:where(.thread-item) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
+:where(.thread-item, .empty-state) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
 :where([role="tabpanel"], [role="tabpanel"] > *) { animation: ui-item-in var(--ui-motion-tab) var(--ui-ease-enter); }
 @keyframes ui-item-out { to { opacity:0; transform:translateY(3px); } }
 :where(.message[data-arrival="true"], .resource-chip:not([data-leaving])) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
@@ -395,7 +395,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.message[data-arrival="true"], .resource-chip, .thread-item, [role="tabpanel"], [role="tabpanel"] > *) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
+  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
   :where(details)::details-content { transition:none; content-visibility:visible; block-size:auto; }
   :where(details:not([open]))::details-content { display:none; }
 }
