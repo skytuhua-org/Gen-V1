@@ -13,6 +13,7 @@ import './task-motion.css';
 import './document-preview.css';
 import {createSpringValue} from './motion-spring';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   const { stateKey, label, options, custom, required, disabled } = WORKFLOW_SCHEMAS.ChoiceList.parse(props);
   const store = useStateStore();
@@ -20,6 +21,9 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   const value = store.get(statePath(stateKey));
   const [choosingCustom, setChoosingCustom] = useState(false);
   const customInput = useRef<HTMLInputElement>(null);
+  const [customError, setCustomError] = useState(false);
+  const errorId = useId();
+  const isEmail = custom?.inputType === 'email';
   const customSelected = Boolean(custom && (choosingCustom || typeof value === 'string' && !options.some(option => option.value === value)));
   return <fieldset className="task-choices" disabled={disabled}>
     <legend>{label}</legend>
@@ -28,7 +32,7 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
       <span className="task-choice-copy"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
       {option.detail && <span className="task-choice-detail">{option.detail}</span>}
     </label>)}
-    {custom && <div className="task-choice-custom">{customSelected ? <><input className="task-choice-custom-radio" type="radio" name={group} checked required={required} tabIndex={-1} aria-label={custom.label} onChange={() => {}} /><input ref={customInput} className="task-choice-custom-input" aria-label={custom.label} placeholder={custom.placeholder} value={typeof value === 'string' ? value : ''} maxLength={500} required={required} onChange={event => store.set(statePath(stateKey), event.target.value)} /></> : <label className="task-choice"><input type="radio" name={group} checked={false} required={required} onChange={() => { setChoosingCustom(true); store.set(statePath(stateKey), ''); requestAnimationFrame(() => customInput.current?.focus()); }} /><span className="task-choice-copy">{custom.label}</span></label>}</div>}
+    {custom && <div className="task-choice-custom"><label className={`task-choice ${customSelected ? 'is-selected' : ''}`}><input type="radio" name={group} checked={customSelected} required={required} onChange={() => { setChoosingCustom(true); if (!(typeof value === 'string' && !options.some(option => option.value === value))) store.set(statePath(stateKey), ''); requestAnimationFrame(() => customInput.current?.focus()); }} /><span className="task-choice-copy">{custom.label}</span></label>{customSelected && <div className="task-choice-custom-row"><input ref={customInput} className={`task-choice-custom-input ${customError ? 'is-invalid' : ''}`} aria-label={custom.label + ' \u2014 custom answer'} aria-describedby={customError ? errorId : undefined} aria-invalid={customError || undefined} placeholder={custom.placeholder} value={typeof value === 'string' && !options.some(option => option.value === value) ? value : ''} maxLength={500} required={required} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); store.set(statePath(stateKey), undefined); setChoosingCustom(false); setCustomError(false); } }} onBlur={() => setCustomError(isEmail && typeof value === 'string' && value.length > 0 && !EMAIL_PATTERN.test(value))} onChange={event => { store.set(statePath(stateKey), event.target.value); if (customError) setCustomError(isEmail && event.target.value.length > 0 && !EMAIL_PATTERN.test(event.target.value)); }} />{customError && <span id={errorId} role="alert" className="task-choice-custom-error">Enter a valid email address.</span>}</div>}</div>}
   </fieldset>;
 }
 
