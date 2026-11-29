@@ -10,6 +10,7 @@ import { appearanceKeys, appearancePatch, rebaseAppearanceDraft, editedAppearanc
 import './appearance-settings.css';
 
 type Theme = 'system' | 'light' | 'dark';
+type SizeKey = 'uiFontSize' | 'chatFontSize' | 'codeFontSize';
 const applyTheme = (theme: Theme) => { document.documentElement.dataset.theme = theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : theme; };
 export function accentContrast(color: string, background: string): number {
   const luminance = (hex: string) => {
@@ -45,7 +46,10 @@ export const APPEARANCE_FIELDS: readonly { id: string; label: string; terms: str
 export function AppearanceSettings({ preferences, theme, threads = [], projects: projectMetadata, busy, save }: { preferences: UiPreferences; theme: Theme; threads?: Pick<Thread, 'projectId' | 'projectName'>[]; projects?: {id: string; name: string}[]; busy: boolean; save: (patch: Partial<UiPreferences>, theme?: Theme) => Promise<boolean> }) {
   const [draft, setDraft] = useState(preferences), [draftTheme, setDraftTheme] = useState(theme), [preview, setPreview] = useState(false), [error, setError] = useState('');
   const [projectError, setProjectError] = useState('');
-  const [numberDrafts,setNumberDrafts]=useState<Partial<Record<'uiFontSize'|'chatFontSize'|'codeFontSize',string>>>({});
+  const [numberDrafts,setNumberDrafts]=useState<Partial<Record<SizeKey,string>>>({});
+  const [numberErrors,setNumberErrors]=useState<Partial<Record<SizeKey,string>>>({});
+  const numberErrorTimers=useRef<Partial<Record<SizeKey,ReturnType<typeof setTimeout>>>>({});
+  useEffect(() => () => { for (const timer of Object.values(numberErrorTimers.current)) clearTimeout(timer); }, []);
   const edited = useRef(new Set<string>());
   const current = useRef({ preferences, theme }); current.current = { preferences, theme };
   useEffect(() => () => { applyAppearance(current.current.preferences); applyTheme(current.current.theme); }, []);
@@ -56,7 +60,12 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
   const change = (patch: Partial<UiPreferences>) => { for (const key of Object.keys(patch)) edited.current.add(key); const next = { ...draft, ...patch }; setDraft(next); setError(''); if (preview && (!next.customAccent || projectColorSchema.safeParse(next.customAccent).success && Math.min(accentContrast(next.customAccent, '#0F0F0F'), accentContrast(next.customAccent, '#FFFFFF')) >= 3)) applyAppearance(next); };
   const restore = () => { edited.current.clear(); setDraft(preferences); setDraftTheme(theme); setPreview(false); setError(''); setProjectError(''); applyAppearance(preferences); applyTheme(theme); };
   const choices = (key: keyof UiPreferences, label: string, options: readonly (readonly [string, string])[]) => <Select aria-label={label} value={String(draft[key])} disabled={busy} options={options.map(([value, text]) => ({ value, label: text }))} onValueChange={value => change({ [key]: typeof draft[key] === 'number' ? Number(value) : value, ...(key === 'uiFontSize' ? { fontSize: Number(value) } : {}), ...(key === 'motion' ? { panelAnimations: value !== 'off' } : {}) })}/>;
-  const size = (key: 'uiFontSize' | 'chatFontSize' | 'codeFontSize', label: string, min: number, max: number) => <input type="number" aria-label={label} min={min} max={max} step={1} disabled={busy} value={numberDrafts[key]??draft[key]} onChange={event => { const text=event.target.value,value=event.target.valueAsNumber;setNumberDrafts(current=>({...current,[key]:text})); if (Number.isInteger(value) && value >= min && value <= max) change({ [key]: value, ...(key === 'uiFontSize' ? { fontSize: value } : {}) }); }} onBlur={()=>setNumberDrafts(current=>{const next={...current};delete next[key];return next;})}/>;
+  const clearNumberErrorTimer = (key: SizeKey) => { const timer=numberErrorTimers.current[key]; if (timer !== undefined) clearTimeout(timer); delete numberErrorTimers.current[key]; };
+  const clearNumberError = (key: SizeKey) => setNumberErrors(current=>{const next={...current};delete next[key];return next;});
+  const size = (key: SizeKey, label: string, min: number, max: number) => {
+    const message=numberErrors[key];
+    return <span className="appearance-size-control"><input type="number" aria-label={label} aria-invalid={Boolean(message)} aria-describedby={message ? `size-err-${key}` : undefined} min={min} max={max} step={1} disabled={busy} value={numberDrafts[key]??draft[key]} onChange={event => { const text=event.target.value,value=event.target.valueAsNumber;setNumberDrafts(current=>({...current,[key]:text})); clearNumberErrorTimer(key); if (text === '' || !Number.isInteger(value) || value < min || value > max) setNumberErrors(current=>({...current,[key]:`Enter a whole number from ${min} to ${max}.`})); else { clearNumberError(key); change({ [key]: value, ...(key === 'uiFontSize' ? { fontSize: value } : {}) }); } }} onBlur={()=>{setNumberDrafts(current=>{const next={...current};delete next[key];return next;}); if (!numberErrors[key]) return; clearNumberErrorTimer(key); numberErrorTimers.current[key]=setTimeout(()=>{clearNumberError(key);delete numberErrorTimers.current[key];},4000);}}/><span id={`size-err-${key}`} role="alert" className="error-text appearance-size-error">{message ?? ''}</span></span>;
+  };
   const fonts = [['Inter', 'Inter'], ['system', 'System'], ['Arial', 'Arial'], ['Georgia', 'Georgia']] as const;
   const projects = projectMetadata ?? [...new Map(threads.filter(thread => thread.projectId).map(thread => [thread.projectId!, { id: thread.projectId!, name: thread.projectName ?? 'Project' }])).values()];
   const controls: Record<string, ReactNode> = {
