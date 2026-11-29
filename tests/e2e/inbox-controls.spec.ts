@@ -46,6 +46,20 @@ test('filter keyboard owns its listbox without selecting or reading Inbox rows',
   expect(await calls(page)).toEqual([]); expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
+test('arrow keys on a row read-toggle continue list navigation instead of trapping focus', async ({page}) => {
+  await fixture(page);
+  await rows(page).first().click();
+  const firstToggle = page.getByRole('button', {name: 'Mark as read', exact: true}).first();
+  await firstToggle.focus();
+  await expect(firstToggle).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  // List navigation must still own the keys: selection advances and focus leaves
+  // the toggle for the next row, exactly as it does from the row button itself.
+  await expect(firstToggle).not.toBeFocused();
+  await expect(page.locator('.ui-list-row-main').nth(1)).toBeFocused();
+  expect(await page.evaluate(() => window.inboxControls.calls.filter((c: {type: string}) => c.type !== 'refresh').length)).toBe(0);
+});
+
 test('exclusive filters keep the reader honest to the visible list', async ({page}) => {
   await fixture(page);
   await rows(page).filter({hasText: 'Review'}).click();
@@ -84,7 +98,7 @@ test('Escape, outside click, focus departure and Tab dismiss without changing th
   await filter(page).click(); await page.getByRole('searchbox').focus();
   await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('searchbox')).toBeFocused();
   await filter(page).click(); await page.keyboard.press('Tab');
-  await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('button', {name: 'Refresh inbox', exact: true})).toBeFocused();
+  await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('button', {name: 'Mark all as read', exact: true})).toBeFocused();
   await expect(filter(page)).toHaveText('Completed');
   expect(await calls(page)).toEqual([]);
 });
@@ -106,7 +120,7 @@ for (const mode of ['reject', 'throw', 'source-error'] as const) {
     const {errors} = await fixture(page);
     await page.evaluate(mode => {window.inboxControls.refreshMode = mode;}, mode);
     await choose(page, 'Unread'); await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
-    await expect(page.getByRole('status').filter({hasText:mode === 'source-error' ? 'Inbox could not load.' : 'Refresh failed.'})).toBeVisible();
+    await expect(page.getByRole('alert').filter({hasText:mode === 'source-error' ? 'Inbox could not load.' : 'Refresh failed.'})).toBeVisible();
     await expect(filter(page)).toHaveText('Unread'); await expect(rows(page)).toHaveCount(3);
     expect(await calls(page)).toEqual([{type: 'refresh'}]); expect(errors).toEqual([]);
   });
@@ -119,7 +133,7 @@ test('reading and failed canonical navigation never approve or falsely mark an u
   await page.getByRole('button', {name: 'Mark unread'}).click();
   await page.evaluate(() => {window.inboxControls.openMode = 'reject';});
   await page.getByRole('button', {name: 'Open conversation'}).click();
-  await expect(page.getByRole('status').filter({hasText:'Navigation failed.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Navigation failed.'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Question, Needs your input, unread', exact: true})).toHaveAttribute('aria-current', 'true');
   expect(await calls(page)).toEqual([{type: 'read', id: 'question'}, {type: 'unread', id: 'question'}, {type: 'open', id: 'thread-question'}]);
   expect(await page.evaluate(() => window.inboxControls.items.find(item => item.id === 'question'))).toMatchObject({read: false, state: 'needs-input', actionable: true});
@@ -129,7 +143,7 @@ test('reading and failed canonical navigation never approve or falsely mark an u
 test('read-state rejection remains visible without changing read state or invoking navigation', async ({page}) => {
   await fixture(page); await page.evaluate(() => {window.inboxControls.readMode = 'reject';});
   await rows(page).filter({hasText: 'Question'}).first().click();
-  await expect(page.getByRole('status').filter({hasText:'Read state could not save.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Read state could not save.'})).toBeVisible();
   expect(await calls(page)).toEqual([{type: 'read', id: 'question'}]);
   expect(await page.evaluate(() => window.inboxControls.items[0])).toMatchObject({read: false, state: 'needs-input', actionable: true});
 });
@@ -163,6 +177,20 @@ test('Mark unread cancels the selected Inbox item’s delayed automatic read', a
   await page.clock.runFor(600);
   expect(await calls(page)).toEqual([{type: 'unread', id: 'question'}]);
   await expect(page.getByRole('button', {name: 'Question, Needs your input, unread', exact: true})).toBeVisible();
+});
+
+test('automatic read stays unwritten at 499ms and settles once at 500ms', async ({page}) => {
+  await fixture(page);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 100));
+  await rows(page).filter({hasText: 'Question'}).first().click();
+  await page.clock.runFor(499);
+  expect(await calls(page)).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => calls(page)).toEqual([{type: 'read', id: 'question'}]);
+  await expect.poll(() => page.evaluate(() => window.inboxControls.items.find(item => item.id === 'question')?.read)).toBe(true);
+  await page.clock.runFor(500);
+  expect(await calls(page)).toEqual([{type: 'read', id: 'question'}]);
 });
 
 test('Mark unread wins over an automatic read already in flight for that Inbox item', async ({page}) => {
@@ -240,6 +268,155 @@ test('reselecting an item observes its held read failure without another write',
   await page.evaluate(()=>window.dispatchEvent(new Event('release-read')));
   await expect(page.locator('.agent-inbox-error')).toHaveText('Read state could not save.');
   expect(await calls(page)).toEqual([{type:'read',id:'question'}]);
+});
+
+async function twoFrames(page: Page) {
+  await page.evaluate(async() => {await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);});
+}
+
+async function controlFrames(page: Page) {
+  await page.evaluate(() => {
+    type Entry = {callback: FrameRequestCallback; cancelled: boolean};
+    const entries: Entry[] = [];
+    (window as unknown as {inboxRafEntries: Entry[]}).inboxRafEntries = entries;
+    window.requestAnimationFrame = callback => {entries.push({callback, cancelled: false}); return entries.length;};
+    window.cancelAnimationFrame = id => {const entry = entries[id - 1]; if (entry) entry.cancelled = true;};
+  });
+}
+
+async function flushFrames(page: Page) {
+  await page.evaluate(() => {
+    const entries = (window as unknown as {inboxRafEntries: Array<{callback: FrameRequestCallback; cancelled: boolean}>}).inboxRafEntries.splice(0);
+    for (const entry of entries) if (!entry.cancelled) entry.callback(performance.now());
+  });
+}
+
+test('wide Escape dismisses the reader to a full list and returns focus to the same row', async ({page}) => {
+  await fixture(page); await page.setViewportSize({width: 1100, height: 760});
+  const review = rows(page).filter({hasText: 'Review'}).first();
+  await review.click(); await expect(page.getByRole('region', {name: 'Review', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await expect(page.getByRole('region', {name: 'Review', exact: true})).toHaveCount(0);
+  await expect(page.getByRole('region', {name: 'Selected inbox item', exact: true})).toHaveCount(0);
+  await expect(review).toBeFocused();
+});
+
+test('after explicit dismissal j traverses from the focused row instead of reselecting the first row', async ({page}) => {
+  await fixture(page); await page.setViewportSize({width: 1100, height: 760});
+  const review = rows(page).filter({hasText: 'Review'}).first(), failed = rows(page).filter({hasText: 'Failed task'}).first();
+  await review.click(); await page.keyboard.press('Escape'); await expect(review).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(failed).toBeFocused();
+  await expect(page.locator('.ui-list-row[data-current=true]').filter({hasText: 'Failed task'})).toHaveCount(1);
+});
+
+test('explicit dismissal survives resize until the next explicit choose restores measured columns', async ({page}) => {
+  await fixture(page); await page.setViewportSize({width: 1100, height: 760});
+  const review = rows(page).filter({hasText: 'Review'}).first();
+  await review.click(); await page.keyboard.press('Escape'); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await page.setViewportSize({width: 390, height: 760}); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await page.setViewportSize({width: 1100, height: 760}); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await review.click(); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'both');
+  await page.setViewportSize({width: 390, height: 760}); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'item');
+});
+
+test('Escape ownership is limited to chosen reader dismissal and non-composing search clearing', async ({page}) => {
+  await fixture(page);
+  await page.evaluate(() => {
+    (window as unknown as {escapeBubbles: number}).escapeBubbles = 0;
+    document.addEventListener('keydown', event => {if (event.key === 'Escape') (window as unknown as {escapeBubbles: number}).escapeBubbles++;});
+  });
+  await rows(page).first().focus(); await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (window as unknown as {escapeBubbles: number}).escapeBubbles)).toBe(1);
+  await rows(page).filter({hasText: 'Review'}).first().click(); await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (window as unknown as {escapeBubbles: number}).escapeBubbles)).toBe(1);
+  const search = page.getByRole('searchbox', {name: 'Search Inbox'}); await search.fill('failed');
+  await search.dispatchEvent('keydown', {key: 'Escape', isComposing: true}); await expect(search).toHaveValue('failed');
+  await search.dispatchEvent('keydown', {key: 'Escape', keyCode: 229}); await expect(search).toHaveValue('failed');
+  await search.press('Escape'); await expect(search).toHaveValue('');
+  const review = rows(page).filter({hasText: 'Review'}).first();
+  await review.click(); await expect(page.getByRole('region', {name: 'Review', exact: true})).toBeVisible();
+  await search.focus(); await search.press('Escape'); await expect(page.getByRole('region', {name: 'Review', exact: true})).toBeVisible();
+  await review.evaluate(node => node.addEventListener('keydown', event => event.preventDefault(), {capture: true, once: true}));
+  await review.focus(); await page.keyboard.press('Escape'); await expect(page.getByRole('region', {name: 'Review', exact: true})).toBeVisible();
+  const reader = page.getByRole('region', {name: 'Review', exact: true});
+  await filter(page).focus(); await page.keyboard.press('Escape'); await expect(reader).toBeVisible();
+  await filter(page).click(); await expect(page.getByRole('listbox', {name: 'Inbox filter', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(page.getByRole('listbox', {name: 'Inbox filter', exact: true})).toHaveCount(0); await expect(reader).toBeVisible();
+  await page.evaluate(() => {
+    const owner = document.querySelector('.agent-inbox');
+    const textarea = document.createElement('textarea'); textarea.className = 'escape-ownership-textarea';
+    const editable = document.createElement('div'); editable.className = 'escape-ownership-editable'; editable.contentEditable = 'true'; editable.tabIndex = 0; editable.textContent = 'editable';
+    owner?.append(textarea, editable);
+  });
+  await page.locator('.escape-ownership-textarea').focus(); await page.keyboard.press('Escape'); await expect(reader).toBeVisible();
+  await page.locator('.escape-ownership-editable').focus(); await page.keyboard.press('Escape'); await expect(reader).toBeVisible();
+});
+
+async function setInboxWidth(page: Page, target: number) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const actual = await page.locator('.agent-inbox').evaluate(node => node.getBoundingClientRect().width), viewport = page.viewportSize();
+    if (!viewport || Math.abs(actual - target) < 0.5) break;
+    await page.setViewportSize({width: Math.max(320, Math.round(viewport.width + target - actual)), height: 760});
+  }
+  await expect.poll(() => page.locator('.agent-inbox').evaluate(node => node.getBoundingClientRect().width)).toBeCloseTo(target, 0);
+}
+
+test('choose restores measured 860/892 container hysteresis after explicit dismissal', async ({page}) => {
+  await fixture(page); await setInboxWidth(page, 1100);
+  const review = rows(page).filter({hasText: 'Review'}).first();
+  await review.click(); await page.keyboard.press('Escape'); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await setInboxWidth(page, 859); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await setInboxWidth(page, 1100); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await review.click(); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'both');
+  await setInboxWidth(page, 859); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'item');
+  await setInboxWidth(page, 880); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'item');
+  await setInboxWidth(page, 892); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'both');
+  await setInboxWidth(page, 860); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'both');
+  await setInboxWidth(page, 859); await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'item');
+});
+
+test('newer Back cancels a pending choose-to-reader focus request', async ({page}) => {
+  await fixture(page); await page.setViewportSize({width: 390, height: 760}); await controlFrames(page);
+  const review = rows(page).filter({hasText: 'Review'}).first();
+  await page.evaluate(() => {
+    (window as unknown as {readerFocuses: number}).readerFocuses = 0;
+    document.addEventListener('focusin', event => {if ((event.target as HTMLElement).classList.contains('inbox-view-items')) (window as unknown as {readerFocuses: number}).readerFocuses++;});
+  });
+  await review.click(); await expect(page.getByRole('button', {name: 'Inbox', exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Inbox', exact: true}).click();
+  await flushFrames(page);
+  await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await expect(review).toBeFocused();
+  await expect(page.getByRole('region', {name: 'Review', exact: true})).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as {readerFocuses: number}).readerFocuses)).toBe(0);
+});
+
+test('a list mutation cancels a pending same-row return without stealing newer focus', async ({page}) => {
+  await fixture(page); await page.setViewportSize({width: 1100, height: 760}); await controlFrames(page);
+  const refresh = page.getByRole('button', {name: 'Refresh inbox', exact: true}), review = rows(page).filter({hasText: 'Review'}).first();
+  await review.click();
+  await page.evaluate(() => {window.inboxControls.holdRefresh = new Promise(resolve => window.addEventListener('release-refresh', () => resolve(), {once: true}));});
+  await refresh.click(); await expect.poll(() => calls(page)).toEqual([{type: 'refresh'}]);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-refresh')));
+  await expect(rows(page).filter({hasText: 'Refreshed.'})).toHaveCount(5);
+  await flushFrames(page);
+  await expect(page.locator('.agent-inbox')).toHaveAttribute('data-columns', 'list');
+  await expect(refresh).toBeFocused();
+  await expect(review).not.toBeFocused();
+});
+
+test('a newer focus intent fences a pending same-row return', async ({page}) => {
+  await fixture(page); await page.setViewportSize({width: 1100, height: 760});
+  await rows(page).filter({hasText: 'Review'}).first().click();
+  await page.evaluate(() => {
+    document.querySelector('.inbox-view-items')?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    (document.querySelector('button[aria-label="Refresh inbox"]') as HTMLElement | null)?.focus();
+  });
+  await twoFrames(page);
+  await expect(page.getByRole('button', {name: 'Refresh inbox', exact: true})).toBeFocused();
 });
 
 // #1712 T02: the reader must never show an item that left the filtered list.

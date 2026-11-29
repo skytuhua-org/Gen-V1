@@ -30,6 +30,28 @@ env:
   GIT_CONFIG_VALUE_0: true
 
 jobs:
+  # Plan mirrors do not execute application code. Classify their exact diff
+  # before reserving a Windows runner or installing the dependency graph.
+  # Manifest edits qualify only when their sole change registers these plans.
+  changes:
+    name: Classify plan-only changes
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    timeout-minutes: 5
+    outputs:
+      plans_only: ${{ steps.scope.outputs.plans_only }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          filter: blob:none
+
+      - name: Classify the pull request diff
+        id: scope
+        run: node scripts/ci-plan-scope.mjs
+
   # The merge queue runs the full suite on a merge commit and then fast-forwards
   # main to that same commit, so the push run on main would repeat seven Windows
   # jobs on a revision that already passed them. This job looks for that passed
@@ -99,8 +121,9 @@ jobs:
   # ready for review instead of on every draft push; draft pushes otherwise
   # starve the shared runner pool that required checks depend on.
   #
-  # A reviewable pull request gets Windows checks plus the tests reachable from
-  # its diff. The full suite (four shards, browser and installed-memory) runs in
+  # A reviewable pull request gets Windows checks, diff-selected tests, and
+  # Browser tests for browser-impacting changes or an uncertain diff. The full
+  # suite (four shards, browser and installed-memory) runs in
   # the merge queue, so nothing reaches main without it, and again on any push
   # to main that the proof job above cannot tie to a passed merge-queue run.
   #
@@ -109,9 +132,11 @@ jobs:
   # job lists every failure instead of stopping at the first.
   checks:
     name: Windows checks
-    needs: proof
+    needs: [proof, changes]
     runs-on: windows-2022
-    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    # The classifier is skipped on main/queue runs. An absent/failed result on
+    # a reviewable PR also keeps checks enabled; only proven plans skip them.
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
     timeout-minutes: 15
     defaults:
       run:
@@ -334,11 +359,34 @@ jobs:
           if-no-files-found: ignore
           path: test-results/durations/**
 
+  browser-paths:
+    name: Detect Browser test paths
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    timeout-minutes: 3
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - name: Check out the path detector
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-browser-paths.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Compare the exact PR base and head
+        id: paths
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-browser-paths.mjs
+
   browser:
     name: Browser tests
-    needs: proof
+    needs: [proof, browser-paths]
     runs-on: windows-2022
-    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs['browser-paths'].result != 'success' || needs['browser-paths'].outputs.skip != 'true'))) }}
     timeout-minutes: 30
     defaults:
       run:
@@ -526,8 +574,9 @@ jobs:
   # Windows shards to that list, about 35 test files per shard, at most four.
   select:
     name: Select tests reachable from the diff
+    needs: changes
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true') }}
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.select.outputs.shards }}
@@ -559,7 +608,7 @@ jobs:
     name: Selected tests (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})
     needs: select
     runs-on: windows-2022
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.select.outputs.total != '0'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.select.result == 'success' && needs.select.outputs.total != '0' }}
     timeout-minutes: 22
     strategy:
       fail-fast: false

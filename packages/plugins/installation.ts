@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import {pluginIdSchema,pluginManifestSchema,pluginPathSchema,pluginVersionSchema,type PluginManifest,type PluginCompatibility} from './contracts.ts';
 import {hostFlagEnabled} from '../core/host-flags.ts';
 import {screenPackage,screeningGate,type AdvisoryDatabase,type OperatorException,type ScreeningRecordCache} from '../core/package-screening.ts';
@@ -16,7 +17,7 @@ const packagedManifest=resources?join(resources,'host','package.json'):undefined
 const dependencyManifest=process.versions.electron?(process.env.HARNESS_DESKTOP_HOST_ROOT?join(process.env.HARNESS_DESKTOP_HOST_ROOT,'package.json'):packagedManifest&&existsSync(packagedManifest)?packagedManifest:resolve('package.json')):import.meta.url;
 const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
 const MAX_FILE_BYTES=16*1024*1024,VERIFY_CHUNK_BYTES=64*1024;
-const digestSchema=z.string().regex(/^[a-f0-9]{64}$/);
+const digestSchema=Sha256Hex;
 const inventorySchema=z.strictObject({version:z.literal(1),files:z.array(z.strictObject({path:pluginPathSchema,bytes:z.number().int().min(0).max(MAX_FILE_BYTES),sha256:digestSchema})).min(3).max(4096)});
 const indexSchema=z.strictObject({version:z.literal(1),plugins:z.array(z.strictObject({id:pluginIdSchema,version:pluginVersionSchema,digest:digestSchema})).max(100)});
 /** One row of `active.json`: plug-in id, installed version and the trusted
@@ -53,12 +54,7 @@ async function boundedFileSize(path:string,limit:number):Promise<number>{
 }
 async function boundedFile(path:string,limit:number):Promise<Buffer>{const size=await boundedFileSize(path,limit);const bytes=await readFile(path);if(bytes.length!==size||bytes.length>limit)throw denied();return bytes;}
 
-/** Verify an installed package against its trusted inventory digest: the raw
- * `plugin-files.json` must hash to `expectedDigest`; every package file except
- * it must be declared, hashed and size-bounded; links, undeclared files,
- * duplicate/case-folding paths and oversized payloads are rejected; and the
- * manifest must parse with entry files present. Throws on any mismatch.
- * Returns the verified manifest, digest, directory and file bytes. */
+/** Verify one declared payload file's type, exact size, hash and EOF stability. */
 async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},buffer:Buffer):Promise<void>{
  if(await boundedFileSize(path,MAX_FILE_BYTES)!==file.bytes)throw denied();
  const handle=await open(path,'r');
@@ -107,6 +103,12 @@ async function verifyPackage(directory:string,expectedDigest:string,files?:Map<s
  files?.set('plugin-files.json',raw);return manifest;
 }
 
+/** Verify an installed package against its trusted inventory digest: the raw
+ * `plugin-files.json` must hash to `expectedDigest`; every package file except
+ * it must be declared, hashed and size-bounded; links, undeclared files,
+ * duplicate/case-folding paths and oversized payloads are rejected; and the
+ * manifest must parse with entry files present. Throws on any mismatch.
+ * Returns the verified manifest, digest, directory and file bytes. */
 export async function verifyPluginPackage(directory:string,expectedDigest:string):Promise<VerifiedPackage>{
  const files=new Map<string,Buffer>(),manifest=await verifyPackage(directory,expectedDigest,files);
  return {manifest,digest:expectedDigest,directory:resolve(directory),files};

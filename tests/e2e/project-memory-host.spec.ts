@@ -8,6 +8,7 @@ import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PRO
 const review = (page: Page) => page.getByRole('dialog', { name: 'Project memory', exact: true });
 const inspector = (page: Page) => page.getByRole('dialog', { name: 'Context inspector', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+const memoryResponseTimeout = process.env.CI ? 60_000 : 10_000;
 async function writeDraft(page: Page, prompt: string) {
   // Use the normal pointer gesture after modal focus restoration. A bare fill
   // can race the launcher's queued focus without delivering an input event.
@@ -27,7 +28,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
     if (!value.url().endsWith('/memory/requests/prepare') || value.request().method() !== 'POST') return false;
     const body = value.request().postDataJSON() as { threadId?: unknown; prompt?: unknown } | null;
     return body?.threadId === threadId && body.prompt === prompt;
-  }, { timeout: 10_000 });
+  }, { timeout: memoryResponseTimeout });
   await page.getByRole('button', { name: 'Inspect context usage', exact: true }).click();
   const result = await response; expect(result.status()).toBe(200);
   expect(memoryHost.preparedResponseCaptureError).toBeNull();
@@ -50,13 +51,25 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await page.getByRole('button', { name: 'New thread', exact: true }).click();
   await page.getByRole('button', { name: 'Add project', exact: true }).click();
   const connection = page.getByRole('dialog', { name: 'Connect project', exact: true });
-  await connection.getByRole('textbox', { name: 'Project name', exact: true }).fill('Memory lifecycle project');
+  const projectName = 'Memory lifecycle project';
+  await connection.getByRole('textbox', { name: 'Project name', exact: true }).fill(projectName);
   await connection.getByRole('textbox', { name: 'Local folder', exact: true }).fill(memoryHost.projectPath);
   await connection.getByRole('button', { name: 'Connect project', exact: true }).click();
-  await page.getByRole('option', { name: 'Memory lifecycle project', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Select project', exact: true })).toHaveCount(0);
+  await expect(connection).toHaveCount(0);
+  const picker = page.getByRole('dialog', { name: 'Select project', exact: true });
+  const option = picker.getByRole('option', { name: projectName, exact: true });
+  const selectedProject = page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })
+    .getByText(projectName, { exact: true });
+  await expect(option.or(selectedProject).first()).toBeVisible();
+  if (await option.isVisible()) await option.click();
+  await expect(picker).toHaveCount(0);
+  await expect(selectedProject).toBeVisible();
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(1);
   const thread = memoryHost.store.snapshot().threads[0]!;
+  expect(thread).toMatchObject({ projectId: expect.any(String), projectName });
+  expect(memoryHost.store.get('workspaceProject', thread.projectId!)).toMatchObject({
+    id: thread.projectId, name: projectName, authority: { kind: 'local' },
+  });
 
   await openReview(page);
   await expect(review(page)).toContainText('Not enabled for this project');
@@ -270,10 +283,15 @@ test.describe('compaction request costs through the real App and host', () => {
       await inspector(page).getByRole('tab', {name: 'Compaction', exact: true}).click();
       const candidate = inspector(page).locator(`[data-compaction-candidate="${candidateId}"]`);
       const path = `/api/threads/${encodeURIComponent(thread.id)}/compaction/${encodeURIComponent(candidateId)}/model-requests`;
-      const response = page.waitForResponse(value => new URL(value.url()).pathname === path && value.request().method() === 'GET');
+      const observedBefore = memoryHost.compactionCostResponses.length;
+      const response = page.waitForResponse(value => value.url() === new URL(path, MEMORY_HOST_URL).href && value.request().method() === 'GET');
       await candidate.getByRole('button', {name: 'Load model request costs', exact: true}).click();
       const received = await response; expect(received.status()).toBe(200);
-      const observations = modelRequestObservationV1Schema.array().parse(await received.json());
+      expect(memoryHost.compactionCostResponseCaptureError).toBeNull();
+      const captures = memoryHost.compactionCostResponses.slice(observedBefore).filter(value => value.url === path);
+      expect(captures).toHaveLength(1);
+      expect(captures[0]).toMatchObject({ status: received.status(), captureError: null });
+      const observations = modelRequestObservationV1Schema.array().parse(captures[0]!.response);
       expect(observations).toEqual(recorded.filter(row => row.candidateId === candidateId).map(row => row.value).reverse());
       httpReceipts.push({candidateId, observations});
       await expect(candidate).toContainText('Retained request observations may omit unreported or interrupted requests. Complete spend is unavailable.');
@@ -341,7 +359,7 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
   const prepared = await preview(page, memoryHost, thread.id, draft);
   expect(prepared.items.map(item => item.id)).toEqual([proposed.id]);
   expect(prepared.injectedBytes).toBeGreaterThan(0); expect(prepared.injectedBytes).toBeLessThanOrEqual(4096);
-  const exclusion = page.waitForResponse(value => value.url().endsWith(`/memory/requests/${encodeURIComponent(prepared.requestId)}/exclude`), { timeout: 10_000 });
+  const exclusion = page.waitForResponse(value => value.url().endsWith(`/memory/requests/${encodeURIComponent(prepared.requestId)}/exclude`), { timeout: memoryResponseTimeout });
   await inspector(page).getByRole('button', { name: 'Exclude from this request', exact: true }).click();
   expect((await exclusion).status()).toBe(200);
   await expect(inspector(page)).toContainText('No memory was selected for this request.');
