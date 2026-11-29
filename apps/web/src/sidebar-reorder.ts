@@ -20,8 +20,8 @@ export function sectionOf(item: Thread, showWorking: boolean, patch: Patch = {})
   const pinned = patch.pinned ?? item.presentation?.pinned ?? false;
   const settled = patch.settled ?? item.presentation?.settled ?? false;
   if (pinned && !settled) return 'pinned';
-  if (showWorking && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input')) return 'working';
   if (settled) return 'settled';
+  if (showWorking && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input')) return 'working';
   return 'flat';
 }
 

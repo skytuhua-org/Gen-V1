@@ -373,15 +373,20 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
 
 test('sidebar presentation, ordering and keyboard resize leave runtime status unchanged', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const state = await host(page, populated()); await page.goto('/');
+  const initial = populated();
+  initial.threads[1]!.status = 'working';
+  const state = await host(page, initial); await page.goto('/');
   await page.getByRole('button', { name: 'Options for First task' }).click();
   await page.getByRole('menuitem', { name: 'Pin thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[0]?.presentation?.pinned).toBe(true);
   expect(state.snapshot.threads[0]!.status).toBe('ready');
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toBeVisible();
   await page.getByRole('button', { name: 'Options for Second task' }).click();
   await page.getByRole('menuitem', { name: 'Settle thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[1]?.presentation?.settled).toBe(true);
-  expect(state.snapshot.threads[1]!.status).toBe('ready');
+  expect(state.snapshot.threads[1]!.status).toBe('working');
+  await expect(page.locator('[data-thread-list="settled"] [data-thread-id="two"]')).toBeVisible();
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toHaveCount(0);
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
   await resize.focus(); await resize.press('ArrowRight');
   await expect(resize).toHaveAttribute('aria-valuenow', '268');

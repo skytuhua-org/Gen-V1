@@ -27,10 +27,12 @@ describe('sectionOf', () => {
   it('treats awaiting_input as working', () => {
     expect(sectionOf(row('a', { status: 'awaiting_input' }), true)).toBe('working');
   });
-  it('settled rows land in settled after working evaluation', () => {
+  it('routes active settled rows to settled regardless of working visibility', () => {
     const item = row('a', { status: 'working' }, { settled: true });
-    expect(sectionOf(item, true)).toBe('working');
+    expect(sectionOf(item, true)).toBe('settled');
     expect(sectionOf(item, false)).toBe('settled');
+    expect(sectionOf(row('b', { status: 'awaiting_input' }, { pinned: true, settled: true }), true)).toBe('settled');
+    expect(sectionOf(row('c', { status: 'working' }, { pinned: true }), true)).toBe('pinned');
   });
   it('applies the patch before evaluating', () => {
     const item = row('a', {}, { pinned: true });

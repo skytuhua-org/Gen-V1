@@ -201,7 +201,7 @@ export function ShellSidebar({
   const pinned = visibleMatching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
   const working = preferences.showWorkingSection
     ? visibleMatching.filter(
-        item => !pinned.includes(item) && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
+        item => !pinned.includes(item) && !item.presentation?.settled && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
       )
     : [];
   const settled = visibleMatching.filter(item => !pinned.includes(item) && !working.includes(item) && item.presentation?.settled);
