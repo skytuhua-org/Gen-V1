@@ -69,16 +69,28 @@ export class Store {
     mkdirSync(dataDir, { recursive: true });
     this.dataDir = realpathSync(dataDir);
     this.connection = new DatabaseSync(join(this.dataDir, "harness.sqlite"));
+    try {
+      this.statements = this.initialize();
+    } catch (error) {
+      try { this.connection.close(); } catch { /* Preserve the initialization error. */ }
+      throw error;
+    }
+  }
+  private initialize(): Store['statements'] {
     this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,thread_id);
+      CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(json_extract(body,'$.leaseExpiresAtMs'))
+        WHERE kind='backgroundOccurrence' AND json_extract(body,'$.state')='CLAIMED';
+      CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(json_extract(body,'$.turn'))
+        WHERE kind='backgroundOccurrenceBackfill';
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
-    this.statements = {
+    return {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),
       // rowid order is insertion order: callers rely on chronological message
       // order for windowing, cursor paging, and tail slices.
@@ -286,13 +298,14 @@ export class Store {
    * window and every durable consumer cursor stay readable. Each batch is its
    * own committed transaction, so an interrupted sweep resumes safely on the
    * next call; a `store.retention.swept` audit event is recorded on success.
-   * Receipts tied to retained events are kept, and receipts referenced by a
-   * live `workspaceAction`/`workspaceActionOutcome` entity's command are always
-   * kept so crash recovery can still resolve uncertain outcomes. An expired
-   * receipt is tombstoned, not deleted: its `id`, `hash` and `eventSeq`
-   * survive so a replayed command still dedupes and a reused ID with
-   * different content still raises DUPLICATE_COMMAND, while the heavy
-   * `result` payload is dropped (`result: null`, `expired: true`). */
+   * Receipts tied to retained events are kept. Receipts referenced by a live
+   * `workspaceAction`/`workspaceActionOutcome` entity's command or by an
+   * unresolved `intakeApprovalClaim` are always kept so crash recovery can
+   * still resolve uncertain outcomes. An expired receipt is tombstoned, not
+   * deleted: its `id`, `hash` and `eventSeq` survive so a replayed command
+   * still dedupes and a reused ID with different content still raises
+   * DUPLICATE_COMMAND, while the heavy `result` payload is dropped
+   * (`result: null`, `expired: true`). */
   retentionSweep(options: { keepEvents?: number; batchSize?: number; maxBatches?: number; receipts?: 'with-events' | 'keep' } = {}): { floor: number; removedEvents: number; removedReceipts: number; batches: number } {
     if (this.transactionOpen) throw new HarnessError('TRANSACTION_OPEN', 'Retention sweep cannot run inside a command transaction');
     const keep = options.keepEvents ?? 50_000;
@@ -301,7 +314,7 @@ export class Store {
     const floor = Math.max(0, Math.min(this.sequence - keep, this.retentionWatermarkFloor()));
     if (floor <= 0) return { floor, removedEvents: 0, removedReceipts: 0, batches: 0 };
     const removeEvents = this.db.prepare("DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE seq<=? LIMIT ?)");
-    const expireReceipts = this.db.prepare("UPDATE receipts SET body=json_object('commandId',id,'eventSeq',json_extract(body,'$.eventSeq'),'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE json_extract(body,'$.eventSeq')<=? AND COALESCE(json_extract(body,'$.expired'),0)!=1 AND id NOT IN (SELECT json_extract(body,'$.command.id') FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND json_type(body,'$.command.id')='text') LIMIT ?)");
+    const expireReceipts = this.db.prepare("UPDATE receipts SET body=json_object('commandId',id,'eventSeq',json_extract(body,'$.eventSeq'),'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE json_extract(body,'$.eventSeq')<=? AND COALESCE(json_extract(body,'$.expired'),0)!=1 AND id NOT IN (SELECT json_extract(body,'$.command.id') FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND json_type(body,'$.command.id')='text' UNION SELECT json_extract(body,'$.threadCommandId') FROM entities WHERE kind='intakeApprovalClaim' AND json_type(body,'$.threadCommandId')='text' UNION SELECT json_extract(body,'$.messageCommandId') FROM entities WHERE kind='intakeApprovalClaim' AND json_type(body,'$.messageCommandId')='text') LIMIT ?)");
     let removedEvents = 0, removedReceipts = 0, batches = 0;
     while (options.maxBatches === undefined || batches < options.maxBatches) {
       this.db.exec("BEGIN IMMEDIATE"); this.transactionOpen = true;
