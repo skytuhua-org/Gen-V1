@@ -108,7 +108,7 @@ it('does not turn unmatched checkpoints or invalid timestamps into ownership dec
 });
 it('paginates every issue history, skips PRs and fails incomplete reads',async()=>{
   const result=await execute(Array.from({length:101},(_,i)=>comment(i+1,claim(a,'T'+i))),{issues:[issue(),{...issue(43),pull_request:{}},issue(44)]});
-  expect(result.reads).toEqual([42,44]);expect(result.overdue).toHaveLength(202);
+  expect(result.reads).toEqual([42,44]);expect(result.logs.filter(line=>line.startsWith('Overdue: '))).toHaveLength(202);expect(result.raw.join(' ')).toContain('complete untruncated records');
   await expect(execute([comment(1,claim(a,'T01'))],{readError:true})).rejects.toThrow('comment pagination denied');
 });
 it('escapes issue and scope text in the rendered summary',async()=>{
