@@ -446,3 +446,34 @@ test('closing the only restored surface selects Artifact and keeps focus in the 
   await expect(artifact).toHaveAttribute('aria-selected', 'true');
   await expect(artifact).toBeFocused();
 });
+
+test('Git history changed-file rows expose a rotating disclosure affordance (#2771)',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const diffPanel=panel('diff-panel','task-thread',24,'diff');diffPanel.binding.projectId='project';
+ await fixture(page,[diffPanel]);
+ const file={path:'src/fixture.ts',status:'M',untracked:false,additions:1,deletions:1};
+ await page.route('**/api/projects/project/checkpoints/capability**',route=>route.fulfill({json:{available:false}}));
+ await page.route('**/api/projects/project/git**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+  return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
+ });
+ const shell=page.locator('[data-panel-id="diff-panel"]');
+ await shell.getByRole('tab',{name:'Git history',exact:true}).click();
+ await shell.getByRole('button',{name:/Open commit Fixture commit/}).click();
+ const toggle=shell.locator('.git-history-files .git-history-row').first(),chevron=toggle.locator('.git-history-row-chevron');
+ await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Open diff for src/fixture.ts');await expect(toggle).not.toHaveAttribute('aria-expanded');
+ await expect(chevron).toBeAttached();
+ const motion=await chevron.evaluate(node=>({transform:getComputedStyle(node).transform,property:getComputedStyle(node).transitionProperty,duration:getComputedStyle(node).transitionDuration}));
+ expect(motion.transform).toBe('none');expect(motion.property==='none'||motion.duration==='0s').toBe(true);
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-label','Close diff for src/fixture.ts');await expect(toggle).toHaveAttribute('aria-expanded','true');
+ expect(await chevron.evaluate(node=>getComputedStyle(node).transform)).not.toBe('none');
+ await expect(shell.locator('.unified-diff')).toContainText('+new');
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-label','Open diff for src/fixture.ts');await expect(toggle).not.toHaveAttribute('aria-expanded');
+ expect(await chevron.evaluate(node=>getComputedStyle(node).transform)).toBe('none');
+});
