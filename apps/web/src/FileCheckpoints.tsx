@@ -12,14 +12,15 @@ type Source=typeof sources[number];
 const sourceId=(source:Source)=>source.toLowerCase().replaceAll(' ','-');
 export interface FileCheckpointsProps {
   owner?:CheckpointOwner;preferences:UiPreferences;current:ReactNode;recorded:ReactNode;
-  adapter?:FileCheckpointAdapter;initialSource?:Source;history?:ReactNode;
+  adapter?:FileCheckpointAdapter;initialSource?:Source;history?:ReactNode;historyState?:'loading'|'unavailable';
 }
-export function FileCheckpoints({owner,preferences,current,recorded,adapter=disabledCheckpointAdapter,initialSource='Current',history}:FileCheckpointsProps){
+export function FileCheckpoints({owner,preferences,current,recorded,adapter=disabledCheckpointAdapter,initialSource='Current',history,historyState}:FileCheckpointsProps){
   const [source,setSource]=useState<Source>(initialSource),id=useId();
+  const historyFallback=historyState==='loading'?<p role="status" className="file-checkpoints-note">Loading checkpoint history…</p>:historyState==='unavailable'?<div className="file-checkpoints-history-empty"><strong>Checkpoint history unavailable</strong><p>The checkpoint history could not be loaded. Try reopening this surface.</p></div>:<div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>;
   const panels:Record<Source,ReactNode>={
     Current:current,
     Recorded:recorded,
-    History:source==='History'&&(owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:<div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>),
+    History:source==='History'&&(owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:historyFallback),
     'Git history':source==='Git history'&&(history??<p className="file-checkpoints-note">Git history unavailable.</p>),
   };
   return <div className="file-checkpoints">
