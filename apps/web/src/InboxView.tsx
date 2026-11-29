@@ -81,6 +81,31 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  const sourceLabels:Record<AttentionItem['kind'],string>={request:'Question',operation:'Change review','thread-completed':'Task result','thread-failed':'Task needs attention'};
  const empty=<div className="agent-inbox-empty"><Inbox size={27}/><h3>{attention.items.length?'Nothing matches':emptyTitle??'You are all caught up'}</h3><p>{attention.items.length?'Try another view or search.':emptyMessage??'Questions, reviews and task results will appear here.'}</p></div>;
  const [markingAll,setMarkingAll]=useState(false);
+ const [refreshing,setRefreshing]=useState(false),[refreshedAt,setRefreshedAt]=useState<number|null>(null);
+ const errorRef=useRef(attention.error);errorRef.current=attention.error;
+ useEffect(()=>{if(refreshedAt===null)return;const timer=setTimeout(()=>setRefreshedAt(null),2400);return()=>clearTimeout(timer);},[refreshedAt]);
+ // refresh() reports failure through attention.error rather than rejecting, so the post-refresh
+ // error decides the confirmation wording; errorRef reads the store value after the await settles.
+ const refreshButton=useRef<HTMLButtonElement>(null),refocusRefresh=useRef(false);
+ // Re-enabling is a React state commit after the work settles, so focus restoration waits for
+ // refreshing to clear; focusing a still-disabled button is a silent no-op.
+ useEffect(()=>{if(!refreshing&&refocusRefresh.current){refocusRefresh.current=false;if(document.activeElement===root.current?.querySelector('.inbox-list-head'))refreshButton.current?.focus();}},[refreshing]);
+ const onRefresh=()=>{
+  if(refreshing)return;
+  refocusRefresh.current=document.activeElement===refreshButton.current;
+  // Disabling the focused button would strand focus on <body>, cutting keyboard events off from
+  // the inbox for the whole flight; hand it to the adjacent filter control until the refresh settles.
+  if(refocusRefresh.current)(root.current?.querySelector('.inbox-list-head') as HTMLElement|null)?.focus();
+  setRefreshing(true);
+  const finish=()=>setRefreshing(false);
+  void act(async()=>{
+   let failed=false;
+   try{await attention.refresh();failed=Boolean(errorRef.current);}
+   catch(cause){setRefreshedAt(-1);throw cause;}
+   setRefreshedAt(failed?-1:Date.now());
+  }).then(finish,finish);
+ };
+ const refreshFeedback=refreshedAt===null?null:refreshedAt===-1?'Refresh failed':(()=>{const time=new Date(refreshedAt);return 'Updated '+String(time.getHours()).padStart(2,'0')+':'+String(time.getMinutes()).padStart(2,'0');})();
  const markAllRead=()=>{
   const unreadItems=attention.items.filter(item=>!item.read);
   if(!unreadItems.length||markingAll)return;
@@ -92,7 +117,7 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
    if(failed)throw (failed as PromiseRejectedResult).reason;
   }).finally(()=>setMarkingAll(false));
  };
- const head=<header className="ui-toolbar inbox-list-head" data-place="inbox"><h2 id={heading}>Inbox</h2>{attention.unread>0&&<span className="inbox-unread-count" aria-label={attention.unread+' unread'}>{attention.unread}</span>}<div className="inbox-view-controls"><Select aria-label="Inbox filter" value={filter} options={filters} onValueChange={value=>setFilter(value as Filter)}/>{attention.unread>0&&<button type="button" className="quiet" aria-label="Mark all as read" disabled={markingAll} onClick={markAllRead}>{markingAll?"Marking…":"Mark all read"}</button>}<button type="button" className="icon-button" aria-label="Refresh inbox" title="Refresh inbox" onClick={()=>{void act(()=>attention.refresh());}}><RefreshCw size={14} aria-hidden="true"/></button></div></header>;
+ const head=<header className="ui-toolbar inbox-list-head" data-place="inbox" tabIndex={-1}><h2 id={heading}>Inbox</h2>{(attention.unread>0||refreshFeedback)&&<span className="inbox-unread-count" aria-live="polite" aria-label={refreshFeedback?undefined:attention.unread+' unread'}>{refreshFeedback??attention.unread}</span>}<div className="inbox-view-controls"><Select aria-label="Inbox filter" value={filter} options={filters} onValueChange={value=>setFilter(value as Filter)}/>{attention.unread>0&&<button type="button" className="quiet" aria-label="Mark all as read" disabled={markingAll} onClick={markAllRead}>{markingAll?"Marking…":"Mark all read"}</button>}<button type="button" className="icon-button" aria-label="Refresh inbox" title={refreshing?'Refreshing\u2026':'Refresh inbox'} disabled={refreshing} aria-busy={refreshing||undefined} onClick={onRefresh} ref={refreshButton}><RefreshCw size={14} aria-hidden="true" className={refreshing?'spinning':undefined}/></button></div></header>;
  const search=<search className="inbox-search"><label><Search size={14}/><input type="search" placeholder="Search inbox" aria-label="Search Inbox" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&query&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.preventDefault();event.stopPropagation();setQuery('');}}}/></label></search>;
  const toolbar=selected?<header className="ui-toolbar inbox-item-toolbar" data-place="inbox-item">{single&&<button type="button" className="quiet" onClick={()=>back()}><ArrowLeft size={14}/>Inbox</button>}<span className="inbox-item-crumb"><Bot size={13}/>{sourceLabels[selected.kind]}</span><span className="inbox-item-toolbar-actions"><button type="button" className="quiet" onClick={()=>void markUnread(selected.id)}><Circle size={12}/>Mark unread</button></span></header>:null;
  const footer=selected?<div className="agent-inbox-answer"><button type="button" className="primary" onClick={()=>{void act(()=>onOpenThread(selected.destination.threadId));}}>Open conversation<ArrowUpRight size={14}/></button><small>{inboxFooterHint(selected)}</small></div>:null;
