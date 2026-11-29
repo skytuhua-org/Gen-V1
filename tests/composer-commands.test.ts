@@ -87,7 +87,7 @@ function Fixture(){
       onChange={event => setDraft(event.target.value)}
       onKeyDown={event => handle.current?.keyDown(event)}/>
     <ComposerCommands ref={handle} input={input} draft={draft} threadId="t1" projectId="p1"
-      onDraft={setDraft} onModel={async()=>{}} onMode={async()=>{}}/>
+      onDraft={setDraft} onModel={async()=>{}} onMode={async()=>{}} skills={[]} onSkill={()=>{}}/>
   </>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
