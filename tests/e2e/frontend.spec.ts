@@ -318,7 +318,7 @@ test('workspace layout persists and context unknowns never appear as zero', asyn
   await expect(page.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
-  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText('Usage is not reported until the first response completes.');
+  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText("Context use isn't reported for this session yet.");
   await expect(page.getByRole('progressbar', { name: 'Context used' })).toHaveCount(0);
 });
 
@@ -1014,7 +1014,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1069,7 +1069,7 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('button', { name: 'Connect a model to get started' }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();

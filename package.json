@@ -66,6 +66,7 @@
     "electron-updater": "6.8.11",
     "fastify": "5.12.7",
     "lucide-react": "1.78.0",
+    "mysql2": "3.15.3",
     "node-pty": "1.1.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.4.299",

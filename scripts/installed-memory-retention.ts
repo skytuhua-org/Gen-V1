@@ -4,6 +4,10 @@ import {lstat, mkdir, readFile, realpath} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
 import {ProjectMemory} from '../packages/core/project-memory.ts';
+
+// Matches verify-installed-desktop.ts: shared Windows merge-group runners need a wider
+// interaction budget than fast local hardware; this tolerates contention, not product regressions (issue #2765).
+const INSTALLED_UI_ACTION_TIMEOUT_MS=process.env.CI?90_000:30_000;
 import {registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import type {MemoryAuxiliaryRecord} from '../packages/core/memory-consolidation.ts';
 import {memoryExportSchema, projectMemoryViewSchema, type MemoryAction, type MemorySourceRefV1} from '../packages/contracts/project-memory.ts';
@@ -127,15 +131,15 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
   };
   page.on('request', observeCommand);
   try {
-    await page.getByRole('button', {name: fixture.threadTitle + ' Completed', exact: true}).click({timeout: 30000});
+    await page.getByRole('button', {name: fixture.threadTitle + ' Completed', exact: true}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const overview = page.getByRole('region', {name: 'Project overview window', exact: true});
-    await expect(overview).toBeVisible({timeout: 30000});
+    await expect(overview).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await expect(overview).toHaveAttribute('data-collapsed', /^(true|false)$/);
     if (await overview.getAttribute('data-collapsed') === 'true') await overview.getByRole('button', {name: 'Expand Project overview', exact: true}).click();
     await expect(overview).toHaveAttribute('data-collapsed', 'false');
     const memoryButton = overview.getByRole('button', {name: 'Project memory', exact: true});
-    await expect(memoryButton).toBeEnabled({timeout: 30000});
-    await memoryButton.click({timeout: 30000});
+    await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const panel = page.getByRole('dialog', {name: 'Project memory', exact: true});
     const enabledHost = mode === 'enabled', expected = {available: enabledHost, enabled: enabledHost};
     const before = await readView(page, seed, {available: enabledHost, enabled: enabledHost && iteration > 1});
@@ -201,7 +205,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       const saved = await saveInstalledMemoryThroughNativeDialog(nativeOwner, exportTarget,
         () => panel.getByRole('button', {name: 'Export redacted JSON', exact: true}).click(), async () => {
           const completion = panel.locator('[data-memory-export-status="saved"]');
-          await expect(completion).toHaveText('Redacted export downloaded.', {timeout: 30000});
+          await expect(completion).toHaveText('Redacted export downloaded.', {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
           await expect(completion).toHaveAttribute('data-memory-export-admitted', 'true');
           await expect(completion).toHaveAttribute('data-memory-export-filename', 'project-memory-' + seed.projectId + '.json');
           await assertInstalledMemoryProfile(seed);
