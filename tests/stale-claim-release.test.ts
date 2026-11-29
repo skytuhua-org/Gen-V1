@@ -167,6 +167,31 @@ it('lists every open issue and candidate PR without treating a merge or referenc
   const rows=result.tables[3].slice(1);expect(rows).toHaveLength(2);expect(rows[0][5]).toContain('#43');expect(rows[0][6]).toBe('REVIEW_EXISTING_PR');expect(rows[1][6]).toBe('VERIFY_OR_BACKLOG');expect(result.reads).toEqual([42,44]);expect(result.writes).toEqual([]);
 });
 
+it('bounds large summaries while logging every issue and custody record',async()=>{
+  const long='界'.repeat(800);
+  const claims=Array.from({length:400},(_,i)=>comment(i+1,claim(a,'scope-'+i+'-'+long)));
+  const ambiguous=Array.from({length:400},(_,i)=>comment(i+401,`[${b}] CHECKPOINT | SCOPE=missing-${i}-${long} | OWNER=${b}`));
+  const expired=Array.from({length:400},(_,i)=>comment(i+801,leasedClaim(b,'leased-'+i+'-'+long),180));
+  const result=await execute([...claims,...ambiguous,...expired],{issues:[issue(42),issue(44)]});
+  const html=result.tables.map(rows=>'<table>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</table>').join('');
+  expect(Buffer.byteLength(html+result.raw.join(''),'utf8')).toBeLessThan(1024*1024);
+  expect(result.tables[0].length).toBeLessThan(801);
+  expect(result.tables[1].length).toBeLessThan(801);
+  expect(result.tables[2].length).toBeLessThan(801);
+  expect(result.logs.filter(line=>line.startsWith('Overdue: '))).toHaveLength(800);
+  expect(result.logs.filter(line=>line.startsWith('Manual review: '))).toHaveLength(800);
+  expect(result.logs.filter(line=>line.startsWith('Expired: '))).toHaveLength(800);
+  expect(result.logs.filter(line=>line.startsWith('Delivery: '))).toHaveLength(2);
+  expect(result.raw.join(' ')).toContain('complete untruncated records');
+  expect(result.writes).toEqual([]);
+});
+it('does not let one oversized record suppress subsequent summary rows',async()=>{
+  const result=await execute([comment(1,claim(a,'oversize-'+'界'.repeat(50000))),comment(2,claim(a,'T02'))]);
+  expect(result.overdue).toEqual([{worker:a,scope:'T02'}]);
+  expect(result.logs.filter(line=>line.startsWith('Overdue: '))).toHaveLength(2);
+  expect(result.raw.join(' ')).toContain('Showing 1 of 2 records');
+});
+
 it('admits the workflow, regression suite and complete plan as source-only inputs',()=>{
   for(const path of ['.github/workflows/stale-claim-release.yml','tests/stale-claim-release.test.ts','docs/agent-plans/stale-claim-audit-2026-11-25.md']){expect(publicSourceAllowed(path),path).toBe(true);expect(publicRuntimeSourceAllowed(path),path).toBe(false);}
 });

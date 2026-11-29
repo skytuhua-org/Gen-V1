@@ -267,29 +267,48 @@ jobs:
             const issueLink = (issue) => `<a href="${escape(issue.html_url)}">#${issue.number} ${escape(issue.title)}</a>`;
             const commentLink = (comment) => `<a href="${escape(comment.html_url)}">comment ${escape(comment.id)}</a>`;
             core.info(`Read ${delivery.length} open issue(s); found ${overdue.length} overdue effective scope record(s), ${expired.length} expired agreed lease(s) and ${review.length} record(s) requiring manual review. No writes performed.`);
-            for (const {issue, worker, scope, ageMinutes, comment} of overdue) core.info('Overdue: ' + JSON.stringify({issue: issue.number, worker, scope, ageMinutes, evidence: comment.html_url}));
+            // Logs retain the complete audit; the Actions job summary is a bounded preview.
+            for (const {issue, worker, scope, ageMinutes, comment, kind} of overdue) core.info('Overdue: ' + JSON.stringify({issue: issue.number, worker, scope, ageMinutes, kind, evidence: comment.html_url}));
             for (const {issue, worker, reason, comment} of review) core.info('Manual review: ' + JSON.stringify({issue: issue.number, worker, reason, evidence: comment.html_url}));
+            for (const {issue, worker, scope, ageMinutes, claimId, comment} of expired) core.info('Expired: ' + JSON.stringify({issue: issue.number, worker, scope, ageMinutes, claimId, evidence: comment.html_url}));
+            for (const {issue, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next} of delivery) core.info('Delivery: ' + JSON.stringify({issue: issue.number, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next}));
+            // GitHub rejects the entire step summary above 1 MiB. Budget rendered
+            // HTML conservatively (UTF-8 <= 3 bytes per UTF-16 code unit, plus
+            // generous overhead for the table tags). A single oversize row
+            // must not crowd out later rows. All rows remain in the job logs.
+            const boundedTable = (heading, header, rows, budget) => {
+              const cost = row => 64 + row.reduce((sum, cell) => sum + 64 + 3 * String(cell).length, 0);
+              let remaining = budget - 1024 - cost(header);
+              const visible = [];
+              for (const row of rows) {
+                const size = cost(row);
+                if (size > remaining) continue;
+                visible.push(row);
+                remaining -= size;
+              }
+              core.summary.addHeading(heading, 2);
+              core.summary.addRaw(`Showing ${visible.length} of ${rows.length} records. ${visible.length < rows.length ? 'The complete untruncated records are in the job logs.' : 'All records also appear in the job logs.'}\n`);
+              core.summary.addTable([header, ...visible]);
+            };
             core.summary.addHeading('Claim and delivery audit');
             core.summary.addRaw('Read-only. Overdue legacy claims remain owned; explicit leases expire at 120 minutes. Expiry is a recovery candidate only: reread current ownership, PR heads and dependencies before claiming. No issue is marked accepted or closed by this report.\n');
-            core.summary.addHeading('Overdue scope records', 2);
-            core.summary.addTable([
+            core.summary.addRaw('Counts reflect the full audit, not the bounded summary tables. Open PR references are candidates, not verified implementation links; merged PRs and acceptance require manual source-bound verification.\n');
+            // Combined budgets: 120 + 120 + 120 + 480 KiB = 840 KiB,
+            // leaving ample headroom below the 1 MiB GitHub limit.
+            boundedTable('Overdue scope records',
               ['Issue', 'Worker', 'Scope', 'Age in minutes', 'Last matching record'],
-              ...overdue.map(({issue, worker, scope, ageMinutes, comment}) => [issueLink(issue), escape(worker), escape(scope), ageMinutes.toFixed(1), commentLink(comment)]),
-            ]);
-            core.summary.addHeading('Records requiring manual review', 2);
-            core.summary.addTable([
+              overdue.map(({issue, worker, scope, ageMinutes, comment}) => [issueLink(issue), escape(worker), escape(scope), ageMinutes.toFixed(1), commentLink(comment)]),
+              120 * 1024);
+            boundedTable('Records requiring manual review',
               ['Issue', 'Worker', 'Reason', 'Record'],
-              ...review.map(({issue, worker, reason, comment}) => [issueLink(issue), escape(worker), escape(reason), commentLink(comment)]),
-            ]);
-            core.summary.addHeading('Expired explicit leases (recovery candidates)', 2);
-            core.summary.addTable([
+              review.map(({issue, worker, reason, comment}) => [issueLink(issue), escape(worker), escape(reason), commentLink(comment)]),
+              120 * 1024);
+            boundedTable('Expired explicit leases (recovery candidates)',
               ['Issue', 'Worker', 'Scope', 'Age in minutes', 'Original claim ID', 'Last matching record'],
-              ...expired.map(({issue, worker, scope, ageMinutes, claimId, comment}) => [issueLink(issue), escape(worker), escape(scope), ageMinutes.toFixed(1), escape(claimId), commentLink(comment)]),
-            ]);
-            core.summary.addHeading('All open issues: delivery reconciliation', 2);
-            core.summary.addRaw('One row for every open issue, not PRs. Counts are structured ledger observations, not proof of authorization or completion. Open PR references are candidates, not verified implementation links; merged PRs and acceptance require manual source-bound verification.\n');
-            core.summary.addTable([
+              expired.map(({issue, worker, scope, ageMinutes, claimId, comment}) => [issueLink(issue), escape(worker), escape(scope), ageMinutes.toFixed(1), escape(claimId), commentLink(comment)]),
+              120 * 1024);
+            boundedTable('All open issues: delivery reconciliation',
               ['Issue', 'Active', 'Overdue', 'Expired', 'Ambiguous', 'Referenced open PRs', 'Stage', 'Next action'],
-              ...delivery.map(({issue, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next}) => [issueLink(issue), String(activeCount), String(overdueCount), String(expiredCount), String(diagnosticCount), candidates.map(n => '<a href="' + escape('https://github.com/' + context.repo.owner + '/' + context.repo.repo + '/pull/' + n) + '">#' + n + '</a>').join(', ') || 'None found', stage, next]),
-            ]);
+              delivery.map(({issue, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next}) => [issueLink(issue), String(activeCount), String(overdueCount), String(expiredCount), String(diagnosticCount), candidates.map(n => '<a href="' + escape('https://github.com/' + context.repo.owner + '/' + context.repo.repo + '/pull/' + n) + '">#' + n + '</a>').join(', ') || 'None found', stage, next]),
+              480 * 1024);
             await core.summary.write();
