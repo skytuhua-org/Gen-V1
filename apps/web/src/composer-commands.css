@@ -18,7 +18,9 @@
 .composer-command-hint{display:flex;justify-content:space-between;padding:5px 8px 2px;border-top:1px solid var(--border,#333);color:var(--muted,#969696);font-size:11px}
 .composer-command-error button,.composer-skill-chip button{display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:inherit;cursor:pointer;border-radius:4px;padding:3px}
 .composer-skill-bindings{display:flex;gap:5px;flex-wrap:wrap;padding:5px 8px 0;max-height:88px;overflow:auto}
-.composer-skill-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 4px 2px 7px;min-width:0;max-width:240px;font-size:12px;border:1px solid var(--border,#333);border-radius:7px;background:var(--surface,#161616)}
+@keyframes composer-skill-chip-enter{from{opacity:0;transform:translateY(2px) scale(.98)}to{opacity:1;transform:none}}
+.composer-skill-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 4px 2px 7px;min-width:0;max-width:240px;font-size:12px;border:1px solid var(--border,#333);border-radius:7px;background:var(--surface,#161616);animation:composer-skill-chip-enter var(--ui-motion-status) var(--ui-ease-enter)}
+@media(prefers-reduced-motion:reduce){.composer-skill-chip{animation:none}}
 .composer-skill-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer-command-option:focus-visible,.composer-skill-chip button:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:1px}
 @media(max-width:480px){.composer-command-option{gap:6px;padding:7px}.composer-command-description{font-size:12px}.composer-command-name{max-width:57%}.composer-command-hint{font-size:10px}}
