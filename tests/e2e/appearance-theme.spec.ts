@@ -66,6 +66,9 @@ test('Cancel restores the saved theme and sends no settings update', async ({ pa
 
 test('font size inputs validate typed values inline and revert invalid text on blur', async ({ page }) => {
   const { dialog, commands } = await openAppearance(page);
+  const firstInput = dialog.getByRole('spinbutton', { name: 'UI size', exact: true });
+  const inputBox = await firstInput.boundingBox(), unitBox = await dialog.locator('.appearance-size-input').first().locator('span').boundingBox();
+  expect(Math.abs((inputBox!.y + inputBox!.height / 2) - (unitBox!.y + unitBox!.height / 2))).toBeLessThan(2);
   const cases = [
     { key: 'uiFontSize', label: 'UI size', min: 13, max: 16, saved: '14' },
     { key: 'chatFontSize', label: 'Chat size', min: 14, max: 20, saved: '14' },
