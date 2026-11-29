@@ -62,3 +62,52 @@ test('Cancel restores the saved theme and sends no settings update', async ({ pa
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(0);
 });
+
+
+test('font size inputs validate typed values inline and revert invalid text on blur', async ({ page }) => {
+  const { dialog, commands } = await openAppearance(page);
+  const firstInput = dialog.getByRole('spinbutton', { name: 'UI size', exact: true });
+  const inputBox = await firstInput.boundingBox(), unitBox = await dialog.locator('.appearance-size-input').first().locator('span').boundingBox();
+  expect(Math.abs((inputBox!.y + inputBox!.height / 2) - (unitBox!.y + unitBox!.height / 2))).toBeLessThan(2);
+  const cases = [
+    { key: 'uiFontSize', label: 'UI size', min: 13, max: 16, saved: '14' },
+    { key: 'chatFontSize', label: 'Chat size', min: 14, max: 20, saved: '14' },
+    { key: 'codeFontSize', label: 'Code size', min: 12, max: 18, saved: '14' },
+  ] as const;
+  for (const item of cases) {
+    const input = dialog.getByRole('spinbutton', { name: item.label, exact: true });
+    const error = dialog.locator(`#size-err-${item.key}`);
+    for (const invalid of [item.min - 1, item.max + 1]) {
+      await input.fill(String(invalid));
+      await expect(error).toHaveText(`Enter a whole number from ${item.min} to ${item.max}.`);
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      await expect(input).toHaveAttribute('aria-describedby', `size-err-${item.key}`);
+      await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+      await input.press('Tab');
+      await expect(input).toHaveValue(item.saved);
+      await expect(error).toHaveText(`Enter a whole number from ${item.min} to ${item.max}.`);
+    }
+  }
+  for (const item of cases) {
+    const input = dialog.getByRole('spinbutton', { name: item.label, exact: true });
+    const error = dialog.locator(`#size-err-${item.key}`);
+    for (const valid of [item.min, item.max]) {
+      await input.fill(String(valid));
+      await expect(error).toHaveText('');
+      await expect(input).toHaveAttribute('aria-invalid', 'false');
+    }
+    await input.press('Tab');
+  }
+  const input = dialog.getByRole('spinbutton', { name: 'UI size', exact: true });
+  const error = dialog.locator('#size-err-uiFontSize');
+  for (const invalid of ['14.5', '']) {
+    await input.fill(invalid);
+    await expect(error).toHaveText('Enter a whole number from 13 to 16.');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+  }
+  await input.press('Tab');
+  await expect(input).toHaveValue('16');
+  await expect(error).toHaveText('Enter a whole number from 13 to 16.');
+  await expect(error).toHaveText('', { timeout: 5000 });
+  expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(0);
+});

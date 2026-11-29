@@ -457,7 +457,7 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
      setModelId(current=>resolved.modelId||(resolved.source==='project-unavailable'?'':value.models.some(model=>model.id===current)?current:value.models[0]?.id??''));
     }else{setCanvasResolution({source:bound?'bound':undefined});setModelId(current=>target?current:value.models.some(model=>model.id===current)?current:thread.modelId??value.models[0]?.id??'');}
     setError(value.error??'');}
-   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target)setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));}}
+   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target&&!(cause instanceof ApiError&&cause.code==='RATE_LIMITED'))setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));}}
   };
   void load();const unsubscribe=onAccountCatalogChanged(async target=>{if((thread.accountId??null)===target.accountId&&thread.modelId?.split('/')[0]===target.providerId)await load(true,target);});const unsubscribeChoice=journalSubscribe(modelChoiceKey(thread.id),()=>{choiceJournal.current=null;});
   return()=>{unsubscribe();unsubscribeChoice();request.current++;controller?.abort();};
@@ -764,7 +764,12 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
         const preferred = owner?.modelId ?? snapshotRef.current.settings.modelId;
         return catalog.some(item => item.id === preferred) ? preferred! : first?.id ?? preferred ?? '';
       });
-    } catch (error) { if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) { setModels(current=>mergeAccountModels(current,[],target)); setModelError(messageOf(error)); } }
+    } catch (error) {
+      if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) {
+        if (!(error instanceof ApiError && error.code === 'RATE_LIMITED')) setModels(current=>mergeAccountModels(current,[],target));
+        setModelError(messageOf(error));
+      }
+    }
     finally { if(modelRead.current===controller)modelRead.current=null; }
   }, []);
   const acceptedModel = useRef<string | null | undefined>(undefined);
