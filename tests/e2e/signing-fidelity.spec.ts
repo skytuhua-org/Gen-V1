@@ -168,11 +168,18 @@ test('custom choice appears on demand and restores the same saved non-option val
 
 test('custom choice keeps its label, validates email input, and Escape clears the value', async ({ page }) => {
   const fixture = await signingFixture(page); await page.goto('/');
-  await page.getByRole('radio', { name: 'Something else', exact: true }).check();
-  await expect(page.getByRole('radio', { name: 'Something else', exact: true })).toBeChecked();
+  const radio = page.getByRole('radio', { name: 'Something else', exact: true });
+  await radio.check();
+  await expect(radio).toBeChecked();
   const copy = page.locator('.task-choice-custom .task-choice-copy');
   await expect(copy).toHaveText('Something else');
   const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
+  await expect(custom).toBeFocused();
+  await custom.blur();
+  await expect(custom).toHaveCount(0);
+  await expect(radio).not.toBeChecked();
+  await radio.check();
+  await expect(custom).toBeFocused();
   await custom.fill('not-an-email');
   await custom.blur();
   const alert = page.getByRole('alert');
@@ -182,11 +189,14 @@ test('custom choice keeps its label, validates email input, and Escape clears th
   await custom.fill('a@b.co');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('a@b.co');
+  await custom.blur();
+  await expect(custom).toHaveCount(1);
+  await expect(radio).toBeChecked();
   await custom.fill('not-an-email');
   await custom.press('Escape');
   await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
   await expect(copy).toHaveText('Something else');
-  await expect(page.getByRole('radio', { name: 'Something else', exact: true })).not.toBeChecked();
+  await expect(radio).not.toBeChecked();
 });
 
 test('completed document and centered receipt retain a legible whole-page presentation', async ({ page }) => {
