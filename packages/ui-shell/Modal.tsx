@@ -80,7 +80,7 @@ export function Modal({ open, title, onClose, children, className = '', initialF
         if (event.shiftKey ? (active === first || !scope.contains(active)) : (active === last || !scope.contains(active))) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
       }
     }}>
-    <header className="ui-modal-header"><h2 id={titleId} ref={titleRef} tabIndex={-1}>{shown.current.title}</h2><button type="button" className="ui-modal-close" aria-label="Close dialog" disabled={closeDisabled} onClick={onClose}><X size={17} /></button></header>
+    <header className="ui-modal-header"><h2 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{shown.current.title}</h2><button type="button" className="ui-modal-close" aria-label="Close dialog" disabled={closeDisabled} onClick={onClose}><X size={17} /></button></header>
     {shown.current.children}
   </dialog>;
 }
