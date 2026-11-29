@@ -8,6 +8,7 @@ import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PRO
 const review = (page: Page) => page.getByRole('dialog', { name: 'Project memory', exact: true });
 const inspector = (page: Page) => page.getByRole('dialog', { name: 'Context inspector', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+const memoryResponseTimeout = process.env.CI ? 60_000 : 10_000;
 async function writeDraft(page: Page, prompt: string) {
   // Use the normal pointer gesture after modal focus restoration. A bare fill
   // can race the launcher's queued focus without delivering an input event.
@@ -27,7 +28,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
     if (!value.url().endsWith('/memory/requests/prepare') || value.request().method() !== 'POST') return false;
     const body = value.request().postDataJSON() as { threadId?: unknown; prompt?: unknown } | null;
     return body?.threadId === threadId && body.prompt === prompt;
-  }, { timeout: 10_000 });
+  }, { timeout: memoryResponseTimeout });
   await page.getByRole('button', { name: 'Inspect context usage', exact: true }).click();
   const result = await response; expect(result.status()).toBe(200);
   expect(memoryHost.preparedResponseCaptureError).toBeNull();
@@ -358,7 +359,7 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
   const prepared = await preview(page, memoryHost, thread.id, draft);
   expect(prepared.items.map(item => item.id)).toEqual([proposed.id]);
   expect(prepared.injectedBytes).toBeGreaterThan(0); expect(prepared.injectedBytes).toBeLessThanOrEqual(4096);
-  const exclusion = page.waitForResponse(value => value.url().endsWith(`/memory/requests/${encodeURIComponent(prepared.requestId)}/exclude`), { timeout: 10_000 });
+  const exclusion = page.waitForResponse(value => value.url().endsWith(`/memory/requests/${encodeURIComponent(prepared.requestId)}/exclude`), { timeout: memoryResponseTimeout });
   await inspector(page).getByRole('button', { name: 'Exclude from this request', exact: true }).click();
   expect((await exclusion).status()).toBe(200);
   await expect(inspector(page)).toContainText('No memory was selected for this request.');

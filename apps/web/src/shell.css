@@ -154,6 +154,7 @@
 .workspace-tab-item:hover .workspace-tab-close, .workspace-tab-item:focus-within .workspace-tab-close, .workspace-tab-item:has([role=tab][aria-selected=true]) .workspace-tab-close { opacity:1; }
 .workspace-tab-close:hover, .workspace-tab-close:focus-visible { color:var(--text); background:var(--hover); }
 .workspace-tab-close:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
+.workspace-tab-pin { margin-left:4px; color:var(--muted); display:inline-flex; vertical-align:-2px; }
 @media(prefers-reduced-motion:reduce) { .workspace-tab-close { transition:none; } }
 .workspace-panel-content { flex:1; min-height:0; overflow:auto; }
 .panel-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 13px; }
