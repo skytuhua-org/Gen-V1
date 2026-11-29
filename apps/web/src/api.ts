@@ -112,16 +112,33 @@ export async function authenticated(send: () => Promise<Response>) {
   return response;
 }
 
-export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean): Promise<CommandReceipt> {
+export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean, signal?: AbortSignal): Promise<CommandReceipt> {
   await bootstrap();
   const command: HostCommand = { id: commandId, type, payload, ...(threadId ? { threadId } : {}) };
   const body = JSON.stringify(command);
   const send = () => {
     if (isCurrent && !isCurrent()) throw Error('The command owner changed. Retry from the current view.');
-    return fetch('/api/commands', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body });
+    return fetch('/api/commands', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body });
   };
   const response = await authenticated(async () => { try { return await send(); } catch { return send(); } });
   return readSchema(commandReceiptSchema)(response) as Promise<CommandReceipt>;
+}
+
+/** Binds one command id to an unchanged in-flight command so a retry after an
+    ambiguous transport failure resolves to the host-recorded receipt instead
+    of executing a second write. A changed command always issues a fresh id —
+    the host rejects a reused id under a different body. settle() releases the
+    identity once the outcome is known. */
+export function commandIdentity() {
+  let pending: { body: string; id: string } | undefined;
+  return {
+    issue(command: { type: string; threadId?: string; payload: Record<string, unknown> }) {
+      const body = JSON.stringify(command);
+      if (pending?.body !== body) pending = { body, id: crypto.randomUUID() };
+      return pending.id;
+    },
+    settle() { pending = undefined; },
+  };
 }
 
 export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);

@@ -15,7 +15,7 @@ declare global { interface Window {
   releaseSettingsGuard?: () => void;
 } }
 
-async function fixture(page: Page, {native = false, delayed = false, unavailable = false, invalidOwner = false, working = true, pinned = false, archiveConfirmation = true, emptyAgents = false, retiredActive = '', retiredSelectionFailsOnce = false, plugins = {} as {fail?: boolean; manifests?: unknown[]}} = {}) {
+async function fixture(page: Page, {native = false, delayed = false, unavailable = false, invalidOwner = false, working = true, pinned = false, archiveConfirmation = true, emptyAgents = false, retiredActive = '', retiredSelectionFailsOnce = false, customThreadPanel = false, plugins = {} as {fail?: boolean; manifests?: unknown[]}} = {}) {
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Synthetic host fixture'}}}});
   snapshot.threads[0] = {...snapshot.threads[0], id: 'parent-a', title: 'Project investigation', projectId: 'project-a', projectName: 'Alpha', status: working ? 'working' : 'ready', runId: working ? 'run-a' : null};
   snapshot.activeThreadId = 'parent-a'; snapshot.artifacts = []; snapshot.userStates = []; snapshot.data = []; snapshot.messages = [];
@@ -47,8 +47,9 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
   let failed = unavailable, release!: () => void;
   const gate = delayed ? new Promise<void>(resolve => {release = resolve;}) : Promise.resolve();
   const projects = [{id: 'project-a', name: 'Alpha', authority: {kind: 'local'}, rootPath: 'C:/synthetic/alpha', createdAt: '2026-11-06T00:00:00.000Z'}];
-  const canvases = ['workspace', 'all-agents', 'code-review', 'research', 'custom'].map(preset => ({id: preset, name: preset, preset, version: 1, panels: [], filter: 'all', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}));
-  const envelope = {projects, state: {version: 1, revision: 1, activeCanvasId: invalidOwner ? 'missing' : retiredActive || 'all-agents', canvases, profiles: [], disabledKinds: [], integrations: {}}};
+  const threadPanel = {id: 'empty-draft-panel', kind: 'thread', binding: {authority: {kind: 'local'}, threadId: 'empty-draft', projectId: 'project-a'}, canvasId: 'custom', placement: 'canvas', visible: true, collapsed: false, bounds: {x: 24, y: 24, width: 540, height: 420}, order: 0, alwaysOnTop: false};
+  const canvases = ['workspace', 'all-agents', 'code-review', 'research', 'custom'].map(preset => ({id: preset, name: preset, preset, version: 1, panels: preset === 'custom' && customThreadPanel ? [threadPanel] : [], filter: 'all', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}));
+  const envelope = {projects, state: {version: 1, revision: 1, activeCanvasId: invalidOwner ? 'missing' : retiredActive || (customThreadPanel ? 'custom' : 'all-agents'), canvases, profiles: [], disabledKinds: [], integrations: {}}};
   await page.route('**/api/workspace', async route => {await gate; return failed ? route.fulfill({status: 503, json: {error: {code: 'UNAVAILABLE', message: 'Workspace unavailable'}}}) : route.fulfill({json: envelope});});
   await page.route('**/api/workspace/commands', route => {
     const input = route.request().postDataJSON();
@@ -111,6 +112,29 @@ test('cold restored monitor resolves its owner before any global conversation re
   await expect(page.getByRole('button', {name: 'Empty draft stays in navigation Ready', exact: true})).toBeVisible();
   expect(h.requests.filter(path => path === '/api/snapshot')).toEqual([]);
   expect(h.requests.filter(path => path.startsWith('/api/events'))).toEqual([]);
+});
+
+test('a passively restored canvas composer does not steal focus', async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.userActivation, 'isActive', {get: () => false});
+    localStorage.setItem('harness:workspace-mode:v3', 'retained-canvas');
+  });
+  await fixture(page, {customThreadPanel: true});
+  await expect(page.getByRole('region', {name: 'custom canvas', exact: true})).toBeVisible();
+  const panel = page.locator('.canvas-panel').filter({hasText: 'Empty draft stays in navigation'});
+  const composer = panel.getByRole('textbox', {name: 'Message', exact: true});
+  await expect(composer).toBeVisible();
+  await expect.poll(() => composer.evaluate(node => document.activeElement !== node)).toBe(true);
+});
+
+test('a user-activated restored canvas composer can autofocus', async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.userActivation, 'isActive', {get: () => true});
+    localStorage.setItem('harness:workspace-mode:v3', 'retained-canvas');
+  });
+  await fixture(page, {customThreadPanel: true});
+  const composer = page.locator('.canvas-panel').filter({hasText: 'Empty draft stays in navigation'}).getByRole('textbox', {name: 'Message', exact: true});
+  await expect(composer).toBeFocused();
 });
 
 test('native progress never installs the legacy snapshot refresh subscription in the monitor', async ({page}) => {
@@ -183,6 +207,20 @@ test('compact Settings reserves sections while metadata loads and retains its se
     release(); await expect(dialog.getByRole('status').filter({hasText: 'Opening settings'})).toHaveCount(0);
     await expect(search).toHaveValue('workspace diagnostics');
     expect(await search.evaluate((node, original) => node === original && document.activeElement === node, original)).toBe(true);
+  } finally {release();}
+});
+
+test('compact Settings metadata timeout moves focus to the dialog heading', async ({page}) => {
+  await fixture(page);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {release = resolve;});
+  await page.route('**/api/shell/settings', async route => {await gate; await route.fallback();});
+  try {
+    await page.getByRole('button', {name: 'Settings', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+    await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.", {timeout: 11_000});
+    await expect(dialog.locator('h2', {hasText: 'Settings'})).toBeFocused();
+    await dialog.getByRole('button', {name: 'Close dialog', exact: true}).click();
   } finally {release();}
 });
 
@@ -780,23 +818,19 @@ test('monitor Settings code loads only on open and remains reusable after closin
  }finally{release();await opening.catch(()=>{});}
 });
 
-for(const blocker of ['assets','journal','handoff'] as const)test(`monitor Settings chunk recovery retains ${blocker} before reloading`,async({page})=>{
- if(blocker==='journal')await page.addInitScript(()=>{
-  const transaction=IDBDatabase.prototype.transaction,setItem=Storage.prototype.setItem;
-  IDBDatabase.prototype.transaction=function(...args:Parameters<IDBDatabase['transaction']>){if(window.failSettingsWrites&&args[1]==='readwrite')throw Error('Synthetic journal unavailable');return transaction.apply(this,args);};
-  Storage.prototype.setItem=function(key,value){if(window.failSettingsWrites&&key.startsWith('harness:journal-pending:'))throw Error('Synthetic staging unavailable');return setItem.call(this,key,value);};
- });
- await page.route('**/src/CompactSettings.tsx*',route=>route.abort('failed'));
+test('monitor Settings chunk failure remains manual without reloading the app',async({page})=>{
+ let requests=0;
+ await page.route('**/src/CompactSettings.tsx*',route=>{requests++;void route.abort('failed');});
  const h=await fixture(page);await expect(page.getByRole('region',{name:'Agent workspace',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await expect(dialog.getByRole('alert')).toContainText('Settings could not load');
- if(blocker==='assets')await page.evaluate(()=>localStorage.setItem('harness:signature-assets:v1:unmounted-owner:state',JSON.stringify([{id:'pending',stateKey:'signature',base64:'YQ=='}])));
- if(blocker==='handoff')await page.evaluate(async()=>{const path='/src/editor-handoff.ts';window.releaseSettingsGuard=(await import(path)).registerEditorHandoff('settings-reload',async()=>{throw Error('Synthetic handoff refused');});});
- if(blocker==='journal')expect(await page.evaluate(async()=>{window.failSettingsWrites=true;const path='/src/journal.ts';return (await import(path)).journalWrite('settings-reload-test',{draft:'Retain memory draft'}).then(()=>false,()=>true);})).toBe(true);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+ await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
+ await expect(dialog.getByRole('alert')).toContainText('If this keeps happening, reload the app.');
+ await expect(dialog.locator('h2',{hasText:'Settings'})).toBeFocused();
  let navigations=0;page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigations++;});
- await dialog.getByRole('button',{name:'Reload to retry',exact:true}).click();
- await expect(dialog.getByRole('alert')).toContainText(blocker==='assets'?'signature mark':'Drafts could not be saved');expect(navigations).toBe(0);expect(h.requests.some(path=>path.startsWith('/api/snapshot'))).toBe(false);
- if(blocker==='journal')expect(await page.evaluate(async()=>{const path='/src/journal.ts';return (await import(path)).journalRead('settings-reload-test');})).toEqual({draft:'Retain memory draft'});
- await page.evaluate(()=>{localStorage.removeItem('harness:signature-assets:v1:unmounted-owner:state');window.failSettingsWrites=false;window.releaseSettingsGuard?.();});
+ await dialog.getByRole('button',{name:'Reload settings',exact:true}).click();
+ await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
+ await expect(dialog.locator('h2',{hasText:'Settings'})).toBeFocused();
+ expect(navigations).toBe(0);expect(h.requests.some(path=>path.startsWith('/api/snapshot'))).toBe(false);
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(dialog).toHaveCount(0);
 });
 
@@ -861,4 +895,99 @@ test('an unavailable main layout gives the user a retry without reloading the pa
   await expect(retry).toHaveCount(0);
   expect(reads).toBeGreaterThan(failedReads);
   expect(navigations).toBe(0);
+});
+
+test('pressing ? opens Settings at the keyboard reference', async ({ page }) => {
+  await fixture(page);
+  await page.waitForSelector('input[aria-label="Search threads"]');
+  await page.evaluate(() => document.body.focus());
+  await page.keyboard.press('Shift+Slash');
+  const reference = page.locator('[data-setting-id="harness-keyboard-reference"]');
+  await expect(reference).toBeVisible();
+  await expect(reference).toContainText('Show keyboard shortcuts');
+});
+
+test('rebinding a global shortcut rejects reserved keys and updates the control tooltip', async ({ page }) => {
+  const h = await fixture(page);
+  await page.waitForSelector('input[aria-label="Search threads"]');
+  await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Ctrl\+K/);
+  await page.keyboard.press('Control+,');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Keyboard Shortcuts' }).click();
+  const input = page.getByRole('textbox', { name: 'Search threads shortcut' });
+  const original = await input.inputValue();
+  const writes = () => h.commands.filter(command => command.type === 'settings.update');
+  await input.click();
+  await page.keyboard.press('F5');
+  await expect(input).toHaveValue(original);
+  await expect(page.getByText('Chrome keeps that shortcut — pick another.', {exact: true})).toBeVisible();
+  expect(writes()).toHaveLength(0);
+  await page.keyboard.press('Alt+K');
+  await expect(input).toHaveValue('Alt+K');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {search: 'Alt+K'}}});
+  await page.keyboard.press('Escape');
+  await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Alt\+K/);
+});
+
+
+test('closing Settings returns focus to the invoker', async ({page}) => {
+  await fixture(page);
+  const search = page.getByRole('textbox', {name: 'Search threads'});
+  await search.focus();
+  await page.keyboard.press('Control+,');
+  const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(search).toBeFocused();
+});
+
+test('closing Settings with a gone invoker falls back to the sidebar Settings button', async ({page}) => {
+  await fixture(page);
+  const search = page.getByRole('textbox', {name: 'Search threads'});
+  await search.focus();
+  await page.keyboard.press('Control+,');
+  const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => document.querySelector('input[aria-label="Search threads"]')?.remove());
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
+});
+
+test('Workspace artifact picker is disabled with an explanatory empty state when no artifacts exist',async({page})=>{
+ await fixture(page,{working:false});await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
+ await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
+ const chooser=page.getByRole('combobox',{name:'Workspace artifact',exact:true});
+ await expect(chooser).toBeDisabled();
+ await expect(chooser).toContainText('Choose an artifact');
+ await expect(page.locator('.panel-artifact-empty')).toHaveText('Artifacts the agent creates appear here.');
+ await expect(page.getByRole('listbox',{name:'Workspace artifact'})).toHaveCount(0);
+ await expect(page.getByTitle('No artifacts yet', {exact:true})).toBeVisible();
+});
+
+
+test('paged and unanchored artifacts stay single when earlier messages load', async ({page}) => {
+  const h = await fixture(page);
+  await page.getByRole('button', {name: 'Project investigation Working', exact: true}).click();
+  const source = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Paged artifact anchor contents'}}}});
+  const artifact = {...source.artifacts[0], id: 'artifact-paged', threadId: 'parent-a', messageId: 'older-artifact-message', stateId: 'state-artifact-paged', title: 'Paged artifact'};
+  const unanchored = {...source.artifacts[0], id: 'artifact-unanchored', threadId: 'parent-a', messageId: 'missing-message', stateId: 'state-artifact-unanchored', title: 'Unanchored artifact'};
+  h.snapshot.artifacts.push(artifact, unanchored);
+  h.snapshot.userStates.push(
+    {...source.userStates[0], id: 'state-artifact-paged', threadId: 'parent-a'},
+    {...source.userStates[0], id: 'state-artifact-unanchored', threadId: 'parent-a'},
+  );
+  h.snapshot.messagesTruncated = {'parent-a': 1};
+  await h.publish();
+  const rendered = page.locator('[data-artifact-id="artifact-paged"]');
+  const renderedUnanchored = page.locator('[data-artifact-id="artifact-unanchored"]');
+  await expect(rendered).toHaveCount(1);
+  await expect(renderedUnanchored).toHaveCount(1);
+  const older = {...source.messages[0], id: 'older-artifact-message', threadId: 'parent-a', content: 'Older artifact anchor', createdAt: '2026-11-05T00:00:00.000Z'};
+  await page.route('**/api/threads/parent-a/messages?*', route => route.fulfill({json: {messages: [older], truncated: 0}}));
+  await page.getByRole('button', {name: 'Load earlier messages', exact: true}).click();
+  await expect(page.getByText('Older artifact anchor', {exact: true})).toBeVisible();
+  await expect(rendered).toHaveCount(1);
+  await expect(renderedUnanchored).toHaveCount(1);
 });

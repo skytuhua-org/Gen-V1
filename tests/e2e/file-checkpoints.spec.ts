@@ -26,8 +26,43 @@ test('Current and Recorded remain separate, keyboard reachable sources',async({p
  await page.keyboard.press('ArrowRight');await expect(page.getByText('Synthetic recorded executor comparison',{exact:true})).toBeVisible();
  await page.getByRole('tab',{name:'Recorded',exact:true}).dispatchEvent('keydown',{key:'ArrowRight',isComposing:true});
  await expect(page.getByRole('tab',{name:'Recorded',exact:true})).toHaveAttribute('aria-selected','true');
- await page.keyboard.press('End');await expect(history).toBeFocused();
- expect(await history.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
+ const last=page.getByRole('tab',{name:'Git history',exact:true});
+ await page.keyboard.press('End');await expect(last).toBeFocused();
+ expect(await last.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
+});
+test('Recorded empty state explains what appears there (#2767)',async({page})=>{
+ await page.goto('/file-checkpoints?state=empty-recorded');await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+ const empty=page.locator('.panel-empty').filter({hasText:'No recorded diffs'});await expect(empty.getByText('No recorded diffs',{exact:true})).toBeVisible();await expect(empty).toContainText('Diffs the agent records while working in this conversation appear here.');
+ expect(await empty.locator('p').evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
+});
+test('Git history unavailable states are informational while real failures keep Retry (#2773)',async({page})=>{
+ let failure={code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'};
+ await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
+ await page.route('**/api/projects/project-one/git/history**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/commit'))return route.fulfill({status:400,json:{error:failure}});
+  if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  return route.fulfill({status:400,json:{error:failure}});
+ });
+ await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
+ const unavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
+ await expect(unavailable).toBeVisible();
+ await expect(unavailable).toContainText('Connect this project to a local folder.');
+ await expect(page.locator('.ui-error')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ failure={code:'HTTP_ERROR',message:'The history service is unavailable.'};
+ await page.getByRole('button',{name:'Refresh history',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('The history service is unavailable.');
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+ failure={code:'LIST_OK',message:''};await page.getByRole('button',{name:'Retry',exact:true}).click();
+ const commit=page.getByRole('button',{name:/Open commit Fixture commit/});await expect(commit).toBeVisible();
+ failure={code:'CAPABILITY_DENIED',message:'Reconnect this project to read its Git history.'};
+ await commit.click();
+ const detailUnavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
+ await expect(detailUnavailable).toBeVisible();
+ await expect(detailUnavailable).toContainText('Reconnect this project to read its Git history.');
+ await expect(page.locator('.ui-error')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
 });
 test('empty, failed/retry, denied and unavailable are honest read states',async({page})=>{
  await page.goto('/file-checkpoints?state=empty');await expect(page.getByText('No file checkpoints available.',{exact:true})).toBeVisible();
@@ -182,4 +217,28 @@ test('recorded comparison preferences have real renderer effects with explicit s
  await recorded('?ws=1&prefs=colors');
  const altTint=await page.locator('.workspace-diff-pair section').first().evaluate(node=>getComputedStyle(node).backgroundColor);
  expect(altTint).not.toBe(defaultTint);
+});
+
+test('each Changes source owns a unique panel and only the selected panel is tabbable', async ({page}) => {
+ await page.goto('/file-checkpoints');
+ const tablist=page.getByRole('tablist',{name:'Changes source'});
+ const sources=['Current','Recorded','History','Git history'];
+ await expect(tablist.getByRole('tab')).toHaveCount(sources.length);
+ await expect(page.getByRole('tabpanel',{includeHidden:true})).toHaveCount(sources.length);
+ for (const source of sources) {
+  const tab=tablist.getByRole('tab',{name:source,exact:true});
+  await tab.click();
+  const panel=page.getByRole('tabpanel',{name:source,exact:true});
+  await expect(panel).toBeVisible();
+  const pairs=await tablist.getByRole('tab').evaluateAll(tabs=>tabs.map(tab=>{
+   const target=tab.getAttribute('aria-controls')??'';
+   const panel=document.getElementById(target);
+   return {target,paired:panel?.getAttribute('aria-labelledby')===tab.id,hidden:panel?.hidden,tabIndex:panel?.tabIndex,selected:tab.getAttribute('aria-selected')==='true'};
+  }));
+  expect(new Set(pairs.map(pair=>pair.target)).size).toBe(sources.length);
+  expect(pairs.every(pair=>pair.paired&&pair.hidden===!pair.selected&&pair.tabIndex===(pair.selected?0:-1))).toBe(true);
+  await tab.focus();
+  await page.keyboard.press('Tab');
+  await expect(panel).toBeFocused();
+ }
 });
