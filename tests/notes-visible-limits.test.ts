@@ -16,17 +16,22 @@ describe('Notes field counters',()=>{
   const keyField=html.match(/<input[^>]*aria-describedby="([^"]+)"[^>]*>/)!;
   expect(html).toContain(`id="${keyField[1]}"`);
  });
- it('shows a content counter and hidden maximum hint in the saved-note form',()=>{
+ it('shows a UTF-8 byte content counter and hidden maximum hint in the saved-note form',()=>{
   const html=renderToStaticMarkup(createElement(MemoryNote,{note,threadId:'t1'}));
-  expect(html).toContain(`${note.content.length}/768`);
-  expect(html).toContain('Maximum 768 characters');
+  expect(html).toContain(`${note.content.length}/768 bytes`);
+  expect(html).toContain('Maximum 768 UTF-8 bytes');
   const field=html.match(/<textarea[^>]*aria-describedby="([^"]+)"[^>]*>/)!;
   expect(html).toContain(`id="${field[1]}"`);
+ });
+ it('counts multilingual text as bytes so the counter cannot overstate remaining space',()=>{
+  const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...note,content:'é'.repeat(257)},threadId:'t1'}));
+  expect(html).toContain('514/768 bytes');
+  expect(html).not.toContain('257/768');
  });
  it('keeps the counter aria-hidden and flags it full exactly at the cap',()=>{
   const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...note,content:'x'.repeat(768)},threadId:'t1'}));
   expect(html).toContain('memory-count is-full');
-  expect(html).toContain('aria-hidden="true">768/768');
+  expect(html).toContain('aria-hidden="true">768/768 bytes');
  });
 });
 

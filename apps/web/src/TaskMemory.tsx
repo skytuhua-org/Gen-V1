@@ -6,6 +6,7 @@ import { journalRead, journalWrite, journalCompareAndSwap, journalGeneration } f
 import './task-memory.css';
 
 type Draft = { key: string; content: string; baseRevision: number };
+const utf8Bytes=(value:string)=>new TextEncoder().encode(value).length;
 /** Relative age for a saved-note header (static per render — no ticking).
  * Buckets: <60 s "just now"; <60 min "{m}m ago"; <24 h "{h}h ago";
  * <30 d "{d}d ago"; else the note's local-calendar YYYY-MM-DD. */
@@ -77,7 +78,7 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
   if (fresh && !expanded) return <>{recoveryError}{dirty.current && <button type="button" className="secondary memory-resume" onClick={() => onExpandedChange?.(true)}>Resume unsaved note</button>}</>;
   return <form className="memory-note" onSubmit={event => { event.preventDefault(); void act(); }} onKeyDown={event => { if (fresh && event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onExpandedChange?.(false); } }}>
     {fresh ? <label>Note key<input ref={keyInput} required pattern="[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}" maxLength={64} placeholder="e.g. date-format" value={key} disabled={blocked || inFlight.current === 'delete'} aria-describedby={keyLimitId} onChange={e => edit(e.target.value, content)} /><span className={`memory-count${key.length >= 64 ? ' is-full' : ''}`} aria-hidden="true">{key.length}/64</span><span className="sr-only" id={keyLimitId}>Maximum 64 characters</span></label> : <header><strong>{note.key}</strong><small>{note.author === 'agent' ? 'Agent note' : 'Your note'}{note.updatedAt && formatNoteAge(note.updatedAt) ? <> · <span title={note.updatedAt}>{formatNoteAge(note.updatedAt)}</span></> : null}</small></header>}
-    <label><span className="sr-only">{fresh ? 'New thread note' : `Note ${note.key}`}</span><textarea required rows={3} maxLength={768} disabled={blocked || inFlight.current === 'delete'} placeholder="A decision or constraint to remember…" value={content} aria-describedby={contentLimitId} onChange={e => edit(key, e.target.value)} /><span className={`memory-count${content.length >= 768 ? ' is-full' : ''}`} aria-hidden="true">{content.length}/768</span><span className="sr-only" id={contentLimitId}>Maximum 768 characters</span></label>
+    <label><span className="sr-only">{fresh ? 'New thread note' : `Note ${note.key}`}</span><textarea required rows={3} maxLength={768} disabled={blocked || inFlight.current === 'delete'} placeholder="A decision or constraint to remember…" value={content} aria-describedby={contentLimitId} onChange={e => edit(key, e.target.value)} /><span className={`memory-count${utf8Bytes(content) >= 768 ? ' is-full' : ''}`} aria-hidden="true">{utf8Bytes(content)}/768 bytes</span><span className="sr-only" id={contentLimitId}>Maximum 768 UTF-8 bytes</span></label>
     {fresh ? <div className="memory-recovery-slot">
       {recovery === 'pending' ? <p className="memory-recovery muted" role="status">Checking for a recovered draft…</p> : recoveryError}
     </div> : recoveryError}
