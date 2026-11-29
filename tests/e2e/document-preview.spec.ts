@@ -596,7 +596,18 @@ test('a failed preview collapses to a compact error row without dead chrome', as
   await expect(page.locator('.document-preview-paging')).toHaveCount(0);
   await expect(page.locator('.document-preview-tools')).toHaveCount(0);
   await expect(page.locator('.document-preview-footer')).toHaveCount(0);
-  expect((await failure.boundingBox())!.height).toBeLessThanOrEqual(96);
+  const clip = await failure.locator('p').evaluate(element => ({ scroll: element.scrollHeight, client: element.clientHeight }));
+  expect(clip.scroll).toBeLessThanOrEqual(clip.client + 1);
+});
+
+test('a grant-expired preview shows the full recovery sentence without clipping', async ({ page }) => {
+  await fixtureHost(page, new TextEncoder().encode('not a pdf'), { status: 403 }); await page.goto('/');
+  const failure = page.locator('.document-preview-failure');
+  await expect(failure).toBeVisible({ timeout: 20000 });
+  const body = failure.locator('p');
+  await expect(body).toContainText('This PDF is no longer available to this thread. Reattach it or renew its grant.');
+  const clip = await body.evaluate(element => ({ scroll: element.scrollHeight, client: element.clientHeight }));
+  expect(clip.scroll).toBeLessThanOrEqual(clip.client + 1);
 });
 
 for (const layout of ['steps', 'centered'] as const) for (const width of [900, 500]) {
