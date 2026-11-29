@@ -150,7 +150,7 @@ test('provider search selects its detail and repeats without probing unrelated p
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
     const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
     await expect(target.locator('.connection-account-auth')).toHaveAttribute('data-state','unknown');await expect(target.locator('.connection-auth-summary strong')).toHaveText('Status unknown');await expect(dialog.locator('.connection-row')).toHaveCount(1);
-    await expect(dialog.getByRole('navigation',{name:'Subscription providers'}).getByRole('button',{name:provider.query,exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(dialog.getByRole('radiogroup',{name:'Provider'}).getByRole('radio',{name:provider.query,exact:true})).toHaveAttribute('aria-checked','true');
     await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
   }
   expect(reads).toEqual(['gemini-cli','cursor-sdk','gemini-cli']);
@@ -160,6 +160,35 @@ for(const provider of [{query:'OpenCode runtime',id:'opencode',name:/^OpenCode r
   const {dialog,search}=await openSettings(page);await search.fill(provider.query);await dialog.getByRole('button',{name:provider.name}).click();
   const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
   await expect(target.locator('summary')).toBeFocused();
+});
+
+test('provider radio group supports roving keyboard selection (#2743 T01/T03)',async({page})=>{
+  const {dialog,nav}=await openSettings(page);
+  await nav.getByRole('button',{name:'Models & Accounts',exact:true}).click();
+  const group=dialog.getByRole('radiogroup',{name:'Provider',exact:true}),radios=group.getByRole('radio');
+  await expect(radios).toHaveCount(11);
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toHaveAttribute('tabindex','0');
+  await expect(radios.nth(1)).toHaveAttribute('tabindex','-1');
+  await radios.first().focus();await page.keyboard.press('ArrowRight');
+  await expect(radios.nth(1)).toHaveAttribute('aria-checked','true');
+  await expect(radios.nth(1)).toHaveAttribute('tabindex','0');
+  await expect(radios.nth(1)).toBeFocused();
+  await expect(dialog.locator('[data-provider="openai-codex"]')).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(radios.last()).toHaveAttribute('aria-checked','true');
+  await expect(radios.last()).toBeFocused();
+  await expect(dialog.locator('[data-provider="meta"]')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(radios.last()).toHaveAttribute('aria-checked','true');
+  await expect(radios.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toBeFocused();
+  await expect(dialog.locator('[data-provider="openai"]')).toBeVisible();
 });
 
 test('runtime search reveals one environment controls target and keeps focus in its section',async({page})=>{

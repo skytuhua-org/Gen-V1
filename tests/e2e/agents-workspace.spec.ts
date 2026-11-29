@@ -108,7 +108,7 @@ test('a slower evidence request cannot replace the latest selected child', async
  let finish!: () => void;
  const delayed = new Promise<void>(resolve => {finish = resolve;});
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, works: ['first', 'second'].map(id => ({
+  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: ['first', 'second'].map(id => ({
    workId: id, role: 'QA', state: 'VERIFIED', owner: {threadId: id},
    budget: {tokens: null}, evidence: {refs: 1, stale: 0},
   })),
@@ -227,7 +227,7 @@ test('agent evidence separates reported outcome from verification and explains u
   owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 2, stale: 1}, blockedReason: null,
  };
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, works: [work],
+  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [work],
  }}));
  await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
@@ -241,7 +241,8 @@ test('agent evidence separates reported outcome from verification and explains u
  try {
   fixtureHost.release();
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
-  const panel = page.getByRole('region', {name: 'Agent work', exact: true});
+  const parent = page.getByRole('group', {name: 'Agent parent-00', exact: true});
+  const panel = parent.getByRole('group', {name: 'Agent work', exact: true});
   await expect(panel).toContainText('reported blocked — not verified');
   await expect(panel).toContainText('1/2 refs stale');
   const request = page.waitForRequest(value => value.url().includes('/api/agent-work/output?') && value.url().includes('workId=evidence-work'));
@@ -263,16 +264,18 @@ for (const fixture of [
  {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
- await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0}, works: [{
+ await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
   workId: fixture.status + '-output', role: 'QA', state: 'COMPLETED_REPORTED', reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status,
   owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 0, stale: 0}, blockedReason: null,
  }]}}));
+ await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
   workId: fixture.status + '-output', output: null, reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status, evidence: [], lateArtifacts: 0,
  }}));
  try {
   fixtureHost.release();
-  const panel = page.getByRole('region', {name: 'Agent work', exact: true});
+  const parent = page.getByRole('group', {name: 'Agent parent-00', exact: true});
+  const panel = parent.getByRole('group', {name: 'Agent work', exact: true});
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
   await expect(panel).toContainText(fixture.label);
   await expect(panel).not.toContainText('reported complete — not verified');
@@ -286,7 +289,7 @@ for (const fixture of [
 test('agent task progress exposes its name and unknown share to assistive technology', async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, works: [{
+  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
    workId: 'demo-progress', role: 'QA', state: 'VERIFIED', owner: {threadId: 'child-active'},
    budget: {tokens: null}, evidence: {refs: 0},
   }],
@@ -298,7 +301,8 @@ test('agent task progress exposes its name and unknown share to assistive techno
  try {
   fixtureHost.release();
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
-  const work = page.getByRole('region', {name: 'Agent work', exact: true});
+  const parent = page.getByRole('group', {name: 'Agent parent-00', exact: true});
+  const work = parent.getByRole('group', {name: 'Agent work', exact: true});
   await expect(work.getByText('30% known complete · 20% unknown', {exact: true})).toBeVisible();
   const progress = work.getByRole('progressbar', {name: 'Task progress', exact: true});
   await expect(progress).toHaveAttribute('aria-valuetext', '30% known complete · 20% unknown');
@@ -338,7 +342,7 @@ test('a child input acknowledgement preserves a newer draft', async ({page}) => 
  const acknowledgement = new Promise<void>(resolve => {finish = resolve;});
  const sent: unknown[] = [];
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, works: [{
+  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
    workId: 'demo-child', role: 'QA', state: 'RUNNING', steerSupported: true,
    owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 0},
   }],
@@ -353,7 +357,8 @@ test('a child input acknowledgement preserves a newer draft', async ({page}) => 
  try {
   fixtureHost.release();
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
-  const work = page.getByRole('region', {name: 'Agent work', exact: true});
+  const parent = page.getByRole('group', {name: 'Agent parent-00', exact: true});
+  const work = parent.getByRole('group', {name: 'Agent work', exact: true});
   const input = work.getByRole('textbox', {name: 'Message work demo-child'});
   const queue = work.getByRole('button', {name: 'Queue next'});
   await input.fill('First instruction');
@@ -379,7 +384,7 @@ test('a message board post acknowledgement preserves edits for the next post', a
  const acknowledgement = new Promise<void>(resolve => {finish = resolve;});
  const sent: unknown[] = [];
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, works: [{
+  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
    workId: 'demo-child', role: 'QA', state: 'VERIFIED', owner: {threadId: 'child-active'},
    budget: {tokens: null}, evidence: {refs: 0},
   }],
@@ -394,7 +399,8 @@ test('a message board post acknowledgement preserves edits for the next post', a
  try {
   fixtureHost.release();
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
-  const work = page.getByRole('region', {name: 'Agent work', exact: true});
+  const parent = page.getByRole('group', {name: 'Agent parent-00', exact: true});
+  const work = parent.getByRole('group', {name: 'Agent work', exact: true});
   await work.getByText('Message board · 0', {exact: true}).click();
   await work.getByRole('combobox', {name: 'Recipient', exact: true}).click();
   await page.getByRole('option', {name: 'QA child-ac', exact: true}).click();

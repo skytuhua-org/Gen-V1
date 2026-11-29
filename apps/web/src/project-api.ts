@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {authenticated,csrfToken,read} from './api.ts';
+import {ApiError,authenticated,csrfToken,read} from './api.ts';
 import type {ProjectContext} from '../../../packages/contracts/workspace.ts';
 
 function isProjectContext(value:unknown):value is ProjectContext{
@@ -23,11 +23,17 @@ export function useProjectContext(projectId?:string,threadId?:string,workspaceId
  const activeLoad=useRef<(()=>Promise<void>)|null>(null);
  const load=useCallback(async()=>{
   const captured=++generation.current;pending.current?.abort();pending.current=null;if(!projectId){setState({owner,context:null,loading:false,error:''});return;}
-  const controller=new AbortController();pending.current=controller;
   setState(previous=>({owner,context:previous.owner===owner?previous.context:null,loading:true,error:''}));
-  try{const next=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(read<ProjectContext>);if(captured!==generation.current)return;const malformed=!isProjectContext(next);setState({owner,context:malformed?null:next,loading:false,error:malformed?'The project context response was malformed.':''});}
-  catch(reason){if(captured===generation.current&&!controller.signal.aborted)setState({owner,context:null,loading:false,error:reason instanceof Error?reason.message:'Project context could not be loaded.'});}
-  finally{if(pending.current===controller)pending.current=null;}
+  for(let attempt=0;attempt<2;attempt++){
+   const controller=new AbortController();pending.current=controller;
+   try{const next=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(read<ProjectContext>);if(captured!==generation.current)return;const malformed=!isProjectContext(next);setState({owner,context:malformed?null:next,loading:false,error:malformed?'The project context response was malformed.':''});return;}
+   catch(reason){
+    if(captured!==generation.current||controller.signal.aborted)return;
+    if(attempt===0&&reason instanceof ApiError&&reason.code==='REVISION_CHANGED')continue;
+    setState({owner,context:null,loading:false,error:reason instanceof ApiError&&reason.code==='PROJECT_NOT_CONNECTED'?'':reason instanceof Error?reason.message:'Project context could not be loaded.'});return;
+   }
+   finally{if(pending.current===controller)pending.current=null;}
+  }
  },[projectId,threadId,owner]);
  useLayoutEffect(()=>{activeLoad.current=load;},[load]);
  useEffect(()=>{void load();return()=>{if(activeLoad.current===load)activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;};},[load]);
