@@ -440,10 +440,16 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
  // re-reading it per load let repeated effect re-runs abort the slow reads
  // before resolution ever landed, leaving the composer without a model.
  const choiceJournal=useRef<{thread:string;promise:Promise<[string|undefined,string|undefined,string|undefined]>}|null>(null);
+ // Catalog loads are shared per thread with a short reuse window: effect refires
+ // otherwise fired a fresh /api/models request every time (45 in one CI trace),
+ // tripping the server rate limiter. The fetch is deliberately not aborted with
+ // the effect generation: aborting the shared in-flight read starved every
+ // consumer, and staleness is already guarded by the generation checks below.
+ const catalog=useRef<{key:string;time:number;promise:Promise<Awaited<ReturnType<typeof getModels>>>}|null>(null);
  useEffect(()=>{
   if(readOnly||!visible)return;let controller:AbortController|undefined;
   const load=async(force=false,target?:AccountAuthTarget,attempt=0)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;
-   try{const value=await getModels(force,thread.id,control.signal,target);if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
+   try{const key=`${thread.id}|${force?'1':'0'}|${target?`${target.accountId}/${target.providerId}`:''}`;if(force||catalog.current?.key!==key||Date.now()-catalog.current.time>5000){const promise=getModels(force,thread.id,undefined,target);catalog.current={key,time:Date.now(),promise};promise.catch(()=>{if(catalog.current?.promise===promise)catalog.current=null;});}const value=await catalog.current.promise;if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
     const bound=hasPinnedAccount(thread,snapshot);
     if(!target&&!bound){
      const preferences=getPreferences(snapshot.settings),authority=thread.projectId?projectContext.context?.project.authority:undefined;
