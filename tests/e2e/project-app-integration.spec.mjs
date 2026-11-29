@@ -10,9 +10,9 @@ async function host(page,empty=false){
   await serveTaskSplitLayout(page);
   const workspace={state:{version:1,revision:1,activeCanvasId:'main',canvases:[{id:'main',version:1,name:'Workspace',preset:'workspace',viewport:{x:0,y:0,zoom:1},panels:[],filter:'all',projectIds:[]}],disabledKinds:[],integrations:{},profiles:[]},projects:[p,{...p,id:'project-b',name:'Beta',rootPath:'C:/Synthetic/Beta'}]};
   await page.route('**/api/workspace',r=>r.fulfill({json:workspace}));
-  await page.route('**/api/workspace/commands',r=>{h.commands.push(r.request().postDataJSON());return r.fulfill({json:{result:workspace}});});
+  await page.route('**/api/workspace/commands',r=>{const c=r.request().postDataJSON();h.commands.push(c);if(c.type==='workspace.project.connect'){const connected={id:'project-'+String(c.payload.name).toLowerCase().replace(/[^a-z0-9]+/g,'-'),name:c.payload.name,authority:{kind:'local'},rootPath:c.payload.path,createdAt:p.createdAt};workspace.projects=[...workspace.projects,connected];workspace.state={...workspace.state,revision:workspace.state.revision+1};return r.fulfill({json:{result:{...workspace,connectedProjectId:connected.id}}});}return r.fulfill({json:{result:workspace}});});
   await page.route('**/api/commands',async r=>{const c=r.request().postDataJSON();h.commands.push(c);let result={};
-    if(c.type==='thread.create'){result={id:'created-'+h.commands.length,title:'New thread',status:'ready',epoch:0,runId:null,modelId:null,sessionPath:null,createdAt:p.createdAt,updatedAt:p.createdAt,...(c.payload.projectId?{projectId:c.payload.projectId,projectName:p.name}:{})};s.threads.push(result);}
+    if(c.type==='thread.create'){const project=workspace.projects.find(item=>item.id===c.payload.projectId);result={id:'created-'+h.commands.length,title:'New thread',status:'ready',epoch:0,runId:null,modelId:null,sessionPath:null,createdAt:p.createdAt,updatedAt:p.createdAt,...(project?{projectId:project.id,projectName:project.name}:{})};s.threads.push(result);s.activeThreadId=result.id;}
     if(c.type==='settings.update')s.settings.preferences={...s.settings.preferences,...c.payload.preferences};
     s.seq++;return r.fulfill({json:{commandId:c.id,seq:s.seq,result}});
   });
@@ -62,9 +62,13 @@ test('actual App started conversation keeps its owner and draft when another pro
 test('actual App Add project submits the existing connection command without a premature thread',async({page})=>{
  const h=await host(page,true);await page.getByRole('button',{name:'New thread',exact:true}).click();await page.getByRole('button',{name:'Add project',exact:true}).click();
  await page.getByLabel('Project name',{exact:true}).fill('Gamma');await page.getByLabel('Local folder',{exact:true}).fill('C:/Synthetic/Gamma');
+ expect(h.commands.filter(c=>c.type==='thread.create')).toHaveLength(0);
  await page.getByRole('dialog',{name:'Connect project',exact:true}).getByRole('button',{name:'Connect project',exact:true}).click();
  await expect.poll(()=>h.commands.find(c=>c.type==='workspace.project.connect')?.payload).toEqual({name:'Gamma',path:'C:/Synthetic/Gamma',baseRevision:1});
- expect(h.commands.filter(c=>c.type==='thread.create')).toHaveLength(0);await expect(page.getByRole('dialog',{name:'Select project'})).toBeVisible();
+ await expect.poll(()=>h.commands.filter(c=>c.type==='thread.create').length).toBe(1);
+ expect(h.commands.find(c=>c.type==='thread.create')?.payload).toEqual({projectId:'project-gamma'});
+ await expect(page.getByRole('dialog',{name:'Connect project',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Select project',exact:true})).toContainText('Gamma');
 });
 
 test('actual App No project creates an unbound personal thread explicitly',async({page})=>{
@@ -119,6 +123,79 @@ test('project tools Undo last commit confirms the reviewed subject and restores 
  await expect(card.getByRole('textbox',{name:'Commit message'})).toHaveValue('Undoable subject\n\nRestored body.');
  await expect(card.getByText('Commit undone. Changes are staged.')).toBeVisible();
 });
+test('a stored script click keeps the captured epoch and operation ID through auth retry and never replays across thread changes', async ({ page }) => {
+  const h = await host(page);
+  const threadA = h.snapshot.threads[0];
+  const threadB = { ...threadA, id: 'script-evidence-thread-b', title: 'Second script evidence conversation' };
+  h.snapshot.threads.push(threadB);
+  const scriptA = { id: 'script-a', name: 'First stored script', command: 'synthetic-display-sentinel-a' };
+  const scriptB = { id: 'script-b', name: 'Second stored script', command: 'synthetic-display-sentinel-b' };
+  await page.route('**/api/projects/project-a/context?*', route => {
+    const threadId = new URL(route.request().url()).searchParams.get('threadId');
+    return route.fulfill({ json: {
+      project: p, threadId, threadRevision: '1', machineName: 'Fixture',
+      editor: { available: false, label: 'Editor' }, branch: null, head: null, revision: 'c'.repeat(64),
+      changes: { added: 0, removed: 0, files: 0 }, lineage: [],
+      scripts: threadId === threadA.id ? [scriptA] : threadId === threadB.id ? [scriptB] : [],
+      capabilities: { git: false, gitWrite: false, untrackedIncluded: false, terminal: true, pullRequests: false },
+    } });
+  });
+  const actions = [];
+  let finish;
+  const held = new Promise(resolve => { finish = resolve; });
+  await page.route('**/api/projects/*/actions', async route => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    actions.push({ body, path: new URL(request.url()).pathname, method: request.method(), csrf: request.headers()['x-harness-csrf'] });
+    if (actions.length === 1) return route.fulfill({ status: 403, json: { error: { code: 'CSRF_REQUIRED' } } });
+    await held;
+    return route.fulfill({ json: { id: 'synthetic-terminal', projectId: p.id, threadId: threadA.id } });
+  });
+
+  try {
+    await page.goto('/');
+    const card = page.locator('.project-context-card');
+    const openTools = async thread => {
+      await page.getByRole('button', { name: `${thread.title} Ready`, exact: true }).click();
+      await expect(page.getByRole('tab', { name: thread.title, exact: true, selected: true })).toBeVisible();
+      const overview = page.getByRole('region', { name: 'Project overview window' });
+      await expect(overview).toBeVisible();
+      const expand = overview.getByRole('button', { name: 'Expand Project overview', exact: true });
+      if (await expand.count()) await expand.click();
+      await card.getByText('Project tools', { exact: true }).click();
+    };
+    await openTools(threadA);
+    const first = card.getByRole('button', { name: scriptA.name, exact: true });
+    await expect(first).toBeEnabled();
+    await expect(first).toHaveAttribute('title', scriptA.command);
+    expect(actions).toHaveLength(0);
+    await first.click();
+    await expect.poll(() => actions.length).toBe(2);
+    expect(actions[0]).toEqual({
+      path: '/api/projects/project-a/actions', method: 'POST', csrf: 'fixture-csrf',
+      body: { id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/), type: 'run-script', threadId: threadA.id, payload: { scriptId: scriptA.id, expectedThreadEpoch: threadA.epoch } },
+    });
+
+    expect(actions[1]).toEqual(actions[0]);
+
+    await openTools(threadB);
+    const second = card.getByRole('button', { name: scriptB.name, exact: true });
+    await expect(second).toBeEnabled();
+    await expect(first).toHaveCount(0);
+    expect(actions).toHaveLength(2);
+
+    const finished = page.waitForResponse(response => new URL(response.url()).pathname === '/api/projects/project-a/actions');
+    finish();
+    expect((await finished).status()).toBe(200);
+    await expect(second).toBeEnabled();
+    await openTools(threadA);
+    await expect(first).toBeEnabled();
+    expect(actions).toHaveLength(2);
+  } finally {
+    finish();
+  }
+});
+
 test('shows project connection errors inside the active dialog and lets the user retry',async({page})=>{
  const h=await host(page,true);
  let attempts=0;
@@ -137,7 +214,9 @@ test('shows project connection errors inside the active dialog and lets the user
  await expect(folder).toHaveValue('C:/Synthetic/Missing');
  await folder.fill('C:/Synthetic/Gamma');
  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
- await expect(page.getByRole('dialog',{name:'Select project'})).toBeVisible();
+ await expect(dialog).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Select project',exact:true})).toContainText('Gamma');
  expect(attempts).toBe(2);
- expect(h.commands.filter(command=>command.type==='thread.create')).toHaveLength(0);
+ await expect.poll(()=>h.commands.filter(command=>command.type==='thread.create').length).toBe(1);
+ expect(h.commands.find(command=>command.type==='thread.create')?.payload).toEqual({projectId:'project-gamma'});
 });
