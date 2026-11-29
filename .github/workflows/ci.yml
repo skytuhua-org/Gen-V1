@@ -99,8 +99,9 @@ jobs:
   # ready for review instead of on every draft push; draft pushes otherwise
   # starve the shared runner pool that required checks depend on.
   #
-  # A reviewable pull request gets Windows checks plus the tests reachable from
-  # its diff. The full suite (four shards, browser and installed-memory) runs in
+  # A reviewable pull request gets Windows checks, diff-selected tests, and
+  # Browser tests for browser-impacting changes or an uncertain diff. The full
+  # suite (four shards, browser and installed-memory) runs in
   # the merge queue, so nothing reaches main without it, and again on any push
   # to main that the proof job above cannot tie to a passed merge-queue run.
   #
@@ -334,11 +335,34 @@ jobs:
           if-no-files-found: ignore
           path: test-results/durations/**
 
+  browser-paths:
+    name: Detect Browser test paths
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    timeout-minutes: 3
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - name: Check out the path detector
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-browser-paths.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Compare the exact PR base and head
+        id: paths
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-browser-paths.mjs
+
   browser:
     name: Browser tests
-    needs: proof
+    needs: [proof, browser-paths]
     runs-on: windows-2022
-    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs['browser-paths'].result != 'success' || needs['browser-paths'].outputs.skip != 'true'))) }}
     timeout-minutes: 30
     defaults:
       run:
