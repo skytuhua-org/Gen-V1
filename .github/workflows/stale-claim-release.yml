@@ -70,6 +70,23 @@ jobs:
               // TASKS-derived custody is never inferred — see the record loop.
               return scopes.has('ALL') && scopes.size > 1 ? null : [...scopes];
             };
+            const permissionCache = new Map();
+            const authorizedMaintainer = async (comment) => {
+              if (comment.author_association === 'OWNER') return true;
+              const login = comment.user?.login;
+              if (!login || !['MEMBER', 'COLLABORATOR'].includes(comment.author_association)) return false;
+              if (!permissionCache.has(login)) {
+                let allowed = false;
+                try {
+                  const {data} = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username: login});
+                  allowed = ['admin', 'maintain'].includes(data?.permission) || ['admin', 'maintain'].includes(data?.role_name);
+                } catch (error) {
+                  core.info('Maintainer permission lookup failed; preserving existing ownership: ' + String(error?.status || error?.name || 'unknown'));
+                }
+                permissionCache.set(login, allowed);
+              }
+              return permissionCache.get(login);
+            };
             const overdue = [], review = [], expired = [], delivery = [];
             const issues = await github.paginate(github.rest.issues.listForRepo, {
               ...context.repo, state: 'open', per_page: 100,
@@ -144,9 +161,9 @@ jobs:
                   const scopes = parseScopes(fields);
                   const scope = scopes?.length === 1 && scopes[0] !== 'ALL' ? scopes[0] : null;
                   const current = target && scope ? owners.get(target)?.get(scope) : null;
-                  if (comment.author_association !== 'OWNER' || !exact('OWNER', 'NONE') ||
+                  if (!await authorizedMaintainer(comment) || !exact('OWNER', 'NONE') ||
                       !current || !exact('RECORD_ID', current.comment.id)) {
-                    diagnose(comment, worker, 'Maintainer release requires owner authorship and the exact current target worker/scope/record; existing scopes preserved');
+                    diagnose(comment, worker, 'Maintainer release requires verified admin/maintain authority and the exact current target worker/scope/record; existing scopes preserved');
                     continue;
                   }
                   owners.get(target).delete(scope);
