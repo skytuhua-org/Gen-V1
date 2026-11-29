@@ -6,7 +6,7 @@ const signingSpec = (fit?: 'width' | 'page'): TaskSpec => ({ root: 'pair', eleme
   pair: { type: 'Split', props: { ratio: .5 }, children: ['pdf', 'steps'] },
   pdf: { type: 'DocumentPreview', props: { resourceId: 'agreement', title: 'Agreement.pdf', ...(fit ? { fit } : {}) } },
   steps: { type: 'Steps', props: { stateKey: 'step', steps: [{ key: 'notices', label: 'Notices' }, { key: 'signature', label: 'Signature' }] }, children: ['choices', 'signature'] },
-  choices: { type: 'ChoiceList', props: { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'work@example.test', label: 'Work' }, { value: 'personal@example.test', label: 'Personal' }], custom: { label: 'Something else', placeholder: 'Your email address' } } },
+  choices: { type: 'ChoiceList', props: { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'work@example.test', label: 'Work' }, { value: 'personal@example.test', label: 'Personal' }], custom: { label: 'Something else', placeholder: 'Your email address', inputType: 'email' } } },
   signature: { type: 'SignaturePad', props: { stateKey: 'signature', nameStateKey: 'name', label: 'Add your signature', initialMode: 'generate' } },
 } });
 
@@ -152,17 +152,51 @@ test('page fit reveals the entire PDF and changes fit without remounting or down
 
 test('custom choice appears on demand and restores the same saved non-option value after reload', async ({ page }) => {
   const fixture = await signingFixture(page); await page.goto('/');
-  await expect(page.getByRole('textbox', { name: 'Something else', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
   const choiceHeight = (await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height;
   await page.getByRole('radio', { name: 'Something else', exact: true }).check();
-  const custom = page.getByRole('textbox', { name: 'Something else', exact: true });
+  const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
   await expect(custom).toBeFocused(); await custom.fill('other@example.test');
-  expect((await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height).toBeCloseTo(choiceHeight, 0);
+  const grownHeight = (await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height;
+  expect(grownHeight - choiceHeight).toBeGreaterThanOrEqual(30); expect(grownHeight - choiceHeight).toBeLessThanOrEqual(60);
   await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('other@example.test');
   await page.reload(); await expect(custom).toHaveValue('other@example.test');
   await page.getByRole('radio', { name: 'Work', exact: true }).check();
   await expect(custom).toHaveCount(0);
   await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('work@example.test');
+});
+
+test('custom choice keeps its label, validates email input, and Escape clears the value', async ({ page }) => {
+  const fixture = await signingFixture(page); await page.goto('/');
+  const radio = page.getByRole('radio', { name: 'Something else', exact: true });
+  await radio.check();
+  await expect(radio).toBeChecked();
+  const copy = page.locator('.task-choice-custom .task-choice-copy');
+  await expect(copy).toHaveText('Something else');
+  const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
+  await expect(custom).toBeFocused();
+  await custom.blur();
+  await expect(custom).toHaveCount(0);
+  await expect(radio).not.toBeChecked();
+  await radio.check();
+  await expect(custom).toBeFocused();
+  await custom.fill('not-an-email');
+  await custom.blur();
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText('Enter a valid email address.');
+  await expect(custom).toHaveAttribute('aria-invalid', 'true');
+  expect(await custom.getAttribute('aria-describedby')).toBe(await alert.getAttribute('id'));
+  await custom.fill('a@b.co');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('a@b.co');
+  await custom.blur();
+  await expect(custom).toHaveCount(1);
+  await expect(radio).toBeChecked();
+  await custom.fill('not-an-email');
+  await custom.press('Escape');
+  await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
+  await expect(copy).toHaveText('Something else');
+  await expect(radio).not.toBeChecked();
 });
 
 test('completed document and centered receipt retain a legible whole-page presentation', async ({ page }) => {
