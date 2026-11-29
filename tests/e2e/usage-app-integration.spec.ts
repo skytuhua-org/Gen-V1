@@ -99,6 +99,11 @@ test('canonical App migrates the old Usage route without a modal and leaves save
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.openTabs)).toContain('notes');
  await expect(page.getByRole('region',{name:'Thread memory',exact:true})).toHaveCount(1);
  await expect(page.getByRole('textbox',{name:'Note preserved',exact:true})).toHaveValue('Keep the existing source decision.');
+ await page.getByRole('button',{name:'Close Notes tab',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.activeTab)).toBe('artifact');
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.openTabs)).toEqual(['artifact']);
+ await expect(page.getByRole('tab',{name:'Notes',exact:true})).toHaveCount(0);
+ await expect(modal(page)).toHaveCount(0);
 });
 
 
