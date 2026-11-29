@@ -29,7 +29,7 @@ window.fetch = async (url, init) => {
   if (path.startsWith('/api/agent-work/output')) return json({workId: 'w1', output: {result: 'done'}, lateArtifacts: 0});
   if (path.startsWith('/api/agent-work')) {
     if (window.__failList) return new Response(JSON.stringify({error: {code: 'UNAVAILABLE'}}), {status: 503, headers: {'Content-Type': 'application/json'}});
-    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, spentTokens: 0, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0}, roles: {CODE_WORKTREE: {available: true}}});
+    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, spentTokens: 0, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0}, roles: {CODE_WORKTREE: {available: true}}, resources: []});
   }
   if (path.startsWith('/api/commands')) { window.__sent.push(JSON.parse(init.body)); return json({commandId: 'c1', result: {}, seq: 1}); }
   return new Response('not found', {status: 404});
@@ -51,13 +51,14 @@ describe('AgentWorkPanel', () => {
     return page;
   }
 
-  it('renders nothing when the list is empty or fails, and lists works once expanded', async () => {
+  it('keeps the empty state visible and lists works once expanded', async () => {
     const page = await open();
-    await expect(page.locator('.agents-work')).toHaveCount(0, {timeout: 8000});
-    await expect(page.locator('.agents-disclosure')).toHaveCount(0);
+    const disclosure = page.locator('.agents-disclosure');
+    await expect(disclosure).toHaveText('Agent work · 0', {timeout: 8000});
+    await disclosure.click();
+    await expect(page.locator('.agents-empty')).toHaveText('No admitted agent work yet.');
     await page.evaluate(() => { window.__works = [{workId: 'w9', role: 'QA', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: false, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
-    await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
-    await page.locator('.agents-disclosure').click();
+    await expect(disclosure).toHaveText('Agent work · 1', {timeout: 8000});
     await expect(page.locator('.agents-work-row')).toHaveCount(1);
     await expect(page.locator('.agents-work-state')).toHaveText('RUNNING');
   });
