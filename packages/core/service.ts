@@ -1359,6 +1359,13 @@ export class Service {
       if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
       return this.store.command(command, () => { this.store.remove("resource", resourceId); return { removed: resourceId }; });
     }
+    if (command.type === "resource.update") {
+      const resourceId = text(p, "resourceId", 200);
+      const grant = this.store.get<ResourceGrant>("resource", resourceId);
+      if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
+      if (typeof p.writable !== "boolean") throw new HarnessError("INVALID_INPUT", "Provide the writable permission flag");
+      return this.store.command(command, () => { const updated: ResourceGrant = { ...grant, writable: p.writable as boolean }; this.store.put("resource", grant.id, thread.id, updated); return updated; });
+    }
     if (command.type === "resource.upload") {
       const name = basename(text(p, "name", 200)).replace(/[^a-zA-Z0-9._ -]/g, "_");
       const base64 = text(p, "base64", 28 * 1024 * 1024);
