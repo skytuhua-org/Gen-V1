@@ -1,8 +1,11 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { HarnessError } from "../contracts/index.ts";
 import { readBoundFile } from "../core/file-access.ts";
+import { gitExecutable } from "../capabilities/process.ts";
 import {
   selectiveCommitV1Schema,
   type CheckpointScope,
@@ -48,14 +51,27 @@ export interface SelectiveCommitResult {
 }
 
 const SELECTIVE_COMMIT_KIND = "workspaceSelectiveCommit" as const;
+const SELECTIVE_PREVIEW_KIND = "workspaceSelectivePreview" as const;
+
+// The preview a commit is approved against. Stored at preview time so a
+// commit refuses to run when the reviewed branch has since been abandoned —
+// an identical HEAD on a different branch is not the approval the user took.
+interface SelectivePreviewBinding {
+  version: 1;
+  managedWorktreeId: string;
+  branch: string;
+  expectedHead: string;
+  createdAt: string;
+}
 
 interface FileSection {
   path: string;
   header: string;
   hunks: string[];
-  // Digest of the live worktree bytes, for journal attribution. Null when the
-  // file is unreadable or exceeds the capture bound — never proven then.
-  postDigest?: string | null;
+  // Live worktree bytes, for journal attribution. Null when the file is
+  // unreadable, binary, or exceeds the capture bound — never proven then.
+  postBytes?: Buffer | null;
+  headBytes?: Buffer | null;
 }
 
 // Split a single-file unified diff into its header (diff/index/---/+++ lines)
@@ -91,6 +107,8 @@ const newFilePatch = (path: string, text: string): FileSection => {
     hunks: [hunks],
   };
 };
+
+const execFileAsync = promisify(execFile);
 
 const repositoryIdentity = (binding: WorkspaceBinding) =>
   sha256hex(JSON.stringify(["repository", binding.commonDirectory, binding.commonDirectoryIdentity.dev, binding.commonDirectoryIdentity.ino]));
@@ -130,20 +148,47 @@ export class SelectiveCommitService {
         } catch {
           continue;
         }
-        sections.push({ ...newFilePatch(path, text), postDigest: sha256hex(bytes) });
+        sections.push({ ...newFilePatch(path, text), postBytes: bytes });
         continue;
       }
       const patch = await git(["diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path]);
       if (!patch) continue;
       const post = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
-      sections.push({ ...splitFileDiff(patch, path), postDigest: post && post.length <= 8 * 1024 * 1024 ? sha256hex(post) : null });
+      // The hunk preimage is HEAD's image of the file; per-hunk coverage maps
+      // each removed line back through the foreign delta into each receipt's
+      // own preimage space. The blob is fetched straight from the worktree's
+      // repository: the review-bound `git` callback caps stdout below the
+      // 8 MiB image bound, which would silently drop large-file coverage.
+      const head = await execFileAsync(gitExecutable(), ["cat-file", "blob", "HEAD:" + path], { cwd: worktree, encoding: "buffer", maxBuffer: 9 * 1024 * 1024 })
+        .then((result) => result.stdout as Buffer)
+        .catch(() => null);
+      sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;
     return sections;
   }
 
-  private attributionFor(scope: CheckpointScope | undefined, path: string, postDigest: string | null): { attribution: HunkAttribution; requiresExplicitSelection: boolean } {
-    const attribution = this.journal && scope ? this.journal.hunkAttribution(scope, path, postDigest) : "unattributed";
+  // The HEAD preimage and postimage line numbers a hunk changes — the
+  // coverage the journal must prove. Both sides are positional; removed
+  // lines also carry content so the journal can match an identical line the
+  // diff anchored to a different copy.
+  private hunkChange(patch: string): { removed: Map<number, string>; added: Set<number> } | null {
+    const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/m.exec(patch);
+    if (!match) return null;
+    let before = parseInt(match[1], 10), after = parseInt(match[2], 10);
+    const removed = new Map<number, string>(), added = new Set<number>();
+    for (const line of patch.slice(patch.indexOf("\n") + 1).split("\n")) {
+      if (line.startsWith("-")) { removed.set(before, line.slice(1).replace(/\r$/, "")); before++; }
+      else if (line.startsWith("+")) added.add(after++);
+      else if (line.startsWith(" ")) { before++; after++; }
+      else if (line.startsWith("\\")) continue;
+      else if (line.startsWith("@@")) break;
+    }
+    return { removed, added };
+  }
+
+  private attributionFor(scope: CheckpointScope | undefined, path: string, postBytes: Buffer | null, headBytes: Buffer | null, patch: string, claims: Map<string, Set<number>>, reservedRemoved: Set<number>): { attribution: HunkAttribution; requiresExplicitSelection: boolean } {
+    const attribution = this.journal && scope ? this.journal.hunkAttribution(scope, path, postBytes, headBytes, this.hunkChange(patch), claims, reservedRemoved) : "unattributed";
     return { attribution, requiresExplicitSelection: attribution !== "proven" };
   }
 
@@ -155,10 +200,28 @@ export class SelectiveCommitService {
       const sections = await this.candidates(git, binding.path, scope);
       const candidates: SelectiveCandidate[] = [];
       for (const section of sections) {
+        // Coverage positions are claimed per file across its hunks, so two
+        // hunks can never jointly over-claim one receipt's region.
+        const claims = new Map<string, Set<number>>();
+        // Every HEAD line some hunk of this file removes is reserved for the
+        // hunk removing it: a same-content fallback can only borrow coverage
+        // no hunk removes, so a foreign hunk can never consume the position a
+        // proven hunk matches exactly.
+        const reservedRemoved = new Set<number>();
+        for (const patch of section.hunks) for (const position of this.hunkChange(patch)?.removed.keys() ?? []) reservedRemoved.add(position);
         section.hunks.forEach((patch, index) => {
-          candidates.push({ path: section.path, index, digest: sha256hex(section.header + patch), patch: section.header + patch, ...this.attributionFor(scope, section.path, section.postDigest ?? null) });
+          candidates.push({ path: section.path, index, digest: sha256hex(section.header + patch), patch: section.header + patch, ...this.attributionFor(scope, section.path, section.postBytes ?? null, section.headBytes ?? null, patch, claims, reservedRemoved) });
         });
       }
+      // Bind any later approval to this exact branch and head: a checkout
+      // elsewhere at the same commit must not redirect the commit.
+      this.storePreview(binding, {
+        version: 1,
+        managedWorktreeId: binding.id,
+        branch,
+        expectedHead: head,
+        createdAt: new Date().toISOString(),
+      });
       return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates };
     });
   }
@@ -176,6 +239,9 @@ export class SelectiveCommitService {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
       if (head !== input.expectedHead || !branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head changed. Refresh the selection before committing.");
+      const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
+      if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
+        throw new HarnessError("REVISION_CHANGED", "The approved selection is not bound to the current branch. Refresh the preview before committing.");
 
       // Rebuild the candidate set from live proven images and match the approved selection exactly.
       const sections = await this.candidates(git, binding.path, input.scope);
@@ -234,10 +300,11 @@ export class SelectiveCommitService {
         // Compare-and-swap the branch reference; a stale ref refuses the update.
         await git(["update-ref", `refs/heads/${branch}`, commitOid, input.expectedHead]);
         applied = true;
-        // Reconcile only the managed worktree index to the new head. The
-        // worktree bytes already equal the committed postimage for the selected
-        // hunks; unselected changes stay unstaged.
-        await git(["read-tree", "HEAD"]);
+        // Reconcile the managed worktree index only for the selected paths:
+        // their bytes already equal the committed postimage, so their index
+        // entries become HEAD. Unrelated staged content for other paths must
+        // survive; a whole-index read-tree would silently unstage it.
+        await git(["reset", "-q", "HEAD", "--", ...new Set(selected.map((hunk) => hunk.path))]);
         record = selectiveCommitV1Schema.parse({
           version: 1,
           repositoryIdentity: repositoryIdentity(binding),
@@ -281,6 +348,12 @@ export class SelectiveCommitService {
 
   records(bindingId: string): (SelectiveCommitV1 & { uncertain?: boolean; observedHead?: string })[] {
     return this.projects.store.all<SelectiveCommitV1 & { managedWorktreeId: string; uncertain?: boolean; observedHead?: string }>(SELECTIVE_COMMIT_KIND).filter((entry) => entry.managedWorktreeId === bindingId);
+  }
+
+  private storePreview(binding: WorkspaceBinding, record: SelectivePreviewBinding): void {
+    this.projects.store.internal("workspace.selective-commit.previewed", binding.threadId, () => {
+      this.projects.store.put(SELECTIVE_PREVIEW_KIND, binding.id, binding.threadId, record);
+    });
   }
 
   private storeRecord(binding: WorkspaceBinding, commitOid: string, record: SelectiveCommitV1 & { uncertain?: boolean; observedHead?: string }): void {
