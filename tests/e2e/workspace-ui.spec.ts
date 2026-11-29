@@ -138,7 +138,7 @@ for(const kind of ['thread','agent','artifact','context','plan','usage','navigat
  const value=panel(kind+'-origin','task-thread',24,kind);if(kind==='artifact')value.binding.artifactId='artifact';if(kind==='browser')value.binding.browserId='browser';
  value.placement='native';const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
  const host=await fixture(page,[value]);
-  await expect(page.locator(`[data-panel-id="${value.id}"]`)).toHaveCount(0);
+  const ghost=page.locator(`[data-panel-id="${value.id}"]`);await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();
   await returnSavedNative(page,surface);
   await expect.poll(()=>value.placement).toBe('canvas');
   await expect(page.locator(`[data-panel-id="${value.id}"]`)).toBeVisible();
@@ -165,7 +165,7 @@ test('live native dock retries a concurrent layout revision without losing eithe
 test('native dock refuses a panel retargeted by a concurrent profile change',async({page})=>{
  let raceEnabled=false;const original=panel('origin','task-thread',24);original.placement='native';const surface=panelDesktopSurface(original);await nativeBridge(page,surface);
  await fixture(page,[original],(type,envelope)=>{if(raceEnabled&&type==='workspace.panel.update'){raceEnabled=false;original.binding={...original.binding,threadId:'side'};original.visible=false;envelope.state.revision++;}});
- await expect(page.locator('[data-panel-id="origin"]')).toHaveCount(0);raceEnabled=true;
+ const ghost=page.locator('[data-panel-id="origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();raceEnabled=true;
  await returnSavedNative(page,surface);
  await expect(page.getByRole('status').filter({hasText:'owning panel changed'})).toBeVisible();
  expect(original).toMatchObject({binding:{threadId:'side'},placement:'native',visible:false});
@@ -184,7 +184,7 @@ for(const liveProject of [false,true])test(`saved native ${liveProject?'live pro
  const value=panel('context-origin','task-thread',24,'context');value.placement='native';
  if(liveProject)Object.assign(value.binding,{projectId:'unassigned',liveProject:true});
  const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
- await fixture(page,[value]);await page.reload();await expect(page.getByRole('region',{name:'Acceptance canvas',exact:true})).toBeVisible();await expect(page.locator('[data-panel-id="context-origin"]')).toHaveCount(0);
+ await fixture(page,[value]);await page.reload();await expect(page.getByRole('region',{name:'Acceptance canvas',exact:true})).toBeVisible();const ghost=page.locator('[data-panel-id="context-origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();
  await returnSavedNative(page,surface);
  await expect.poll(()=>value.placement).toBe('canvas');await expect(page.locator('[data-panel-id="context-origin"]')).toBeVisible();
  expect(value.binding).toEqual(binding);
@@ -355,4 +355,66 @@ test('a completed old project action cannot refresh over a retargeted context wh
  expect(currentAction.threadId).toBe('task-thread');expect(currentAction.type).toBe('open-editor');
  await page.evaluate(value=>(window as any).__pendingWorkspaceReads.filter((read:any)=>read.url.includes('/new-project/context')&&!read.aborted&&!read.completed).forEach((read:any)=>read.complete(value)),value('new-project','Refreshed current owner'));
  await expect(editor).toBeEnabled();await expect(tile).toContainText('Refreshed current owner');
+});
+
+test('workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback', async ({ page }) => {
+  await fixture(page, [], undefined, 'workspace');
+  await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const diffClose = panel.getByRole('button', { name: 'Close Diff tab', exact: true }), filesClose = panel.getByRole('button', { name: 'Close Files tab', exact: true });
+  await expect(diffClose).toHaveCSS('opacity', '1');
+  await expect(diffClose).toHaveCSS('width', '18px');
+  await expect(diffClose).toHaveCSS('height', '18px');
+  await expect(filesClose).toHaveCSS('opacity', '0');
+  await panel.getByRole('tab', { name: 'Files', exact: true }).hover();
+  await expect(filesClose).toHaveCSS('opacity', '1');
+  await filesClose.click();
+  await expect(panel.getByRole('tab', { name: 'Files', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toBeFocused();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Notes', exact: true }).click({ button: 'middle' });
+  await expect(panel.getByRole('tab', { name: 'Notes', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('closing the only restored surface selects Artifact and keeps focus in the tab strip', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('harness:shell-layout:v1', JSON.stringify({
+    rightPanelOpen: true, openTabs: ['diff'], activeTab: 'diff'
+  })));
+  await fixture(page, [], undefined, 'workspace');
+  const panel = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  const diff = panel.getByRole('tab', { name: 'Diff', exact: true });
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await diff.focus();
+  await page.keyboard.press('Delete');
+  const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(artifact).toHaveAttribute('aria-selected', 'true');
+  await expect(artifact).toBeFocused();
+
+  for (const name of ['Files', 'Plan', 'Notes']) {
+    await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  }
+  await panel.getByRole('button', { name: 'Close Notes tab', exact: true }).click();
+  const plan = panel.getByRole('tab', { name: 'Plan', exact: true });
+  await expect(plan).toHaveAttribute('aria-selected', 'true');
+  await expect(plan).toBeFocused();
+  await panel.getByRole('button', { name: 'Close Files tab', exact: true }).click();
+  await expect(plan).toHaveAttribute('aria-selected', 'true');
+  await panel.getByRole('button', { name: 'Close Plan tab', exact: true }).click();
+  await expect(artifact).toHaveAttribute('aria-selected', 'true');
+  await expect(artifact).toBeFocused();
 });

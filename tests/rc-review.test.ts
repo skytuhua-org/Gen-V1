@@ -10,7 +10,7 @@ import {snapshot,compare} from '../scripts/rc-review/profile-manifest.ts';
 import {flagsOff} from '../scripts/rc-review/flags-off.ts';
 import {hash,pnpm,run,sha} from '../scripts/rc-review/common.ts';
 import {archiveProfile,restoreProfile} from '../scripts/rc-review/profile-archive.ts';
-import {assertCleanLifecycle,parseInterruptMs,runRcReview,waitForSetupProcess} from '../scripts/rc-review/run-rc-review.ts';
+import {assertCleanLifecycle,collectNativeVerification,parseInterruptMs,runRcReview,waitForSetupProcess} from '../scripts/rc-review/run-rc-review.ts';
 import {compareNativeGeometry} from '../scripts/rc-review/upgrade-check.ts';
 import {closeInstalledSession,withInstalledSessionCleanup} from '../scripts/rc-review/installed-session.ts';
 
@@ -31,6 +31,19 @@ it('keeps the installed RC action and teardown failures together',async()=>{
 it('still runs owned child cleanup when the browser session close rejects',async()=>{let terminated=false;await expect(closeInstalledSession(true,{close:()=>Promise.reject(Error('close failed'))},runningChild(),async()=>{terminated=true;})).rejects.toThrow('close failed');expect(terminated).toBe(true);});
 it('keeps close and termination failures observable together',async()=>{let terminated=false;const failure=await closeInstalledSession(true,{close:()=>Promise.reject(Error('close failed'))},runningChild(),async()=>{terminated=true;throw Error('terminate failed');}).catch(error=>error);expect(terminated).toBe(true);expect(failure).toBeInstanceOf(AggregateError);expect((failure as AggregateError).errors.map(String)).toEqual([expect.stringContaining('close failed'),expect.stringContaining('terminate failed')]);});
 it('skips termination once the child already exited and leaves an unverified browser session untouched',async()=>{let terminated=false,closed=false;const browser={close:()=>{closed=true;return Promise.reject(Error('must not run'));}};await closeInstalledSession(false,browser,{exitCode:0,signalCode:null} as ChildProcess,async()=>{terminated=true;});expect(terminated).toBe(false);expect(closed).toBe(false);});
+it('bounds RC profile file lookups and preserves first matches within each exact root',()=>{
+ const base={version:2 as const,identifiers:{appId:null,profile:'profile',host:'host',accounts:[]},entities:{},counts:{}};
+ const file=(root:string,path:string,sha256='same')=>({root,path,bytes:1,sha256});
+ const before=Array.from({length:1200},(_,i)=>file('profile','projects/file-'+i));
+ let reads=0;
+ const after=before.map(({root,path,bytes,sha256})=>({root,get path(){reads++;return path;},bytes,sha256}));
+ const owner=before[0]!;
+ const result=compare({...base,files:[...before,file('host',owner.path,'old')]},
+  {...base,files:[file('host',owner.path,'new'),...after,file('profile',owner.path,'duplicate')]});
+ expect(result.changedFiles).toEqual([{...file('host',owner.path,'old'),afterBytes:1,afterSha256:'new'}]);
+ expect(result.missingFiles).toEqual([]);
+ expect(reads).toBeLessThanOrEqual(2400);
+});
 it('compares native geometry in one API space without throwing on a mismatch',()=>{const expected={left:80,top:80,width:1100,height:780};expect(compareNativeGeometry(expected,expected).status).toBe('passed');expect(compareNativeGeometry(expected,{left:72,top:80,width:1116,height:788}).status).toBe('passed');expect(compareNativeGeometry(expected,{...expected,left:113}).status).toBe('failed');expect(compareNativeGeometry(expected,undefined).status).toBe('failed');expect(compareNativeGeometry({},expected).status).toBe('failed');});
 it('removes a previous phase success before a failed retry can reuse it',async()=>{
  const {root}=await fixture(),current=join(root,'flags-phase.json'),other=join(root,'upgrade-phase.json'),attempt=JSON.stringify({phase:'flags',passed:true,candidate:'old'});
@@ -48,6 +61,22 @@ it('removes a previous phase success before a failed retry can reuse it',async()
  try{await runRcReview({phase:'flags',out:root,build,install});}finally{vi.unstubAllEnvs();quiet.mockRestore();}
  expect(JSON.parse(await readFile(current,'utf8'))).toMatchObject({phase:'flags',passed:true,candidate:'retry'});
  expect(await readFile(join(root,'flags-last-success.json'),'utf8')).toBe(attempt);
+});
+it('keeps the native subprocess failure when diagnostic receipt collection fails',async()=>{
+ const failed=Object.assign(Error('verifier exited 2'),{stdout:'not a receipt',exitCode:2});
+ const parse=Error('unreadable receipt'),collect=vi.fn(async()=>{throw parse;}),capture=async()=>{throw failed;};
+ await expect(collectNativeVerification(capture,collect)).rejects.toBe(failed);
+ expect(collect).toHaveBeenCalledWith('not a receipt',false);
+ await expect(collectNativeVerification(async()=>'{receipt}',collect)).rejects.toBe(parse);
+ expect(collect).toHaveBeenLastCalledWith('{receipt}',true);
+});
+it('rethrows the original failure after a successful best-effort receipt and skips empty stdout',async()=>{
+ const primary=Object.assign(new Error('verify exited 2'),{stdout:'partial log'}),collect=vi.fn(async()=>{});
+ await expect(collectNativeVerification(async()=>{throw primary;},collect)).rejects.toBe(primary);
+ expect(collect).toHaveBeenCalledExactlyOnceWith('partial log',false);
+ const empty=new Error('no stdout');
+ await expect(collectNativeVerification(async()=>{throw empty;},collect)).rejects.toBe(empty);
+ expect(collect).toHaveBeenCalledTimes(1);
 });
 it('requires candidate-bound completed cleanup and explicit opt-in after a failed clean lifecycle',()=>{const receipt={passed:true,setupSha256:'candidate',memoryRetentionRequested:true,cleanup:{status:'uninstalled-owned-installation'}};expect(()=>assertCleanLifecycle(receipt,'candidate')).not.toThrow();expect(()=>assertCleanLifecycle({...receipt,passed:false},'candidate')).toThrow('explicit');expect(()=>assertCleanLifecycle({...receipt,passed:false},'candidate',true)).not.toThrow();for(const invalid of [{},{...receipt,setupSha256:'other'},{...receipt,cleanup:{status:'preserved-for-inspection'}}])expect(()=>assertCleanLifecycle(invalid,'candidate',true)).toThrow('candidate-bound');});
 it('retains captured failure output for review evidence',async()=>{await expect(run(process.execPath,['-e',"console.log('failure evidence');process.exit(3)"],{capture:true})).rejects.toMatchObject({stdout:'failure evidence',exitCode:3});});
@@ -132,7 +161,13 @@ it('rejects installed flags-off registry byte drift even when the keys and defau
  const quiet=vi.spyOn(console,'log').mockImplementation(()=>{});
  try{await expect(flagsOff(install,out)).rejects.toThrow('Flags-off');expect(JSON.parse(await readFile(join(out,'flags-off.json'),'utf8'))).toMatchObject({passed:false,keySetMatches:true,registryBytesMatch:false});}finally{quiet.mockRestore();}
 },60000);
-it('runs Windows corepack without shell interpolation and handles stdin/empty/error exits',async()=>{expect(await pnpm(['--version'],true)).toMatch(/^\d+\.\d+\.\d+$/);expect(await run(process.execPath,[],{capture:true,input:"console.log('stdin probe')"})).toBe('stdin probe');expect(await run(process.execPath,['-e',''],{capture:true})).toBe('');await expect(run(process.execPath,['-e','process.exit(2)'],{capture:true})).rejects.toThrow('exited 2');});
+it('runs Windows corepack without shell interpolation and handles stdin/empty/error exits',async()=>{
+ vi.stubEnv('COMSPEC',join(tmpdir(),'missing-comspec-cmd.exe'));
+ try{expect(await pnpm(['--version'],true)).toMatch(/^\d+\.\d+\.\d+$/);}finally{vi.unstubAllEnvs();}
+ expect(await run(process.execPath,[],{capture:true,input:"console.log('stdin probe')"})).toBe('stdin probe');
+ expect(await run(process.execPath,['-e',''],{capture:true})).toBe('');
+ await expect(run(process.execPath,['-e','process.exit(2)'],{capture:true})).rejects.toThrow('exited 2');
+});
 it('hashes empty, multi-chunk and missing files with identical digests and unchanged errors',async()=>{const {root}=await fixture(),empty=join(root,'empty'),body=join(root,'multi-chunk'),missing=join(root,'missing');await writeFile(empty,'');await writeFile(body,randomBytes(200*1024+13));expect(await hash(empty)).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');expect(await hash(body)).toBe(sha(await readFile(body)));await expect(hash(missing)).rejects.toMatchObject({code:'ENOENT'});});
 it('hashes a sparse file above the 2 GiB whole-read limit without an allocation error',async()=>{const {root}=await fixture(),path=join(root,'sparse.bin');await writeFile(path,'');if(process.platform==='win32')await run('fsutil',['sparse','setflag',path]);await truncate(path,2*1024*1024*1024+1024*1024);expect(await hash(path)).toBe('f9c8466cdac8f598a9dbbe999b62b47c2745c7b7368cd6bfcee1b636368a9071');},90000);
 it('inventories SQLite WAL sidecars created by a read-only connection before archiving',async()=>{const {root,profile,host}=await fixture(),db=new DatabaseSync(join(host,'harness.sqlite'));db.exec("PRAGMA journal_mode=WAL;CREATE TABLE entities(kind TEXT,id TEXT,body TEXT);INSERT INTO entities VALUES('thread','wal-thread','{}')");db.close();const before=await snapshot(profile,host);expect(before.files.map(file=>file.path)).toContain('harness.sqlite-wal');expect(before.files.map(file=>file.path)).toContain('harness.sqlite-shm');const seed=join(root,'seed.json'),manifest=join(root,'before.json'),archive=join(root,'archive');await writeFile(seed,'{}');await writeFile(manifest,JSON.stringify(before));await archiveProfile(profile,host,seed,manifest,archive);await rm(profile,{recursive:true});await rm(host,{recursive:true});expect((await restoreProfile(archive,profile,host,join(root,'restored'))).passed).toBe(true);});

@@ -1080,7 +1080,7 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.locator('.breadcrumb')).toContainText('My local task');
   await page.getByRole('textbox', { name: 'Search threads' }).fill('absent');
-  await expect(page.getByText('No matching threads.')).toBeVisible();
+  await expect(page.locator('.sidebar-empty')).toBeVisible();
   expect(state.csrf.every(token => token === 'test-csrf-token')).toBe(true);
 });
 
