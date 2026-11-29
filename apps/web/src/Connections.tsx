@@ -5,7 +5,7 @@ import {settingsOperation} from './settings-operations';
  * Copyright (c) 2026 T3 Tools Inc. MIT License.
  * Source and complete license: third-party/t3code/README.md.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ExternalLink, LogIn } from 'lucide-react';
 import { SUBSCRIPTION_CONNECTIONS, isConnectionProviderId, type SubscriptionConnection } from '../../../packages/contracts/connections';
 import type { Snapshot } from '../../../packages/contracts';
@@ -123,8 +123,18 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, prov
     catch (cause) { if(latestTarget.current===key)setError(cause instanceof Error ? cause.message : 'The sign-in console could not open.'); }
     finally { pending.current = false; setBusy(''); }
   };
+  const providerButtons=useRef<Record<string,HTMLButtonElement|null>>({});
+  const selectProvider=(id:string,focus=false)=>{
+    onProviderChange(id);setError('');setNotice('');
+    if(focus)requestAnimationFrame(()=>providerButtons.current[id]?.focus());
+  };
+  const providerKeyDown=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
+    const moves:Record<string,number>={ArrowRight:index+1,ArrowDown:index+1,ArrowLeft:index-1,ArrowUp:index-1,Home:0,End:rows.length-1};
+    const next=moves[event.key];if(next===undefined)return;
+    event.preventDefault();selectProvider(rows[(next+rows.length)%rows.length]!.id,true);
+  };
   return <section className="connection-list" aria-label="AI subscription connections">
-    <nav className="connection-providers" aria-label="Subscription providers">{rows.map(row=><button type="button" key={row.id} aria-pressed={row.id===connection?.id} onClick={()=>{onProviderChange(row.id);setError('');setNotice('');}}>{row.label}</button>)}</nav>
+    <div role="radiogroup" className="connection-providers" aria-label="Provider">{rows.map((row,index)=><button type="button" role="radio" aria-checked={row.id===connection?.id} tabIndex={row.id===connection?.id?0:-1} key={row.id} ref={element=>{providerButtons.current[row.id]=element;}} onClick={()=>selectProvider(row.id)} onKeyDown={event=>providerKeyDown(event,index)}>{row.id===connection?.id&&<Check size={12} strokeWidth={2.5} aria-hidden="true"/>}{row.label}</button>)}</div>
     {otherFlow&&<p role="status">A sign-in still owns {SUBSCRIPTION_CONNECTIONS.find(row=>row.id===ownedFlow.providerId)?.label}. <button className="quiet" onClick={()=>{onProviderChange(ownedFlow.providerId);setChoices(current=>({...current,[ownedFlow.providerId]:ownedFlow.accountId??LEGACY}));setError('');setNotice('');}}>View sign-in</button></p>}
     {notice && <p role="status">{notice}</p>}{error && <p role="status" className="error-text">{error}</p>}
     {connection&&<article className="connection-row" data-provider={connection.id} data-setting-id={`provider-${connection.id}`}><header><strong>{connection.label}</strong></header>
