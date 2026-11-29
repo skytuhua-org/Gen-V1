@@ -179,14 +179,15 @@ async function validate() {
   // installed package so those snapshots execute the exact declared version
   // without network access; the outer `--version` equality check remains the
   // version authority.
-  let corepackHome = null;
+  let corepackHome = null, localAppData = null;
   const pnpmEntry = pm.prefix.find(arg => /[\\/]bin[\\/]pnpm\.cjs$/i.test(arg));
   if (pnpmEntry) {
     const packageRoot = dirname(dirname(realpathSync(pnpmEntry)));
     const metadata = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
     if (metadata?.name === 'pnpm' && metadata.version === pm.declaredVersion) {
       corepackHome = mkdtempSync(join(tmpdir(), 'm01-corepack-'));
-      const cached = join(corepackHome, 'v1', 'pnpm', metadata.version);
+      localAppData = join(corepackHome, 'localappdata');
+      const cached = join(localAppData, 'node', 'corepack', 'v1', 'pnpm', metadata.version);
       cpSync(packageRoot, cached, { recursive: true });
       writeFileSync(join(cached, '.corepack'), JSON.stringify({
         locator: { name: 'pnpm', reference: metadata.version }, bin: metadata.bin,
@@ -198,7 +199,7 @@ async function validate() {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
       { cwd: root, timeoutMs, outputLimit: 4 * 1024 * 1024, environment: {
-        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), ...(corepackHome ? { COREPACK_HOME: corepackHome } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
+        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), ...(corepackHome ? { LOCALAPPDATA: localAppData } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
         GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', ...extraEnvironment,
       } });
     const command = await writeCommandEvidence(observation, evidence, name, statusFromObservation(observation));
