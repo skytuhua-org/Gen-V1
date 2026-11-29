@@ -445,11 +445,11 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
  // tripping the server rate limiter. The fetch is deliberately not aborted with
  // the effect generation: aborting the shared in-flight read starved every
  // consumer, and staleness is already guarded by the generation checks below.
- const catalog=useRef<{key:string;time:number;pending:boolean;promise:Promise<Awaited<ReturnType<typeof getModels>>>}|null>(null);
+ const catalog=useRef<Record<string,{time:number;pending:boolean;promise:Promise<Awaited<ReturnType<typeof getModels>>>}>>({});
  useEffect(()=>{
   if(readOnly||!visible)return;let controller:AbortController|undefined;
   const load=async(force=false,target?:AccountAuthTarget,attempt=0)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;
-   try{const key=`${thread.id}|${thread.modelId??''}|${thread.accountId??''}|${force?'1':'0'}|${target?`${target.accountId}/${target.providerId}`:''}`;const cachedCatalog=catalog.current;if(force||!cachedCatalog||cachedCatalog.key!==key||!cachedCatalog.pending&&Date.now()-cachedCatalog.time>5000){const promise=getModels(force,thread.id,undefined,target);catalog.current={key,time:Date.now(),pending:true,promise};promise.then(()=>{const entry=catalog.current;if(entry?.promise===promise){entry.pending=false;entry.time=Date.now();}},()=>{if(catalog.current?.promise===promise)catalog.current=null;});}const value=await catalog.current!.promise;if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
+   try{const key=`${thread.id}|${thread.modelId??''}|${thread.accountId??''}|${force?'1':'0'}|${target?`${target.accountId}/${target.providerId}`:''}`;const cachedCatalog=catalog.current[key];if(force||!cachedCatalog||!cachedCatalog.pending&&Date.now()-cachedCatalog.time>5000){const promise=getModels(force,thread.id,undefined,target);catalog.current[key]={time:Date.now(),pending:true,promise};promise.then(()=>{const entry=catalog.current[key];if(entry?.promise===promise){entry.pending=false;entry.time=Date.now();}},()=>{if(catalog.current[key]?.promise===promise)delete catalog.current[key];});}const value=await catalog.current[key].promise;if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
     const bound=hasPinnedAccount(thread,snapshot);
     if(!target&&!bound){
      const preferences=getPreferences(snapshot.settings),authority=thread.projectId?projectContext.context?.project.authority:undefined;
