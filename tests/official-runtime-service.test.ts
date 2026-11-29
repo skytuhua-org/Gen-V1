@@ -39,6 +39,7 @@ it('continues a durable host decision in the same official session through real 
   const clients: Client[] = [];
   const send = (type: string, payload: Record<string, unknown>, threadId?: string) => service.command({ id: randomUUID(), type, payload, threadId });
   const tool = async (index: number, name: string, args: Record<string, unknown>) => {
+    await vi.waitFor(() => expect(queries[index]?.host).toBeDefined());
     const client = new Client({ name: 'scripted-official-service-client', version: '1' }); clients.push(client);
     const config = queries[index].host!;
     await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.headers } }));
