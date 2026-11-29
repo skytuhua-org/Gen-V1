@@ -80,9 +80,11 @@ test('detach callbacks expose no entrypoints and ordinary thread menus still wor
  await expect(page.getByRole('button',{name:/detach/i})).toHaveCount(0);
  await expect(page.locator('.brand-row .desktop-window-actions')).toHaveCount(0);
  const options=page.locator('.sidebar-thread-row').first().getByRole('button',{name:/Options for/});
+ await page.locator('.sidebar-thread-row').first().hover();
  await options.click();
  await expect(page.getByRole('button',{name:/detach/i})).toHaveCount(0);
  await page.getByRole('menuitem',{name:'Rename thread',exact:true}).click();
+ await page.locator('.sidebar-thread-row').first().hover();
  await options.click();
  await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['rename','archive']);
