@@ -17,9 +17,9 @@ Latest journal read: [7088473946](https://github.com/skytuhua-org/Gen-V1/issues/
 ## UI: Context inspector "Compact now" is enabled with nothing to compact and gives no feedback
 
 ### META
-- Repo: skytuhua-org/Gen-V1 — baseline `main` (docs-only plan, rev 1, 2026-11-21)
+- Repo: skytuhua-org/Gen-V1 — baseline `main` (rev 2, 2026-11-29; rev 1, 2026-11-21)
 - Found during interactive QA of the built fixture app on :4317 (composer context-inspector popover, `context` scenario)
-- Status: plan only, not implemented
+- Status: implementation repair in progress in PR #1684; rev 2 clarifies client-held context evidence after real-host compiler-observation-off validation
 
 ### OBJECTIVE
 The context-usage inspector's **"Compact now"** control must only be actionable when compaction is actually possible, and every click must produce visible feedback. A dead button erodes trust in the whole inspector.
@@ -38,9 +38,9 @@ The context-usage inspector's **"Compact now"** control must only be actionable 
 - Fixture: `context` scenario reproduces on :4317.
 
 ### DESIGN
-1. **Enablement:** `Compact now` is enabled iff the client holds context data AND compaction is available for the session. Otherwise `disabled`:
+1. **Enablement:** `Compact now` is enabled iff compaction is available for the session AND the client holds owner-scoped evidence of compactable context. Evidence may be measured usage, a current owner-validated host/request projection, or transcript context (including truncated older transcript) already present in the client snapshot. Otherwise `disabled`:
    - Style: existing disabled tertiary — 11px `Label/M` `--muted` on `--surface`, border `--border`, 6px radius, height 26px, `cursor: default`, `aria-disabled="true"`, `title="Nothing to compact"`.
-   - When usage is `Not reported`, render the subtitle `Context use isn't reported for this session yet.` (11px `--muted`) and keep the button disabled.
+   - When usage is `Not reported`, render the subtitle `Context use isn't reported for this session yet.` (11px `--muted`). Unreported usage alone is not proof of an empty context; keep the button disabled only when no independent evidence above is present.
 2. **Enabled click flow:** label → `Compacting…` + 12px spinner, `aria-busy="true"`, popover stays open; on success the usage numbers update in place and a toast `Context compacted` (5 s) fires; on failure button restores and toast `Couldn't compact — try again` (`--danger`/`--danger-soft`) fires with the button re-enabled.
 3. **Copy fix:** when the only content is `Not reported`, render the single subtitle line instead of duplicated `Context`/`Not reported` lines.
 
@@ -50,12 +50,13 @@ The context-usage inspector's **"Compact now"** control must only be actionable 
 - T03 Copy fix for `Not reported`; test on :4317 `context` fixture and a reporting thread.
 
 ### VALIDATION
-- `context` fixture: button disabled, tooltip `Nothing to compact`, subtitle copy per spec.
+- `context` fixture without context evidence: button disabled, tooltip `Nothing to compact`, subtitle copy per spec.
 - Reporting thread: click → busy → toast + updated numbers; forced failure → error toast + re-enabled.
+- Real App/host compaction flows pass with compiler observation both enabled and disabled; `usage-context` compaction browser coverage passes.
 - Dark + light themes; keyboard focus stays on the button.
 
 ### STATE
-Researched + designed; nothing implemented. Next: implementer claims issue, implements T01–T03.
+Researched + designed; T01–T03 implementation repair is in progress in PR #1684. Rev 2 resolves the rev-1 ambiguity exposed by real-host sessions whose transcript exists while provider token usage remains unreported: transcript evidence can satisfy client-held context data, while unsupported or evidence-free sessions remain disabled. Next: finish PR validation and merge-queue review; host-authoritative completion reporting remains a separate architectural gap rather than part of this focused UI repair.
 
 ### REFERENCES
 - Repro in QA pass 6; `scripts/review-host.ts` scenario `context`.

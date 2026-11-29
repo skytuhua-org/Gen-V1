@@ -68,6 +68,14 @@ test('an unreported session disables Compact now with a reason instead of a dead
  await compact.evaluate(node=>(node as HTMLButtonElement).click());expect(commands).toEqual([]);
 });
 
+test('an owner-validated native request measurement enables compaction when token usage is unreported',async({page})=>{
+ const commands:{type:string;threadId?:string}[]=[];await page.route('**/api/commands',route=>{commands.push(route.request().postDataJSON());return route.fulfill({json:{commandId:'fixture',seq:1,result:{runId:'compaction-run'}}});});
+ await page.goto('/context-compact-check?native-request=1');await page.getByRole('button',{name:'Inspect context usage'}).click();
+ const popup=page.getByRole('dialog',{name:'Context inspector'});await expect(popup).toContainText("Context use isn't reported for this session yet.");
+ const compact=popup.getByRole('button',{name:'Compact now',exact:true});await expect(compact).toBeEnabled();await compact.click();
+ await expect.poll(()=>commands.map(value=>[value.type,value.threadId])).toEqual([['run.compact','owning-thread']]);
+});
+
 test('a failed compaction reports a toast and re-enables the control',async({page})=>{
  await page.route('**/api/commands',route=>route.fulfill({status:500,json:{error:{code:'FAILED',message:'Synthetic compaction failure'}}}));
  await page.goto('/context-compact-check');await page.getByRole('button',{name:'Inspect context usage'}).click();

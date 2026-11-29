@@ -65,6 +65,8 @@ export interface ContextInspectorProps {
   usage: ContextUsage | undefined; thread: Thread | undefined;
   /** Key used by the caller to select this row from the current host snapshot. */
   usageThreadId?: string;
+  /** Caller-owned proof that this thread has transcript context in the current snapshot. */
+  hasTranscript?: boolean;
   open?: boolean;
   close: () => void; refresh: () => Promise<void>; onError?: (message: string) => void;
   anchor?: RefObject<HTMLElement | null>; compaction?: ContextCompactionReport; memoryRecall?: ContextMemoryRecall;
@@ -93,7 +95,7 @@ function currentCompactionHistory(thread: Thread | undefined, usage: ContextUsag
   if (usage.compaction.candidates.some(({metadata: {binding}}) => binding.workspaceId !== workspaceId || binding.modelId !== thread.modelId || binding.accountId !== (thread.accountId ?? null))) return;
   return usage.compaction;
 }
-function ContextSession({ usage, thread, close, refresh, onError, anchor, compaction, compactionHistory, memoryRecall, memoryPreparation }: ContextInspectorProps & { anchor: RefObject<HTMLElement | null>; compactionHistory?: CompactionProjectionV1 }) {
+function ContextSession({ usage, thread, hasTranscript, close, refresh, onError, anchor, compaction, compactionHistory, memoryRecall, memoryPreparation }: ContextInspectorProps & { anchor: RefObject<HTMLElement | null>; compactionHistory?: CompactionProjectionV1 }) {
   const workbench=useSourceWorkbench();
   const [error, setError] = useState(''), [submitting, setSubmitting] = useState(false), [requested, setRequested] = useState(false);
   const [animateReceipt, setAnimateReceipt] = useState(false);
@@ -110,6 +112,7 @@ function ContextSession({ usage, thread, close, refresh, onError, anchor, compac
   const budgetObservation = usage?.inferenceBudget;
   const budget = budgetObservation?.threadId === thread?.id && budgetObservation?.epoch === thread?.epoch &&
     (!thread?.runId || budgetObservation?.runId === thread.runId) ? budgetObservation?.budget : undefined;
+  const contextData = measured || lastRequest || hostSources || hasTranscript;
   const reported = ownedCompaction(thread, compaction), accepted = acceptedCompaction(thread, compaction, usage);
   const lastReceipt = useRef(accepted?.receipt.id);
   const playingReceipt = Boolean(accepted && (animateReceipt || lastReceipt.current !== accepted.receipt.id));
@@ -132,7 +135,7 @@ function ContextSession({ usage, thread, close, refresh, onError, anchor, compac
     if (document && action.current?.disabled && document.activeElement === document.body) panel.current?.focus();
   }, [compacting, thread?.runId]);
   const compact = async () => {
-    if (!thread?.sessionPath || thread.runId || locked.current || compacting || unavailable || !measured) return;
+    if (!thread?.sessionPath || thread.runId || locked.current || compacting || unavailable || !contextData) return;
     restoreActionFocus.current = action.current?.ownerDocument.activeElement === action.current;
     locked.current = true; setSubmitting(true); setError(''); setRequested(false);
     try {
@@ -165,9 +168,9 @@ function ContextSession({ usage, thread, close, refresh, onError, anchor, compac
       {recalled && <MemoryRecallDetails value={recalled}/>}
     </div>
     <footer><span role="status" aria-live="polite" className={playingReceipt ? 'context-receipt-pulse' : undefined}>{activity}</span>
-      <button ref={action} type="button" disabled={!thread?.sessionPath || Boolean(thread.runId) || compacting || Boolean(unavailable) || !measured}
-        title={unavailable?.reason ?? (!thread?.sessionPath ? 'Start a session before compacting context.' : !measured ? 'Nothing to compact' : undefined)} aria-description={unavailable?.reason}
-        aria-disabled={!thread?.sessionPath || Boolean(thread.runId) || Boolean(unavailable) || !measured || undefined} aria-busy={compacting || undefined}
+      <button ref={action} type="button" disabled={!thread?.sessionPath || Boolean(thread.runId) || compacting || Boolean(unavailable) || !contextData}
+        title={unavailable?.reason ?? (!thread?.sessionPath ? 'Start a session before compacting context.' : !contextData ? 'Nothing to compact' : undefined)} aria-description={unavailable?.reason}
+        aria-disabled={!thread?.sessionPath || Boolean(thread.runId) || Boolean(unavailable) || !contextData || undefined} aria-busy={compacting || undefined}
         onClick={() => void compact()}>{compacting && <Spinner size={12} />}{compacting ? 'Compacting…' : failure ? 'Retry compaction' : 'Compact now'}</button></footer>
   </Popover>;
 }
