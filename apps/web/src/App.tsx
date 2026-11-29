@@ -414,7 +414,7 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
   if(readOnly||!visible)return;let controller:AbortController|undefined;
   const load=async(force=false,target?:AccountAuthTarget)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;if(!force)setModels([]);
    try{const value=await getModels(force,thread.id,control.signal,target);if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));setModelId(current=>target?current:value.models.some(model=>model.id===current)?current:thread.modelId??value.models[0]?.id??'');setError(value.error??'');}
-   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target)setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));}}
+   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target&&!(cause instanceof ApiError&&cause.code==='RATE_LIMITED'))setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));}}
   };
   void load();const unsubscribe=onAccountCatalogChanged(async target=>{if((thread.accountId??null)===target.accountId&&thread.modelId?.split('/')[0]===target.providerId)await load(true,target);});
   return()=>{unsubscribe();request.current++;controller?.abort();};
