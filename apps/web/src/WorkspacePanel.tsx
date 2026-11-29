@@ -79,9 +79,10 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   useLayoutEffect(()=>{
     const strip=tabStrip.current;if(!strip)return;
     const tab=strip.querySelector<HTMLElement>(`#workspace-tab-${workspace.activeTab}`);if(!tab)return;
-    const tr=tab.getBoundingClientRect(),sr=strip.getBoundingClientRect();
+    const item=tab.closest<HTMLElement>('.workspace-tab-item')??tab;
+    const tr=item.getBoundingClientRect(),sr=strip.getBoundingClientRect();
     if(tr.left>=sr.left&&tr.right<=sr.right)return;
-    tab.scrollIntoView({block:'nearest',inline:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    item.scrollIntoView({block:'nearest',inline:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   },[workspace.activeTab,openTabs.length]);
   // T02 (#1741): APG tablist arrow-key navigation (automatic activation).
   const onStripKeyDown=(event:React.KeyboardEvent<HTMLDivElement>)=>{
