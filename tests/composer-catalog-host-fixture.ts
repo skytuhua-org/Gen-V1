@@ -15,8 +15,7 @@ export const CATALOG_FIXTURE_LABEL = 'Catalog host contract fixture (no model in
 // SQLite are production code. The composer never sends in these tests, so the
 // adapter only needs to advertise one fixture model.
 class CatalogRuntime implements RuntimeAdapter {
-  private callbacks!: RuntimeCallbacks;
-  configure(callbacks: RuntimeCallbacks) { this.callbacks = callbacks; }
+  configure(_callbacks: RuntimeCallbacks) {}
   async models() { return [{ id: 'fixture/catalog', provider: 'fixture', name: CATALOG_FIXTURE_LABEL }]; }
   async history() { return []; }
   async start(_input: StartRun) {}
