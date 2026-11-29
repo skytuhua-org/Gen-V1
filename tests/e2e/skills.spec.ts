@@ -90,17 +90,17 @@ test('review interval keeps invalid drafts and saves only settled whole numbers'
  const field=page.getByRole('spinbutton',{name:'Review after model iterations',exact:true});
  const hint=page.getByRole('alert').filter({hasText:'Enter a whole number from 0 to 100.'});
  const saved=await field.inputValue();
- const next=page.getByRole('switch',{name:'Require approval for agent writes',exact:true});
- // The bundled-integrations loading status unmounts whenever its read settles; wait for
- // it so that settling cannot pollute the hint layout-shift measurement below.
- await expect(page.locator('.integration-settings p[role=status]')).toHaveCount(0);
- const before=(await next.boundingBox())!.y;
+ // Measure the height of the field's own row rather than a distant sibling's position:
+ // the overlap hint must not change the row's layout, while sibling positions are
+ // polluted by unrelated settings surfaces settling asynchronously.
+ const row=page.locator('.settings-row',{has:field});
+ const before=(await row.boundingBox())!.height;
  await field.fill('');await field.pressSequentially('999');
  await expect(field).toHaveValue('999');
  await expect(field).toHaveAttribute('aria-invalid','true');
  await expect(field).toHaveAccessibleDescription('Enter a whole number from 0 to 100.');
  await expect(hint).toBeVisible();
- expect(Math.abs((await next.boundingBox())!.y-before)).toBeLessThanOrEqual(2);
+ expect(Math.abs((await row.boundingBox())!.height-before)).toBeLessThanOrEqual(1);
  await field.press('Tab');await expect(field).toHaveValue('999');await expect(hint).toBeVisible();
  expect(x.host.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
  await field.focus();await field.press('Escape');
