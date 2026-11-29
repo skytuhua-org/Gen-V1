@@ -3623,6 +3623,7 @@
     "tests/dark-default.test.ts",
     "tests/database-contracts.test.ts",
     "tests/database-inspection-staging.test.ts",
+    "tests/database-mysql-gateway.test.ts",
     "tests/database-mysql.test.ts",
     "tests/debug-policy-v3.test.ts",
     "tests/dependency-check-inventory.test.ts",
