@@ -81,7 +81,10 @@ function fixture(body = passingTest) {
 describe('M01 current dependency compatibility execution', () => {
   it('executes exactly the declared files and records current source, commands, and complete assertions', async () => {
     const value = fixture();
-    const originalLock = readFileSync(value.lockPath, 'utf8');
+    const entry = value.lock.inspectedPaths[0]!;
+    value.lock.approvedDrift.push({path: entry.path, fromBlob: entry.blobSha, toBlob: entry.blobSha, note: 'Exact fixture bytes: café 測試 🚲'});
+    value.saveLock();
+    const originalLock = readFileSync(value.lockPath);
     const receipt = await value.run();
     expect(receipt.status, JSON.stringify(receipt.issues)).toBe('PASS');
     expect(receipt.releaseApproved).toBe(false);
@@ -102,8 +105,23 @@ describe('M01 current dependency compatibility execution', () => {
     }
     expect(receipt.report?.digest).toBe(createHash('sha256').update(readFileSync(receipt.report!.path)).digest('hex'));
     expect(JSON.parse(readFileSync(join(value.out, 'compatibility.json'), 'utf8'))).toEqual(receipt);
-    expect(readFileSync(value.lockPath, 'utf8')).toBe(originalLock);
-    expect(readFileSync(join(value.out, 'source-lock.json'), 'utf8')).toBe(originalLock);
+    expect(readFileSync(value.lockPath)).toEqual(originalLock);
+    expect(readFileSync(join(value.out, 'source-lock.json'))).toEqual(originalLock);
+  }, 120_000);
+
+  it('blocks malformed UTF-8 in a source lock rather than hashing substituted bytes', async () => {
+    const value = fixture();
+    const entry = value.lock.inspectedPaths[0]!;
+    value.lock.approvedDrift.push({path: entry.path, fromBlob: entry.blobSha, toBlob: entry.blobSha, note: 'UNICODE_MARKER'});
+    value.saveLock();
+    const raw = readFileSync(value.lockPath);
+    const offset = raw.indexOf('UNICODE_MARKER');
+    expect(offset).toBeGreaterThan(0);
+    raw[offset] = 0xff;
+    writeFileSync(value.lockPath, raw);
+    const receipt = await value.run();
+    expect(receipt).toMatchObject({status: 'BLOCKED', source: null, commands: [], issues: [{code: 'COMPATIBILITY_SETUP_BLOCKED', message: expect.stringContaining('valid UTF-8')}]});
+    expect(existsSync(join(value.out, 'source-lock.json'))).toBe(false);
   }, 120_000);
 
   it('reports a missing evidence parent as blocked before executing tests', async () => {
@@ -249,7 +267,8 @@ describe('M01 current dependency compatibility execution', () => {
     const receipt = await value.run();
     expect(receipt.status).toBe('BLOCKED');
     expect(receipt.commands).toEqual([]);
-    expect(receipt.issues.some(issue => issue.message.includes('Working source differs from locked source'))).toBe(true);
+    expect(receipt.issues.some(issue => issue.code === 'COMPATIBILITY_SETUP_BLOCKED'
+      && issue.message === 'Working source differs from locked source.')).toBe(true);
   });
 
   it('blocks an external-looking output junction that resolves into the checkout', async () => {
@@ -285,27 +304,63 @@ describe('M01 current dependency compatibility execution', () => {
     expect(readFileSync(join(value.out, 'compatibility.json'), 'utf8')).toBe('immutable earlier evidence\n');
   });
 
-  it('hashes the exact report bytes for a Unicode assertion title', async () => {
+  it('publishes only a minimized safe projection of a secret-bearing Vitest report', async () => {
+    const titleSecret = 'password=dependency-report-title-secret-20261125';
+    const messageSecret = 'Authorization: Bearer dependency-report-bearer-secret-20261125';
+    const body = [
+      "import { test } from 'vitest';",
+      'test(' + JSON.stringify(titleSecret) + ', () => { throw new Error(' + JSON.stringify(messageSecret) + '); });',
+    ].join('\n');
+    const value = fixture(body);
+    const receipt = await value.run();
+    expect(receipt.status).toBe('FAIL');
+    expect(receipt.report).not.toBeNull();
+    const reportText = readFileSync(receipt.report!.path, 'utf8');
+    expect(JSON.parse(reportText).format).toBe('M01.RedactedTestReport.v1');
+    expect(reportText).not.toContain(titleSecret);
+    expect(reportText).not.toContain(messageSecret);
+    expect(reportText).not.toContain('dependency-report-title-secret-20261125');
+    expect(reportText).not.toContain('dependency-report-bearer-secret-20261125');
+    expect(reportText).not.toContain('failureMessages');
+    expect(reportText).not.toContain('fullName');
+    expect(receipt.report!.digest).toBe(createHash('sha256').update(reportText).digest('hex'));
+  }, 120_000);
+
+  it('projects output setup failure without raw private path text', async () => {
+    const value = fixture();
+    const secret = 'password=dependency-setup-secret-20261125';
+    const missingParent = join(value.directory, 'missing-' + secret);
+    const receipt = await runDependencyContracts(value.lockPath, join(missingParent, 'out'), value.root);
+    expect(receipt.status).toBe('BLOCKED');
+    expect(receipt.issues[0]).toMatchObject({
+      code: 'COMPATIBILITY_SETUP_BLOCKED',
+      message: 'Evidence output setup failed.',
+    });
+    expect(JSON.stringify(receipt)).not.toContain(secret);
+    expect(JSON.stringify(receipt)).not.toContain('dependency-setup-secret-20261125');
+  });
+
+  it('hashes the exact projected report bytes after a Unicode assertion title', async () => {
     const value = fixture(passingTest.replace('current contract', 'current contract – café'));
     const receipt = await value.run();
     expect(receipt.status, JSON.stringify(receipt.issues)).toBe('PASS');
-    const reportBytes = readFileSync(join(value.out, 'vitest.json'));
-    expect(reportBytes.includes(Buffer.from('current contract – café'))).toBe(true);
+    const reportBytes = readFileSync(receipt.report!.path);
+    expect(JSON.parse(reportBytes.toString('utf8')).format).toBe('M01.RedactedTestReport.v1');
     expect(receipt.report?.digest).toBe(createHash('sha256').update(reportBytes).digest('hex'));
   }, 120_000);
 
   it('blocks a Vitest report with malformed UTF-8', async () => {
     const value = fixture(passingTest.replace('current contract', 'current contract – café'));
-    const reportPath = join(value.out, 'vitest.json');
+    const rawReportPath = join(value.out, '.raw-vitest.json');
     const actual = await vi.importActual<typeof import('../scripts/research-baseline.ts')>('../scripts/research-baseline.ts');
     const command = vi.mocked(runRecordedCommand).mockImplementation(async (...args) => {
       const observation = await actual.runRecordedCommand(...args);
       if (args[1].includes('vitest')) {
-        const bytes = readFileSync(reportPath);
+        const bytes = readFileSync(rawReportPath);
         const titleOffset = bytes.indexOf(Buffer.from('current contract – café'));
         expect(titleOffset).toBeGreaterThanOrEqual(0);
         bytes[titleOffset] = 0xff;
-        writeFileSync(reportPath, bytes);
+        writeFileSync(rawReportPath, bytes);
       }
       return observation;
     });

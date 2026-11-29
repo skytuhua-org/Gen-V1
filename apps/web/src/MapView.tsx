@@ -47,6 +47,7 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
   const choose = (next: number) => { userScrolling.current = false;const point=points[(next + points.length) % points.length];selectionIntent.current=point.id;store.set(statePath(props.stateKey), point.id); };
   const finishScroll = () => { const area = carousel.current; if (!area?.clientWidth) return;const point=points[Math.round(area.scrollLeft / area.clientWidth)];if(point)store.set(statePath(props.stateKey),point.id);userScrolling.current=false; };
   return <section className="task-map" data-map-theme={theme} aria-label={String(props.label ?? 'Places and route')}>
+    <span className="sr-only" role="status">{'Map style ' + theme[0].toUpperCase() + theme.slice(1)}</span>
     <header className="task-map-heading">{props.label && props.label !== title ? <h4>{String(props.label)}</h4> : <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
     <div className="task-map-plan">
       <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true" className="task-map-vector">
