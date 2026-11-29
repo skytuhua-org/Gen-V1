@@ -167,7 +167,7 @@ test('native dock refuses a panel retargeted by a concurrent profile change',asy
  await fixture(page,[original],(type,envelope)=>{if(raceEnabled&&type==='workspace.panel.update'){raceEnabled=false;original.binding={...original.binding,threadId:'side'};original.visible=false;envelope.state.revision++;}});
  const ghost=page.locator('[data-panel-id="origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();raceEnabled=true;
  await returnSavedNative(page,surface);
- await expect(page.getByRole('status').filter({hasText:'owning panel changed'})).toBeVisible();
+ await expect(page.getByRole('alert').filter({hasText:'owning panel changed'})).toBeVisible();
  expect(original).toMatchObject({binding:{threadId:'side'},placement:'native',visible:false});
 });
 
@@ -176,7 +176,7 @@ for(const geometryOnly of [true,false])test(`canvas command ${geometryOnly?'retr
  const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}});
  await page.locator('[data-panel-id="owner"]').getByRole('button',{name:'Inspect changes',exact:true}).click();
  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
- else{await expect(page.getByRole('status').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
+ else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
  expect(conflicts).toBe(1);
 });
 
@@ -273,10 +273,10 @@ test('canvas Connect project captures its owner across selection updates and pre
  // A host update can change the outer fallback selection while this modal remains open.
  host.snapshot.activeThreadId='side';await host.publish();
  let submitted:Record<string,any>|undefined;
- await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;return route.fulfill({json:{commandId:input.id,seq:host.snapshot.seq,result:host.envelope}});});
+ await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;const project={id:'chosen-project',name:input.payload.name,rootPath:input.payload.path,authority:{kind:'local' as const},createdAt:stamp};if(!host.envelope.projects.some(item=>item.id===project.id))host.envelope.projects.push(project);host.envelope.state.revision++;const owner=host.snapshot.threads.find(thread=>thread.id===input.payload.threadId);if(owner){owner.projectId=project.id;owner.projectName=project.name;}return route.fulfill({json:{commandId:input.id,seq:host.snapshot.seq,result:{...host.envelope,connectedProjectId:project.id}}});});
  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(submitted?.payload).toMatchObject({name:'Chosen project',path:'C:/Fixture/Chosen',threadId:'other-main'});
- await expect(opener).toBeFocused();await expect(first).toHaveValue('Selected main draft');await expect(second).toHaveValue('Owning main draft');
+ await expect(second).toBeFocused();await expect(first).toHaveValue('Selected main draft');await expect(second).toHaveValue('Owning main draft');
 });
 
 test('obsolete model reads cancel on panel disposal and selection without cancelling another live owner',async({page})=>{
