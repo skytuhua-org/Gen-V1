@@ -167,6 +167,26 @@ test('retained skills survive reload, send with their references, and can be rem
   await expect.poll(() => f.commands.filter(command => command.type === 'message.send').length).toBe(2);
   expect(f.commands.filter(command => command.type === 'message.send')[1].payload).not.toHaveProperty('skills');
 });
+test('runtime skill rejection keeps the draft and chips for correction', async ({page}) => {
+  const f = await fixture(page); let rejections = 0;
+  await page.route('**/api/commands', async route => {
+    const command = route.request().postDataJSON() as typeof f.commands[number];
+    if (command.type === 'message.send' && command.payload.skills !== undefined) {
+      rejections++;
+      await route.fulfill({status: 400, json: {error: {code: 'SKILL_ADMISSION_UNAVAILABLE', message: 'Selected skills are unavailable for this runtime. Your draft is retained.', details: {sendAccepted: false}}}});
+      return;
+    }
+    await route.fallback();
+  });
+  await f.input.fill('/skill:00'); const menu = page.getByRole('listbox', {name: 'Commands and skills'}); await expect(menu.getByRole('option', {name: /Procedure 00/})).toBeVisible(); await f.input.press('Enter');
+  await expect(page.getByRole('group', {name: 'Selected skills'})).toContainText('Procedure 00');
+  await f.input.fill('Use this procedure'); await page.getByRole('button', {name: 'Send message', exact: true}).click();
+  await expect(page.getByRole('alert').filter({hasText: 'Selected skills are unavailable for this runtime. Your draft is retained.'})).toBeVisible();
+  expect(rejections).toBe(1);
+  await expect(f.input).toHaveValue('Use this procedure');
+  await expect(page.getByRole('group', {name: 'Selected skills'})).toContainText('Procedure 00');
+  await expect(page.getByRole('button', {name: 'Send message', exact: true})).toBeEnabled();
+});
 test('a retained Personal skill is not consumed by a side-question send',async({page})=>{
   await retainSkill(page, '/btw Explain the next step'); const f=await fixture(page); await f.input.press('Enter');
   await expect(page.getByRole('status', {name: 'Selected skills unavailable'})).toHaveCount(0);
