@@ -450,7 +450,7 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
  useEffect(()=>{
   if(readOnly||!visible)return;let controller:AbortController|undefined;
   const load=async(force=false,target?:AccountAuthTarget,attempt=0)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;
-   try{const key=`${thread.id}|${force?'1':'0'}|${target?`${target.accountId}/${target.providerId}`:''}`;if(force||catalog.current?.key!==key||Date.now()-catalog.current.time>5000){const promise=getModels(force,thread.id,undefined,target);catalog.current={key,time:Date.now(),promise};promise.catch(()=>{if(catalog.current?.promise===promise)catalog.current=null;});}const value=await catalog.current.promise;if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
+   try{const key=`${thread.id}|${thread.modelId??''}|${thread.accountId??''}|${force?'1':'0'}|${target?`${target.accountId}/${target.providerId}`:''}`;if(force||catalog.current?.key!==key||Date.now()-catalog.current.time>5000){const promise=getModels(force,thread.id,undefined,target);catalog.current={key,time:Date.now(),promise};promise.catch(()=>{if(catalog.current?.promise===promise)catalog.current=null;});}const value=await catalog.current.promise;if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
     const bound=hasPinnedAccount(thread,snapshot);
     if(!target&&!bound){
      const preferences=getPreferences(snapshot.settings),authority=thread.projectId?projectContext.context?.project.authority:undefined;
