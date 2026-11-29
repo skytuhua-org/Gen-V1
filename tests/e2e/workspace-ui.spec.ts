@@ -134,6 +134,34 @@ test('offscreen tool bodies unmount while zoom leaves the surrounding shell unch
  await expect(shell.locator('.canvas-panel-body')).toHaveCount(0);expect(fileRequests).toBe(1);
 });
 
+test('Git history file diff failure alerts and retries the patch read (#2769)',async({page})=>{
+ const diffPanel=panel('diff-panel','task-thread',24,'diff');diffPanel.binding.projectId='project';
+ await fixture(page,[diffPanel]);
+ let fileAttempts=0;const file={path:'src/fixture.ts',status:'M',untracked:false,additions:1,deletions:1};
+ await page.route('**/api/projects/project/checkpoints/capability**',route=>route.fulfill({json:{available:false}}));
+ await page.route('**/api/projects/project/git**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history/file')){
+   fileAttempts++;
+   if(fileAttempts===1)return route.fulfill({status:500,json:{error:{code:'HTTP_ERROR',message:'Synthetic patch failure'}}});
+   return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+  }
+  return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
+ });
+ const shell=page.locator('[data-panel-id="diff-panel"]');
+ await shell.getByRole('tab',{name:'Git history',exact:true}).click();
+ await shell.getByRole('button',{name:/Open commit Fixture commit/}).click();
+ await shell.getByRole('button',{name:/Open diff for src\/fixture\.ts/}).click();
+ await expect(shell.getByRole('alert')).toContainText('Synthetic patch failure');
+ expect(fileAttempts).toBe(1);
+ await shell.getByRole('button',{name:'Retry',exact:true}).click();
+ await expect.poll(()=>fileAttempts).toBe(2);
+ await expect(shell.locator('.unified-diff')).toContainText('+new');
+});
+
 for(const kind of ['thread','agent','artifact','context','plan','usage','navigation','browser'] as const)test(`docking specialized ${kind} restores its saved originating tile using canonical native identity`,async({page})=>{
  const value=panel(kind+'-origin','task-thread',24,kind);if(kind==='artifact')value.binding.artifactId='artifact';if(kind==='browser')value.binding.browserId='browser';
  value.placement='native';const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
