@@ -107,9 +107,9 @@ jobs:
               for (const comment of comments) {
                 if (!trustedAuthor(comment)) continue;
                 const lines = liveLines(comment.body);
-                const header = /^\[?([a-z0-9]+(?:-[a-z0-9]+){2,})\]?\s+((?:(?:(?:RESUME|SCOPE)\s+)?CLAIM|CHECKPOINT|RELEASED?|MAINTAINER_RELEASE)\b[^|]*)/i.exec(lines[0] || '');
+                const header = /^\[?([a-z0-9]+(?:-[a-z0-9]+){2,})\]?\s+((?:(?:(?:RESUME|SCOPE)\s+)?CLAIM|CHECKPOINT|RELEASED?|CLAIM_WITHDRAWN|MAINTAINER_RELEASE)\b[^|]*)/i.exec(lines[0] || '');
                 if (!header) {
-                  if (/^(?:\[[^\]]+\]\s+)?(?:(?:(?:RESUME|SCOPE)\s+)?CLAIM|CHECKPOINT|RELEASED?|MAINTAINER_RELEASE)\b/i.test(lines[0] || '')) diagnose(comment, 'UNKNOWN', 'Unparseable worker header');
+                  if (/^(?:\[[^\]]+\]\s+)?(?:(?:(?:RESUME|SCOPE)\s+)?CLAIM|CHECKPOINT|RELEASED?|CLAIM_WITHDRAWN|MAINTAINER_RELEASE)\b/i.test(lines[0] || '')) diagnose(comment, 'UNKNOWN', 'Unparseable worker header');
                   continue;
                 }
                 const worker = header[1], created = Date.parse(comment.created_at);
@@ -134,6 +134,11 @@ jobs:
                 const {comment, worker, fields, header, created} = record;
                 const ownerFields = fields.OWNER || [];
                 const exact = (key, value) => fields[key]?.length === 1 && fields[key][0] === String(value);
+                const edited = comment.updated_at != null && comment.updated_at !== comment.created_at;
+                if (edited && (fields.LEASE?.length || fields.CLAIM_ID?.length || /^MAINTAINER_RELEASE\s*$/i.test(header))) {
+                  diagnose(comment, worker, 'Edited custody record is ambiguous; existing scopes preserved');
+                  continue;
+                }
                 if (/^MAINTAINER_RELEASE\s*$/i.test(header)) {
                   const target = fields.TARGET_WORKER?.length === 1 ? fields.TARGET_WORKER[0] : null;
                   const scopes = parseScopes(fields);
@@ -154,7 +159,7 @@ jobs:
                 if (!scopes) { diagnose(comment, worker, 'Invalid or ambiguous scope fields'); continue; }
                 const active = owners.get(worker) || new Map();
                 owners.set(worker, active);
-                const released = /(?:^|[+/])\s*RELEASED?\b/i.test(header) || ownerFields.some((owner) => owner.toUpperCase() === 'NONE');
+                const released = /(?:^|[+/])\s*(?:RELEASED?|CLAIM_WITHDRAWN)\b/i.test(header) || ownerFields.some((owner) => owner.toUpperCase() === 'NONE');
                 const claimed = /(?:^|[+/])\s*(?:(?:RESUME|SCOPE)\s+)?CLAIM\b/i.test(header) && !released;
                 if (
                   !fields.SCOPE?.length && fields.TASKS?.length &&
@@ -181,12 +186,12 @@ jobs:
                   if (claimed) {
                     if (hasLeaseMetadata) {
                       if (!exact('LEASE', '120M') || fields.CLAIM_ID?.length || !exact('OWNER', worker) || !fields.SCOPE?.length ||
-                          !Number.isSafeInteger(comment.id) || comment.id <= 0 ||
+                          !Number.isSafeInteger(comment.id) || comment.id <= 0 || !Number.isSafeInteger(comment.user?.id) || comment.user.id <= 0 ||
                           (current && !expiredAt(current, created))) {
                         diagnose(comment, worker, 'Invalid or overlapping leased claim for ' + scope + '; existing scope preserved');
                         continue;
                       }
-                      active.set(scope, {...record, leaseId: comment.id});
+                      active.set(scope, {...record, leaseId: comment.id, authorId: comment.user.id});
                     } else if (current?.leaseId != null) {
                       diagnose(comment, worker, 'Legacy claim cannot replace an explicit lease for ' + scope);
                     } else active.set(scope, record);
@@ -198,14 +203,14 @@ jobs:
                   }
                   if (current.leaseId != null) {
                     if (!fields.SCOPE?.length || scopes.includes('UNSPECIFIED') || (fields.SCOPE || []).some(value => /\bALL\b/i.test(value)) ||
-                        !exact('CLAIM_ID', current.leaseId) ||
+                        !exact('CLAIM_ID', current.leaseId) || comment.user?.id !== current.authorId ||
                         (released ? !exact('OWNER', 'NONE') : (!exact('OWNER', worker) || !exact('LEASE', '120M')))) {
                       diagnose(comment, worker, 'Lease record must match exact scope, owner and original CLAIM_ID for ' + scope);
                       continue;
                     }
                     if (released) active.delete(scope);
                     else if (expiredAt(current, created)) diagnose(comment, worker, 'Late checkpoint cannot revive expired lease for ' + scope);
-                    else active.set(scope, {...record, leaseId: current.leaseId});
+                    else active.set(scope, {...record, leaseId: current.leaseId, authorId: current.authorId});
                   } else if (hasLeaseMetadata) {
                     diagnose(comment, worker, 'Legacy claim cannot become a lease through a checkpoint; existing scope preserved');
                   } else if (released) active.delete(scope);
