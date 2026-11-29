@@ -281,3 +281,21 @@ test('map source disclosure renders URL source as a link', async ({ page }) => {
   await expect(link).toHaveAttribute('href', 'https://example.com/places');
   await expect(link).toHaveAttribute('target', '_blank');
 });
+
+test('map feedback confirmation follows the selected place and prevents repeat sends', async ({ page }) => {
+  const fixture = await serveTaskFixture(page, taskFixture(linkedMapSpec, { places: linkedMapData })); await page.goto('/');
+  await expect(page.locator('.task-map')).toBeVisible();
+  const send = page.getByRole('button', { name: 'Send feedback request', exact: true });
+  await send.click();
+  await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
+  await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next place' }).click();
+  await expect(page.getByRole('region', { name: 'Selected place' })).toContainText('Ceramics room');
+  await expect(page.locator('.task-map-feedback')).toHaveCount(0);
+  await expect(send).toBeEnabled();
+  await page.getByRole('button', { name: 'Previous place' }).click();
+  await expect(page.getByRole('region', { name: 'Selected place' })).toContainText('Print studio');
+  await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
+  await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
+});
