@@ -27,7 +27,7 @@ test('thread note drafts survive reload and accepted notes can be forgotten', as
 test('subscription inventory exposes OAuth, plan keys and official runtimes with explicit connection commands', async ({ page }) => {
   await serveTaskFixture(page, taskFixture(simple));
   await page.route('**/api/account-auth?*',route=>{const query=new URL(route.request().url()).searchParams;return route.fulfill({json:{providerId:query.get('providerId'),accountId:null,state:'unknown',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:null,localSignout:false,message:'Synthetic status; identity unavailable.'}});});
-  await page.goto('/'); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Models & Accounts', exact: true }).click();
+  await page.goto('/'); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   const connections = page.getByRole('region', { name: 'AI subscription connections' });
   for(const provider of SUBSCRIPTION_CONNECTIONS){
     await connections.getByRole('button',{name:provider.label,exact:true}).click();const detail=connections.locator(`[data-provider="${provider.id}"]`);await expect(connections.locator('[data-provider]')).toHaveCount(1);
@@ -78,7 +78,7 @@ test.describe('absolute local clock format (T07/R10)', () => {
     const panel=page.getByRole('region',{name:'Workspace panel',exact:true});await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Executor output',exact:true}).click();
     const checked=panel.locator('.executor-record>header>small');await expect(checked).toHaveText('1:05 PM');
     const setFormat=async(label:string)=>{
-      await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'General',exact:true}).click();
+      await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'General',exact:true}).click();
       await page.getByRole('combobox',{name:'Time format',exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();
       await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     };

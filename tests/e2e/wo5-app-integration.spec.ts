@@ -94,7 +94,7 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
  const opener=page.getByRole('button',{name:'Settings',exact:true});
  await opener.click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
- await dialog.getByRole('button',{name:'Keyboard Shortcuts',exact:true}).click();
+ await dialog.getByRole('tab',{name:'Keyboard Shortcuts',exact:true}).click();
  const capture=dialog.getByRole('textbox',{name:'Toggle sidebar shortcut',exact:true});
  const row=dialog.locator('[data-setting-id="harness-keybinding-toggleSidebar"]');
  const original=await capture.inputValue();

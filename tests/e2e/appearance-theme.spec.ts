@@ -11,7 +11,7 @@ async function openAppearance(page: Page, theme: 'dark' | 'light' | 'system' = '
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Appearance', exact: true }).click();
+  await dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('tab', { name: 'Appearance', exact: true }).click();
   const scheme = dialog.getByRole('combobox', { name: 'Color scheme', exact: true });
   await expect(scheme).toBeVisible();
   return { ...host, dialog, scheme };
