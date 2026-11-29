@@ -11,20 +11,27 @@ const identifier=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),dimension=z.number
 /** Host owns processes; renderer visibility and native reparenting do not own their lifetime. */
 export class TerminalHost{
  private readonly sessions=new Map<string,Session>();
+ private closing=false;
  constructor(private readonly projects:ProjectTools){
   const store=projects.store,unfinished=store.all<{id:string;exited:boolean}>('terminalSession').filter(item=>!item.exited);
   if(unfinished.length)store.internal('terminal.recovered',null,()=>{for(const item of unfinished)store.put('terminalSession',item.id,null,{...item,exited:true,exitCode:null,reason:'Host restarted; the previous terminal is no longer attached.'});});
  }
+ private assertOpen(){if(this.closing)throw new HarnessError('HOST_CLOSING','Gen is closing. No new terminal can start.');}
  async open(input:{projectId:string;threadId?:string;terminalId?:string;cols?:number;rows?:number;command?:string;program?:string;args?:string[];environment?:Record<string,string|undefined>}){
+  this.assertOpen();
   const projectId=identifier.parse(input.projectId),threadId=input.threadId===undefined?undefined:identifier.parse(input.threadId),terminalId=input.terminalId?identifier.parse(input.terminalId):randomUUID();
   const command=input.command?z.string().min(1).max(8000).parse(input.command):undefined;
-  const binding=await this.projects.binding(projectId,threadId),existing=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path);
+  const binding=await this.projects.binding(projectId,threadId);
+  this.assertOpen();
+  const existing=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path);
   if(existing)return existing;
   if(this.projects.store.get('terminalSession',terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
   if([...this.sessions.values()].filter(item=>!item.exited).length>=12)throw new HarnessError('TERMINAL_CAPACITY','Twelve terminals are already running. Stop one before opening another.');
   const shell=process.platform==='win32'?(process.env.COMSPEC??'C:/Windows/System32/cmd.exe'):(process.env.SHELL??'/bin/sh'),args=process.platform==='win32'?['/D','/Q']:[];
   const configured=!input.program&&!input.environment?await environmentSettingsFor(this.projects.store.dataDir).resolve(projectId):{};
+  this.assertOpen();
   const currentBinding=await this.projects.binding(projectId,threadId);
+  this.assertOpen();
   if(currentBinding.path!==binding.path)throw new HarnessError('CAPABILITY_DENIED','The project binding changed before the terminal could start.');
   // Secret resolution yields. Recheck ownership/capacity synchronously after
   // the final await so concurrent opens cannot orphan an extra process.
@@ -110,7 +117,12 @@ export class TerminalHost{
  }
  private result(session:Session,cursor:number){const end=session.offset+session.output.length,start=Math.min(end,Math.max(session.offset,cursor));return{id:session.id,projectId:session.projectId,threadId:session.threadId,output:session.output.slice(start-session.offset),start,cursor:end,exited:session.exited,exitCode:session.exitCode};}
  private async owned(id:string,projectId:string,threadId?:string,stopping=false){const session=this.sessions.get(identifier.parse(id));if(!session){const old=this.projects.store.get<{projectId:string;threadId?:string}>('terminalSession',id);if(old&&old.projectId===projectId&&old.threadId===threadId)throw new HarnessError('TERMINAL_ENDED','The host restarted or this terminal ended. Open a new terminal.');throw new HarnessError('NOT_FOUND','Terminal is unavailable.');}if(session.projectId!==projectId||session.threadId!==threadId)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');if(!stopping){const binding=await this.projects.binding(projectId,threadId);if(session.path!==binding.path)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');this.assertStartupAvailable(session);}return session;}
- async read(id:string,projectId:string,threadId?:string,cursor=0){return this.result(await this.owned(id,projectId,threadId),z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).parse(cursor));}
+ async read(id:string,projectId:string,threadId?:string,cursor=0){
+  const session=await this.owned(id,projectId,threadId),requested=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).parse(cursor),index=requested-session.offset;
+  // A caller-provided UTF-16 cursor may land between the halves of a retained character.
+  const before=session.output.charCodeAt(index-1),after=session.output.charCodeAt(index);
+  return this.result(session,before>=0xd800&&before<=0xdbff&&after>=0xdc00&&after<=0xdfff?requested+1:requested);
+ }
  private async stop(session:Session){
   if(session.exited)return;
   session.pty.kill();
@@ -131,5 +143,8 @@ export class TerminalHost{
   }
   return this.result(session,0);
  }
- async dispose(){const outcomes=await Promise.allSettled([...this.sessions.values()].filter(item=>!item.exited||item.startupFailed).map(item=>this.command(item.id,item.projectId,item.threadId,{type:'stop'})));const errors=outcomes.flatMap(item=>item.status==='rejected'?[item.reason]:[]);if(errors.length)throw new AggregateError(errors,'Terminal shutdown could not be confirmed.');}
+ async dispose(){
+  // Disposal can run before in-flight HTTP handlers finish resolving their bindings.
+  this.closing=true;
+  const outcomes=await Promise.allSettled([...this.sessions.values()].filter(item=>!item.exited||item.startupFailed).map(item=>this.command(item.id,item.projectId,item.threadId,{type:'stop'})));const errors=outcomes.flatMap(item=>item.status==='rejected'?[item.reason]:[]);if(errors.length)throw new AggregateError(errors,'Terminal shutdown could not be confirmed.');}
 }
