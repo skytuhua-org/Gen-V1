@@ -79,8 +79,8 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
       <p className="file-checkpoints-note">{detail.basis==='root'?'Root commit — compared with an empty tree.':'Compared with its first parent.'}{detail.filesTruncated?' File list truncated.':''}</p>
       {detail.files.length===0&&<p className="file-checkpoints-empty"><span>No file changes.</span></p>}
       {detail.files.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries git-history-files">{detail.files.map(item=><li key={item.path}>
-        <button type="button" className="git-history-row" aria-label={`Open diff for ${item.path}`} aria-expanded={file===item.path||undefined} onClick={()=>setFile(current=>current===item.path?undefined:item.path)}>
-          <span className="git-history-row-main"><strong>{item.oldPath?displayFilePath(item.oldPath)+' → ':''}{displayFilePath(item.path)}</strong><small>{statusLabel(item.status)}{item.additions!==null||item.deletions!==null?` · +${item.additions??'?'} −${item.deletions??'?'}`:''}</small></span>
+        <button type="button" className="git-history-row" aria-label={file===item.path?`Close diff for ${item.path}`:`Open diff for ${item.path}`} aria-expanded={file===item.path||undefined} onClick={()=>setFile(current=>current===item.path?undefined:item.path)}>
+          <span className="git-history-row-main"><strong>{item.oldPath?displayFilePath(item.oldPath)+' → ':''}{displayFilePath(item.path)}</strong><small>{statusLabel(item.status)}{item.additions!==null||item.deletions!==null?` · +${item.additions??'?'} −${item.deletions??'?'}`:''}</small></span><ChevronRight size={13} aria-hidden="true" className="git-history-row-chevron"/>
         </button>
         {file===item.path&&<GitHistoryFileDiff base={base} query={query} comparisonId={detail.comparisonId} file={item.path}/>}
       </li>)}</ul>}
@@ -88,7 +88,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
   </section>;
 }
 function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:URLSearchParams;comparisonId:string;file:string}){
-  const [patch,setPatch]=useState<GitHistoryPatch>(),[error,setError]=useState(''),queryKey=query.toString();
+  const [patch,setPatch]=useState<GitHistoryPatch>(),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),queryKey=query.toString();
   useEffect(()=>{
     const controller=new AbortController();setPatch(undefined);setError('');
     const params=new URLSearchParams(queryKey);params.set('comparisonId',comparisonId);params.set('path',file);
@@ -96,8 +96,8 @@ function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:UR
       .then(value=>{if(!controller.signal.aborted)setPatch(value);})
       .catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause));});
     return()=>controller.abort();
-  },[base,queryKey,comparisonId,file]);
-  if(error)return <p role="status" className="file-checkpoints-note">{error}</p>;
+  },[base,queryKey,comparisonId,file,attempt]);
+  if(error)return <ErrorState className="git-history-file-error" message={error} onRetry={()=>setAttempt(value=>value+1)}/>;
   if(!patch)return <p role="status" className="file-checkpoints-note">Loading diff…</p>;
   const note=patch.state==='binary'?'Binary file, no preview':patch.state==='truncated'?'Too large to preview':patch.state==='unavailable'?(patch.reason==='conflict'?'Patch unavailable for this entry.':patch.reason==='unsupported-path'?'This path cannot be shown.':patch.reason==='unsupported-file'?'This file cannot be shown.':'No patch available.'):patch.state==='empty'?'No differences.':'';
   if(patch.text===null||patch.state!=='text')return <p className="file-checkpoints-note">{note}</p>;
