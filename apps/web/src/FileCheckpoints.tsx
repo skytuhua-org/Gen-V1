@@ -40,7 +40,7 @@ export const errorMessage=(cause:unknown)=>cause instanceof Error?cause.message:
 export const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 export const escapeAction=(action:()=>void)=>(event:KeyboardEvent)=>{if(isComposing(event)||event.key!=='Escape')return;event.preventDefault();event.stopPropagation();action();};
 export const formatTime=(value:string,preferences:UiPreferences)=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short',hour12:preferences.timeFormat==='system'?undefined:preferences.timeFormat==='12h'});
-const provenance=(checkpoint:FileCheckpoint)=>checkpoint.provenance.kind==='restore_backup'?'Saved before a restore':'Saved before an edit';
+const provenance=(checkpoint:FileCheckpoint)=>checkpoint.provenance.kind==='restore_backup'?'Saved before a restore':checkpoint.provenance.kind==='manual_edit'?'Manual edit':'Saved before an edit';
 const statusNote=(status:string)=>status==='missing'?'Not in your files now':status==='binary'?'Binary file, no preview':status==='too_large'?'Too large to preview':status==='unreadable'?'Could not be read':'No preview available';
 const diffLineKind=(line:string)=>line.startsWith('@@')?'hunk':line.startsWith('+')?'add':line.startsWith('-')?'remove':'context';
 export function CheckpointDiff({diff}:{diff:string}){
