@@ -442,13 +442,13 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
  const choiceJournal=useRef<{thread:string;promise:Promise<[string|undefined,string|undefined,string|undefined]>}|null>(null);
  useEffect(()=>{
   if(readOnly||!visible)return;let controller:AbortController|undefined;
-  const load=async(force=false,target?:AccountAuthTarget)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;
+  const load=async(force=false,target?:AccountAuthTarget,attempt=0)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;
    try{const value=await getModels(force,thread.id,control.signal,target);if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
     const bound=hasPinnedAccount(thread,snapshot);
     if(!target&&!bound){
      const preferences=getPreferences(snapshot.settings),authority=thread.projectId?projectContext.context?.project.authority:undefined;
      const entry=thread.projectId&&authority?projectModelDefaultFor(preferences,authority,thread.projectId):null;
-     if(choiceJournal.current?.thread!==thread.id)choiceJournal.current={thread:thread.id,promise:Promise.all([journalRead<string>(modelChoiceKey(thread.id)),journalRead<string>('thinking:'+thread.id),journalRead<string>(thinkingExplicitKey(thread.id))])};
+     if(choiceJournal.current?.thread!==thread.id){const promise=Promise.all([journalRead<string>(modelChoiceKey(thread.id)),journalRead<string>('thinking:'+thread.id),journalRead<string>(thinkingExplicitKey(thread.id))]);choiceJournal.current={thread:thread.id,promise};promise.catch(()=>{if(choiceJournal.current?.promise===promise)choiceJournal.current=null;});}
      const [choice,thinking,explicitFlag]=await choiceJournal.current.promise;
      if(generation!==request.current||control.signal.aborted)return;
      const resolved=resolveNewThreadModel({bound:false,explicitModelId:(typeof choice==='string'&&choice)||thread.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:entry,globalModelId:snapshot.settings.modelId,catalog:value.models});
@@ -456,7 +456,11 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
      setModelId(current=>resolved.modelId||(resolved.source==='project-unavailable'?'':value.models.some(model=>model.id===current)?current:value.models[0]?.id??''));
     }else{setCanvasResolution({source:bound?'bound':undefined});setModelId(current=>target?current:value.models.some(model=>model.id===current)?current:thread.modelId??value.models[0]?.id??'');}
     setError(value.error??'');}
-   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target&&!(cause instanceof ApiError&&cause.code==='RATE_LIMITED'))setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));}}
+   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target&&!(cause instanceof ApiError&&cause.code==='RATE_LIMITED'))setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));
+    // Retry transient catalog failures with backoff: the effect dependencies are
+    // intentionally stable now, so without a retry a single failed fetch (server
+    // restart, rate limit) would leave the composer without a model permanently.
+    if(attempt<6)window.setTimeout(()=>{if(generation===request.current&&!control.signal.aborted)void load(force,target,attempt+1);},1000*2**attempt);}}
   };
   void load();const unsubscribe=onAccountCatalogChanged(async target=>{if((thread.accountId??null)===target.accountId&&thread.modelId?.split('/')[0]===target.providerId)await load(true,target);});const unsubscribeChoice=journalSubscribe(modelChoiceKey(thread.id),()=>{choiceJournal.current=null;});
   return()=>{unsubscribe();unsubscribeChoice();request.current++;controller?.abort();};
