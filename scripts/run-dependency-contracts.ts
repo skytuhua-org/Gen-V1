@@ -36,13 +36,17 @@ function requireValue(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 const hiddenIndexMessage = 'Checkout index must not contain assume-unchanged or skip-worktree entries.';
+const workingSourceMessage = 'Working source differs from locked source.';
 const controlledMessages = new Set([
   hiddenIndexMessage,
   'Source lock must be valid UTF-8.',
   'Vitest report must be valid UTF-8.',
 ]);
 function controlledEvidenceMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && controlledMessages.has(error.message) ? error.message : fallback;
+  if (!(error instanceof Error)) return fallback;
+  if (controlledMessages.has(error.message)) return error.message;
+  if (error.message.startsWith('Working source differs from locked source: ')) return workingSourceMessage;
+  return fallback;
 }
 function git(root: string, ...args: string[]): string {
   return execFileSync('git', ['-C', root, ...args], {

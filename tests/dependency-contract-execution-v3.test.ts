@@ -267,7 +267,8 @@ describe('M01 current dependency compatibility execution', () => {
     const receipt = await value.run();
     expect(receipt.status).toBe('BLOCKED');
     expect(receipt.commands).toEqual([]);
-    expect(receipt.issues.some(issue => issue.code === 'COMPATIBILITY_SETUP_BLOCKED')).toBe(true);
+    expect(receipt.issues.some(issue => issue.code === 'COMPATIBILITY_SETUP_BLOCKED'
+      && issue.message === 'Working source differs from locked source.')).toBe(true);
   });
 
   it('blocks an external-looking output junction that resolves into the checkout', async () => {
