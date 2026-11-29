@@ -4243,6 +4243,7 @@
     "tests/selective-commit-staged-v3.test.ts",
     "tests/selective-commit-v3.test.ts",
     "tests/server-attention-inventory.test.ts",
+    "tests/server-session-branch-read.test.ts",
     "tests/server-shell-read.test.ts",
     "tests/server-source-workbench.test.ts",
     "tests/server-tool-effect-read.test.ts",
