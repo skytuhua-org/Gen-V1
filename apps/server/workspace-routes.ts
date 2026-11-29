@@ -1,6 +1,7 @@
 import type {FastifyInstance} from 'fastify';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
@@ -112,7 +113,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=querySchema.parse(request.query);return github.details(projectId,threadId,number);});
  // M08 managed-workspace checkpoints. The owner is always recomputed from the
  // thread's managed binding server-side; a client-supplied owner must match.
- const ownerPayload=z.strictObject({projectId:identifier,threadId:identifier.nullable(),workingCopyId:identifier.nullable(),binding:z.string().regex(/^[a-f0-9]{64}$/)});
+ const ownerPayload=z.strictObject({projectId:identifier,threadId:identifier.nullable(),workingCopyId:identifier.nullable(),binding:Sha256Hex});
  const checkpointBody=z.strictObject({owner:ownerPayload,threadId:identifier.optional()});
  const checkpointOwner=async(projectId:string,threadId:string|undefined)=>{
   const bound=await projects.binding(projectId,threadId);
@@ -181,12 +182,19 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    const message=outcome.state==='revoked'?'Project access changed. Refresh before acting.':outcome.state==='not-applied'?'The reviewed changes are out of date. Refresh before acting.':'The outcome is uncertain. Inspect the original action before retrying.';
    return{...outcome,error:{code,message,details:{state:outcome.state,operationId:input.id}}};
   }
+  if(input.type==='run-script'){
+   reply.header('Cache-Control','no-store');
+   const {scriptId,expectedThreadEpoch}=z.strictObject({
+    scriptId:identifier,
+    expectedThreadEpoch:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+   }).parse(input.payload);
+   return terminals.runScript(projectId,input.threadId,scriptId,input.id,expectedThreadEpoch);
+  }
   const existing=service.store.receipt({...input,type:'project.'+input.type,payload:{...input.payload,projectId}});if(existing)return existing;
   const command={...input,type:'project.'+input.type,payload:{...input.payload,projectId}},p=input.payload,binding=await projects.binding(projectId,input.threadId);
   if(input.type==='refresh'){const context=await projects.context(projectId,input.threadId);return service.store.command(command,()=>context);}
   if(input.type==='link-pr'){const pullNumber=z.number().int().positive().parse(p.number),details=await github.details(projectId,input.threadId,pullNumber),key=JSON.stringify([projectId,input.threadId??null,details.repo,pullNumber]);return service.store.command(command,()=>{service.store.put('linkedPullRequest',key,input.threadId??null,{projectId,threadId:input.threadId,...details,linkedAt:new Date().toISOString()});return details;});}
   if(input.type==='add-script'){const script={id:randomUUID(),projectId,name:z.string().trim().min(1).max(100).parse(p.name),command:z.string().trim().min(1).max(8000).parse(p.command)};return service.store.command(command,()=>{service.store.put('projectScript',script.id,null,script);return script;});}
-  if(input.type==='run-script'){const script=service.store.get<{projectId:string;command:string}>('projectScript',identifier.parse(p.scriptId));if(!script||script.projectId!==projectId)throw new HarnessError('NOT_FOUND','Project script is unavailable.');return terminals.open({projectId,threadId:input.threadId,command:script.command});}
   if(input.type==='branch'){
    const intent=service.store.get('workspaceAction',input.id);if(intent)throw new HarnessError('ACTION_UNCERTAIN','This action already started. Refresh Git status before trying a new action.');
    service.store.internal('project.action.started',input.threadId??null,()=>service.store.put('workspaceAction',input.id,input.threadId??null,{command,status:'started'}));

@@ -1,10 +1,11 @@
 import {useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import type {DesktopBridge,DesktopContext,DesktopLayout} from '../../packages/desktop-contract';
+import type {DesktopBridge,DesktopContext,DesktopLayout,DesktopState} from '../../packages/desktop-contract';
 import type {PanelPlacement,WorkspaceEnvelope} from '../../packages/contracts/workspace';
 import {workspaceEnvelopeSchema} from '../../packages/contracts/workspace';
-import {DesktopProvider} from '../../apps/web/src/desktop-context';
+import {DesktopProvider,useDesktop} from '../../apps/web/src/desktop-context';
 import {WorkspaceCanvas} from '../../apps/web/src/WorkspaceCanvas';
+import {detachPanelToNative,panelNativeWindow} from '../../apps/web/src/workspace-native';
 import {WorkspaceControls} from '../../apps/web/src/WorkspaceControls';
 import {ProjectContextCard} from '../../apps/web/src/ProjectContextCard';
 import {PlanStatus} from '../../apps/web/src/PlanStatus';
@@ -12,17 +13,19 @@ import {timelinePlan,timelineSnapshot} from './plan-timeline-fixture';
 import '../../apps/web/src/styles.css';
 
 const fixtureWindow=window as typeof window&{
- __workspaceCalls:[string,unknown][];__failApply?:boolean;__failPrepare?:boolean;__planOpen:()=>void;
+ __workspaceCalls:[string,unknown][];__failApply?:boolean;__failPrepare?:boolean;__failPanelUpdate?:boolean;__holdDetach?:boolean;__releaseDetach?:()=>void;__planOpen:()=>void;
 };
 fixtureWindow.__workspaceCalls=[];
 const record=(type:string,payload:unknown)=>fixtureWindow.__workspaceCalls.push([type,structuredClone(payload)]);
 const nativeLayout:DesktopLayout={version:1,windows:[{surface:{kind:'main'},bounds:{x:0,y:0,width:1200,height:800},visible:true,alwaysOnTop:false}]};
 const desktopContext:DesktopContext={windowId:'main',surface:{kind:'main'},windows:[{id:'main',surface:{kind:'main'},ready:true,minimized:false,visible:true}]};
 const unsupported=async()=>{throw Error('This fixture does not support native window mutation.');};
+let publishDesktopState:(state:DesktopState)=>void=()=>{};
 const bridge:DesktopBridge={getContext:async()=>desktopContext,ready:async()=>desktopContext,
- detach:unsupported,reattach:unsupported,minimize:unsupported,signIn:unsupported,resetBounds:unsupported,focus:unsupported,browser:unsupported,
- list:async()=>desktopContext.windows,onState:()=>()=>{},onCloseRequested:()=>()=>{},
- control:async value=>{record('native.control',value);throw Error('Canvas controls must not change native windows.');},
+ detach:async surface=>{record('native.detach',surface);if(fixtureWindow.__holdDetach)await new Promise<void>(resolve=>{fixtureWindow.__releaseDetach=()=>resolve();});const info={id:'native-'+('panelId' in surface?surface.panelId:'surface'),surface,ready:true,minimized:false,visible:true};desktopContext.windows=[...desktopContext.windows.filter(value=>value.id!==info.id),info];publishDesktopState({windows:desktopContext.windows});return info;},reattach:unsupported,minimize:unsupported,signIn:unsupported,resetBounds:unsupported,
+ focus:async windowId=>{record('native.focus',{windowId});},browser:unsupported,
+ list:async()=>desktopContext.windows,onState:listener=>{publishDesktopState=listener;return()=>{publishDesktopState=()=>{};};},onCloseRequested:()=>()=>{},
+ control:async value=>{record('native.control',value);const info=desktopContext.windows.find(item=>item.id===value.windowId);if(!info)throw Error('Missing native window');if(value.type==='visibility')info.visible=value.visible;publishDesktopState({windows:desktopContext.windows});},
  captureLayout:async()=>structuredClone(nativeLayout),
  applyLayout:async value=>{record('native.applyLayout',value);if(fixtureWindow.__failApply){fixtureWindow.__failApply=false;throw Error('Synthetic native readiness failure');}},
 };
@@ -32,6 +35,17 @@ const initial:WorkspaceEnvelope={projects:[],state:{version:1,revision:0,activeC
 const plan=timelinePlan();plan.title='Validated fixture plan';plan.steps=[];
 plan.agents=plan.agents.filter(job=>job.id==='ui'||job.id==='available').map(({stepId,...job})=>job);
 const snapshot=timelineSnapshot('fixture-task');snapshot.data[0].value=plan;
+
+type ActiveCanvas=WorkspaceEnvelope['state']['canvases'][number];
+type UpdatePanel=(panel:PanelPlacement,patch:Partial<PanelPlacement>)=>Promise<void>;
+function DetachableCanvas({canvas,latest,publish,updatePanel}:{canvas:ActiveCanvas;latest:{current:WorkspaceEnvelope};publish:(next:WorkspaceEnvelope)=>WorkspaceEnvelope;updatePanel:UpdatePanel}){
+ const desktop=useDesktop();
+ const renderBody=(panel:PanelPlacement)=>{
+  if(desktop){const native=panelNativeWindow(panel,desktop.windows);if(native)return <div className="panel-note"><p>This view is open in another window.</p><button type="button" className="quiet" onClick={()=>void desktop.bridge.focus(native.id)}>Focus window</button></div>;}
+  return <p>Granted file contents</p>;
+ };
+ return <WorkspaceCanvas canvas={canvas} panels={canvas.panels} projects={[]} disabledKinds={[]} title={()=>'Granted files'} updatePanel={updatePanel} updateViewport={async viewport=>{const next=structuredClone(latest.current);next.state.canvases[0].viewport=viewport;publish(next);}} setFilter={unsupported} detach={desktop?async panel=>{await detachPanelToNative(panel,desktop.detachSurface,updatePanel);}:undefined} renderBody={renderBody}/>;
+}
 
 function Fixture(){
  const [envelope,setEnvelope]=useState(()=>workspaceEnvelopeSchema.parse(structuredClone(initial))),latest=useRef(envelope);latest.current=envelope;
@@ -49,13 +63,13 @@ function Fixture(){
   next.state.revision++;return publish(next);
  };
  const prepare=async()=>{if(fixtureWindow.__failPrepare)throw Error('Synthetic draft flush refused');};
- const updatePanel=async(panel:PanelPlacement,patch:Partial<PanelPlacement>)=>{await send('workspace.panel.update',{panelId:panel.id,patch});};
+ const updatePanel=async(panel:PanelPlacement,patch:Partial<PanelPlacement>)=>{if(fixtureWindow.__failPanelUpdate){fixtureWindow.__failPanelUpdate=false;throw Error('Synthetic placement write failure');}await send('workspace.panel.update',{panelId:panel.id,patch});};
  const active=envelope.state.canvases.find(value=>value.id===envelope.state.activeCanvasId)!;
  return <DesktopProvider bridge={bridge} context={desktopContext}><main style={{height:'100vh',display:'flex',flexDirection:'column'}}>
   <label>Outside composer<input aria-label="Outside composer"/></label>
   <WorkspaceControls envelope={envelope} send={send} prepare={prepare} panels={active.panels} title={()=>'Granted files'} addPanel={unsupported} updatePanel={updatePanel} workspaceMode="retained-canvas"/>
   <div style={{display:'grid',gridTemplateColumns:'minmax(600px,1fr) 420px',flex:1,minHeight:0}}>
-   <WorkspaceCanvas canvas={active} panels={active.panels} projects={[]} disabledKinds={[]} title={()=>'Granted files'} updatePanel={updatePanel} updateViewport={async viewport=>{const next=structuredClone(latest.current);next.state.canvases[0].viewport=viewport;publish(next);}} setFilter={unsupported} renderBody={()=><p>Granted file contents</p>}/>
+   <DetachableCanvas canvas={active} latest={latest} publish={publish} updatePanel={updatePanel}/>
    <ProjectContextCard threadTitle="Fixture project" plan={<PlanStatus snapshot={snapshot} threadId="fixture-task"/>} planOpen={planOpen} onTogglePlan={()=>setPlanOpen(value=>!value)}/>
   </div>
  </main></DesktopProvider>;
