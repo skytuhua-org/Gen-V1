@@ -14,9 +14,10 @@ const row = (id: string, overrides: Partial<Thread> = {}, presentation?: NonNull
 } as Thread);
 
 describe('sectionOf', () => {
-  it('pins before every other state', () => {
-    const item = row('a', { status: 'working', runId: 'r1' }, { pinned: true, settled: true });
-    expect(sectionOf(item, true)).toBe('pinned');
+  it('keeps pinned-plus-settled rows in settled', () => {
+    const item = row('a', {}, { pinned: true, settled: true });
+    expect(sectionOf(item, true)).toBe('settled');
+    expect(sectionOf(row('b', {}, { pinned: true }), true)).toBe('pinned');
   });
   it('routes working rows to the working section only when enabled', () => {
     const item = row('a', { status: 'working' });

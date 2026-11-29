@@ -115,3 +115,68 @@ it('clears the search with Escape or the clear button and announces match counts
   await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Search threads');
  }finally{await page.close();}
 });
+
+it('keeps pinned settled rows in Settled and restores focus after menu migration',async()=>{
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {ShellSidebar} from './apps/web/src/ShellSidebar';
+  import {DesktopProvider} from './apps/web/src/desktop-context';
+  import {WorkspaceProvider} from './apps/web/src/workspace-context';
+  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
+  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+  const base={projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'};
+  const initial=[
+   {...base,id:'pin-only',title:'Pin only',presentation:{pinned:true}},
+   {...base,id:'settle-only',title:'Settle only',presentation:{settled:true}},
+   {...base,id:'both',title:'Pinned settled',presentation:{pinned:true,settled:true}},
+   {...base,id:'move',title:'Move me',presentation:{pinned:true}},
+   {...base,id:'fail',title:'Failure row'},
+  ];
+  function Fixture(){
+   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[items,setItems]=useState(initial),[foldState,setFoldState]=useState({settled:false});
+   window.setSettledFolded=value=>setFoldState({settled:value});
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:foldState};
+   const presentation=async(item,patch)=>{if(item.id==='fail')return false;setItems(rows=>rows.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row));return true;};
+   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={items} selectedId="" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={(key,value)=>setFoldState(state=>({...state,[key]:value}))} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
+  }
+  createRoot(document.getElementById('root')).render(<Fixture/>);
+ `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ const page=await browser.newPage();try{
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.goto(`${origin}/`);
+  const inSection=async(name:string,id:string)=>page.locator(`[data-thread-list="${name}"] [data-thread-id="${id}"]`).count();
+  expect(await inSection('pinned','pin-only')).toBe(1);
+  expect(await inSection('settled','settle-only')).toBe(1);
+  expect(await inSection('settled','both')).toBe(1);
+  expect(await inSection('pinned','both')).toBe(0);
+  expect(await inSection('flat','fail')).toBe(1);
+  const chooseSettle=async(title:string)=>{
+   await page.getByRole('button',{name:`Options for ${title}`}).focus();
+   await page.keyboard.press('Enter');
+   await expect.poll(()=>page.getByRole('menu').count()).toBe(1);
+   await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('Enter');
+  };
+  const activeThread=()=>page.evaluate(()=>document.activeElement?.closest('[data-thread-id]')?.getAttribute('data-thread-id')??null);
+  await chooseSettle('Move me');
+  await expect.poll(async()=>inSection('settled','move')).toBe(1);
+  expect(await inSection('pinned','move')).toBe(0);
+  await expect.poll(activeThread).toBe('move');
+  await chooseSettle('Move me');
+  await expect.poll(async()=>inSection('pinned','move')).toBe(1);
+  expect(await inSection('settled','move')).toBe(0);
+  await expect.poll(activeThread).toBe('move');
+  await page.evaluate(()=>(window as unknown as {setSettledFolded:(value:boolean)=>void}).setSettledFolded(true));
+  await expect.poll(()=>page.locator('.thread-group-settled h2 button').getAttribute('aria-expanded')).toBe('false');
+  await chooseSettle('Move me');
+  await expect.poll(()=>page.evaluate(()=>document.activeElement?.textContent?.includes('Settled')??false)).toBe(true);
+  expect(await page.evaluate(()=>document.activeElement?.getAttribute('aria-expanded'))).toBe('false');
+  await page.evaluate(()=>(window as unknown as {setSettledFolded:(value:boolean)=>void}).setSettledFolded(false));
+  await expect.poll(async()=>inSection('settled','move')).toBe(1);
+  await chooseSettle('Failure row');
+  await expect.poll(async()=>inSection('settled','fail')).toBe(0);
+  expect(await inSection('flat','fail')).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Options for Failure row');
+ }finally{await page.close();}
+});
