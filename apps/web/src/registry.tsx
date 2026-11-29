@@ -188,6 +188,7 @@ function Badge({ element: { props } }: ComponentRenderProps) { return <span clas
 function Form({ element: { props }, children }: ComponentRenderProps) {
   const action = useTaskAction(), store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const hintId = useId();
   const [unmet, setUnmet] = useState('');
   useLayoutEffect(() => {
@@ -199,13 +200,14 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
     const phrasing = invalid.getAttribute('type') === 'checkbox' ? `Check "${label}" to continue.` : `Complete "${label}" to continue.`;
     if (phrasing !== unmet) setUnmet(phrasing);
   });
+  useLayoutEffect(() => { if (action.error) errorRef.current?.focus(); }, [action.error]);
   return <form ref={form} className="surface-form" aria-busy={action.busy} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onKeyDown={event => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} onSubmit={event => {
     event.preventDefault(); if (!props.actionId || composing.current || action.busy) return;
     const submitted = { ...obj(store.getSnapshot().values) };
     void action.run(string(props.actionId), mapActionPayload(props, submitted)).then(accepted => {
       if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{children}{action.error && <p className="error-text" role="alert">{action.error}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}><span className="form-submit-label">{action.busy ? 'Submitting…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{children}{action.error && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}><span className="form-submit-label">{action.busy ? 'Submitting…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }

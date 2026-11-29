@@ -276,6 +276,8 @@ test('a rejected step-form action renders inline role=alert and the run stays re
   await submit.click();
   const alert = page.locator('.surface-form .error-text[role="alert"]');
   await expect(alert).toContainText('Review and add a signature before continuing.');
+  await expect(alert).toHaveAttribute('tabindex', '-1');
+  await expect(alert).toBeFocused();
   // the thread is not interrupted: no Resume affordance appears and status stays ready
   await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
   await expect(page.locator('.surface-form')).toBeVisible();
