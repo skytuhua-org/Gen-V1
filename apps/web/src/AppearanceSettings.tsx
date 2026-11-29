@@ -10,6 +10,7 @@ import { appearanceKeys, appearancePatch, rebaseAppearanceDraft, editedAppearanc
 import './appearance-settings.css';
 
 type Theme = 'system' | 'light' | 'dark';
+type SizeKey = 'uiFontSize' | 'chatFontSize' | 'codeFontSize';
 const applyTheme = (theme: Theme) => { document.documentElement.dataset.theme = theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : theme; };
 export function accentContrast(color: string, background: string): number {
   const luminance = (hex: string) => {
@@ -45,46 +46,41 @@ export const APPEARANCE_FIELDS: readonly { id: string; label: string; terms: str
 export function AppearanceSettings({ preferences, theme, threads = [], projects: projectMetadata, busy, save }: { preferences: UiPreferences; theme: Theme; threads?: Pick<Thread, 'projectId' | 'projectName'>[]; projects?: {id: string; name: string}[]; busy: boolean; save: (patch: Partial<UiPreferences>, theme?: Theme) => Promise<boolean> }) {
   const [draft, setDraft] = useState(preferences), [draftTheme, setDraftTheme] = useState(theme), [preview, setPreview] = useState(false), [error, setError] = useState('');
   const [projectError, setProjectError] = useState('');
-  const [numberDrafts,setNumberDrafts]=useState<Partial<Record<'uiFontSize'|'chatFontSize'|'codeFontSize',string>>>({});
-  const [invalidSizes,setInvalidSizes]=useState<Partial<Record<'uiFontSize'|'chatFontSize'|'codeFontSize',boolean>>>({});
+  const [numberDrafts,setNumberDrafts]=useState<Partial<Record<SizeKey,string>>>({});
+  const [numberErrors,setNumberErrors]=useState<Partial<Record<SizeKey,string>>>({});
   const edited = useRef(new Set<string>());
   const current = useRef({ preferences, theme }); current.current = { preferences, theme };
   useEffect(() => () => { applyAppearance(current.current.preferences); applyTheme(current.current.theme); }, []);
   // Rebase untouched fields from the latest acknowledged preferences; keep user-edited fields (AUD-08).
   useEffect(() => { setDraft(value => rebaseAppearanceDraft(value, preferences, edited.current)); if (!edited.current.has('theme')) setDraftTheme(theme); }, [preferences, theme]);
-  const dirty = JSON.stringify(appearancePatch(draft)) !== JSON.stringify(appearancePatch(preferences)) || draftTheme !== theme || Object.values(invalidSizes).some(Boolean);
+  const dirty = JSON.stringify(appearancePatch(draft)) !== JSON.stringify(appearancePatch(preferences)) || draftTheme !== theme;
+  const invalidSize = Object.values(numberErrors).some(Boolean);
   const accentError = draft.customAccent !== null && (!projectColorSchema.safeParse(draft.customAccent).success ? 'Use a six-digit hex color.' : Math.min(accentContrast(draft.customAccent, '#0F0F0F'), accentContrast(draft.customAccent, '#FFFFFF')) < 3 ? 'Choose a color with at least 3:1 contrast on both light and dark surfaces.' : '');
   const change = (patch: Partial<UiPreferences>) => { for (const key of Object.keys(patch)) edited.current.add(key); const next = { ...draft, ...patch }; setDraft(next); setError(''); if (preview && (!next.customAccent || projectColorSchema.safeParse(next.customAccent).success && Math.min(accentContrast(next.customAccent, '#0F0F0F'), accentContrast(next.customAccent, '#FFFFFF')) >= 3)) applyAppearance(next); };
-  const restore = () => { edited.current.clear(); setDraft(preferences); setDraftTheme(theme); setPreview(false); setError(''); setProjectError(''); setNumberDrafts({}); setInvalidSizes({}); applyAppearance(preferences); applyTheme(theme); };
+  const clearNumberValidation = () => { setNumberDrafts({}); setNumberErrors({}); };
+  const restore = () => { edited.current.clear(); clearNumberValidation(); setDraft(preferences); setDraftTheme(theme); setPreview(false); setError(''); setProjectError(''); applyAppearance(preferences); applyTheme(theme); };
   const choices = (key: keyof UiPreferences, label: string, options: readonly (readonly [string, string])[]) => <Select aria-label={label} value={String(draft[key])} disabled={busy} options={options.map(([value, text]) => ({ value, label: text }))} onValueChange={value => change({ [key]: typeof draft[key] === 'number' ? Number(value) : value, ...(key === 'uiFontSize' ? { fontSize: Number(value) } : {}), ...(key === 'motion' ? { panelAnimations: value !== 'off' } : {}) })}/>;
-  const size = (key: 'uiFontSize' | 'chatFontSize' | 'codeFontSize', label: string, min: number, max: number) => {
-    const hintId = `appearance-${key}-error`, invalid = invalidSizes[key] === true;
-    const commit = (text: string) => {
-      const value = Number(text.trim());
-      if (Number.isInteger(value) && value >= min && value <= max) { change({ [key]: value, ...(key === 'uiFontSize' ? { fontSize: value } : {}) }); setInvalidSizes(c => ({...c, [key]: false})); return true; }
-      return false;
-    };
-    return <div className="appearance-size-field">
-      <div className="appearance-size-input"><input type="number" aria-label={label} min={min} max={max} step={1} disabled={busy}
-        value={numberDrafts[key] ?? draft[key]} className={invalid ? 'invalid' : undefined} aria-invalid={invalid || undefined} aria-describedby={invalid ? hintId : undefined}
-        onChange={event => {
-          const text = event.target.value;
-          setNumberDrafts(c => ({...c, [key]: text}));
-          if (!commit(text)) setInvalidSizes(c => ({...c, [key]: true}));
-        }}
-        onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); if (!commit(event.currentTarget.value)) setInvalidSizes(c => ({...c, [key]: true})); else setNumberDrafts(c => { const n = {...c}; delete n[key]; return n; }); }
-          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setNumberDrafts(c => { const n = {...c}; delete n[key]; return n; }); setInvalidSizes(c => ({...c, [key]: false})); }
-        }}
-        onBlur={event => { if (!commit(event.target.value)) setInvalidSizes(c => ({...c, [key]: true})); else setNumberDrafts(c => { const n = {...c}; delete n[key]; return n; }); }}/>
-      <span>px</span></div>
-      <p className="settings-field-error" role={invalid ? 'alert' : undefined} id={hintId}>{invalid ? `Enter a whole number from ${min} to ${max}.` : ''}</p>
-    </div>;
+  const clearNumberError = (key: SizeKey) => setNumberErrors(current=>{const next={...current};delete next[key];return next;});
+  const size = (key: SizeKey, label: string, min: number, max: number) => {
+    const message=numberErrors[key], hintId=`appearance-${key}-error`;
+    return <span className="appearance-size-control"><span className="appearance-size-input"><input type="number" aria-label={label} aria-invalid={Boolean(message)} aria-describedby={message ? hintId : undefined} min={min} max={max} step={1} disabled={busy} value={numberDrafts[key]??draft[key]}
+      onChange={event => {
+        const text=event.target.value,value=event.target.valueAsNumber;
+        setNumberDrafts(current=>({...current,[key]:text}));
+        if (text === '' || !Number.isInteger(value) || value < min || value > max) setNumberErrors(current=>({...current,[key]:`Enter a whole number from ${min} to ${max}.`}));
+        else { clearNumberError(key); change({ [key]: value, ...(key === 'uiFontSize' ? { fontSize: value } : {}) }); }
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault(); event.stopPropagation();
+        setNumberDrafts(current=>{const next={...current};delete next[key];return next;});
+        clearNumberError(key);
+      }}/></span><span id={hintId} role={message ? 'alert' : undefined} className="error-text appearance-size-error settings-field-error">{message ?? ''}</span></span>;
   };
   const fonts = [['Inter', 'Inter'], ['system', 'System'], ['Arial', 'Arial'], ['Georgia', 'Georgia']] as const;
   const projects = projectMetadata ?? [...new Map(threads.filter(thread => thread.projectId).map(thread => [thread.projectId!, { id: thread.projectId!, name: thread.projectName ?? 'Project' }])).values()];
   const controls: Record<string, ReactNode> = {
-    'appearance-theme': <Select aria-label="Color scheme" disabled={busy} value={draftTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]} onValueChange={value => { edited.current.add('theme'); setDraftTheme(value as Theme); if (preview) applyTheme(value as Theme); }}/>,
+    'appearance-theme': <Select aria-label="Color scheme" disabled={busy} value={draftTheme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]} onValueChange={value => { edited.current.add('theme'); setDraftTheme(value as Theme); applyTheme(value as Theme); }}/>,
     'appearance-appearanceAccent': <div className="color-swatches" role="group" aria-label="Interface accent">{Object.entries(PROJECT_PALETTE).map(([name, color]) => <button type="button" key={name} className="color-swatch" style={{ '--swatch': color } as CSSProperties} aria-label={`${name} accent`} aria-pressed={draft.customAccent === null && draft.appearanceAccent === name} onClick={() => change({ appearanceAccent: name as ProjectAccent, customAccent: null })}>{draft.customAccent === null && draft.appearanceAccent === name && <Check size={12}/>}</button>)}</div>,
     'appearance-customAccent': <input aria-label="Custom accent" placeholder="#4F6EFF" maxLength={7} value={draft.customAccent ?? ''} aria-invalid={Boolean(accentError)} aria-describedby={accentError ? 'appearance-accent-error' : undefined} onChange={event => change({ customAccent: event.target.value || null })}/>,
     'appearance-density': choices('density', 'Density', [['compact', 'Compact · 32 px'], ['comfortable', 'Comfortable · 36 px'], ['touch', 'Touch · 44 px']]),
@@ -102,11 +98,11 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
     'appearance-motionSpeed': choices('motionSpeed', 'Motion speed', [['0.75', '0.75×'], ['1', '1×'], ['1.25', '1.25×']]),
   };
   return <div className="appearance-settings">
-    <fieldset className="settings-card" disabled={busy}><legend>Appearance</legend>
+    <fieldset className="settings-card" disabled={busy}><legend className="sr-only">Appearance</legend>
       {APPEARANCE_FIELDS.map(field => <AppearanceRow key={field.id} id={field.id} label={field.label} description={field.description}>{controls[field.id]}</AppearanceRow>)}
       {accentError && <p id="appearance-accent-error" role="status" className="error-text appearance-error">{accentError}</p>}
       {error && <p role="status" className="error-text appearance-error">{error}</p>}
-      <div className="appearance-actions"><button type="button" className="quiet" onClick={() => { appearanceKeys.forEach(key => edited.current.add(key)); edited.current.add('theme'); setDraft({ ...preferences, ...appearancePatch(DEFAULT_PREFERENCES) }); setDraftTheme('dark'); setPreview(false); setNumberDrafts({}); setInvalidSizes({}); applyAppearance(preferences); applyTheme(theme); }}><RotateCcw size={13}/>Reset appearance</button><span/>{dirty && <span className="appearance-dirty" role="status">Unsaved changes — Apply to keep them</span>}{preview && <span role="status">Preview</span>}<button type="button" className="secondary" disabled={!dirty || Boolean(accentError)} onClick={() => { applyAppearance(draft); applyTheme(draftTheme); setPreview(true); }}>Preview</button><button type="button" className="quiet" disabled={!dirty && !preview} onClick={restore}>Cancel</button><button type="button" className="primary" disabled={!dirty || Boolean(accentError)} onClick={() => { const patch = editedAppearancePatch(draft, edited.current); const themeArg = edited.current.has('theme') ? draftTheme : undefined; void save(patch, themeArg).then(ok => { if (ok) { edited.current.clear(); setPreview(false); } else setError('Appearance could not be saved. Your changes are ready to retry.'); }); }}>Apply</button></div>
+      <div className="appearance-actions"><button type="button" className="quiet" onClick={() => { appearanceKeys.forEach(key => edited.current.add(key)); edited.current.add('theme'); clearNumberValidation(); setDraft({ ...preferences, ...appearancePatch(DEFAULT_PREFERENCES) }); setDraftTheme('dark'); setPreview(false); applyAppearance(preferences); applyTheme(theme); }}><RotateCcw size={13}/>Reset appearance</button><span/>{dirty && <span className="appearance-dirty" role="status">Unsaved changes — Apply to keep them</span>}{preview && <span role="status">Preview</span>}<button type="button" className="secondary" disabled={!dirty || Boolean(accentError)} onClick={() => { applyAppearance(draft); applyTheme(draftTheme); setPreview(true); }}>Preview</button><button type="button" className="quiet" disabled={!dirty && !preview} onClick={restore}>Cancel</button><button type="button" className="primary" disabled={(!dirty && !invalidSize) || Boolean(accentError)} onClick={() => { const patch = editedAppearancePatch(draft, edited.current); const themeArg = edited.current.has('theme') ? draftTheme : undefined; void save(patch, themeArg).then(ok => { if (ok) { edited.current.clear(); setPreview(false); } else setError('Appearance could not be saved. Your changes are ready to retry.'); }); }}>Apply</button></div>
     </fieldset>
     <section className="settings-card" data-setting-id="harness-project-colors" aria-labelledby="project-colors-heading"><h2 id="project-colors-heading">Project colors</h2>{projectError && <p role="status" className="error-text appearance-error">{projectError}</p>}{projects.length > 0 ? projects.map(project => {
       const key = projectColorKey({ kind: 'local' }, project.id), selected = projectColor({ kind: 'local' }, project.id, preferences.projectColors);
@@ -118,11 +114,11 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
 export function NotificationSettings({ preferences, busy, update, desktop = true }: { preferences: UiPreferences; busy: boolean; update: (patch: Partial<UiPreferences>) => Promise<void>; desktop?: boolean }) {
   const hours = preferences.notificationQuietHours;
   const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
-  return <section className="settings-card" aria-labelledby="notification-options-heading"><h2 id="notification-options-heading">Notification preferences</h2>
-    {!desktop && <p className="panel-note">System notifications and sound require the Windows app.</p>}
+  return <fieldset className="settings-card" disabled={!desktop||busy}><legend id="notification-options-heading">Notification preferences</legend>
+    {!desktop && <p className="panel-note">Desktop notifications and sounds only work in the Windows app.</p>}
     <AppearanceRow label="Sound volume" value={<output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output>}><label className="settings-range"><input id="notification-volume" type="range" aria-label="Notification volume" min="0" max="1" step=".05" disabled={busy} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" disabled={busy} onClick={() => void previewSound()}>Preview sound</button></AppearanceRow>
     <AppearanceRow label="Preview privacy"><Select aria-label="Notification preview privacy" disabled={busy} value={preferences.notificationPreview} options={[{ value: 'full', label: 'Message preview' }, { value: 'title', label: 'Title only' }, { value: 'private', label: 'Private · no content' }]} onValueChange={value => void update({ notificationPreview: value as UiPreferences['notificationPreview'] })}/></AppearanceRow>
     <AppearanceRow label="Quiet hours" description="Keep items in Inbox without popups or sound."><button type="button" role="switch" className="settings-switch" aria-label="Quiet hours" aria-checked={hours.enabled} disabled={busy} onClick={() => void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } })}><span/></button></AppearanceRow>
     {hours.enabled && <div className="settings-card-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label><small>Device time</small></div>}
-  </section>;
+  </fieldset>;
 }

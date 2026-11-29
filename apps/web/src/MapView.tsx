@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, MapPin, MessageSquare } from 'lucide-react';
 import { mapData } from '../../../packages/ui-catalog/workflow';
 import { ArtifactTitle, inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { reducedMotion } from './task-motion';
+import { mapSourceContent } from './map-source';
 import './map-view.css';
 
 export function MapView({ element: { props } }: ComponentRenderProps) {
@@ -46,6 +47,7 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
   const choose = (next: number) => { userScrolling.current = false;const point=points[(next + points.length) % points.length];selectionIntent.current=point.id;store.set(statePath(props.stateKey), point.id); };
   const finishScroll = () => { const area = carousel.current; if (!area?.clientWidth) return;const point=points[Math.round(area.scrollLeft / area.clientWidth)];if(point)store.set(statePath(props.stateKey),point.id);userScrolling.current=false; };
   return <section className="task-map" data-map-theme={theme} aria-label={String(props.label ?? 'Places and route')}>
+    <span className="sr-only" role="status">{'Map style ' + theme[0].toUpperCase() + theme.slice(1)}</span>
     <header className="task-map-heading">{props.label && props.label !== title ? <h4>{String(props.label)}</h4> : <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
     <div className="task-map-plan">
       <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true" className="task-map-vector">
@@ -63,6 +65,6 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
     </div>
     <footer className="task-map-footer"><div className="task-map-navigation"><button type="button" className="icon-button" aria-label="Previous place" onClick={() => choose(index - 1)}><ArrowLeft size={15} /></button><div className="task-map-dots" aria-hidden="true">{points.map(point => <span key={point.id} className={point.id === selected.id ? 'is-selected' : ''} />)}</div><button type="button" className="icon-button" aria-label="Next place" onClick={() => choose(index + 1)}><ArrowRight size={15} /></button></div>{Boolean(props.feedbackActionId) && <button type="button" className="quiet" disabled={action.busy} onClick={() => { const point = selected; void action.run(String(props.feedbackActionId), { ...mapActionPayload(props, store.getSnapshot().values), pointId: point.id }).then(accepted => { if (accepted) setFeedback(`Feedback requested for ${point.label}.`); }); }}><MessageSquare size={13} />{action.busy ? 'Sending request…' : 'Send feedback request'}</button>}</footer>
     {action.error && <p className="error-text" role="status">{action.error}</p>}{feedback && <p className="task-map-feedback" role="status">{feedback}</p>}
-    {parsed.data.source && <details className="task-map-source"><summary>Source</summary><p>{parsed.data.source}</p></details>}
+    {(() => { const source = mapSourceContent(parsed.data.source); return source && <details className="task-map-source"><summary>Source</summary>{source.kind === 'link' ? <a className="task-map-source-link" href={source.text} target="_blank" rel="noopener" onClick={event => { const desktop = window.harnessDesktop; if (!desktop?.browser) return; event.preventDefault(); void desktop.browser({ type: 'open' }).then(() => desktop.browser({ type: 'navigate', url: source.text })).catch(() => {}); }}>{source.text}</a> : <p>{source.text}</p>}</details>; })()}
   </section>;
 }

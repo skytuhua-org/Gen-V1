@@ -233,18 +233,28 @@ for (const width of [1024, 1440, 768]) {
 test('entrance resolves inherited panel tokens and the existing motion speed', async ({ page }) => {
   await recordEntrances(page); await fixture(page);
   await page.evaluate(() => {
-    document.documentElement.style.setProperty('--motion-speed', '2');
+    document.documentElement.style.setProperty('--motion-speed', '1.25');
     const host = document.querySelector('main')!;
     host.style.setProperty('--ui-motion-panel-enter', '.48s');
     host.style.setProperty('--ui-ease-enter', 'cubic-bezier(.2,.8,.4,1)');
   });
   await publish(page);
-  expect((await records(page))[0]).toMatchObject({ duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)', durationToken: '.48s' });
+  expect((await records(page))[0]).toMatchObject({ duration: 480, easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)', durationToken: '.48s' });
   await page.evaluate(async () => {
     const animation = (window as unknown as EntranceWindow).artifactAnimations[0];
     animation.play(); await animation.finished;
   });
   await expect(page.locator('.artifact')).toHaveAttribute('data-entry-phase', 'settled'); await settled(page);
+});
+
+for (const motionSpeed of [.75, 1, 1.25] as const) test(`artifact panel entrance applies real preference speed ${motionSpeed} exactly once`, async ({ page }) => {
+  await recordEntrances(page); await fixture(page, `?speed=${motionSpeed}`);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--motion-speed'))).toBe(String(motionSpeed));
+  await publish(page);
+  const entry = (await records(page))[0];
+  expect(entry.duration).toBeCloseTo(220 / motionSpeed, 6);
+  expect(Number.parseFloat(entry.durationToken)).toBeCloseTo(220 / motionSpeed, 6);
+  await finish(page); await settled(page);
 });
 
 for (const width of [1024, 1440]) for (const policy of ['os-reduced', 'reduced', 'off'] as const) {
