@@ -138,7 +138,7 @@ for(const kind of ['thread','agent','artifact','context','plan','usage','navigat
  const value=panel(kind+'-origin','task-thread',24,kind);if(kind==='artifact')value.binding.artifactId='artifact';if(kind==='browser')value.binding.browserId='browser';
  value.placement='native';const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
  const host=await fixture(page,[value]);
-  await expect(page.locator(`[data-panel-id="${value.id}"]`)).toHaveCount(0);
+  const ghost=page.locator(`[data-panel-id="${value.id}"]`);await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();
   await returnSavedNative(page,surface);
   await expect.poll(()=>value.placement).toBe('canvas');
   await expect(page.locator(`[data-panel-id="${value.id}"]`)).toBeVisible();
@@ -165,7 +165,7 @@ test('live native dock retries a concurrent layout revision without losing eithe
 test('native dock refuses a panel retargeted by a concurrent profile change',async({page})=>{
  let raceEnabled=false;const original=panel('origin','task-thread',24);original.placement='native';const surface=panelDesktopSurface(original);await nativeBridge(page,surface);
  await fixture(page,[original],(type,envelope)=>{if(raceEnabled&&type==='workspace.panel.update'){raceEnabled=false;original.binding={...original.binding,threadId:'side'};original.visible=false;envelope.state.revision++;}});
- await expect(page.locator('[data-panel-id="origin"]')).toHaveCount(0);raceEnabled=true;
+ const ghost=page.locator('[data-panel-id="origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();raceEnabled=true;
  await returnSavedNative(page,surface);
  await expect(page.getByRole('status').filter({hasText:'owning panel changed'})).toBeVisible();
  expect(original).toMatchObject({binding:{threadId:'side'},placement:'native',visible:false});
@@ -184,7 +184,7 @@ for(const liveProject of [false,true])test(`saved native ${liveProject?'live pro
  const value=panel('context-origin','task-thread',24,'context');value.placement='native';
  if(liveProject)Object.assign(value.binding,{projectId:'unassigned',liveProject:true});
  const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
- await fixture(page,[value]);await page.reload();await expect(page.getByRole('region',{name:'Acceptance canvas',exact:true})).toBeVisible();await expect(page.locator('[data-panel-id="context-origin"]')).toHaveCount(0);
+ await fixture(page,[value]);await page.reload();await expect(page.getByRole('region',{name:'Acceptance canvas',exact:true})).toBeVisible();const ghost=page.locator('[data-panel-id="context-origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();
  await returnSavedNative(page,surface);
  await expect.poll(()=>value.placement).toBe('canvas');await expect(page.locator('[data-panel-id="context-origin"]')).toBeVisible();
  expect(value.binding).toEqual(binding);
