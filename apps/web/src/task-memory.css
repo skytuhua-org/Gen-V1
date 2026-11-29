@@ -31,3 +31,4 @@
 @media (prefers-reduced-motion:reduce) {
   .task-memory :is(.memory-note,.memory-resume,.memory-note>.error-text,.memory-recovery,.memory-note>details) { animation:none; }
 }
+.memory-note footer .memory-saved { color: var(--success); }
