@@ -44,6 +44,10 @@
 :root[data-theme="dark"] .settings-switch[aria-checked=true] { background:var(--accent);border-color:var(--accent); }
 :root[data-theme="dark"] .settings-switch[aria-checked=true]>span { background:var(--canvas); }
 .settings-empty,.settings-version { font-size:13px;line-height:1.5;color:var(--muted);padding:16px 0; }
+.settings-empty-card { margin-top:8px;padding:24px 16px;border:1px dashed var(--border);border-radius:8px;text-align:center; }
+.settings-empty-card>p { margin:0;font-size:13px;line-height:1.5;color:var(--muted); }
+.settings-row-group>.settings-records { margin-bottom:8px; }
+
 .settings-card { min-width:0;margin:0 0 16px;padding:0;border:0;background:transparent; }
 .settings-card>h2,.settings-card>legend { padding:12px 0 8px;font-size:16px;font-weight:600;color:var(--text); }
 .settings-card-intro { padding:0 0 8px;font-size:13px;line-height:1.5;color:var(--muted); }
