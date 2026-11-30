@@ -25,6 +25,7 @@ html:not([data-native-titlebar="true"]) .chat-view-surface[data-chat-mode]>.chat
 }
 @container conversation-pane (width < 520px){
  .chat-view-header[aria-label]>.breadcrumb>.breadcrumb-project{display:none}
+ .chat-view-header[aria-label]>.breadcrumb:not(:has(>strong))>.breadcrumb-project{display:inline-flex}
 }
 @container conversation-pane (width < 440px){
  .chat-view-header[aria-label]>.conversation-metadata{display:none}
