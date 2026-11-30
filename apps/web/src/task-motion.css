@@ -80,3 +80,5 @@
 .app-shell[data-panel-animations="false"] :is(.message-user,.split-surface-float,.jump-latest) { animation:none!important; }
 :root:is([data-motion="reduced"],[data-motion="off"]) :is(.composer,.send-button,.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill),
 .app-shell[data-panel-animations="false"] :is(.composer,.send-button,.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill) { transition:none!important; }
+:root:is([data-motion="reduced"],[data-motion="off"]) .send-button:active:not(:disabled),
+.app-shell[data-panel-animations="false"] .send-button:active:not(:disabled) { transform:none; }
