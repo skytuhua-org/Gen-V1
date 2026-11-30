@@ -1,5 +1,5 @@
-import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type FocusEvent, type ReactNode, type RefObject} from 'react';
-import {GitPullRequest} from 'lucide-react';
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type FocusEvent, type ReactNode, type RefObject} from 'react';
+import {Activity, ArrowRightLeft, Box, Brain, Clock, CornerUpLeft, Cpu, FolderGit2, GitBranch, GitPullRequest, Server, Sparkles, Users, type LucideIcon} from 'lucide-react';
 import {Popover} from '../../../../packages/ui-shell/Popover';
 import {projectColor} from '../project-colors';
 import {createThreadHoverCache, createThreadHoverDataController, type ThreadHoverCache, type ThreadHoverDataState, type ThreadHoverLoad} from './data';
@@ -53,7 +53,7 @@ export function ThreadHoverCard<Target>({facts, loadFacts, cache: suppliedCache,
     // Pointer hover can open the card while focus stays elsewhere. Let the
     // focused control handle Escape first, and never move its focus.
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) interaction.dismiss();
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) { event.preventDefault(); event.stopPropagation(); interaction.dismiss(); }
     };
     ownerDocument.addEventListener('keydown', escape);
     return () => ownerDocument.removeEventListener('keydown', escape);
@@ -91,14 +91,14 @@ export function ThreadHoverCard<Target>({facts, loadFacts, cache: suppliedCache,
     const element = content.current;
     if (element) (controls(element)[0] ?? element).focus();
   };
-  const rows: [string, ReactNode][] = [
-    ['Machine', details.machine], ['Environment', details.environment], ['Working copy', details.workingCopy], ['Branch', details.branch],
-    ['Runtime', details.runtime], ['Model', details.model], ['Reasoning', details.reasoning], ['Activity', details.activity],
-    ['Last activity', details.lastActivity && <time dateTime={details.lastActivity.at}>{details.lastActivity.label}</time>],
-    ['Source / handoff', details.sourceHandoff], ['Parent', details.parent && (details.parent.title ? <span title={details.parent.threadId}>{details.parent.title}</span> : details.parent.threadId)],
-    ['Subagents', details.childCount !== undefined && Number.isSafeInteger(details.childCount) && details.childCount > 0 ? String(details.childCount) : undefined],
+  const rows: [string, LucideIcon, ReactNode][] = [
+    ['Machine', Server, details.machine], ['Environment', Box, details.environment], ['Working copy', FolderGit2, details.workingCopy], ['Branch', GitBranch, details.branch],
+    ['Runtime', Cpu, details.runtime], ['Model', Sparkles, details.model], ['Reasoning', Brain, details.reasoning], ['Activity', Activity, details.activity],
+    ['Last activity', Clock, details.lastActivity && <time dateTime={details.lastActivity.at}>{details.lastActivity.label}</time>],
+    ['Source / handoff', ArrowRightLeft, details.sourceHandoff], ['Parent', CornerUpLeft, details.parent && (details.parent.title ? <span title={details.parent.threadId}>{details.parent.title}</span> : details.parent.threadId)],
+    ['Subagents', Users, details.childCount !== undefined && Number.isSafeInteger(details.childCount) && details.childCount > 0 ? String(details.childCount) : undefined],
   ];
-  const knownRows = rows.filter(([, value]) => value !== undefined && value !== null && value !== '');
+  const knownRows = rows.filter(([, , value]) => value !== undefined && value !== null && value !== '');
 
   return <>
     {children({ref: anchor, 'aria-haspopup': 'dialog', 'aria-expanded': visible, 'aria-controls': visible ? id : undefined,
@@ -110,11 +110,11 @@ export function ThreadHoverCard<Target>({facts, loadFacts, cache: suppliedCache,
       onBlur: blur,
       onKeyDown: event => {
         if (!visible || event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); dismiss();}
+        if (event.key === 'Escape' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {event.preventDefault(); event.stopPropagation(); dismiss();}
         else if ((event.key === 'Tab' && !event.shiftKey) || event.key === 'ArrowDown') {event.preventDefault(); enterCard();}
       },
     })}
-    <Popover anchor={anchor} contentRef={content} open={visible} present={visible || present} width={304} height={height} align="start" preferredSide={preferredSide ?? 'below'}
+    <Popover anchor={anchor} contentRef={content} open={visible} present={visible || present} width={320} height={height} align="start" preferredSide={preferredSide ?? 'below'}
       id={id} className="thread-hover-card" role="dialog" aria-modal="false" aria-label={`Thread details: ${details.title}`} tabIndex={-1}
       onDismiss={dismiss} onPointerEnter={() => interaction.pointerEnter('card')} onPointerLeave={() => interaction.pointerLeave('card')}
       onFocus={() => interaction.focus(true)} onBlur={blur}
@@ -132,17 +132,21 @@ export function ThreadHoverCard<Target>({facts, loadFacts, cache: suppliedCache,
         <h2 className="thread-hover-title">{details.title}</h2>
         {details.project?.name && <div className="thread-hover-project">
           <span className={details.project.monogram ? 'thread-hover-monogram' : 'thread-hover-dot'} aria-hidden="true"
-            style={{color: projectColor(details.scope.authority, details.scope.projectId ?? undefined, projectColors)}}>{details.project.monogram}</span>
-          <span>{details.project.name}</span>
+            style={{'--project-color': projectColor(details.scope.authority, details.scope.projectId ?? undefined, projectColors)} as CSSProperties}>{details.project.monogram}</span>
+          <span className="thread-hover-project-name">{details.project.name}</span>
         </div>}
-        {knownRows.length > 0 && <dl className="thread-hover-facts">{knownRows.map(([label, value]) => <div className="thread-hover-fact" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+        {knownRows.length > 0 && <dl className="thread-hover-facts">{knownRows.map(([label, Icon, value]) => <div className="thread-hover-fact" key={label}>
+          <dt title={label}><Icon size={14} aria-hidden="true"/><span className="sr-only">{label}</span></dt>
+          <dd title={typeof value === 'string' ? value : undefined}>{value}</dd>
+        </div>)}</dl>}
         {details.pullRequests && details.pullRequests.length > 0 && <ul className="thread-hover-prs" aria-label="Linked pull requests">
           {details.pullRequests.map(pr => <li key={pr.id}>
-            {onOpenPR ? <button type="button" className="thread-hover-pr" aria-label={`Open PR ${pr.label}`} onClick={() => onOpenPR(pr.target, details.scope)}>
-              <GitPullRequest size={14} aria-hidden="true"/><span><span className="thread-hover-pr-title">{pr.label}</span>
-                {(pr.state || pr.checks) && <span className="thread-hover-pr-status">{[pr.state, pr.checks].filter(Boolean).join(' · ')}</span>}</span>
-            </button> : <div className="thread-hover-pr"><GitPullRequest size={14} aria-hidden="true"/><span>{pr.label}
-              {(pr.state || pr.checks) && <span className="thread-hover-pr-status">{[pr.state, pr.checks].filter(Boolean).join(' · ')}</span>}</span></div>}
+            {onOpenPR ? <button type="button" className="thread-hover-pr" aria-label={`Open PR ${pr.label}`} title={pr.label} onClick={() => onOpenPR(pr.target, details.scope)}>
+              <GitPullRequest size={14} aria-hidden="true"/><span className="thread-hover-pr-title">{pr.label}</span>
+              {(pr.state || pr.checks) && <span className="thread-hover-pr-status">{[pr.state, pr.checks].filter(Boolean).join(' · ')}</span>}
+            </button> : <div className="thread-hover-pr" title={pr.label}><GitPullRequest size={14} aria-hidden="true"/>
+              <span className="thread-hover-pr-title">{pr.label}</span>
+              {(pr.state || pr.checks) && <span className="thread-hover-pr-status">{[pr.state, pr.checks].filter(Boolean).join(' · ')}</span>}</div>}
           </li>)}
         </ul>}
         {details.pullRequestError && <div className="thread-hover-error"><p className="thread-hover-message" role="status">{details.pullRequestError}</p><button type="button" onClick={() => controller?.activate(facts.scope)}>Retry pull requests</button></div>}

@@ -1,12 +1,16 @@
-.conversation-find-owner {display:flex;justify-content:flex-end;flex:0 0 auto;min-width:0;padding:var(--ui-space-2) var(--ui-content-inset);}
-.conversation-find {width:min(100%,380px);background:var(--surface);border:1px solid var(--control-border);border-radius:var(--control-radius,8px);padding:var(--ui-space-1);color:var(--text);}
+.conversation-find-owner {display:flex;justify-content:flex-end;flex:0 1 auto;min-width:0;padding:var(--ui-space-2) var(--ui-content-inset);position:relative;}
+.conversation-find {position:absolute;top:100%;right:var(--ui-content-inset);z-index:var(--ui-layer-floating);width:380px;max-width:calc(100vw - 32px);background:var(--surface);border:1px solid var(--control-border);border-radius:var(--control-radius,8px);padding:var(--ui-space-1);color:var(--text);}
 .conversation-find-row {display:flex;align-items:center;gap:var(--ui-space-1);padding-inline-start:var(--ui-space-1);}
-.conversation-find input {flex:1;min-width:0;width:0;border:0;background:transparent;padding:var(--ui-space-1);font:inherit;}
+.conversation-find input {flex:1;min-width:clamp(96px,44%,160px);width:0;border:0;background:transparent;padding:var(--ui-space-1);font:inherit;}
 .conversation-find .quiet,.conversation-find-trigger {display:inline-flex;align-items:center;justify-content:center;min-width:var(--ui-row-compact);min-height:var(--ui-row-compact);padding:var(--ui-space-1);}
-.conversation-find-count {white-space:nowrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.conversation-find-trigger:disabled {opacity:.45;cursor:default;}
+
+.conversation-find-count {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;}
 .conversation-find-scope {display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-2);padding:0 var(--ui-space-1);color:var(--muted);font-size:12px;}
+.conversation-find-scope .ui-select {max-width:150px;border:0;background:transparent;color:inherit;font:inherit;font-size:11px;}
 .conversation-find-scope .quiet {font-size:12px;white-space:normal;}
 .conversation-find p {margin:var(--ui-space-1);overflow-wrap:anywhere;}
-.conversation-find :is(input,button):focus-visible,.conversation-find-trigger:focus-visible {outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px;}
+.conversation-find :is(input,select,button):focus-visible,.conversation-find-trigger:focus-visible {outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px;}
 ::highlight(conversation-find-all) {background-color:var(--pending);color:var(--canvas);}
 ::highlight(conversation-find-current) {background-color:var(--accent);color:var(--canvas);text-decoration:underline;}
+.conversation-find-trigger:disabled{cursor:default}

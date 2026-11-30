@@ -21,7 +21,7 @@ beforeAll(async () => {
   server = createServer((request, response) => {
     if (request.url === '/fixture.js') { response.setHeader('content-type', 'text/javascript'); response.end(javascript); }
     else if (request.url === '/fixture.css') { response.setHeader('content-type', 'text/css'); response.end(css); }
-    else { response.setHeader('content-type', 'text/html'); response.end('<div id="root"></div><link rel="stylesheet" href="/fixture.css"><script src="/fixture.js"></script>'); }
+    else { response.setHeader('content-type', 'text/html'); response.end('<!doctype html><meta charset="utf-8"><div id="root"></div><link rel="stylesheet" href="/fixture.css"><script src="/fixture.js"></script>'); }
   });
   await new Promise<void>(accept => server.listen(0, '127.0.0.1', accept));
   port = (server.address() as { port: number }).port;
