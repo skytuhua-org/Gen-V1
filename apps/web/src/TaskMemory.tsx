@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Plus, Trash2 } from 'lucide-react';
 import type { Snapshot, TaskMemory as Note } from '../../../packages/contracts';
 import { command } from './api';
@@ -141,22 +141,33 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
   const [addingThread, setAddingThread] = useState<string>();
   const [confirmingDeleteKey, setConfirmingDeleteKey] = useState<string | null>(null);
   const [announced, setAnnounced] = useState('');
+  const [focusRequest, setFocusRequest] = useState(0);
+  const view = useMemo(() => ({ threadId }), [threadId]), currentView = useRef<typeof view | null>(null);
+  // A removed row may acknowledge later; only its committed thread view may hand off focus.
+  useLayoutEffect(() => { currentView.current = view; return () => { if (currentView.current === view) currentView.current = null; }; }, [view]);
   const addButton = useRef<HTMLButtonElement>(null);
   const forgetButtons = useRef(new Map<string, HTMLButtonElement>());
-  const pendingFocus = useRef<{ key: string; thread: string; candidates: string[] } | null>(null);
+  const pendingFocus = useRef<{ thread: string; deletedKey: string; candidates: string[] } | null>(null);
   const setExpanded = useCallback((value: boolean) => { setAddingThread(value ? threadId : undefined); if (value) setAnnounced(''); if (!value) addButton.current?.focus(); }, [threadId]);
   const adding = Boolean(threadId && addingThread === threadId);
   const notes = (snapshot.memory ?? []).filter(note => note.threadId === threadId);
-  const deleted = (key: string) => { const order = notes.map(item => item.key); const index = order.indexOf(key); if (index < 0) return; pendingFocus.current = { key, thread: threadId ?? '', candidates: [order[index + 1], order[index - 1], 'add'].filter((item): item is string => Boolean(item)) }; };
-  useEffect(() => {
+  const deleted = (key: string) => { if (currentView.current !== view) return; const order = notes.map(item => item.key); const index = order.indexOf(key); if (index < 0) return; pendingFocus.current = { thread: threadId ?? '', deletedKey: key, candidates: [order[index + 1], order[index - 1], 'add'].filter((item): item is string => Boolean(item)) }; setFocusRequest(value => value + 1); };
+  useLayoutEffect(() => {
     const pending = pendingFocus.current;
     if (!pending) return;
     if (pending.thread !== threadId) { pendingFocus.current = null; return; }
-    if (notes.some(item => item.key === pending.key)) return;
+    if (notes.some(item => item.key === pending.deletedKey)) return;
     let target: HTMLButtonElement | null = null;
     for (const candidate of pending.candidates) { target = candidate === 'add' ? addButton.current : forgetButtons.current.get(candidate) ?? null; if (target) break; }
-    if (target) { pendingFocus.current = null; const focusTarget = target; requestAnimationFrame(() => { if (focusTarget.isConnected) focusTarget.focus(); }); }
-  }, [notes, threadId]);
+    if (target) {
+      let current = true;
+      const frame = requestAnimationFrame(() => {
+        if (!current || pendingFocus.current !== pending || !target?.isConnected) return;
+        pendingFocus.current = null; target.focus();
+      });
+      return () => { current = false; cancelAnimationFrame(frame); };
+    }
+  }, [notes, threadId, focusRequest]);
   useEffect(() => {
     if (!confirmingDeleteKey) return;
     if (!(snapshot.memory ?? []).some(note => note.threadId === threadId && note.key === confirmingDeleteKey)) { setConfirmingDeleteKey(null); return; }
