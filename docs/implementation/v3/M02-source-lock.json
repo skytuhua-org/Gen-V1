@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "2e47d4eba0955f580bfa252ef5fe2de19d02b906",
+  "executionBaseSha": "6235e656195849b065967f820ec9391720e779ed",
   "inspectedPaths": [
     {
       "path": ".github/workflows/ci.yml",
@@ -21,7 +21,7 @@
     },
     {
       "path": "apps/web/src/App.tsx",
-      "blobSha": "f95847fc848f4c3c29f1bf8d4ff67c38866bf1ac"
+      "blobSha": "0da2f4c974df94f21a1749b104933064dbd13ebe"
     },
     {
       "path": "apps/web/src/app-panels.tsx",
@@ -97,7 +97,7 @@
     },
     {
       "path": "scripts/browser-suites.ts",
-      "blobSha": "6e140bc374264d398e84d67285e91b7eb898a608"
+      "blobSha": "6e083a5859b627f8cbae919887d1940c12db99e6"
     },
     {
       "path": "scripts/m16-installed-identity.ts",

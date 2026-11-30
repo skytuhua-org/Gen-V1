@@ -1,67 +1,59 @@
 GitHub Actions job receipt
 job=Browser tests
-jobId=141731762184
-runId=46384633629
-url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46384633629/job/141731762184
+jobId=141763602834
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763602834
 status=completed
 conclusion=success
-startedAt=2026-11-30T08:46:54Z
-completedAt=2026-11-30T09:09:49Z
+startedAt=2026-11-30T09:49:04Z
+completedAt=2026-11-30T10:08:37Z
 --- bounded redacted log excerpts ---
-﻿2026-11-30T08:46:55.8250201Z Current runner version: '2.338.2'
-2026-11-30T08:46:55.8273065Z ##[group]Runner Image Provisioner
-2026-11-30T08:46:55.8281359Z ##[group]Runner Image
-2026-11-30T08:47:11.0443908Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-2026-11-30T08:47:11.7118258Z (node:5604) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:47:27.1353019Z ##[group]Run pnpm install --frozen-lockfile
-2026-11-30T08:48:19.1830267Z (node:3392) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:48:23.7936477Z (node:1124) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:48:28.6776016Z ##[group]Run pnpm build
-2026-11-30T08:48:42.0241762Z ##[group]Run pnpm exec vitest run tests/split-workspace-renderer.test.ts tests/split-app-browser.test.ts --maxWorkers=1
-2026-11-30T08:51:49.1905070Z  Test Files  2 passed (2)
-2026-11-30T08:51:49.1906287Z       Tests  71 passed (71)
-2026-11-30T08:51:49.3635356Z ##[group]Run $failedSuites = @()
-2026-11-30T08:51:49.3636037Z $failedSuites = @()
-2026-11-30T08:51:49.3637394Z   pnpm test:browser --suite $suite
-2026-11-30T08:51:49.3637858Z   if ($LASTEXITCODE -ne 0) { $failedSuites += $suite }
-2026-11-30T08:51:49.3638593Z if ($failedSuites.Count -gt 0) {
-2026-11-30T08:51:49.3639061Z   throw "Failed browser suites: $($failedSuites -join ', ')"
-2026-11-30T08:52:14.6495953Z   ok 15 tests\e2e\project-memory.spec.ts:787:1 › keeps a failed exclusion blocked when the unchanged draft is inspected again (774ms)
-2026-11-30T08:52:17.2864571Z   18 passed (25.9s)
-2026-11-30T08:53:15.0327445Z   ok 5 tests\e2e\project-memory-host.spec.ts:507:3 › compaction request costs through the real App and host › retains failed, zero and unavailable costs by candidate after retry and SQLite restart (11.1s)
-2026-11-30T08:53:50.4162651Z   8 passed (1.5m)
-2026-11-30T08:54:31.3104990Z   ok 18 tests\e2e\usage-context.spec.ts:785:1 › a compaction error does not follow a different thread or session (1.0s)
-2026-11-30T08:54:35.6513012Z   ok 23 tests\e2e\usage-context.spec.ts:921:40 › request outcomes keep fixed semantic colors in dark: completed green, failed red, cancelled neutral (T14/R17) (921ms)
-2026-11-30T08:54:36.6215494Z   ok 24 tests\e2e\usage-context.spec.ts:921:40 › request outcomes keep fixed semantic colors in light: completed green, failed red, cancelled neutral (T14/R17) (957ms)
-2026-11-30T08:55:12.1314711Z   ok 63 tests\e2e\usage-context.spec.ts:1820:1 › compaction model costs show failed observations, reported zero and unknown without a total (1.0s)
-2026-11-30T08:55:28.3897123Z   79 passed (1.6m)
-2026-11-30T08:56:32.3229066Z   ok  14 tests\e2e\canvas-clarity.spec.ts:73:1 › a delayed failed viewport write cannot roll back newer wheel input (1.5s)
-2026-11-30T08:57:30.2019645Z   ok  40 tests\e2e\context-compact.spec.ts:162:47 › failed compaction does not announce success (642ms)
-2026-11-30T08:57:34.0980117Z   ok  45 tests\e2e\context-compact.spec.ts:293:1 › a failed compaction reports a toast and re-enables the control (790ms)
-2026-11-30T09:00:05.0065642Z   105 passed (4.6m)
-2026-11-30T09:00:21.6150177Z   ok  8 tests\e2e\inbox-controls.spec.ts:220:3 › refresh source-error retains records and reports the existing failure (1.0s)
-2026-11-30T09:00:23.2974238Z   ok  9 tests\e2e\inbox-controls.spec.ts:245:1 › reading and failed canonical navigation never approve or falsely mark an unread item read (1.7s)
-2026-11-30T09:00:33.8640353Z   ok 18 tests\e2e\inbox-controls.spec.ts:481:3 › late success for item A cannot replace item B's current error (1.6s)
-2026-11-30T09:00:36.1957725Z   ok 20 tests\e2e\inbox-controls.spec.ts:481:3 › late reject for item A cannot replace item B's current error (1.6s)
-2026-11-30T09:00:55.0433397Z   ok 37 tests\e2e\inbox-controls.spec.ts:1084:1 › a source-failed refresh reports Refresh failed briefly (3.5s)
-2026-11-30T09:00:55.2250390Z   37 passed (48.5s)
-2026-11-30T09:04:09.6479806Z [openApp] boot request failed: http://127.0.0.1:5499/@vite/client net::ERR_CONNECTION_FAILED; reloaded once
-2026-11-30T09:04:32.8105141Z   ok  69 tests\e2e\operation-execution-advice.spec.ts:357:1 › failed metadata reads use a generic error and preserve the separate trust gate (2.4s)
-2026-11-30T09:06:47.0808598Z   ok 136 tests\e2e\shell-micro-motion.spec.ts:257:1 › failed and cancelled receipts do not claim success and prepared approval retains exact authority (2.8s)
-2026-11-30T09:07:14.2775791Z   ok 142 tests\e2e\signing-motion.spec.ts:365:119 › failed denied handoff clears retained source pixels (3.5s)
-2026-11-30T09:07:17.8543976Z   ok 143 tests\e2e\signing-motion.spec.ts:365:119 › failed hash handoff clears retained source pixels (3.6s)
-2026-11-30T09:07:21.3453560Z   ok 144 tests\e2e\signing-motion.spec.ts:365:119 › failed cross-thread handoff clears retained source pixels (3.5s)
-2026-11-30T09:07:24.8026277Z   ok 145 tests\e2e\signing-motion.spec.ts:365:119 › failed original-hash handoff clears retained source pixels (3.4s)
-2026-11-30T09:07:28.3485498Z   ok 146 tests\e2e\signing-motion.spec.ts:365:119 › failed original-grant handoff clears retained source pixels (3.5s)
-2026-11-30T09:07:31.8262391Z   ok 147 tests\e2e\signing-motion.spec.ts:365:119 › failed unapproved handoff clears retained source pixels (3.5s)
-2026-11-30T09:07:35.2372907Z   ok 148 tests\e2e\signing-motion.spec.ts:365:119 › failed unknown handoff clears retained source pixels (3.4s)
-2026-11-30T09:08:49.0313577Z   ok 168 tests\e2e\tool-effect-details.spec.ts:125:1 › failed evidence reads stay visibly unavailable and a reload performs no action (2.5s)
-2026-11-30T09:08:51.3638977Z   ok 169 tests\e2e\tool-effect-details.spec.ts:142:1 › an absent ledger record retains its host coverage note (2.3s)
-2026-11-30T09:08:53.9631970Z   ok 170 tests\e2e\tool-effect-details.spec.ts:155:1 › the open drawer refreshes when a dispatched action becomes uncertain (2.6s)
-2026-11-30T09:08:56.6963267Z   ok 171 tests\e2e\tool-effect-details.spec.ts:175:1 › a late response cannot replace evidence fetched after a run-owner change (2.7s)
-2026-11-30T09:08:59.7824285Z   ok 172 tests\e2e\tool-effect-details.spec.ts:215:1 › a model change refreshes evidence and discards a pending old-model observation (3.1s)
-2026-11-30T09:09:02.1912256Z   ok 173 tests\e2e\tool-effect-details.spec.ts:254:1 › repository test approval visibly discloses unrestricted host execution (2.4s)
-2026-11-30T09:09:04.1741709Z   ok 174 tests\e2e\tool-effect-details.spec.ts:283:1 › repository test receipts retain the actual unrestricted execution policy (2.0s)
-2026-11-30T09:09:06.6337808Z   ok 175 tests\e2e\tool-effect-details.spec.ts:312:1 › ordinary file operations are not labeled as unrestricted process execution (2.4s)
-2026-11-30T09:09:14.8756460Z   ok 176 tests\e2e\tool-effects-host.spec.ts:12:1 › approved file replacement exposes its durable ledger receipt through the actual host (8.2s)
-2026-11-30T09:09:15.7069762Z   175 passed (8.3m)
+﻿2026-11-30T09:49:04.8739172Z Current runner version: '2.338.2'
+2026-11-30T09:49:04.8760735Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:04.8767459Z ##[group]Runner Image
+2026-11-30T09:49:21.2185887Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:21.7090933Z (node:6744) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:56.5973479Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:24.2670654Z (node:5848) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:29.5540244Z (node:760) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:34.0447163Z ##[group]Run pnpm build
+2026-11-30T09:50:47.4590128Z ##[group]Run pnpm exec vitest run tests/split-workspace-renderer.test.ts tests/split-app-browser.test.ts --maxWorkers=1
+2026-11-30T09:53:22.4720706Z  Test Files  2 passed (2)
+2026-11-30T09:53:22.4721967Z       Tests  71 passed (71)
+2026-11-30T09:53:22.6098027Z ##[group]Run $failedSuites = @()
+2026-11-30T09:53:22.6098353Z $failedSuites = @()
+2026-11-30T09:53:22.6099399Z   pnpm test:browser --suite $suite
+2026-11-30T09:53:22.6099721Z   if ($LASTEXITCODE -ne 0) { $failedSuites += $suite }
+2026-11-30T09:53:22.6100174Z if ($failedSuites.Count -gt 0) {
+2026-11-30T09:53:22.6100486Z   throw "Failed browser suites: $($failedSuites -join ', ')"
+2026-11-30T09:53:44.7510156Z   ok 15 tests\e2e\project-memory.spec.ts:787:1 › keeps a failed exclusion blocked when the unchanged draft is inspected again (725ms)
+2026-11-30T09:53:47.1116113Z   18 passed (23.0s)
+2026-11-30T09:54:41.7605074Z   ok 5 tests\e2e\project-memory-host.spec.ts:507:3 › compaction request costs through the real App and host › retains failed, zero and unavailable costs by candidate after retry and SQLite restart (10.1s)
+2026-11-30T09:55:13.2302259Z   8 passed (1.4m)
+2026-11-30T09:55:45.9226204Z   ok 18 tests\e2e\usage-context.spec.ts:785:1 › a compaction error does not follow a different thread or session (868ms)
+2026-11-30T09:55:49.4894821Z   ok 23 tests\e2e\usage-context.spec.ts:921:40 › request outcomes keep fixed semantic colors in dark: completed green, failed red, cancelled neutral (T14/R17) (781ms)
+2026-11-30T09:55:50.2759210Z   ok 24 tests\e2e\usage-context.spec.ts:921:40 › request outcomes keep fixed semantic colors in light: completed green, failed red, cancelled neutral (T14/R17) (776ms)
+2026-11-30T09:56:21.5888809Z   ok 63 tests\e2e\usage-context.spec.ts:1820:1 › compaction model costs show failed observations, reported zero and unknown without a total (949ms)
+2026-11-30T09:56:37.1204366Z   79 passed (1.4m)
+2026-11-30T09:57:31.6164929Z   ok  14 tests\e2e\canvas-clarity.spec.ts:73:1 › a delayed failed viewport write cannot roll back newer wheel input (1.4s)
+2026-11-30T09:58:19.4724646Z   ok  40 tests\e2e\context-compact.spec.ts:162:47 › failed compaction does not announce success (578ms)
+2026-11-30T09:58:22.7141115Z   ok  45 tests\e2e\context-compact.spec.ts:293:1 › a failed compaction reports a toast and re-enables the control (654ms)
+2026-11-30T10:00:30.6034431Z   105 passed (3.9m)
+2026-11-30T10:00:44.6412939Z   ok  8 tests\e2e\inbox-controls.spec.ts:220:3 › refresh source-error retains records and reports the existing failure (806ms)
+2026-11-30T10:00:46.1092126Z   ok  9 tests\e2e\inbox-controls.spec.ts:245:1 › reading and failed canonical navigation never approve or falsely mark an unread item read (1.5s)
+2026-11-30T10:00:55.0556029Z   ok 18 tests\e2e\inbox-controls.spec.ts:481:3 › late success for item A cannot replace item B's current error (1.5s)
+2026-11-30T10:00:56.9726077Z   ok 20 tests\e2e\inbox-controls.spec.ts:481:3 › late reject for item A cannot replace item B's current error (1.4s)
+2026-11-30T10:01:13.1547413Z   ok 37 tests\e2e\inbox-controls.spec.ts:1084:1 › a source-failed refresh reports Refresh failed briefly (3.3s)
+2026-11-30T10:01:13.6502350Z   38 passed (41.7s)
+2026-11-30T10:04:03.6602726Z [openApp] boot request failed: http://127.0.0.1:5499/@vite/client net::ERR_CONNECTION_FAILED; reloaded once
+2026-11-30T10:04:25.0212456Z   ok  69 tests\e2e\operation-execution-advice.spec.ts:357:1 › failed metadata reads use a generic error and preserve the separate trust gate (2.1s)
+2026-11-30T10:06:20.8599032Z   ok 136 tests\e2e\shell-micro-motion.spec.ts:257:1 › failed and cancelled receipts do not claim success and prepared approval retains exact authority (2.3s)
+2026-11-30T10:06:43.9605621Z   ok 142 tests\e2e\signing-motion.spec.ts:365:119 › failed denied handoff clears retained source pixels (3.3s)
+2026-11-30T10:06:47.3393530Z   ok 143 tests\e2e\signing-motion.spec.ts:365:119 › failed hash handoff clears retained source pixels (3.4s)
+2026-11-30T10:06:50.6850016Z   ok 144 tests\e2e\signing-motion.spec.ts:365:119 › failed cross-thread handoff clears retained source pixels (3.3s)
+2026-11-30T10:06:53.9634343Z   ok 145 tests\e2e\signing-motion.spec.ts:365:119 › failed original-hash handoff clears retained source pixels (3.3s)
+2026-11-30T10:06:57.3013436Z   ok 146 tests\e2e\signing-motion.spec.ts:365:119 › failed original-grant handoff clears retained source pixels (3.3s)
+2026-11-30T10:07:00.6623436Z   ok 147 tests\e2e\signing-motion.spec.ts:365:119 › failed unapproved handoff clears retained source pixels (3.4s)
+2026-11-30T10:07:03.9182090Z   ok 148 tests\e2e\signing-motion.spec.ts:365:119 › failed unknown handoff clears retained source pixels (3.2s)
+2026-11-30T10:08:05.9633537Z   ok 168 tests\e2e\tool-effect-details.spec.ts:125:1 › failed evidence reads stay visibly unavailable and a reload performs no action (2.4s)
+2026-11-30T10:08:30.5438360Z   175 passed (7.3m)

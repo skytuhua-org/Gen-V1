@@ -1,12 +1,12 @@
 command=corepack pnpm lint
 argv=["corepack", "pnpm", "lint"]
 cwd=C:\Users\Administrator\repos\Gen-V1-m02-evidence
-startedAt=2026-11-30T09:22:50.570334Z
-endedAt=2026-11-30T09:23:16.248777Z
+startedAt=2026-11-30T10:35:43.742997Z
+endedAt=2026-11-30T10:36:08.644259Z
 exitCode=0
 --- output ---
 
 > gen-v1@0.6.5 lint C:\Users\Administrator\repos\Gen-V1-m02-evidence
 > tsx scripts/lint-ui.ts --check && bun lint --no-script
 
-UI guard: 695 sources; 0 violations; 38 inventoried legacy/geometry occurrences (not primitive approvals); 1 retired entries.
+UI guard: 700 sources; 0 violations; 38 inventoried legacy/geometry occurrences (not primitive approvals); 1 retired entries.
