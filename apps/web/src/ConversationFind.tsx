@@ -66,9 +66,13 @@ function registerFindShortcut(owner:FindShortcutOwner){
 }
 
 /** Reusable by ordinary, canvas and scoped transcript owners. No command/draft authority. */
-export function ConversationFind({ownerKey,transcript,scope,active=true,empty=false,onNavigate,onLoadEarlier,historyPending,historyLimited,historyError}:ConversationFindProps){
+export function ConversationFind({ownerKey,transcript,scope,active=true,onNavigate,onLoadEarlier,historyPending,historyLimited,historyError}:ConversationFindProps){
  const id=useId(),input=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null),restoreFocus=useRef(false),opener=useRef<HTMLElement|null>(null);
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[count,setCount]=useState(0),[index,setIndex]=useState(-1);
+ // Empty-transcript gate (issue #1724): the trigger is disabled and the shortcut is a no-op
+ // while the transcript has no messages; emptiness is observed on the transcript DOM so all
+ // three mount points (canvas, embedded, scoped) share one source of truth.
+ const [empty,setEmpty]=useState(true);
  const matches=useRef<ConversationMatch[]>([]),selected=useRef<string|null>(null),lastQuery=useRef('');
  const openRef=useRef(false);openRef.current=open;
  const navigateRef=useRef(onNavigate);navigateRef.current=onNavigate;
@@ -85,6 +89,14 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,empty=fa
   selected.current=match.key;setIndex(value);highlightConversation(root.ownerDocument,id,matches.current,value);navigateRef.current?.();
  },[transcript,id]);
  const close=useCallback(()=>{restoreFocus.current=true;setOpen(false);},[]);
+ // No dependency array: transcript content is React-rendered by the owner, so every
+ // message mutation already passes through a commit of this component's subtree.
+ useLayoutEffect(()=>{
+  const root=transcript.current;if(!root)return;
+  const isEmpty=!root.querySelector('[data-message-id],[data-conversation-text],.message');
+  setEmpty(previous=>previous===isEmpty?previous:isEmpty);
+  if(isEmpty&&openRef.current)close();
+ });
  useLayoutEffect(()=>{setOpen(false);setQuery('');selected.current=null;matches.current=[];setCount(0);setIndex(-1);},[ownerKey]);
  const showFromShortcut=useRef<(element:HTMLElement|null)=>void>(()=>{});
  showFromShortcut.current=element=>{
