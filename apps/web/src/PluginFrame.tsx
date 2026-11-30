@@ -48,6 +48,7 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
   useEffect(()=>{sendPresentation();const changed=()=>sendPresentation();document.addEventListener('visibilitychange',changed);return()=>document.removeEventListener('visibilitychange',changed);},[active,projectColors,session]);
   useEffect(()=>{bridge.current?.postMessage({type:'gen.plugin.state-changed',session});},[desktop?.state.windows,session]);
   useEffect(()=>{sendFocusedSurface();},[focusSurface,plugin.id,session]);
+  const bootstrapDebug=(outcome:string,event?:MessageEvent)=>{const log=(window as unknown as {__pluginMessageLog?:unknown[]}).__pluginMessageLog;if(Array.isArray(log))log.push({type:'parent:'+outcome,sourceMatches:event?event.source===frame.current?.contentWindow:undefined,origin:event?.origin,ports:event?.ports.length,bootstrapped:bootstrapped.current,loaded:loaded.current,revoked:revoked.current,hasBridge:Boolean(bridge.current),at:Math.round(performance.now())});};
   const disconnect=useRef<{frame:HTMLIFrameElement|null;close:()=>void}|null>(null);
   // Suspense can disconnect effects while retaining the same connected document.
   useEffect(()=>()=>{const owner=disconnect.current;if(owner&&(!owner.frame||!owner.frame.isConnected)){owner.close();disconnect.current=null;}},[]);
@@ -96,14 +97,15 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
       void execute().then(result=>{if(alive&&!controller.signal.aborted&&bridge.current===port)port.postMessage(pluginFrameReply(request.id,result));}).catch(cause=>{if(alive&&!controller.signal.aborted&&bridge.current===port){setError('A plug-in request could not complete. Your saved work is retained.');port.postMessage(pluginFrameReply(request.id,null,cause));}}).finally(()=>{pending.current.delete(request.id);pendingData.current.delete(request.id);});
     };
     const connect=(event:MessageEvent)=>{
-      if(event.source!==frame.current?.contentWindow||event.origin!=='null')return;
+      if(event.source!==frame.current?.contentWindow||event.origin!=='null'){if((event.data as {type?:string}|null)?.type==='gen.plugin.connect')bootstrapDebug('connect-ignored-transport',event);return;}
       const value=event.data;
       // The trusted bootstrap transfers its document's port before its initial
       // load. Never send a port/session through a surviving WindowProxy, nor
       // accept a second bootstrap, a post-load bootstrap or legacy global RPC.
-      if(value?.type!=='gen.plugin.connect'||value.pluginId!==plugin.id||value.session!==session||event.ports.length!==1)return;
+      if(value?.type!=='gen.plugin.connect'||value.pluginId!==plugin.id||value.session!==session||event.ports.length!==1){if(value?.type==='gen.plugin.connect')bootstrapDebug('connect-ignored-identity',event);return;}
       const port=event.ports[0];
-      if(bootstrapped.current||loaded.current||revoked.current){port.close();return;}
+      if(bootstrapped.current||loaded.current||revoked.current){bootstrapDebug('connect-rejected-state',event);port.close();return;}
+      bootstrapDebug('connect-accepted',event);
       bootstrapped.current=true;bridge.current=port;port.onmessage=event=>changed(event,port);port.onmessageerror=unavailable;port.start();
       port.postMessage({type:'gen.plugin.connected',session});
       sendPresentation();
@@ -115,7 +117,7 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
     setListenerReady(true);
     disconnect.current={frame:null,close:()=>{alive=false;removeEventListener('message',connect);revoke();}};
   },[plugin.id,session]);
-  return <section className="plugin-workspace" aria-label={workspace?.title??plugin.name} hidden={!active}>{!surface&&!workspace&&<header className="workspace-header plugin-native-header"><strong>{plugin.name}</strong><DesktopWindowActions/></header>}{error&&<p className="notice" role="alert">{error}{revoked.current?<button className="quiet" onClick={reload}>Reload plug-in</button>:<><button className="quiet" onClick={()=>bridge.current?.postMessage({type:'gen.plugin.retry-saves',session})}>Retry saving drafts</button><button className="quiet" onClick={()=>setError('')}>Dismiss</button></>}</p>}{listenerReady&&<iframe ref={(element)=>{frame.current=element;if(element&&disconnect.current)disconnect.current.frame=element;}} src={source} title={workspace?.title??plugin.name} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={()=>{if(loaded.current||!bridge.current||revoked.current){unavailable();return;}loaded.current=true;bridge.current.postMessage({type:'gen.plugin.theme',session,theme});}}/>}</section>;
+  return <section className="plugin-workspace" aria-label={workspace?.title??plugin.name} hidden={!active}>{!surface&&!workspace&&<header className="workspace-header plugin-native-header"><strong>{plugin.name}</strong><DesktopWindowActions/></header>}{error&&<p className="notice" role="alert">{error}{revoked.current?<button className="quiet" onClick={reload}>Reload plug-in</button>:<><button className="quiet" onClick={()=>bridge.current?.postMessage({type:'gen.plugin.retry-saves',session})}>Retry saving drafts</button><button className="quiet" onClick={()=>setError('')}>Dismiss</button></>}</p>}{listenerReady&&<iframe ref={(element)=>{frame.current=element;if(element&&disconnect.current)disconnect.current.frame=element;}} src={source} title={workspace?.title??plugin.name} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={()=>{bootstrapDebug('frame-load');if(loaded.current||!bridge.current||revoked.current){unavailable();return;}loaded.current=true;bridge.current.postMessage({type:'gen.plugin.theme',session,theme});}}/>}</section>;
 }
 export function usePluginCatalog(enabled=true){const [catalog,setCatalog]=useState<{plugins:PluginManifest[];extensions?:ExtensionViewV1[];theme?:string;error?:string}>({plugins:[]});const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0);useEffect(()=>{if(!enabled)return;let active=true;void authenticated(()=>fetch('/api/plugins',{credentials:'same-origin',cache:'no-store'})).then(read<{plugins:PluginManifest[];extensions?:ExtensionViewV1[];theme?:string;error?:string}>).then(value=>{if(!Array.isArray(value?.plugins))throw Error('Invalid plug-in catalog');if(active){setCatalog(value);setLoaded(true);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[enabled,attempt]);const retry=useCallback(()=>{setLoaded(false);setFailed(false);setAttempt(value=>value+1);},[]);return {...catalog,loaded,failed,retry};}
 
