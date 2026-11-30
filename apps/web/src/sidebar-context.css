@@ -689,3 +689,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.sidebar .thread-item-status-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
