@@ -490,7 +490,7 @@ test('keyboard and status Stop share the ordinary composer pending owner', async
   await expect(page.getByRole('textbox', {name: 'Message', exact: true})).toBeVisible();
   let release!: () => void, calls = 0; const gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/commands', async route => {if (route.request().postDataJSON().type === 'run.stop') {calls++; await gate;} await route.fallback();});
-  await page.getByRole('button', {name: 'Stop agent', exact: true}).click();
+  await page.getByRole('status').getByRole('button', {name: 'Stop agent', exact: true}).click();
   await expect.poll(() => calls).toBe(1);
   await page.keyboard.press('Escape');
   await expect.poll(() => calls).toBe(1);
