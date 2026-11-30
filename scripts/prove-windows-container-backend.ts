@@ -22,6 +22,7 @@ if(process.platform!=='win32')throw Error('The Windows container proof requires 
 const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 const now=()=>new Date().toISOString();
 function docker(args:string[]){return spawnSync(DOCKER,['-H',DOCKER_HOST,...args],{encoding:'utf8',windowsHide:true,timeout:30_000});}
+function git(args:string[]){const result=spawnSync('git',args,{encoding:'utf8',windowsHide:true,timeout:10_000});return result.status===0?result.stdout.trim():'';}
 function parseProbe(log:string){
   const line=log.split(/\r?\n/).find(value=>value.startsWith('M03PROBE '));
   if(!line)return null;
@@ -221,8 +222,10 @@ async function main(){
     await rm(fixture,{recursive:true,force:true,maxRetries:5}).catch(error=>cleanupErrors.push(String(error)));
   }
   const pass=(status:string)=>cases.filter(entry=>entry.status===status).length;
+  const gitStatus=spawnSync('git',['status','--porcelain'],{encoding:'utf8',windowsHide:true,timeout:10_000});
   const artifact={
     schemaVersion:1,proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK',notNativeTokenProof:true,startedAt,endedAt:now(),
+    source:{headSha:git(['rev-parse','HEAD']),proofScriptBlobSha:git(['rev-parse','HEAD:scripts/prove-windows-container-backend.ts']),backendBlobSha:git(['rev-parse','HEAD:packages/core/windows-container-backend.ts']),worktreeCleanBeforeProof:gitStatus.status===0&&!gitStatus.stdout.trim()},
     backend:{backendId:'windows-docker-container-v1',isolation:'process',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId},
     executable:{path:resolve(EXECUTABLE),sha256:sha256(await readFile(EXECUTABLE)),note:process.env.M03_PROOF_EXECUTABLE?'operator-selected proof executable':'host Node executable; not yet a packaged desktop artifact'},
     limits:['networkPolicy=none only','no browser/network-allowlist proof','container proof is not native restricted-token proof'],
