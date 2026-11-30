@@ -50,7 +50,7 @@ it('runs one approved shadow observer through the Service context.request path w
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
   const service = new Service(store, outerRuntime(outer), {
     contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 2 } : null,
-    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts, toolCalls),
+    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts, toolCalls),
     contextAuxiliaryAdmission: async () => () => {},
   });
   cleanup.push(async () => { await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
@@ -70,7 +70,7 @@ it('runs one approved shadow observer through the Service context.request path w
   expect(starts[0]).toMatchObject({ modelId: 'openai/gpt-test', accountId: null, sessionPath: null, resources: [] });
   expect(starts[0].prompt).not.toContain('ui_discover');
   expect(toolCalls).toEqual([]);
-  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 17, measurement: 'BYTE_ONLY', requestObservationRef: expect.stringMatching(/^contextAuxiliaryRequest:/) } } });
+  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 1216, measurement: 'BYTE_ONLY', requestObservationRef: expect.stringMatching(/^contextAuxiliaryRequest:/) } } });
   const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true, inputBytes: expect.any(Number), outputBytes: expect.any(Number) });
@@ -196,7 +196,7 @@ function deferredAuxiliaryRuntime(text: string, starts: StartRun[]): { factory: 
 it('cancels shadow publication when a new foreground owner takes over during await while retaining late usage', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'm04-aux-owner-race-')), store = new Store(directory);
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
-  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts);
+  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts);
   const service = new Service(store, outerRuntime(outer), {
     contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
     contextAuxiliaryRuntimeFactory: deferred.factory,
@@ -229,7 +229,7 @@ it('cancels shadow publication when a new foreground owner takes over during awa
 it('suppresses shadow publication when context.compilerV1 is disabled during await while retaining late usage', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'm04-aux-flag-off-')), store = new Store(directory);
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
-  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts);
+  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts);
   const service = new Service(store, outerRuntime(outer), {
     contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
     contextAuxiliaryRuntimeFactory: deferred.factory,
