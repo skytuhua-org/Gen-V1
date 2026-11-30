@@ -62,7 +62,8 @@ import { capabilityEnabled } from "./capability-flags.ts";
 import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
-import { createCompactionCandidateRegistry, applyCompactionCandidate } from './context-compaction.ts';
+import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
+import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
@@ -130,6 +131,10 @@ export interface ServiceOptions {
   requestContextHooks?:RequestContextHooks;
   memoryExtractionRuntimeFactory?:(job:Readonly<MemoryExtractionJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   memoryExtractionAdmission?:MemoryExtractionAdmission;
+  /** Trusted host-approved M04 auxiliary route; absent or null means zero auxiliary dispatch. */
+  contextAuxiliaryApproval?:(purpose:ContextAuxiliaryPurpose,ownerThreadId:string)=>ContextAuxiliaryApproval|null;
+  contextAuxiliaryRuntimeFactory?:(job:Readonly<ContextAuxiliaryJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
+  contextAuxiliaryAdmission?:(job:Readonly<ContextAuxiliaryJob>,signal:AbortSignal)=>Promise<()=>void>;
   additionalTool?:(call:ToolCall,ctx:RunContext,host:HostToolContext)=>Promise<unknown>;
   /** Constructor-owned integration bindings; ordinary capability kinds cannot be replaced. */
   hostOperationExecutors?:Readonly<Record<string,HostOperationExecutor>>;
@@ -175,6 +180,8 @@ export class Service {
   private lastActivity=Date.now();
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
+  private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
+  private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
   private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
@@ -246,6 +253,15 @@ export class Service {
         return {state: !view.available ? 'DISABLED' : view.items.length || view.tombstones.length ? 'AVAILABLE' : 'EMPTY', reason: view.available ? null : view.disabledReason,
           href: '/api/projects/' + encodeURIComponent(owner.projectId) + '/memory?threadId=' + encodeURIComponent(owner.threadId), assertCurrent: () => memory.assertAccess(access)};
       },
+    });
+    this.contextAuxiliary=new ContextAuxiliaryCoordinator(store,{
+      approval:(purpose,ownerThreadId)=>this.options.contextAuxiliaryApproval?.(purpose,ownerThreadId)??null,
+      factory:job=>{
+        if(!this.options.contextAuxiliaryRuntimeFactory)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No host auxiliary runtime is admitted.');
+        return this.options.contextAuxiliaryRuntimeFactory(job);
+      },
+      admit:this.options.contextAuxiliaryAdmission?
+        (job,signal)=>this.options.contextAuxiliaryAdmission!(job,signal):undefined,
     });
     this.effectFlags=createToolEffectFlags(options.toolEffectFlags);
     const registry=buildToolRegistry();this.hostToolRegistryDigest=digest(registry.map(tool=>[tool.id,tool.schemaDigest]));
@@ -637,6 +653,49 @@ export class Service {
   private compactionBindingOf(receipt:RequestContextV1){
     return {generation:receipt.contextGeneration,modelId:receipt.modelBinding.modelId,accountId:receipt.modelBinding.accountId,workspaceId:receipt.owner.workspaceId,instructionDigest:receipt.instructionDigest,toolRegistryDigest:receipt.toolRegistryDigest,sourceCut:receipt.sourceCut.revisionDigest};
   }
+  /** Advisory shadow observation after the foreground request is already
+   * admitted. Publication revalidates the owner; the physical auxiliary call
+   * remains accounted even when publication loses the race. */
+  private async observeShadowRelevance(thread:Thread,event:RuntimeEvent):Promise<void>{
+    try{
+      if(event.type!=='context.request'||!capabilityEnabled('context.compilerV1'))return;
+      const usage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)?.value,last=usage?.lastRequest;
+      if(!last||last.runId!==event.runId||last.epoch!==event.epoch||last.sequence!==event.sequence||!last.relevance)return;
+      const cut=this.contextResultsHost.observer.shadowCut(last.relevance.cutId);
+      if(!cut)return;
+      const shadow=await this.contextAuxiliary.observeShadow({threadId:thread.id,epoch:event.epoch,cut});
+      const current=this.store.get<Thread>('thread',thread.id),currentUsage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)?.value,currentLast=currentUsage?.lastRequest;
+      if(!current||current.runId!==event.runId||current.epoch!==event.epoch||!currentLast||currentLast.runId!==event.runId||currentLast.epoch!==event.epoch||currentLast.sequence!==event.sequence||currentLast.relevance?.cutId!==last.relevance.cutId)return;
+      const relevance={...currentLast.relevance,shadow:{status:shadow.status,candidateIds:shadow.observation?.candidateIds??[],estimatedSavingsBytes:shadow.observation?.estimatedSavingsBytes??0,measurement:'BYTE_ONLY' as const,...(shadow.requestObservationRef?{requestObservationRef:shadow.requestObservationRef}:{})}};
+      this.store.internal('context.shadow_relevance.observed',thread.id,()=>{
+        this.store.put('usage',thread.id,thread.id,{id:thread.id,value:{...currentUsage,lastRequest:{...currentLast,relevance}}});
+        return{runId:event.runId,cutId:last.relevance!.cutId,status:shadow.status};
+      });
+    }catch{/* Advisory shadow evidence never blocks or mutates the foreground request. */}
+  }
+  private precomputeExperimentFor(thread:Thread):ReturnType<typeof createPrecomputeExperiment>{
+    const existing=this.precomputeExperiments.get(thread.id);
+    if(existing)return existing;
+    const experiment=createPrecomputeExperiment({
+      enabled:()=>capabilityEnabled('context.precomputeExperimentV1')&&!this.closed,
+      maxRetainedTailBytes:64*1024,
+      summarize:async input=>{
+        if(input.sourceText===undefined)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','The fixed precompute source is no longer in custody.');
+        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:this.thread(thread.id).epoch,binding:input.binding,prefixDigest:input.prefixDigest,sourceText:input.sourceText});
+        if(!result)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No approved auxiliary precompute route is available.');
+        return result;
+      },
+    });
+    this.precomputeExperiments.set(thread.id,experiment);
+    return experiment;
+  }
+  private prepareContextPrecompute(thread:Thread,receipt:RequestContextV1,sourceText:string):void{
+    try{
+      if(!capabilityEnabled('context.precomputeExperimentV1')||!thread.modelId)return;
+      const binding=this.compactionBindingOf(receipt),prefixDigest=digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]);
+      this.precomputeExperimentFor(thread).prepare({binding,prefixDigest,sourceText});
+    }catch{/* The optional experiment is accounting-only and cannot block foreground work. */}
+  }
   private async applyLossAwareCompaction(command:HostCommand,thread:Thread) {
     const prev=this.compactionInflight.get(thread.id)??Promise.resolve();
     const run=prev.then(()=>this.applyLossAwareCompactionInner(command,thread));
@@ -724,8 +783,19 @@ export class Service {
       sourceContexts.push(await this.sourceWorkbench.prepareSend(sourceOwner,hostCut.sourceRefs.slice(offset,offset+WORKBENCH_LIMITS.maxSourceRefs),{accepted:true}));
       beforeAdmission();assertHostCut();
     }
-    const binding={...this.compactionBindingOf(receipt),generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
+    const requestBinding=this.compactionBindingOf(receipt);
+    const precomputeUse=(()=>{
+      try{
+        const experiment=this.precomputeExperiments.get(thread.id);
+        return experiment?.use({current:requestBinding,prefixDigest:digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]),retainedTailBytes:prepared.retainedBytes});
+      }catch{return {status:'ERROR' as const,reason:'PRECOMPUTE_USE_FAILED'};}
+    })();
+    const binding={...requestBinding,generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
     const {metadata,candidate}=this.compactionRegistry.prepare({binding,unresolvedRefs:prepared.retainedRefs,toolPairs:prepared.toolPairs,sourceInterval:prepared.sourceInterval});
+    if(precomputeUse)this.store.internal('context.precompute.use_observed',thread.id,()=>{
+      this.store.put('contextPrecomputeUse','precomputeUse:'+metadata.candidateId,thread.id,{id:'precomputeUse:'+metadata.candidateId,compactionCandidateId:metadata.candidateId,threadId:thread.id,status:precomputeUse.status,summaryRef:precomputeUse.status==='READY'?precomputeUse.summaryRef:null,reason:'reason' in precomputeUse?precomputeUse.reason:null,retainedTailBytes:prepared.retainedBytes,createdAt:now()});
+      return {compactionCandidateId:metadata.candidateId,status:precomputeUse.status};
+    });
     if(candidate.status==='PREPARING')this.compactionRegistry.markReady(metadata.candidateId);
     const ctx=Object.freeze({threadId:thread.id,runId:`compaction:${metadata.candidateId}`,epoch:thread.epoch+1,accountId:binding.accountId});
     const envelope=nativeCompactionEnvelope(prepared,metadata.candidateId,{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch,
@@ -1870,6 +1940,7 @@ export class Service {
         if(input.memory)sources.push({id:'task-notes:'+threadId,revision:1,category:'MEMORY',text:input.memory});
         input=await this.requestCustody.finalize(requestContextId,input,sources,()=>this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
         this.requestCustody.assertFinalized(requestContextId,input,this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
+        if(input.requestContext)this.prepareContextPrecompute(thread,input.requestContext,input.prompt);
       }
       this.assertRun(ctx);this.assertBinding(this.thread(threadId),modelProvider(input.modelId),binding);for(const context of sourceContexts)context.assertCurrent();assertProjectCurrent();
       if(!thread.sideParentId&&capabilityEnabled('context.compilerV1'))this.captureInferenceOwner(input,Boolean(thread.runId));
@@ -1981,6 +2052,9 @@ export class Service {
       this.backgroundSourceOwners.set(thread.id,{ctx,threadEpoch:thread.epoch});
     }
     this.commitRuntimeProjection(thread, event);
+    if(event.type==='context.request'){
+      this.background(this.observeShadowRelevance(thread,event));
+    }
     if(event.type==='input.processing')try{this.memoryHostInstance?.acceptedInput(event);}catch{/* Runtime acceptance remains authoritative; revoked memory cannot be re-read for a usage projection. */}
     if (event.type === "settled") {
       this.retireController(thread.id,control);
@@ -2639,7 +2713,7 @@ export class Service {
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
-    this.closed=true;this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();;this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
+    this.closed=true;this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
     const settled=await Promise.allSettled([this.backgroundWork.drain(),this.intake.drain(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);
