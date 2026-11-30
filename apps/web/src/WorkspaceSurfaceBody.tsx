@@ -1,6 +1,7 @@
 import {useId,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {displayThreadTitle} from './thread-title';
 import {useCiFixEnabled,useCiFailureReport,CiCheckLogDisclosure,CiFixSection} from './CiFailurePanel';
+import {GitPullRequest} from 'lucide-react';
 import type {Snapshot} from '../../../packages/contracts/index.ts';
 import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
@@ -75,7 +76,7 @@ export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,
  const files=<GrantedFiles snapshot={snapshot} threadId={threadId} preferredResourceId={binding.resourceId}/>,recordedDiff=<RecordedDiffPanel snapshot={snapshot} threadId={threadId} preferences={prefs}/>,prerequisite=<div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect}/></div>,filesFallback=<><ConnectFolderNotice onConnect={onConnect}/>{files}</>;
  if(!projectId&&kind==='files')return files;
  if(!projectId&&kind==='diff')return recordedDiff;
- if(!projectId&&(kind==='pull-request'||kind==='linked-pull-requests'))return <><GitHubSignIn active={active} timeFormat={prefs.timeFormat}/><div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect}/></div></>;
+ if(!projectId&&(kind==='pull-request'||kind==='linked-pull-requests'))return <>{kind==='linked-pull-requests'?<div className="linked-pr-empty-state"><GitPullRequest size={20} aria-hidden="true"/><strong>Connect GitHub</strong><p>Sign in to see pull requests linked to this project.</p><GitHubSignIn active={active} timeFormat={prefs.timeFormat}/></div>:<GitHubSignIn active={active} timeFormat={prefs.timeFormat}/>}<div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect}/></div></>;
  if(!projectId)return <p className="panel-note">Connect a project to use {panelLabels[kind].toLowerCase()}.</p>;
  const base='/api/projects/'+encodeURIComponent(projectId),query=new URLSearchParams(threadId?{threadId}:{});
  if(kind==='files')return <FilesBody base={base} query={query} active={active} fallback={filesFallback}/>;

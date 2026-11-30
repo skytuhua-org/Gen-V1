@@ -13,7 +13,16 @@ test('default launcher opens the real tool tabs and keeps browser and device bou
  await expect(launcher.getByRole('button',{name:'Memory',exact:true})).toBeEnabled();await expect(launcher.getByRole('button',{name:'Plan',exact:true})).toBeEnabled();
  for(const label of ['Terminal','Pull request','Linked pull requests']){
   await panel.getByRole('tab',{name:'Artifact',exact:true}).click();await launcher.getByRole('button',{name:label,exact:true}).click();
-  await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');await expect(panel.getByRole('tabpanel')).toContainText('Connect a project to use '+label.toLowerCase());
+  const tabpanel=panel.getByRole('tabpanel');
+  await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');
+  if(label==='Terminal')await expect(tabpanel).toContainText('Connect a project to use terminal');
+  else{
+   await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText('Connect this project to a local folder');
+   if(label==='Linked pull requests'){
+    await expect(tabpanel.getByText('Connect GitHub',{exact:true})).toBeVisible();
+    await expect(tabpanel).toContainText('Sign in to see pull requests linked to this project.');
+   }
+  }
  }
  await openSurface(page,panel,'Executor output');await expect(panel.getByRole('tabpanel')).toContainText('No executor output yet');await expect(panel.getByRole('tabpanel')).not.toContainText('PTY input are unavailable');
 });

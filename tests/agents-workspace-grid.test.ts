@@ -42,10 +42,14 @@ describe('agents workspace grid layout', () => {
     page: document.documentElement.scrollWidth <= width,
     workspace: Math.max(document.querySelector('.agents-projects')!.scrollWidth - document.querySelector('.agents-projects')!.clientWidth, 0) <= 1,
   }), width);
+  const settleCardEntrances = (page: Page) => page.locator('.agents-agent:not(.agents-child)').evaluateAll(async elements => {
+    await Promise.all(elements.flatMap(element => element.getAnimations().map(animation => animation.finished.catch(() => undefined))));
+  });
 
   it('lays out four equal columns at desktop content width and reaches every card vertically without horizontal overflow', async () => {
     const page = await open(1440);
     try {
+      await settleCardEntrances(page);
       expect(await trackCount(page)).toBe(4);
       const tops = await cards(page).evaluateAll(elements => elements.map(element => Math.round(element.getBoundingClientRect().top)));
       expect(tops.slice(0, 4)).toEqual(new Array(4).fill(tops[0]));
