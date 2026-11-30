@@ -40,7 +40,7 @@ Fresh GPT-6.1 Sol use on the existing authenticated host created and continued t
 
 ## Previous agent-initiated UI checkpoint
 
-Previous delivery: **Agent-Initiated UI, Reference Motion and Useful Copy**. See [the delivery report](agent-initiated-ui.md). The original 12-video review, detailed check results and scoped review record were not retained in the repository. The frozen source passes 231/231 unit checks, typecheck/build and 150 distinct browser checks across the broad run plus relevant rerun. Four opt-in still captures are skipped; all nine required videos were separately recorded. All 12 H.264 files decode and play with working chapters and a narrow review layout.
+Previous delivery: **Agent-Initiated UI, Reference Motion and Useful Copy**. See [the delivery report](../agent-initiated-ui.md). The original 12-video review, detailed check results and scoped review record were not retained in the repository. The frozen source passes 231/231 unit checks, typecheck/build and 150 distinct browser checks across the broad run plus relevant rerun. Four opt-in still captures are skipped; all nine required videos were separately recorded. All 12 H.264 files decode and play with working chapters and a narrow review layout.
 
 Both PR themes now use the vertical reference. Recorded motion comparisons include 39 consecutive-frame sheets, measured signature ink reveal of 433ms in both source and result, coordinated signing completion, coupled graph geometry, four visible committed-data inspection stages and an aligned context receipt. Universal two-frame parity, live per-row SQL progress and new-column insertion are not inferred. Three ordinary subscription-Pi cases include usable same-artifact continuation and acknowledged-state reload checks; earlier failures remain recorded, so fresh-run reliability is unproven. User visual assessment, desktop packaging, generated-code enablement and the 36-run pilot remain open.
 
@@ -93,7 +93,7 @@ For these historical warm-ups, ChatGPT subscription authentication succeeded and
 - Coding: the real agent inspected a disposable temperature-conversion fixture, prepared the exact replacement and named test operation for native approval, then incorporated the actual 2-pass/0-fail receipt into the same artifact (1 to 3). Reload restored completion. Evidence: `evals/results/live-coding-verified-2026-10-30T01-09-12-932Z/proof.json`.
 - Restyled continuation: a real authenticated Pi run revised the **same observing artifact** from 2 to 3, preserved its saved state, completed and restored completion after reload. The original proof and capture were local evaluation outputs, not tracked here.
 
-These are warm-ups, not held-out pilot runs. Earlier drivers marked `INVALID_VERIFICATION_WAIT` or `INVALID_EARLY_WAIT` are excluded from acceptance evidence. The restyled proof establishes real composition/continuation; final user visual approval remains pending against [the supplied references and brief](generated-interface-brief.md).
+These are warm-ups, not held-out pilot runs. Earlier drivers marked `INVALID_VERIFICATION_WAIT` or `INVALID_EARLY_WAIT` are excluded from acceptance evidence. The restyled proof establishes real composition/continuation; final user visual approval remains pending against [the supplied references and brief](../generated-interface-brief.md).
 
 ## Remaining gates
 
@@ -101,7 +101,7 @@ For the current frontend rebuild: complete and verify all nine actual-app record
 
 For the historical signing milestone: genuine generation, approved local export, browser reload and host restart were demonstrated on the controlled synthetic document, with independent scoped GO. User visual assessment remained open; fresh-run repeatability and broader fault-recovery evaluation were unmeasured.
 
-For broader acceptance later: genuine novel generated-app proof, final host/widget isolation and responsiveness acceptance before enabling generated apps, and the frozen 36-run pilot. The existing 12-case set and original CASESET_SHA256 remain frozen; prompts/checks were not read or tuned for this documentation update. See [evaluation policy](../evals/README.md). No pilot success is claimed.
+For broader acceptance later: genuine novel generated-app proof, final host/widget isolation and responsiveness acceptance before enabling generated apps, and the frozen 36-run pilot. The existing 12-case set and original CASESET_SHA256 remain frozen; prompts/checks were not read or tuned for this documentation update. See [evaluation policy](../../evals/README.md). No pilot success is claimed.
 
 ## Evidence classes and limits
 
