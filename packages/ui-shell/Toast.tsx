@@ -92,7 +92,7 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
   const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const focusNewest = (event: KeyboardEvent) => {
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'n' && !(event.isComposing || event.keyCode === 229)) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'n' && !(event.isComposing || event.keyCode === 229)) {
         const root = stack.current;
         if (!root) return;
         const open = [...root.querySelectorAll<HTMLElement>('.ui-toast[data-state="open"]')].at(-1);
