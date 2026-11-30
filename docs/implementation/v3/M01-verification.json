@@ -721,7 +721,7 @@
     },
     {
       "id": "integration.unit-baseline",
-      "status": "PASS",
+      "status": "FAIL",
       "requiredCases": [
         {
           "id": "merge-group-unit-shard-1",
@@ -747,6 +747,11 @@
           "id": "focused-m01-matrix",
           "status": "PASS",
           "evidence": "Current-source focused M01 matrix: 19 files passed; 229 passed, 4 skipped, zero failed."
+        },
+        {
+          "id": "local-full-pnpm-test",
+          "status": "FAIL",
+          "evidence": "Local full pnpm test retained with its actual outcome: 698 files passed, 21 failed, 5 skipped; 8812 tests passed, 60 failed, 98 skipped; exit code 1. The exact-base merge-group shards are the authoritative distributed CI lane and passed, while this unsharded Windows failure is preserved rather than erased."
         }
       ],
       "commands": [
@@ -867,6 +872,22 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/m01-01-focused-matrix.log",
           "logDigest": "695629d68faa221f76c675da4fcd8856398c6cd0c061275fd4ac65b5d99a38c8"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "test"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:26:17.703Z",
+          "endedAt": "2026-11-30T19:50:02.357Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/unit-01-pnpm-test.log",
+          "logDigest": "82d4c3ed98de3f951f9fdd000c5630c1e7d9002e567b2c9bf7fb2e25622408d6"
         }
       ],
       "artifactRefs": [
@@ -1394,6 +1415,7 @@
     "docs/implementation/v3/m01-current-3c4d2180/logs/src-06-original-head.log",
     "docs/implementation/v3/m01-current-3c4d2180/logs/src-07-origin-main-head.log",
     "docs/implementation/v3/m01-current-3c4d2180/logs/src-08-worktree-list.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/unit-01-pnpm-test.log",
     "docs/implementation/v3/m01-current-3c4d2180/merge-group-ci.json",
     "docs/implementation/v3/m01-current-3c4d2180/offline-benchmarks.html",
     "docs/implementation/v3/m01-current-3c4d2180/offline-benchmarks.json",
