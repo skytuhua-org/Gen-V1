@@ -50,7 +50,7 @@ const schemas = {
   Form: z.strictObject({ title: optionalText, actionId: key, submitLabel: z.string().max(200).optional(), payload: z.record(key, z.unknown()).optional(), payloadFromState, clearOnSuccess: z.array(key).max(40).optional() }),
   Input: z.strictObject({ stateKey: key, label: text, inputType: z.enum(["text", "number", "email", "date", "textarea"]).optional(), placeholder: optionalText, required: z.boolean().optional() }),
   Select: z.strictObject({ stateKey: key, label: text, options: z.array(z.strictObject({ label: text, value: text })).min(1).max(200) }),
-  Toggle: z.strictObject({ stateKey: key, label: text }),
+  Toggle: z.strictObject({ stateKey: key, label: text, required: z.boolean().optional(), disabled: z.boolean().optional() }),
   Button: z.strictObject({ label: text, actionId: key, disabled: z.boolean().optional(), tone: z.enum(["default", "primary", "danger"]).optional(), payload: z.record(key, z.unknown()).optional(), payloadFromState }),
   Code: z.strictObject({ code: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),
   Diff: z.strictObject({ before: optionalText, after: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),

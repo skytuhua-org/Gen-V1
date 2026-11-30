@@ -34,7 +34,7 @@ test('options open a shared menu without selecting or detaching its thread', asy
   const names=['Place in workspace','Detach thread','Rename thread','Pin thread','Mark as unread','Settle thread','Archive thread'];
   await expect(items).toHaveCount(names.length);
   for(const [index,name] of names.entries())await expect(items.nth(index)).toHaveAccessibleName(name);
-  await expect(menu(page).getByRole('menuitem', {name: 'Place in workspace'}).locator('kbd')).toHaveText('Alt Enter');
+  await expect(menu(page).getByRole('menuitem', {name: 'Place in workspace'}).locator('kbd')).toHaveText('Alt+↩');
   expect(await calls(page)).toEqual([]);
   await expect(page.locator('.thread-item[aria-current="page"]')).toHaveAttribute('aria-label', 'Selected conversation Ready');
 });

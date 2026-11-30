@@ -41,7 +41,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
   return prepared;
 }
 
-async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
+async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await page.goto(MEMORY_HOST_URL);
   await expect(composer(page)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText(MEMORY_FIXTURE_LABEL);
@@ -70,7 +70,11 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   expect(memoryHost.store.get('workspaceProject', thread.projectId!)).toMatchObject({
     id: thread.projectId, name: projectName, authority: { kind: 'local' },
   });
+  return thread;
+}
 
+async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
+  const thread = await connectMemoryProject(page, memoryHost);
   await openReview(page);
   await expect(review(page)).toContainText('Not enabled for this project');
   await review(page).getByRole('checkbox', { name: thread.title, exact: true }).check();
@@ -92,6 +96,43 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await expect.poll(() => memoryHost.extractions[0]!.disposed).toBe(true);
   return { thread, proposed };
 }
+
+test('keeps the project defaults catalog across same-thread snapshot updates', async ({page, memoryHost}) => {
+  const thread = await connectMemoryProject(page, memoryHost);
+  const scopedModelPath = `/api/models?threadId=${encodeURIComponent(thread.id)}`;
+  const hostReads = () => memoryHost.requests.filter(request => request.method === 'GET' && request.url === scopedModelPath).length;
+  const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
+  if (await expand.isVisible()) await expand.click();
+  await page.getByRole('button', {name: /^New thread defaults/}).click();
+  const model = page.getByRole('combobox', {name: 'Project default model', exact: true});
+  await model.click();
+  await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const readsBefore = hostReads();
+  expect(readsBefore).toBeGreaterThan(0);
+  const pageReads: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname === '/api/models' && url.searchParams.get('threadId') === thread.id)
+      pageReads.push(url.search);
+  });
+  let title = thread.title;
+  for (const nextTitle of ['Draft notes', 'Review notes', 'Final notes']) {
+    const options = page.getByRole('button', {name: `Options for ${title}`, exact: true});
+    await page.locator('.sidebar-thread-row', {has: options}).hover();
+    await options.click();
+    await page.getByRole('menuitem', {name: 'Rename thread', exact: true}).click();
+    await page.getByRole('textbox', {name: 'Thread name', exact: true}).fill(nextTitle);
+    await page.getByRole('button', {name: 'Save name', exact: true}).click();
+    await expect(page.getByRole('button', {name: `Options for ${nextTitle}`, exact: true})).toHaveCount(1);
+    title = nextTitle;
+  }
+  await model.click();
+  await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
+  expect(pageReads).toHaveLength(0);
+  expect(hostReads()).toBe(readsBefore);
+});
 
 for (const compilerObservation of [true, false]) test.describe(`manual compaction through the real App and host with compiler observation ${compilerObservation ? 'on' : 'off'}`, () => {
   test.use({memoryCompaction: true, memoryCompilerObservation: compilerObservation});

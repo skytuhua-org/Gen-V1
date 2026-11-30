@@ -3,10 +3,12 @@ import {registerEditorHandoff} from './editor-handoff';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {notifyAccountAuthChanged,onAccountCatalogChanged,mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import { Bell, Boxes, Check, Database, ExternalLink, Folder, GitBranch, Globe, Info, Keyboard, MessageSquare, Palette, Plug, RotateCcw, Search, Settings2, type LucideIcon } from 'lucide-react';
+import { Bell, Boxes, Check, Database, ExternalLink, Folder, GitBranch, Globe, Info, Keyboard, MessageSquare, MoreHorizontal, Palette, Plug, RotateCcw, Search, Settings2, type LucideIcon } from 'lucide-react';
 import type { ModelInfo, Snapshot } from '../../../packages/contracts';
 import { getPreferences, type UiPreferences } from '../../../packages/contracts/preferences';
 import { Select } from '../../../packages/ui-shell/Select';
+import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
+import { toast } from '../../../packages/ui-shell/Toast';
 import { command, getModels } from './api';
 import type { SettingsInventoryRow } from './settings-inventory';
 import { buildSupportedSettings, searchSettings, GROUPS, type SupportedSettingRow } from './settings-registry';
@@ -115,6 +117,84 @@ export interface SettingsActions {
 export function Settings({snapshot, ...actions}: SettingsActions & {snapshot: Snapshot}) {
   return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)} draftReferences={() => Promise.resolve(snapshotDraftReferences(snapshot))}/>;
 }
+interface GrantResourceRow { id: string; threadId: string; kind: string; label: string; writable: boolean; path: string }
+function GrantResources({resources, busy, setBusy, setError, refresh}: {resources: readonly GrantResourceRow[]; busy: boolean; setBusy: (value: boolean) => void; setError: (message: string) => void; refresh: () => Promise<void>}) {
+  const groups: {key: string; label: string; kind: string; path: string; writable: boolean; grants: {id: string; threadId: string}[]}[] = [];
+  for (const resource of resources) {
+    const key = `${resource.path}${resource.writable ? '|w' : '|r'}`;
+    const existing = groups.find(group => group.key === key);
+    if (existing) existing.grants.push({id: resource.id, threadId: resource.threadId});
+    else groups.push({key, label: resource.label, kind: resource.kind, path: resource.path, writable: resource.writable, grants: [{id: resource.id, threadId: resource.threadId}]});
+  }
+  const [menu, setMenu] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const rows = useRef(new Map<string, HTMLDivElement>());
+  const collapseConfirm = (key: string) => {
+    setConfirming(null);
+    requestAnimationFrame(() => rows.current.get(key)?.querySelector<HTMLButtonElement>('.ui-action-trigger')?.focus());
+  };
+  const run = (action: () => Promise<unknown>) => {
+    setBusy(true); setError('');
+    void settingsOperation(action)
+      .catch(cause => setError(cause instanceof Error ? cause.message : 'The grant change could not be saved. Retry your change.'))
+      .finally(() => setBusy(false));
+  };
+  const changePermission = (group: typeof groups[number], writable: boolean) => {
+    if (writable === group.writable) return;
+    run(async () => { for (const grant of group.grants) await command('resource.update', {resourceId: grant.id, writable}, grant.threadId); await refresh(); });
+  };
+  const revoke = (group: typeof groups[number]) => {
+    setConfirming(null);
+    setRemoving(group.key);
+    const reduced = typeof document !== 'undefined' && document.documentElement.matches(':is([data-motion=reduced],[data-motion=off])');
+    const delay = reduced ? 0 : 150;
+    run(async () => {
+      try {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        for (const grant of group.grants) await command('resource.revoke', {resourceId: grant.id}, grant.threadId);
+        await refresh();
+        toast(`${group.label} removed from granted resources.`);
+      } finally { setRemoving(null); }
+    });
+  };
+  if (groups.length === 0) return <p className="settings-empty">No granted resources.</p>;
+  return <>{groups.map(group => {
+    const count = group.grants.length;
+    const items = [
+      {id: 'read-only', label: 'Read only', checked: !group.writable, onSelect: () => changePermission(group, false)},
+      {id: 'approved-changes', label: 'Approved changes allowed', checked: group.writable, onSelect: () => changePermission(group, true)},
+      {id: 'remove-grant', label: 'Remove grant', onSelect: () => setConfirming(group.key)},
+    ];
+    return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
+      <div className="grant-main">
+        <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
+        <span>{group.kind} · {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
+        <code>{group.path}</code>
+      </div>
+      <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>
+      {confirming === group.key && <div className="grant-confirm" role="group" aria-label={`Remove ${group.label}?`} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapseConfirm(group.key); return; }
+        if (event.key === 'Tab') {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+          if (buttons.length === 0) return;
+          // The strip owns Tab while it is open: keep focus cycling on Remove/Keep
+          // and do not let the enclosing modal edge-wrap pull focus out.
+          event.preventDefault();
+          event.stopPropagation();
+          const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          const next = event.shiftKey ? (index <= 0 ? buttons.length - 1 : index - 1) : (index === buttons.length - 1 ? 0 : index + 1);
+          buttons[next]?.focus();
+        }
+      }}>
+        <span>{count > 1 ? `Remove all ${count} grants for ${group.label}?` : `Remove ${group.label} from granted resources?`}</span>
+        <button type="button" className="danger ghost" autoFocus disabled={busy} onClick={() => revoke(group)}>Remove</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => collapseConfirm(group.key)}>Keep</button>
+      </div>}
+    </div>;
+  })}</>;
+}
+
 export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
@@ -272,7 +352,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('agent-file-protection') && <AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/>}
       {matches('project-model-defaults') && <div className="settings-records">{Object.keys(preferences.projectModelDefaults).length ? Object.entries(preferences.projectModelDefaults).map(([key, entry]) => { const projectId = (() => { try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[parsed.length - 1] === 'string' ? parsed[parsed.length - 1] as string : key; } catch { return key; } })(); const name = data.projects.find(project => project.id === projectId)?.name; return <div key={key}><strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong><span>{entry.modelId} · {entry.thinkingLevel ?? 'Model default'}</span><button type="button" className="quiet" aria-label={`Remove project default for ${name ?? projectId}`} disabled={busy} onClick={() => { const next = { ...preferences.projectModelDefaults }; delete next[key]; void persist({ preferences: { projectModelDefaults: next } }); }}><RotateCcw size={13} aria-hidden="true"/></button></div>; }) : <p className="settings-empty">No project defaults yet.</p>}</div>}
 
-      {matches('project-overview') && <div className="settings-records">{data.resources.map(resource => <div key={resource.id}><strong>{resource.label}</strong><span>{resource.kind} · {resource.writable ? 'Approved changes allowed' : 'Read only'}</span><code>{resource.path}</code></div>)}</div>}
+      {matches('project-overview') && <div className="settings-records"><GrantResources resources={data.resources} busy={busy} setBusy={setBusy} setError={setError} refresh={guardedRefresh}/></div>}
       {matches('archive') && <div className="settings-records">{data.counts.archivedThreads !== data.archivedThreads.length && <p className="settings-empty">Showing {data.archivedThreads.length} archived conversations available in navigation. The total also includes conversations outside this list.</p>}{data.archivedThreads?.length ? data.archivedThreads.map(thread => <section className="settings-row" key={thread.id}><div className="settings-row-copy"><h2>{thread.title}</h2><p>{thread.projectName ?? 'Conversation'} · {thread.status}</p></div><button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void settingsOperation(() => command('thread.restore', {}, thread.id).then(guardedRefresh)).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Restore thread</button></section>) : <p className="settings-empty">{data.counts.archivedThreads ? 'No archived conversations are available in navigation.' : 'No archived threads.'}</p>}</div>}
       {matches('app-version') && <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser build'}</p><UpdateControl/></div>}
       {matches('browser-start-page') && <section className="settings-card" data-setting-id="browser-start-page"><h2>Manual browser</h2>{openBrowser ? <form onSubmit={event => { event.preventDefault(); void persist({ preferences: { browserStartUrl: browserUrl } }); }}><label className="field">Start page<input aria-label="Browser start page" type="url" placeholder="Blank page" maxLength={2048} value={browserUrl} disabled={busy} onChange={event => setBrowserUrl(event.target.value)}/></label><div className="settings-inline-controls"><button className="secondary" disabled={busy || browserUrl === preferences.browserStartUrl}>Save start page</button><button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void openBrowser(preferences.browserStartUrl).then(close).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Open browser</button></div></form> : <p className="settings-card-intro">Open the manual browser from the Windows desktop workspace. Navigation, reload and stop stay in its toolbar.</p>}</section>}
