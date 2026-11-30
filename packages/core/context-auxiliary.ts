@@ -22,6 +22,7 @@ export interface ContextAuxiliaryJob {
   readonly approval: ContextAuxiliaryApproval;
   readonly prompt: string;
   readonly inputId: string;
+  readonly requestId: string;
 }
 export interface ContextAuxiliaryTextResult {
   readonly status: 'COMPLETED' | 'FAILED' | 'CANCELLED';
@@ -69,7 +70,7 @@ export async function runContextAuxiliaryText(
   const inputBytes = Buffer.byteLength(job.prompt);
   if (!job.inputId || job.inputId.length > 200 || inputBytes > CONTEXT_AUXILIARY_MAX_PROMPT_BYTES)
     throw new HarnessError('CONTEXT_AUXILIARY_INPUT_INVALID', 'The auxiliary input exceeds its admitted bounds.');
-  const id = randomUUID();
+  const id = job.requestId;
   const ctx = { threadId: 'context-auxiliary:' + id, runId: id, epoch: 0 };
   const providerId = job.approval.modelId.split('/')[0] || 'unknown';
   const queued = Date.now();
@@ -224,6 +225,14 @@ export class ContextAuxiliaryCoordinator {
     });
   }
   private async measured(job: ContextAuxiliaryJob, controller: AbortController): Promise<ContextAuxiliaryTextResult> {
+    this.record('PENDING', false, job, modelRequestObservationV1Schema.parse({
+      version: 1, requestId: job.requestId,
+      owner: { threadId: job.ownerThreadId, runId: 'context-auxiliary:' + job.requestId, epoch: job.ownerEpoch, sequence: 1, inputIds: [job.inputId], phase: 'background' },
+      binding: { providerId: job.approval.modelId.split('/')[0] || 'unknown', modelId: job.approval.modelId, accountId: job.approval.accountId },
+      timings: { queued: Date.now(), acquired: null, runtimeReady: null, requestSent: null, firstProviderDelta: null, firstPublicDelta: null, settled: null, teardownConfirmed: null },
+      usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+      usageConvention: 'unreported', measurementSource: 'context-auxiliary-host-v1', outcome: 'failed', error: 'PENDING: physical settlement is not yet known',
+    }));
     let result: ContextAuxiliaryTextResult;
     try {
       result = await runContextAuxiliaryText(this.hooks, job, controller.signal);
@@ -231,8 +240,8 @@ export class ContextAuxiliaryCoordinator {
       const queued = Date.now();
       const observation = modelRequestObservationV1Schema.parse({
         version: 1,
-        requestId: job.inputId,
-        owner: { threadId: job.ownerThreadId, runId: 'context-auxiliary:' + job.inputId, epoch: job.ownerEpoch, sequence: 1, inputIds: [job.inputId], phase: 'background' },
+        requestId: job.requestId,
+        owner: { threadId: job.ownerThreadId, runId: 'context-auxiliary:' + job.requestId, epoch: job.ownerEpoch, sequence: 1, inputIds: [job.inputId], phase: 'background' },
         binding: { providerId: job.approval.modelId.split('/')[0] || 'unknown', modelId: job.approval.modelId, accountId: job.approval.accountId },
         timings: { queued, acquired: null, runtimeReady: null, requestSent: null, firstProviderDelta: null, firstPublicDelta: null, settled: null, teardownConfirmed: null },
         usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
@@ -250,7 +259,7 @@ export class ContextAuxiliaryCoordinator {
     const controller = new AbortController();
     const active: Active = { controller, purpose };
     this.active.add(active);
-    const job: ContextAuxiliaryJob = { purpose, ownerThreadId, ownerEpoch, approval, prompt, inputId };
+    const job: ContextAuxiliaryJob = { purpose, ownerThreadId, ownerEpoch, approval, prompt, inputId, requestId: randomUUID() };
     try { return await this.measured(job, controller); }
     finally { this.active.delete(active); }
   }

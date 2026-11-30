@@ -25,7 +25,7 @@ function auxiliaryRuntime(text: string, starts: StartRun[], toolCalls: unknown[]
   return () => {
     let callbacks!: RuntimeCallbacks;
     return {
-      configure: next => { callbacks = next; },
+      configure: next => { callbacks = { onEvent: next.onEvent, onTool: async call => { toolCalls.push(call); throw new Error('tool denied'); } }; },
       models: async () => [],
       start: async input => {
         starts.push({ ...input, resources: [...input.resources] });
@@ -111,7 +111,7 @@ it('stores precompute summaries in private artifact custody and records measured
     admit: async () => () => {},
   });
   cleanup.push(async () => { coordinator.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
-  const binding = { generation: 3, modelId: 'test/model', accountId: null, workspaceId: null, instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64) };
+  const binding = { generation: 3, modelId: 'test/model', accountId: null, workspaceId: 'workspace', instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64) };
   const first = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64) });
   const second = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64) });
   expect(first?.summaryRef).toMatch(/^context-auxiliary-summary:/);
