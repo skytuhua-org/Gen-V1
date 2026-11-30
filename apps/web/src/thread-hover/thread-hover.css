@@ -40,9 +40,9 @@
 .thread-hover-dot { flex: 0 0 8px; height: 8px; align-self: center; border-radius: 50%; background: var(--project-color, currentColor); }
 .thread-hover-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
 .thread-hover-facts { display: flex; flex-direction: column; gap: 6px; margin: 0; }
-.thread-hover-fact { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; align-items: center; }
-.thread-hover-fact dt { display: flex; align-items: center; min-width: 0; color: var(--muted); }
-.thread-hover-fact dd { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
+.thread-hover-fact { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; align-items: start; }
+.thread-hover-fact dt { display: flex; align-items: center; min-width: 0; height: 18px; color: var(--muted); }
+.thread-hover-fact dd { min-width: 0; margin: 0; line-height: 18px; white-space: normal; overflow-wrap: anywhere; color: var(--text); font-size: 13px; }
 .thread-hover-prs { list-style: none; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--ui-nav-gap); }
 .thread-hover-pr {
   display: flex; align-items: center; gap: var(--ui-space-2); width: calc(100% + 12px); min-height: 24px;
