@@ -4045,6 +4045,8 @@
     "tests/e2e/workspace-host.playwright.config.ts",
     "tests/e2e/workspace-host.spec.ts",
     "tests/e2e/workspace-notifications.spec.ts",
+    "tests/e2e/workspace-panel-focus.playwright.config.ts",
+    "tests/e2e/workspace-panel-focus.spec.ts",
     "tests/e2e/workspace-ui.spec.ts",
     "tests/e2e/workspace.playwright.config.ts",
     "tests/edit-preview-v3.test.ts",

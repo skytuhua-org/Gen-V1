@@ -97,6 +97,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('shared-panels'),
   suite('shell', ['frontend.spec.ts']),
   suite('short-tool-overflow'),
+  suite('workspace-panel-focus'),
   suite('side-chat'),
   suite('chat-view-modes', ['chat-view-modes.spec.ts','chat-view-escape.spec.ts','chat-view-layer.spec.ts']),
   suite('smooth-operational', ['operational-smoothness.spec.ts']),
