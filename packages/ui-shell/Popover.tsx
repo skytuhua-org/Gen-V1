@@ -4,6 +4,22 @@ import { placePopover, type OverlayAnchor, type OverlaySide, type PopoverPlaceme
 import { retainFocus } from './focus-retention';
 import './tokens.css';
 
+const popoverAnchors = new WeakMap<Element, () => Element | null>();
+
+function isDescendantPopover(container: Element | null, target: Node): boolean {
+  if (!container) return false;
+  let current = target instanceof Element ? target.closest('.ui-popover') : null;
+  const seen = new Set<Element>();
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    const parentAnchor = popoverAnchors.get(current)?.();
+    if (!parentAnchor) return false;
+    if (container.contains(parentAnchor)) return true;
+    current = parentAnchor.closest('.ui-popover');
+  }
+  return false;
+}
+
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   anchor: RefObject<HTMLElement | null>;
   /** Optional viewport geometry within the real anchor, such as a visible text range. */
@@ -97,14 +113,20 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   useLayoutEffect(() => {
     if (open && root) { initialFocus?.current?.focus(); ready.current?.(); }
   }, [open, root, initialFocus]);
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (!open || !node) return;
+    popoverAnchors.set(node, () => anchor.current);
+    return () => { popoverAnchors.delete(node); };
+  }, [open, root, placement, anchor, content]);
+
   useEffect(() => {
     if (!open || !anchor.current) return;
     const document = anchor.current.ownerDocument;
     const outside = (event: Event) => {
       const target = event.target as Node;
       if (anchor.current?.contains(target) || content.current?.contains(target)) return;
-      const nested = target instanceof Element ? target.closest('.ui-popover') : null;
-      if (nested && content.current && (content.current.compareDocumentPosition(nested) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+      if (isDescendantPopover(content.current, target)) return;
       dismiss.current();
     };
     document.addEventListener('pointerdown', outside);
@@ -113,7 +135,11 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
     // Microtask scheduling lets this nested retention win over an owning modal's
     // frame-deferred retention, so focus is not yanked out of the popover.
     const release = retainFocus(document, () => content.current);
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); release(); };
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      release();
+    };
   }, [open, anchor, content]);
 
   if (!(present ?? (open || leaving)) || !root || !placement) return null;
