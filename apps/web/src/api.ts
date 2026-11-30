@@ -3,7 +3,7 @@ import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, Workspa
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public details?: unknown) { super(message); }
+  constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
 }
 
 // A same-origin endpoint bug or hostile response must not grow renderer memory
@@ -37,7 +37,10 @@ export async function read<T>(response: Response): Promise<T> {
     throw cause;
   });
   const failure = body as { error?: { code?: string; message?: string; details?: unknown } } | null;
-  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details);
+  const retryAfterHeader = response.headers.get('Retry-After');
+  const retryAfterSeconds = retryAfterHeader === null ? NaN : Number(retryAfterHeader);
+  const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0 ? retryAfterSeconds * 1000 : undefined;
+  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details, retryAfterMs);
 }
 
 const invalidResponse = () => new ApiError('INVALID_RESPONSE', 'The host returned an unexpected response.');
@@ -112,16 +115,33 @@ export async function authenticated(send: () => Promise<Response>) {
   return response;
 }
 
-export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean): Promise<CommandReceipt> {
+export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean, signal?: AbortSignal): Promise<CommandReceipt> {
   await bootstrap();
   const command: HostCommand = { id: commandId, type, payload, ...(threadId ? { threadId } : {}) };
   const body = JSON.stringify(command);
   const send = () => {
     if (isCurrent && !isCurrent()) throw Error('The command owner changed. Retry from the current view.');
-    return fetch('/api/commands', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body });
+    return fetch('/api/commands', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body });
   };
   const response = await authenticated(async () => { try { return await send(); } catch { return send(); } });
   return readSchema(commandReceiptSchema)(response) as Promise<CommandReceipt>;
+}
+
+/** Binds one command id to an unchanged in-flight command so a retry after an
+    ambiguous transport failure resolves to the host-recorded receipt instead
+    of executing a second write. A changed command always issues a fresh id —
+    the host rejects a reused id under a different body. settle() releases the
+    identity once the outcome is known. */
+export function commandIdentity() {
+  let pending: { body: string; id: string } | undefined;
+  return {
+    issue(command: { type: string; threadId?: string; payload: Record<string, unknown> }) {
+      const body = JSON.stringify(command);
+      if (pending?.body !== body) pending = { body, id: crypto.randomUUID() };
+      return pending.id;
+    },
+    settle() { pending = undefined; },
+  };
 }
 
 export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);
@@ -132,9 +152,35 @@ export function getComposerPrediction(input: { threadId: string; replyId: string
 }
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillDetail>);};
 export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillProposal>);
-export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget) => {
+// Catalog reads are deduplicated app-wide while in flight: every composer, Settings and
+// background surface asks for the same binding's catalog, and uncoordinated effect refires
+// once fired 45 requests in a single test — well past the server's per-session budget of 30.
+// The binding state is part of the key because the catalog a conversation is offered narrows
+// to its account/provider once the first send binds it. A caller's abort detaches only its
+// own view of the shared read: siblings still awaiting it are unaffected. Entries evict as
+// soon as the read settles, so retries after a failure always reach the network.
+const modelsReads = new Map<string, Promise<{ models: ModelInfo[]; error?: string }>>();
+export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget, binding?: string) => {
   const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
-  return authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+  const key = `${query}|${binding ?? ''}`;
+  let shared = modelsReads.get(key);
+  if (!shared) {
+    shared = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    modelsReads.set(key, shared);
+    const cleanup = () => { if (modelsReads.get(key) === shared) modelsReads.delete(key); };
+    shared.then(cleanup, cleanup);
+  }
+  if (!signal) return shared;
+  return new Promise<{ models: ModelInfo[]; error?: string }>((resolve, reject) => {
+    const aborted = () => reject(new DOMException('The read was aborted.', 'AbortError'));
+    if (signal.aborted) { aborted(); return; }
+    const onAbort = () => aborted();
+    signal.addEventListener('abort', onAbort, { once: true });
+    shared!.then(
+      value => { signal.removeEventListener('abort', onAbort); if (signal.aborted) aborted(); else resolve(value); },
+      cause => { signal.removeEventListener('abort', onAbort); reject(cause); },
+    );
+  });
 };
 export interface ResourceTree { path: string; entries: { name: string; path: string; kind: 'file' | 'directory'; bytes: number }[]; truncated: boolean }
 export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(resourceTreeSchema));
