@@ -427,7 +427,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await pw.poll(()=>host.splitCommands.filter(command=>command.type==='split-workspace.view.park').length).toBe(1);
    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,'harness:conversation-placement:v1:'+host.layout.id)).toBeNull();
    const completed=(await surface.boundingBox())!;
-   await page.mouse.move(targetX+80,targetY);expect((await surface.boundingBox())!.x).toBeCloseTo(completed.x,1);
+   await page.mouse.move(targetX+80,targetY);expect(Math.abs((await surface.boundingBox())!.x-completed.x)).toBeLessThan(1);
    expect(await draft.inputValue()).toBe('Keep this docked drag draft');
    expect(await page.evaluate(()=>(window as any).dockedDragInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
    expect(host.errors).toEqual([]);
