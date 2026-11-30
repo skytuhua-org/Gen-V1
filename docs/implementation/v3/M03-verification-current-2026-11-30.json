@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M03-current-candidate-2026-11-30",
-  "baseSha": "061d5e4f91333791ad3f450778d2bab5095aa99e",
-  "sourceLockDigest": "8ff8b98df4d2f8e06cbfd930a16d49088b240594f1c4fada05282ae4ac67bb83",
+  "baseSha": "82b390e05dd6c0dd3aa46b8808effccc25d26af8",
+  "sourceLockDigest": "cfe872d7edc21703400a647d17353e29419abd773921811a00e6a932260c6beb",
   "platform": "Windows Server 2022 amd64 10.0.20348; process.platform win32; x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "pnpm@10.30.3",
@@ -72,13 +72,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-11-30T07:59:19.378465Z",
-          "endedAt": "2026-11-30T08:00:02.524051Z",
+          "startedAt": "2026-11-30T08:06:32.080113Z",
+          "endedAt": "2026-11-30T08:07:12.513125Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m03-current-logs/core-focused.log",
-          "logDigest": "903523023ae1b2ef6e53dd907a3fb4eda65d6bd589a810abee81dd2f7162004e"
+          "logDigest": "840c2632e634dd418553f3f985a3b1bcf1f61befdd0efa1ff121fae3182e1a29"
         },
         {
           "argv": [
@@ -97,13 +97,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-11-30T08:00:39.935779Z",
-          "endedAt": "2026-11-30T08:00:47.165741Z",
+          "startedAt": "2026-11-30T08:07:18.644790Z",
+          "endedAt": "2026-11-30T08:07:25.237817Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m03-current-logs/redaction-trust-focused.log",
-          "logDigest": "ac5ebc126e9a1776b25923478127fffeae07ad0457931d6335d78fe884a65a2f"
+          "logDigest": "74159231591124b3ae49c38339df58c0899637f5560e9c4c6ce5889a8deea325"
         },
         {
           "argv": [
@@ -113,13 +113,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-11-30T08:00:08.883886Z",
-          "endedAt": "2026-11-30T08:00:10.362605Z",
+          "startedAt": "2026-11-30T08:07:25.238131Z",
+          "endedAt": "2026-11-30T08:07:26.681913Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m03-current-logs/typecheck.log",
-          "logDigest": "5a0d9d20de32b4e1317835d20bb1ff5153a24eb2ad797c4b71649dec44b9ec0e"
+          "logDigest": "64673add87bfe2af575a71eb1b7da19d7b3adbd2b7fa33c2853f4a661346ed71"
         },
         {
           "argv": [
@@ -132,8 +132,8 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-11-30T08:00:10.362973Z",
-          "endedAt": "2026-11-30T08:00:11.849177Z",
+          "startedAt": "2026-11-30T08:07:26.682910Z",
+          "endedAt": "2026-11-30T08:07:28.609443Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -142,7 +142,7 @@
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/M03-source-lock-061d5e4f.json",
+        "docs/implementation/v3/M03-source-lock-82b390e.json",
         "docs/implementation/v3/m03-current-logs/core-focused.log",
         "docs/implementation/v3/m03-current-logs/integration-focused.log",
         "docs/implementation/v3/m03-current-logs/lint.log",
@@ -205,13 +205,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-11-30T08:00:02.524432Z",
-          "endedAt": "2026-11-30T08:00:08.883524Z",
+          "startedAt": "2026-11-30T08:07:12.513476Z",
+          "endedAt": "2026-11-30T08:07:18.644468Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m03-current-logs/integration-focused.log",
-          "logDigest": "af4c50ad74f8c8c39d0657ea42cf42e2d27860c952e4e7f3336fc4f2d0347519"
+          "logDigest": "df3b5c2af2d01c4aeb809e58e34104a23867603b74f0df7e56f6f4ede5973406"
         }
       ],
       "artifactRefs": [
@@ -312,7 +312,7 @@
       ],
       "commands": [],
       "artifactRefs": [
-        "docs/implementation/v3/M03-source-lock-061d5e4f.json"
+        "docs/implementation/v3/M03-source-lock-82b390e.json"
       ]
     },
     {
@@ -335,7 +335,7 @@
     }
   ],
   "changedFiles": [
-    "docs/implementation/v3/M03-source-lock-061d5e4f.json",
+    "docs/implementation/v3/M03-source-lock-82b390e.json",
     "docs/implementation/v3/M03-verification-current-2026-11-30.json",
     "docs/implementation/v3/m03-current-logs/core-focused.log",
     "docs/implementation/v3/m03-current-logs/integration-focused.log",

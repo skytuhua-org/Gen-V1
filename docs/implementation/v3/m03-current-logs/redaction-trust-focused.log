@@ -1,13 +1,13 @@
 
  RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1
 
-·········-················································································
+··················-·······································································
 
  Test Files  5 passed (5)
       Tests  89 passed | 1 skipped (90)
-   Start at  08:00:40
-   Duration  6.39s (tests 85%, import 9%, transform 5%)
+   Start at  08:07:19
+   Duration  5.74s (tests 83%, import 11%, transform 6%, worker 1%)
 
-    Isolate  5 workers spawned · ~128ms startup each (spawn + environment, per file)
-             at least ~513ms faster with isolate: false — reuses workers across files instead of one per file
+    Isolate  5 workers spawned · ~126ms startup each (spawn + environment, per file)
+             at least ~504ms faster with isolate: false — reuses workers across files instead of one per file
 
