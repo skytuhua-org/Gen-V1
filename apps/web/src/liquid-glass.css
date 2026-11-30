@@ -2,7 +2,7 @@
 
 .composer {
   background: var(--glass-bg-elevated);
-  background-image: linear-gradient(135deg, var(--glass-sheen-top) 0%, transparent 46%, var(--glass-sheen-bottom) 100%);
+  background-image: none;
   border-color: var(--glass-border);
   backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(var(--glass-brightness));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(var(--glass-brightness));
@@ -24,7 +24,7 @@
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--glass-border));
   background: color-mix(in srgb, var(--accent) 12%, var(--glass-bg-elevated));
-  background-image: linear-gradient(135deg, var(--glass-sheen-top) 0%, transparent 52%, var(--glass-sheen-bottom) 100%);
+  background-image: none;
   backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
   -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
@@ -93,7 +93,7 @@
 
 .artifact {
   background: var(--glass-bg);
-  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 40%, var(--glass-sheen-bottom) 100%);
+  background-image: none;
   border-color: var(--glass-border);
   box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
 }
@@ -110,7 +110,7 @@
 .project-overview-popover,
 .docked-summary {
   background: var(--glass-bg-elevated);
-  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 45%, var(--glass-sheen-bottom) 100%);
+  background-image: none;
   border-color: var(--glass-border);
   backdrop-filter: blur(var(--glass-blur-heavy)) saturate(205%) brightness(var(--glass-brightness));
   -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(205%) brightness(var(--glass-brightness));
@@ -120,7 +120,7 @@
 .ui-modal,
 dialog.ui-modal {
   background: var(--glass-bg-elevated);
-  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 42%);
+  background-image: none;
   border-color: var(--glass-border);
   box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
 }
@@ -137,7 +137,7 @@ dialog.ui-modal.settings-dialog {
 .settings-dialog > .ui-modal-footer,
 .settings-dialog .settings-layout {
   background: color-mix(in srgb, var(--glass-bg) 72%, transparent);
-  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 48%, var(--glass-sheen-bottom) 100%);
+  background-image: none;
   backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
   -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
 }

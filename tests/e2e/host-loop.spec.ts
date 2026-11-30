@@ -98,7 +98,7 @@ test('agent work evidence reaches the supported all-agents UI through the real h
   await page.getByRole('button', { name: 'All Agents', exact: true }).click();
   await page.getByRole('button', { name: 'Agent work · 1', exact: true }).click();
   const panel = page.getByRole('group', { name: 'Agent work', exact: true });
-  await expect(panel).toContainText('reported blocked — not verified');
+  await expect(panel).toContainText('reported blocked (not verified)');
   await expect(panel).toContainText('2/3 refs stale');
   const outputRequest = page.waitForResponse(response => response.url().includes('/api/agent-work/output?') && response.url().includes(`workId=${workId}`) && response.ok());
   await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();

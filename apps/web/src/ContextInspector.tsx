@@ -145,7 +145,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     } catch (cause) {
       if (!active.current) return;
       const message = cause instanceof Error ? cause.message : 'Context could not be compacted. Try again.';
-      setError(message); toast("Couldn't compact — try again", { tone: 'error' }); onError?.(message);
+      setError(message); toast("Couldn't compact. Try again", { tone: 'error' }); onError?.(message);
     } finally { if (active.current) { locked.current = false; setSubmitting(false); } }
   };
   const activity = compacting ? 'Compacting context…' : reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :

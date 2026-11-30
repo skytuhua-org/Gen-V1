@@ -52,7 +52,7 @@ it('exposes path and permission as sr-only chip text matching the title copy', a
     await expect.poll(async () => chip.locator('.sr-only').textContent()).toBe('/tmp/first.pdf · Approved writes allowed');
     await page.evaluate(() => { (window as any).__setResources((list: unknown[]) => [...list, (window as any).__grant('r9', 'locked.pdf', false)]); });
     const locked = page.locator('.resource-chip', {hasText: 'locked.pdf'}).first();
-    await expect.poll(async () => locked.locator('.sr-only').textContent()).toBe('/tmp/locked.pdf · Read only — the agent can view this file but cannot change it');
+    await expect.poll(async () => locked.locator('.sr-only').textContent()).toBe('/tmp/locked.pdf · Read only: the agent can view this file but cannot change it');
   } finally { await page.close(); }
 });
 

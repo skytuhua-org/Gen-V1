@@ -33,7 +33,7 @@ test('a failed resume restores the control and reports a toast with retry',async
  const resume=strip.getByRole('button',{name:'Resume',exact:true});
  await expect(resume).toBeVisible({timeout:15000});
  await resume.click();
- const notice=page.getByRole('alert').filter({hasText:"Couldn't resume — try again"});
+ const notice=page.getByRole('alert').filter({hasText:"Couldn't resume. Try again"});
  await expect(notice).toBeVisible();
  await expect(strip.getByRole('button',{name:'Resume',exact:true})).toBeEnabled();
  await notice.getByRole('button',{name:'Retry',exact:true}).click();
