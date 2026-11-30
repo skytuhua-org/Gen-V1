@@ -83,7 +83,7 @@ test('personal No project is explicit and foreign namespaces never enter the lis
 });
 
 test('custom and palette overrides update the actual sidebar badge, survive reload and reset to fallback', async ({ page }) => {
-  const badge = page.locator('.thread-project-monogram').first();
+  const badge = page.locator('.thread-project-badge').first();
   const fallback = await badge.evaluate(node => getComputedStyle(node).color);
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
   await page.getByRole('button', { name: 'Color for Alpha' }).click();
@@ -132,7 +132,7 @@ test('the color editor distinguishes automatic from a stored override',async({pa
 
 test('invalid custom data and host save failure retain the picker and previous badge', async ({ page }) => {
   await page.goto('/project-picker?fail-color=1');
-  const badge = page.locator('.thread-project-monogram').first(), before = await badge.evaluate(node => getComputedStyle(node).color);
+  const badge = page.locator('.thread-project-badge').first(), before = await badge.evaluate(node => getComputedStyle(node).color);
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
   await page.getByRole('button', { name: 'Color for Alpha' }).click();
   await page.getByRole('textbox', { name: 'Custom color' }).fill('url(bad)');

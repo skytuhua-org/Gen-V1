@@ -92,7 +92,7 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
   const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null), prevTops = useRef(new Map<number, number>());
   useEffect(() => {
     const focusNewest = (event: KeyboardEvent) => {
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'n' && !(event.isComposing || event.keyCode === 229)) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'n' && !(event.isComposing || event.keyCode === 229)) {
         const root = stack.current;
         if (!root) return;
         const open = [...root.querySelectorAll<HTMLElement>('.ui-toast[data-state="open"]')].at(-1);
@@ -146,6 +146,9 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     update();
     const observer = new ResizeObserver(update);
     observer.observe(dock);
+    for (let owner = dock.parentElement; owner && owner !== portal.ownerDocument.body; owner = owner.parentElement) {
+      if (getComputedStyle(owner).display !== 'contents') observer.observe(owner);
+    }
     window.addEventListener('resize', update);
     return () => { observer.disconnect(); window.removeEventListener('resize', update); portal.style.paddingBottom = ''; };
   }, [dock, modal, portal]);

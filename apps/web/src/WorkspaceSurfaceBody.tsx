@@ -52,10 +52,13 @@ function ChangesBody({base,query,active,recorded,fallback,preferences}:{base:str
  // Enable History only with a host adapter and the context's exact workingCopy.id.
  const threadId=query.get('threadId')??undefined;
  const{value,error}=useProjectRequest<{available:boolean;restore:boolean;owner?:CheckpointOwner}>(base+'/checkpoints/capability?'+query,active);
- const adapter=useMemo(()=>value?.available?createHttpCheckpointAdapter(base,threadId,value.restore===true):disabledCheckpointAdapter,[value?.available,value?.restore,base,threadId]);
+ const owner=value?.available?value.owner:undefined;
+ const checkpointSupport=owner?'available':value||error?'unavailable':'loading';
+ const restoreEnabled=value?.restore===true;
+ const adapter=useMemo(()=>checkpointSupport==='available'?createHttpCheckpointAdapter(base,threadId,restoreEnabled):disabledCheckpointAdapter,[checkpointSupport,base,threadId,restoreEnabled]);
  const history=<GitHistory key={base+'?'+query} base={base} query={query} preferences={preferences}/>;
- const historyState=error||value?.available===false?'unavailable':value?undefined:'loading';
- return <FileCheckpoints preferences={preferences} owner={value?.available?value.owner:undefined} adapter={adapter} historyState={historyState} current={<DiffBody base={base} query={query} active={active} fallback={fallback}/>} recorded={recorded} history={history}/>;
+ const historyState=checkpointSupport==='unavailable'?'unavailable':checkpointSupport==='loading'?'loading':undefined;
+ return <FileCheckpoints preferences={preferences} owner={owner} adapter={adapter} historyState={historyState} checkpointSupport={checkpointSupport} current={<DiffBody base={base} query={query} active={active} fallback={fallback}/>} recorded={recorded} history={history}/>;
 }
 export type ReviewRequest = {id:number;repo:string;number:number;threadId:string;projectId:string;panelId:string};
 export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,preferences,onSelectThread,onOpenTool,onConnect,panelId,excerptComposer,reviewRequest,onReviewHandled}:{reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;excerptComposer?:TerminalExcerptComposer;kind:WorkspacePanelKind;binding:PanelBinding;snapshot:Snapshot;refresh:()=>Promise<void>;active?:boolean;preferences?:UiPreferences;panelId?:string;onSelectThread?:(id:string)=>void|Promise<void>;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>;onConnect?:()=>void}){

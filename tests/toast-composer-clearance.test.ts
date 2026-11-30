@@ -12,18 +12,20 @@ import { Toaster, toast } from './packages/ui-shell/Toast';
 function App() {
   const [dock, setDock] = useState<HTMLElement | null>(null);
   const [height, setHeight] = useState(120);
+  const [layoutHeight, setLayoutHeight] = useState(500);
   const [hidden, setHidden] = useState(false);
   const [mounted, setMounted] = useState(true);
   const dockRef = useCallback((el: HTMLElement | null) => setDock(el), []);
   (window as unknown as { fixture: object }).fixture = {
     toast: () => toast('composer clearance probe'),
     grow: () => setHeight(240),
+    shrinkLayout: () => setLayoutHeight(300),
     unmount: () => setMounted(false),
     hide: () => setHidden(true),
   };
-  return <div>
+  return <div data-testid="layout" style={{ position: 'fixed', left: 0, right: 0, top: 0, height: layoutHeight + 'px' }}>
     <Toaster dock={dock} />
-    {mounted ? <div ref={dockRef} data-testid="dock" hidden={hidden} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, height: height + 'px', background: '#222' }} /> : null}
+    {mounted ? <div ref={dockRef} data-testid="dock" hidden={hidden} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: height + 'px', background: '#222' }} /> : null}
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
@@ -72,6 +74,16 @@ it('tracks the clearance as the composer grows', async () => {
   const page = await mount();
   const before = (await boxes(page)).toast!;
   await fixture(page, 'grow');
+  await browserExpect.poll(async () => (await boxes(page)).toast!.bottom).toBeLessThan(before.bottom - 100);
+  const { toast, dock } = await boxes(page);
+  browserExpect(toast!.bottom).toBeLessThanOrEqual(dock!.y - 11);
+  await page.close();
+});
+
+it('tracks the clearance when the composer moves with its layout', async () => {
+  const page = await mount();
+  const before = (await boxes(page)).toast!;
+  await fixture(page, 'shrinkLayout');
   await browserExpect.poll(async () => (await boxes(page)).toast!.bottom).toBeLessThan(before.bottom - 100);
   const { toast, dock } = await boxes(page);
   browserExpect(toast!.bottom).toBeLessThanOrEqual(dock!.y - 11);
