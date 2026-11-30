@@ -66,6 +66,32 @@ describe('feedback primitives', () => {
     await page.close();
   });
 
+  it('keeps a throwing action toast open and reports the failure', async () => {
+    const page = await open();
+    await page.evaluate(`window.toast('Retry save', {action:{label:'Retry', onClick(){throw new Error('boom')}}})`);
+    const original = page.locator('.ui-toast', {hasText: 'Retry save'});
+    await original.getByRole('button', {name: 'Retry'}).click();
+    expect(await original.getAttribute('data-state')).toBe('open');
+    const failure = page.locator('.ui-toast[data-tone="error"]', {hasText: 'boom'});
+    await failure.waitFor();
+    expect(await failure.getAttribute('role')).toBe('alert');
+    await page.close();
+
+    const fallbackPage = await open();
+    await fallbackPage.evaluate(`window.toast('Fallback action', {action:{label:'Try', onClick(){throw 'bad'}}})`);
+    const fallbackOriginal = fallbackPage.locator('.ui-toast', {hasText: 'Fallback action'});
+    await fallbackOriginal.getByRole('button', {name: 'Try'}).click();
+    expect(await fallbackOriginal.getAttribute('data-state')).toBe('open');
+    await fallbackPage.locator('.ui-toast[data-tone="error"]', {hasText: 'The action could not be completed.'}).waitFor();
+    await fallbackPage.close();
+
+    const emptyPage = await open();
+    await emptyPage.evaluate(`window.toast('Empty error action', {action:{label:'Try', onClick(){throw new Error()}}})`);
+    await emptyPage.locator('.ui-toast', {hasText: 'Empty error action'}).getByRole('button', {name: 'Try'}).click();
+    await emptyPage.locator('.ui-toast[data-tone="error"]', {hasText: 'The action could not be completed.'}).waitFor();
+    await emptyPage.close();
+  });
+
   it('evicts the oldest toast through the leaving animation, not instantly (#1705)', async () => {
     const page = await open();
     await page.evaluate(`for (const m of ['First','Second','Third']) window.toast(m)`);
