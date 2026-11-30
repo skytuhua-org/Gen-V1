@@ -90,6 +90,14 @@ export interface ContextRelevanceObservationV1 {
   readonly omittedResults: number;
   readonly source: 'HOST_READ_RESULTS';
   readonly measurement: 'BYTE_ONLY';
+  /** Advisory shadow-model outcome published after the immutable foreground
+   * request was admitted. It never changes the foreground request bytes. */
+  readonly shadow?: {
+    readonly status: 'OBSERVER_UNAVAILABLE' | 'COMPLETED' | 'TIMED_OUT' | 'FAILED' | 'CANCELLED';
+    readonly candidateIds: readonly string[];
+    readonly estimatedSavingsBytes: number;
+    readonly measurement: 'BYTE_ONLY';
+  };
 }
 
 /** Public instruction provenance; contents remain in the admitted native input. */

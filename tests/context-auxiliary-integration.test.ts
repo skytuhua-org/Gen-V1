@@ -1,0 +1,128 @@
+import { afterEach, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Service } from '../packages/core/service';
+import { Store } from '../packages/storage/store';
+import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
+import { ContextAuxiliaryCoordinator } from '../packages/core/context-auxiliary';
+import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
+
+const cleanup: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  __setCapabilityFlagForTests('context.compilerV1', undefined);
+  __setCapabilityFlagForTests('context.precomputeExperimentV1', undefined);
+  for (const close of cleanup.splice(0)) await close();
+});
+async function eventually(check: () => boolean, message: string) {
+  for (let index = 0; index < 100; index++) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(message);
+}
+function auxiliaryRuntime(text: string, starts: StartRun[], toolCalls: unknown[]): () => RuntimeAdapter {
+  return () => {
+    let callbacks!: RuntimeCallbacks;
+    return {
+      configure: next => { callbacks = next; },
+      models: async () => [],
+      start: async input => {
+        starts.push({ ...input, resources: [...input.resources] });
+        callbacks.onEvent({ ...input, type: 'usage', usage: { contextTokens: null, contextWindow: null, inputTokens: 11, outputTokens: 2, cost: null, activity: 'idle', sessionPercent: null, weeklyPercent: null } });
+        callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'reply', content: text, inputIds: input.inputIds });
+        callbacks.onEvent({ ...input, type: 'settled', aborted: false });
+      },
+      followUp: async () => { throw new Error('followUp denied'); },
+      cancel: async () => {}, compact: async () => { throw new Error('compact denied'); }, history: async () => { throw new Error('history denied'); },
+      dispose: async () => {},
+    };
+  };
+}
+function outerRuntime(capture: { callbacks?: RuntimeCallbacks }): RuntimeAdapter {
+  return { configure: next => { capture.callbacks = next; }, models: async () => [], start: async () => {}, followUp: async () => {},
+    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+}
+
+it('runs one approved shadow observer through the Service context.request path without foreground mutation', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'm04-aux-service-')), store = new Store(directory);
+  const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
+  const service = new Service(store, outerRuntime(outer), {
+    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
+    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts, toolCalls),
+    contextAuxiliaryAdmission: async () => () => {},
+  });
+  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  const ctx = { threadId: 'thread', runId: 'run', epoch: 2 };
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
+  }));
+  const emit = (sequence: number) => outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence, promptBytes: 100 + sequence, knownInputs: 1 });
+  emit(1);
+  await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
+  emit(4);
+  const usage = () => store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest;
+  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { source: 'HOST_READ_RESULTS' } });
+  await eventually(() => usage()?.relevance?.shadow?.status === 'COMPLETED', 'shadow observation did not publish');
+  expect(starts).toHaveLength(1);
+  expect(starts[0]).toMatchObject({ modelId: 'openai/gpt-test', accountId: null, sessionPath: null, resources: [] });
+  expect(starts[0].prompt).not.toContain('ui_discover');
+  expect(toolCalls).toEqual([]);
+  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 17, measurement: 'BYTE_ONLY' } } });
+  const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true, inputBytes: expect.any(Number), outputBytes: expect.any(Number) });
+  expect(records[0].modelRequest).toMatchObject({ usageConvention: 'provider-reported', outcome: 'completed', binding: { modelId: 'openai/gpt-test', accountId: null }, usage: { inputTokens: 11, outputTokens: 2 } });
+  emit(5);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  expect(starts).toHaveLength(1);
+});
+
+it('without explicit approval the Service shadow path dispatches zero model calls', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'm04-aux-denied-')), store = new Store(directory);
+  const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
+  const service = new Service(store, outerRuntime(outer), {
+    contextAuxiliaryApproval: () => null,
+    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":[],"estimatedSavingsBytes":0}', starts, toolCalls),
+  });
+  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  const ctx = { threadId: 'thread', runId: 'run', epoch: 2 };
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
+  }));
+  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 1, promptBytes: 10, knownInputs: 1 });
+  await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
+  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 4, promptBytes: 20, knownInputs: 1 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  expect(starts).toEqual([]);
+  const relevance = store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest?.relevance;
+  expect(relevance?.shadow?.status).toBe('OBSERVER_UNAVAILABLE');
+  expect(store.all('contextAuxiliaryRequest', ctx.threadId)).toEqual([]);
+});
+
+it('stores precompute summaries in private artifact custody and records measured cost', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'm04-aux-precompute-')), store = new Store(directory);
+  const starts: StartRun[] = [], toolCalls: unknown[] = [];
+  const coordinator = new ContextAuxiliaryCoordinator(store, {
+    approval: purpose => purpose === 'compaction-precompute' ? { modelId: 'openai/gpt-test', accountId: 'account', budgetCalls: 1 } : null,
+    factory: auxiliaryRuntime('{"summary":"retain the unresolved migration constraint and its evidence references"}', starts, toolCalls),
+    admit: async () => () => {},
+  });
+  cleanup.push(async () => { coordinator.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  const binding = { generation: 3, modelId: 'test/model', accountId: null, workspaceId: null, instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64) };
+  const first = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64) });
+  const second = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64) });
+  expect(first?.summaryRef).toMatch(/^context-auxiliary-summary:/);
+  expect(first?.costBytes).toBeGreaterThan(0);
+  expect(second).toBeNull();
+  expect(starts).toHaveLength(1);
+  const artifact = store.all<any>('contextAuxiliaryArtifact', 'thread');
+  expect(artifact).toHaveLength(1);
+  expect(artifact[0]).toMatchObject({ purpose: 'compaction-precompute', prefixDigest: 'd'.repeat(64), text: 'retain the unresolved migration constraint and its evidence references' });
+  const record = store.all<any>('contextAuxiliaryRequest', 'thread');
+  expect(record).toHaveLength(1);
+  expect(record[0]).toMatchObject({ purpose: 'compaction-precompute', status: 'COMPLETED', settled: true });
+  expect(record[0].modelRequest.usage).toMatchObject({ inputTokens: 11, outputTokens: 2 });
+});
