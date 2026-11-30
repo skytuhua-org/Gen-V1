@@ -162,15 +162,23 @@ function stripPnpmPeerSuffix(key: string): {name: string; version: string} | nul
   return name && version ? {name, version} : null;
 }
 
+function isPublicPnpmTarball(tarball: unknown): boolean {
+  if (typeof tarball !== 'string') return false;
+  // Require an explicit HTTPS authority without userinfo. URL would otherwise
+  // normalize some malformed spellings, or discard credentials from its origin.
+  if (!/^https:\/\/[^/?#@\\\s]+(?:[/?#]|$)/i.test(tarball) || /[\s\\]/.test(tarball)) return false;
+  try { return new URL(tarball).origin === REGISTRY_DEFAULT; }
+  catch { return false; }
+}
+
 function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink: OccurrenceSink, limits: InventoryLimits): {ok: boolean; privateRegistry: boolean} {
   const start = sink.occurrences.length;
   const root = doc.toJS() as any;
   if (root?.lockfileVersion !== 9 && String(root?.lockfileVersion) !== '9.0') return {ok: false, privateRegistry: false};
   let privateRegistry = false;
   const importers = root.importers && typeof root.importers === 'object' ? root.importers : {};
-  const directByImporter = new Map<string, {specifier: string; version: string}[]>();
+  const directIds = new Set<string>();
   for (const [importerPath, imp] of Object.entries<any>(importers)) {
-    const list: {specifier: string; version: string}[] = [];
     for (const section of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
       const deps = imp?.[section];
       if (!deps || typeof deps !== 'object') continue;
@@ -179,9 +187,9 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
         const specifier = typeof record?.specifier === 'string' ? record.specifier : '';
         if (!version) continue;
         if (specifier.startsWith('link:') || specifier.startsWith('file:') || specifier.startsWith('workspace:')) continue;
-        list.push({specifier, version});
         const clean = stripPnpmPeerSuffix(`${name}@${version}`);
         if (!clean) continue;
+        directIds.add(occurrenceId(rel, undefined, name, clean.version));
         push(sink, {
           occurrenceId: occurrenceId(rel, importerPath, name, clean.version),
           ecosystem: 'npm', name, installedVersion: clean.version,
@@ -189,25 +197,22 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
         }, limits);
       }
     }
-    directByImporter.set(importerPath, list);
   }
   const packages = root.packages && typeof root.packages === 'object' ? root.packages : {};
-  const directIds = new Set<string>();
-  for (const list of directByImporter.values()) for (const d of list) directIds.add(d.version.split('(')[0]);
   for (const [key, entry] of Object.entries<any>(packages)) {
     const parsed = stripPnpmPeerSuffix(key);
     if (!parsed) continue;
     const resolution = entry?.resolution;
     const integrity = typeof resolution?.integrity === 'string' ? resolution.integrity : '';
-    const tarball = typeof resolution?.tarball === 'string' ? resolution.tarball : '';
-    if (tarball && !tarball.startsWith(REGISTRY_DEFAULT)) privateRegistry = true;
+    const tarball: unknown = resolution?.tarball;
+    if (tarball !== undefined && !isPublicPnpmTarball(tarball)) { privateRegistry = true; continue; }
     if (resolution?.type && resolution.type !== 'registry') { privateRegistry = true; continue; }
     if (!integrity && !tarball) continue; // no registry provenance
     const id = occurrenceId(rel, undefined, parsed.name, parsed.version);
     if (sink.occurrences.some(o => o.occurrenceId === id)) continue;
     push(sink, {
       occurrenceId: id, ecosystem: 'npm', name: parsed.name, installedVersion: parsed.version,
-      directness: directIds.has(parsed.version) ? 'direct' : 'transitive',
+      directness: directIds.has(id) ? 'direct' : 'transitive',
       lockPath: rel,
     }, limits);
   }

@@ -56,8 +56,8 @@ describe('structure-matched first-load feedback', () => {
     await page.evaluate(view => {(window as unknown as FixtureWindow).view = view;}, view);
     await page.addScriptTag({content: script});
     await page.locator('.loading-state-skeleton').waitFor({state: 'attached'});
-    // Flush mount-dependent :has() styles before CDP measures the hidden layout.
-    await page.locator('#root').evaluate(node => node.getBoundingClientRect());
+    // Wait for mount-dependent :has() host geometry before CDP measures the hidden layout.
+    await expect.poll(()=>page.locator('#root').evaluate(node=>getComputedStyle(node).paddingLeft)).toBe('0px');
     return page;
   }
 

@@ -1,4 +1,5 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode, type RefObject} from 'react';
+import { storageKeys, readString, readWorkspaceMode, writeString } from './local-store';
 import {Menu, PanelLeftOpen, X} from 'lucide-react';
 import {threadNavigationRevision,type ThreadNavigationRow} from '../../../packages/contracts/shell-read-models';
 import type {PanelBinding, WorkspacePreset} from '../../../packages/contracts/workspace';
@@ -15,7 +16,7 @@ import {detachedSurface, pendingSurface, useDesktop, useDesktopCloseGuard, useDe
 import {prepareEditorHandoff} from './editor-handoff';
 import {useModalRegion} from './focus';
 import {journalFlush} from './journal';
-import {hasPendingDocumentAssets} from './signature-assets';
+import {withTimeout} from './with-timeout';
 import {LoadingState, PendingStatus} from './LoadingState';
 import {SettingsSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
 import {ShellSidebar} from './ShellSidebar';
@@ -30,6 +31,7 @@ import {WorkspaceControls} from './WorkspaceControls';
 import {usePluginCatalog,usePluginCatalogNotice} from './PluginFrame';
 import type {ThreadHoverPRTarget} from './thread-hover/host';
 import type {ThreadHoverScope} from './thread-hover/facts';
+import type {LeaveGuardChannel} from './Settings';
 import './workspace-host.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 
@@ -50,26 +52,26 @@ const prepare = async () => {await journalFlush(); await prepareEditorHandoff();
 
 type CompactSettingsComponent = typeof import('./CompactSettings').CompactSettings;
 let loadedCompactSettings: CompactSettingsComponent | undefined;
-function CompactSettingsContent(props: ComponentProps<CompactSettingsComponent>) {
+const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+function CompactSettingsContent({headingRef, ...props}: ComponentProps<CompactSettingsComponent> & {headingRef?: RefObject<HTMLHeadingElement | null>}) {
   const [Settings, setSettings] = useState(() => loadedCompactSettings), [error, setError] = useState(''), [reloading, setReloading] = useState(false);
   const alive = useRef(true);
   useLayoutEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
+  const read = useRef<AbortController | null>(null);
+  const load = useCallback(() => {
+    const controller = new AbortController();
+    read.current = controller;
+    setReloading(true);
+    void withTimeout(import('./CompactSettings'), 8_000, controller.signal).then(module => {loadedCompactSettings = module.CompactSettings; if (!controller.signal.aborted) setSettings(() => module.CompactSettings);}).catch(cause => {if (!controller.signal.aborted) {setError(SETTINGS_LOAD_ERROR); setReloading(false); if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort();}}).finally(() => {if (!controller.signal.aborted) setReloading(false);});
+  }, []);
   useEffect(() => {
     if (Settings) return;
-    let active = true;
-    void import('./CompactSettings').then(module => {loadedCompactSettings = module.CompactSettings; if (active) setSettings(() => module.CompactSettings);}).catch(() => {if (active) setError('Settings could not load.');});
-    return () => {active = false;};
-  }, [Settings]);
-  const reload = async () => {
-    setReloading(true);
-    try {
-      if (hasPendingDocumentAssets()) {setError('Wait for the signature mark to finish saving, or clear it before reloading.'); return;}
-      await prepare();
-      if (alive.current) window.location.reload();
-    } catch (cause) {if (alive.current) setError(`Drafts could not be saved. ${message(cause)} Keep this window open and retry.`);}
-    finally {if (alive.current) setReloading(false);}
-  };
-  return Settings ? <Settings {...props}/> : error ? <ErrorState message={error} retryLabel="Reload to retry" busy={reloading} onRetry={() => void reload()}/> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>;
+    load();
+    return () => {read.current?.abort();};
+  }, [Settings, load]);
+  const retry = () => {setError(''); load();};
+  useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
+  return Settings ? <Settings {...props} headingRef={headingRef}/> : error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>;
 }
 
 /** Resolve the main window's canonical workspace before mounting a conversation owner. */
@@ -95,7 +97,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
   const preset = workspace.envelope?.state.canvases.find(canvas => canvas.id === activeCanvasId)?.preset;
   // Retired presets (T05/R12) resolve to a supported Workspace before any host mounts; stored records are never rewritten.
   // Explicit retained-canvas restoration keeps rendering the saved record through the retained renderer (legacy compatibility).
-  const retainedCanvasMode = (() => {try {const saved = localStorage.getItem('harness:workspace-mode:v3') ?? localStorage.getItem('harness:workspace-mode:v2'); return saved === 'retained-canvas';} catch {return false;}})();
+  const retainedCanvasMode = readWorkspaceMode() === 'retained-canvas';
   const retiredActive = Boolean(preset && !isSupportedWorkspacePreset(preset) && !retainedCanvasMode);
   const monitored = preset === 'all-agents' && Boolean(settings);
   useLayoutEffect(() => {if (!monitored) return; void controller.start(); return () => controller.pause();}, [monitored, controller]);
@@ -115,7 +117,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
       let threadId = binding?.authority.kind === 'local' ? binding.threadId : undefined;
       if (!canvas && !binding && (next === 'research' || next === 'code-review')) {
         let id = selected.current;
-        if (!id) try {id = localStorage.getItem('harness:selected-thread') ?? undefined;} catch { /* The server still validates an unbound preset. */ }
+        if (!id) {id = readString(storageKeys.selectedThread) ?? undefined;/* The server still validates an unbound preset. */ }
         if (id) threadId = next === 'code-review' ? id : (await getShellNavigationItem(id)).id;
       }
       // Ordinary preset navigation carries a suitable current owner, or opens the owner picker.
@@ -146,7 +148,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
         selected.current=scope.threadId;changed=true;
         setIntent({id:++intentSequence.current,kind:'linked-pull-requests',review:{...target,threadId:scope.threadId,projectId:scope.projectId!}});
       },undefined,isCurrent);
-      if(isCurrent())try{localStorage.setItem('harness:selected-thread',scope.threadId);}catch{/* The explicit owner still reaches the mounted conversation. */}
+      if(isCurrent())writeString(storageKeys.selectedThread,scope.threadId);/* The explicit owner still reaches the mounted conversation. */
     }catch(cause){if(changed){selected.current=previous;setIntent(undefined);}if(alive.current)setError(message(cause));throw cause;}
   };
   const openConversation = async (id?: string, kind?: ConversationIntent, pluginTarget?: {pluginId: string; workspaceId: string}) => {
@@ -157,7 +159,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
         selected.current = id; changed = true;
         if (kind) setIntent({id: ++intentSequence.current, kind, ...pluginTarget}); else setIntent(undefined);
       });
-      if (id) try {localStorage.setItem('harness:selected-thread', id);} catch { /* The explicit owner still reaches the mounted conversation. */ }
+      if (id) writeString(storageKeys.selectedThread, id);/* The explicit owner still reaches the mounted conversation. */
     } catch (cause) {if (changed) {selected.current = previous; setIntent(undefined);} throw cause;}
   };
   const fail = (action: () => Promise<unknown>) => {void action().catch(cause => {if (alive.current) setError(message(cause));});};
@@ -229,9 +231,10 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   }, [settings.theme]);
   useLayoutEffect(() => {if (searchFocusRequest) focusSidebarSearch(searchRef.current);}, [searchFocusRequest]);
   const action = (kind: ConversationIntent) => fail(() => openConversation(undefined, kind));
-  const settingsInvoker = useRef<HTMLElement | null>(null);
+  const settingsInvoker = useRef<HTMLElement | null>(null), settingsHeading = useRef<HTMLHeadingElement | null>(null);
+  const settingsLeaveGuard = useRef<LeaveGuardChannel['current']>(null);
   const openSettings = (target?: string) => fail(async () => {settingsInvoker.current = document.activeElement as HTMLElement | null; setSettingsTarget(target); await prepare(); setSettingsOpen(true);});
-  const toggleShortcuts = () => {if (settingsOpen) {void closeSettings(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
+  const toggleShortcuts = () => {if (settingsOpen) {closeSettingsGuarded(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
 
   const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(agent&&agent.status==='working')void composers.stop(agent);};
   const shortcuts = useRef({action, openSettings, stopFocused, toggleShortcuts, settingsOpen}); shortcuts.current = {action, openSettings, stopFocused, toggleShortcuts, settingsOpen};
@@ -282,6 +285,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     const active = document.activeElement as HTMLElement | null;
     if (!active || active === document.body || !active.isConnected || !active.getClientRects().length || active.closest('[inert], [hidden], [aria-hidden="true"]')) restoreSettingsFocus();
   });
+  const closeSettingsGuarded = () => { const guard = settingsLeaveGuard.current; if (guard?.dirty()) { if (!guard.pending()) guard.confirm(closeSettings); } else closeSettings(); };
   const openBrowser = desktop?.context.surface.kind === 'main' ? async (url: string) => {
     const owner = desktop.context.windowId;
     await prepare();
@@ -339,8 +343,8 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
         onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))}/></div>
     </div>
-    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettings}>
-      {settingsOpen && <CompactSettingsContent scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser}/>}
+    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>
+      {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser} leaveGuard={settingsLeaveGuard}/>}
     </Modal>
     <Modal open={Boolean(rename)} title="Rename thread" initialFocusRef={renameInput} onClose={() => {if (!mutationPending.current) setRename(undefined);}}><form onSubmit={event => {event.preventDefault(); if (rename && title.trim()) mutate(async () => {await command('thread.rename', {title: title.trim()}, rename.id); await navigation.refresh(); setRename(undefined);});}}>
       <label>Thread name<input ref={el => { renameInput.current = el; if (el && !renameSelected.current) { renameSelected.current = true; el.select(); } }} autoFocus disabled={mutationBusy} value={title} maxLength={180} onChange={event => setTitle(event.target.value)}/></label><button disabled={mutationBusy || !title.trim()}>Save name</button>
