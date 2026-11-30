@@ -101,6 +101,8 @@ export async function runContextAuxiliaryText(
     finish = resolve;
     fail = error => reject(error instanceof Error ? error : new Error(String(error)));
   });
+  // Settlement may reject before start() returns (cancel, early error); work still awaits it.
+  completion.catch(() => {});
   const markFirst = () => { if (firstProviderDelta === null) firstProviderDelta = elapsed(); };
   const configure = (instance: RuntimeAdapter) => instance.configure({
     onEvent(event) {
