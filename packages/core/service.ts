@@ -681,7 +681,7 @@ export class Service {
       maxRetainedTailBytes:64*1024,
       summarize:async input=>{
         if(input.sourceText===undefined)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','The fixed precompute source is no longer in custody.');
-        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:thread.epoch,binding:input.binding,prefixDigest:input.prefixDigest,sourceText:input.sourceText});
+        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:this.thread(thread.id).epoch,binding:input.binding,prefixDigest:input.prefixDigest,sourceText:input.sourceText});
         if(!result)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No approved auxiliary precompute route is available.');
         return result;
       },
@@ -783,8 +783,19 @@ export class Service {
       sourceContexts.push(await this.sourceWorkbench.prepareSend(sourceOwner,hostCut.sourceRefs.slice(offset,offset+WORKBENCH_LIMITS.maxSourceRefs),{accepted:true}));
       beforeAdmission();assertHostCut();
     }
-    const binding={...this.compactionBindingOf(receipt),generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
+    const requestBinding=this.compactionBindingOf(receipt);
+    const precomputeUse=(()=>{
+      try{
+        const experiment=this.precomputeExperiments.get(thread.id);
+        return experiment?.use({current:requestBinding,prefixDigest:digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]),retainedTailBytes:prepared.retainedBytes});
+      }catch{return {status:'ERROR' as const,reason:'PRECOMPUTE_USE_FAILED'};}
+    })();
+    const binding={...requestBinding,generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
     const {metadata,candidate}=this.compactionRegistry.prepare({binding,unresolvedRefs:prepared.retainedRefs,toolPairs:prepared.toolPairs,sourceInterval:prepared.sourceInterval});
+    if(precomputeUse)this.store.internal('context.precompute.use_observed',thread.id,()=>{
+      this.store.put('contextPrecomputeUse','precomputeUse:'+metadata.candidateId,thread.id,{id:'precomputeUse:'+metadata.candidateId,compactionCandidateId:metadata.candidateId,threadId:thread.id,status:precomputeUse.status,summaryRef:precomputeUse.status==='READY'?precomputeUse.summaryRef:null,reason:'reason' in precomputeUse?precomputeUse.reason:null,retainedTailBytes:prepared.retainedBytes,createdAt:now()});
+      return {compactionCandidateId:metadata.candidateId,status:precomputeUse.status};
+    });
     if(candidate.status==='PREPARING')this.compactionRegistry.markReady(metadata.candidateId);
     const ctx=Object.freeze({threadId:thread.id,runId:`compaction:${metadata.candidateId}`,epoch:thread.epoch+1,accountId:binding.accountId});
     const envelope=nativeCompactionEnvelope(prepared,metadata.candidateId,{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch,
