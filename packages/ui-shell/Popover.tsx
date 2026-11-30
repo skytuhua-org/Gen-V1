@@ -111,14 +111,15 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   }, [open, anchor, getAnchorRect, getBoundary, content, width, height, preferredSide, align, layoutRevision]);
 
   useLayoutEffect(() => {
-    if (open && root) { initialFocus?.current?.focus(); ready.current?.(); }
-  }, [open, root, initialFocus]);
-  useLayoutEffect(() => {
     const node = content.current;
     if (!open || !node) return;
     popoverAnchors.set(node, () => anchor.current);
     return () => { popoverAnchors.delete(node); };
   }, [open, root, placement, anchor, content]);
+
+  useLayoutEffect(() => {
+    if (open && root) { initialFocus?.current?.focus(); ready.current?.(); }
+  }, [open, root, initialFocus]);
 
   useEffect(() => {
     if (!open || !anchor.current) return;
