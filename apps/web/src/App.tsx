@@ -514,6 +514,7 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
   const modelsRef=useRef<ModelInfo[]>(models);modelsRef.current=models;
   const [modelError, setModelError] = useState('');
   const [modelId, setModelId] = useState('');
+  const modelIdRef=useRef(modelId);modelIdRef.current=modelId;
   const [selectedId, setSelectedId] = useState<string | null>(() => { try { return pinnedThreadId??host?.initialThreadId??readString(storageKeys.selectedThread); } catch { return null; } });
   const liveMessages=useRef(new Set<string>());
   const liveEntries = useRef(new Set<string>()), entryThread = useRef(selectedId);
@@ -721,7 +722,7 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
       const first=target?(catalog.find(item=>modelsRef.current.some(old=>old.id===item.id))??catalog[0]):catalog[0];
       setModels(current=>mergeAccountModels(current,result.models,target)); setModelError(result.error ?? '');
       const bound=hasPinnedAccount(owner,snapshotRef.current);
-      let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='';
+      let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='',retainedUnavailableExplicit=false;
       // Also resolve on catalog refreshes (target set): a sign-in can make the
       // saved project model available, and the unavailable notice must re-resolve.
       if(!bound){
@@ -736,12 +737,14 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
         explicitChoice=(typeof choice==='string'&&choice)||'';
         resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||owner?.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:snapshotRef.current.settings.modelId,catalog});
         resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
+        retainedUnavailableExplicit=Boolean(target&&explicitChoice&&!catalog.some(item=>item.id===explicitChoice)&&modelIdRef.current===explicitChoice);
+        if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false};
       }
       modelResolutionRef.current=resolution;setModelResolution(resolution);
       setModelId(previous => {
         if(resolved){
           // A catalog refresh never moves an explicit pick, even when that pick just became unavailable.
-          if(target&&(resolved.source==='explicit'||explicitChoice&&previous===explicitChoice&&!catalog.some(item=>item.id===explicitChoice)))return previous;
+          if(target&&(resolved.source==='explicit'||retainedUnavailableExplicit))return previous;
           const keep=previous&&catalog.some(item=>item.id===previous)?previous:undefined;
           return resolved.modelId||(resolved.source==='project-unavailable'?'':keep??first?.id??'');
         }
