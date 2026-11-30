@@ -251,7 +251,7 @@
         "tests/context-contract-preservation-v6.test.ts",
         "tests/e2e/usage-context.spec.ts"
       ],
-      "reason": "HOLD_CONTRACT_SHAPE resolved by extending HostRequestProjectionV1.sources with the specified spellings only (inclusionReason, tokens, measurement from RequestContextSegmentV1; exclusionReason per U01). projectHostRequest emits per-row fields plus excluded fragment rows for the bounded-omission case; the Sources tab renders inclusion/exclusion reasons, tokens and measurement honestly (tokens not measured for BYTE_ONLY). Real-browser evidence remains BLOCKED on this platform (no configured Edge/Chrome channel on linux-arm64); e2e fixture updated to the new shape."
+      "reason": "HOLD_CONTRACT_SHAPE resolved by extending HostRequestProjectionV1.sources with the specified spellings only (inclusionReason, tokens, measurement from RequestContextSegmentV1; exclusionReason per U01). projectHostRequest emits per-row fields plus excluded fragment rows for the bounded-omission case; the Sources tab renders inclusion/exclusion reasons, tokens and measurement honestly (tokens not measured for BYTE_ONLY). Real-browser evidence remains BLOCKED on this platform (no configured Edge/Chrome channel on linux-arm64); e2e fixture updated to the new shape. Exact Windows/Edge usage-context acceptance later passed 79/79 on merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7; no Linux-arm64 browser success is claimed."
     },
     {
       "id": "M04-U02",
@@ -268,7 +268,7 @@
         "tests/source-workbench-host-v3.test.ts",
         "tests/source-selection-v3.test.ts"
       ],
-      "reason": "Composer wiring is satisfied by the merged current-main implementation, not a second transport: SourceWorkbench captures bound FILE_RANGE/MESSAGE/ARTIFACT_REGION/DIFF_HUNK sources with revision+content digests, bounded previews, sourceRefs travelling with the next unsent draft only, STALE_SOURCE/Refresh and explicit KEEP_CAPTURED recovery through prepareSend under RequestPreparationV1 custody admission, plus owner/grant/physical-identity checks (8 refs, 64 KiB selection bound). packages/core/context-draft-sources.ts remains the deterministic draft-state reducer and its tests pass. Scoped real-browser evidence remains BLOCKED on linux-arm64."
+      "reason": "Composer wiring is satisfied by the merged current-main implementation, not a second transport: SourceWorkbench captures bound FILE_RANGE/MESSAGE/ARTIFACT_REGION/DIFF_HUNK sources with revision+content digests, bounded previews, sourceRefs travelling with the next unsent draft only, STALE_SOURCE/Refresh and explicit KEEP_CAPTURED recovery through prepareSend under RequestPreparationV1 custody admission, plus owner/grant/physical-identity checks (8 refs, 64 KiB selection bound). packages/core/context-draft-sources.ts remains the deterministic draft-state reducer and its tests pass. Scoped real-browser evidence remains BLOCKED on linux-arm64. Exact Windows x64 U02 validation later passed 76/77 with only the declared Linux-only real-leaf-guard test skipped on merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7; Windows custody positive cases passed."
     },
     {
       "id": "M04-U03",
