@@ -328,7 +328,7 @@
     },
     {
       "id": "platform.windows",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "windows-checks",
@@ -337,8 +337,8 @@
         },
         {
           "id": "installed-desktop-memory-retention",
-          "status": "NOT_RUN",
-          "evidence": "Merge-queue run 46394104305, installed job 141763602915: Verify installed default-off retention and separate enabled opt-in was skipped; the successful job and identity command do not establish retention or opt-in."
+          "status": "PASS",
+          "evidence": "Merge-queue run 46394104305, installed job 141763602915: m16-installed-identity.ts --single-install-acceptance exited 0 and emitted passed:true at 10:18:36Z. Exact-source assertions require two default-off retention launches, two enabled project-memory opt-in launches, two flag-free identity launches, owned-process verification and uninstall. The separate standalone retention step was skipped because the combined command ran these scenarios. Artifact installed-memory-46394104305-1 (15368947010). This verifies installed project-memory scenarios, not native M02 authority coverage or production activation."
         },
         {
           "id": "windows-full-test-shards",
@@ -619,7 +619,6 @@
     }
   ],
   "remainingGates": [
-    "INSTALLED RETENTION AND ENABLED OPT-IN NOT_RUN: merge-queue run 46394104305 job 141763602915 skipped the explicit retention/opt-in step. Installed packaging and default-off identity/direct module load passed separately. The later run 46405545248 job 141802801669 also skipped that step; it does not discharge this gate.",
     "Production activation remains a separate gate: audit.effectsV1 and security.authorityV1 remain default false and were not enabled by this evidence.",
     "Hermes native skill internals and plugin internal sub-effects remain declared COVERAGE_GAP entries; they must not use verified-effect claims.",
     "Direct network and delegated calls classified REQUIRE_APPROVAL without a per-call approval vehicle remain conservatively denied; no positive verified-effect claim is made for those paths.",

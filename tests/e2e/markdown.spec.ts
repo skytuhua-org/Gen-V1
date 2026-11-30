@@ -26,6 +26,31 @@ test('reply section navigation keeps Jump to latest available and restores the t
  await expect.poll(()=>page.locator('.conversation-scroll:visible').evaluate(node=>node.scrollHeight-node.clientHeight-node.scrollTop)).toBeLessThanOrEqual(1);
 });
 
+test('reserves scroll clearance under the Jump to latest pill until it clears',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const snapshot=taskFixture(spec('Unused artifact.'));
+ snapshot.artifacts=[];snapshot.userStates=[];
+ snapshot.messages[0].content=['## Opening',...Array.from({length:28},(_,i)=>`Opening paragraph ${i}.\n`),'## Middle',...Array.from({length:28},(_,i)=>`Middle paragraph ${i}.\n`),'## Ending',...Array.from({length:28},(_,i)=>`Ending paragraph ${i}.\n`)].join('\n');
+ await serveTaskFixture(page,snapshot);await page.goto('/');
+ const reply=page.locator('[data-message-id="reply"]');
+ await reply.getByRole('button',{name:'Contents',exact:true}).click();
+ await reply.getByRole('button',{name:'Middle',exact:true}).click();
+ const latest=page.getByRole('button',{name:'Jump to latest',exact:true});
+ await expect(latest).toBeVisible();
+ const scroller=page.locator('.conversation-scroll:visible');
+ await expect(scroller).toHaveClass(/has-jump-latest/);
+ // The scrollport reserves at least the pill band (height + 12px composer gap) below the
+ // last message, so tail content can scroll clear of the pill while it is visible.
+ const reserved=await scroller.evaluate(node=>parseFloat(getComputedStyle(node).paddingBottom));
+ expect(reserved).toBeCloseTo(52,0);
+ const band=await latest.evaluate(node=>{const box=node.getBoundingClientRect();const frame=node.parentElement!.getBoundingClientRect();return {height:box.height,gap:frame.bottom-box.bottom};});
+ expect(band.gap).toBeCloseTo(12,0);
+ expect(reserved).toBeGreaterThanOrEqual(band.height+band.gap);
+ await latest.click();
+ await expect(latest).toBeHidden();
+ await expect(scroller).not.toHaveClass(/has-jump-latest/);
+});
+
 test('renders the genuine Pi trace table with semantic headers and numeric alignment',async({page})=>{
  const markdown=await documentFixture(page,actualTraceTable),table=markdown.getByRole('table');
  await expect(table).toBeVisible();await expect(table.getByRole('columnheader')).toHaveText(['Span','Parent','Interval','Duration','Result']);

@@ -1014,7 +1014,7 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
   await input.click();
   await page.keyboard.press('F5');
   await expect(input).toHaveValue(original);
-  await expect(page.getByText('Chrome keeps that shortcut — pick another.', {exact: true})).toBeVisible();
+  await expect(page.getByText('Chrome keeps that shortcut. Pick another.', {exact: true})).toBeVisible();
   expect(writes()).toHaveLength(0);
   await page.keyboard.press('Alt+K');
   await expect(input).toHaveValue('Alt+K');

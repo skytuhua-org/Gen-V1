@@ -70,9 +70,9 @@ function CheckDetails({row, id, threadId, close}: {row: Row; id: string; threadI
 
 const FINDING_SOURCE_STATE: Record<FindingRow['sourceState'], string> = {
   CURRENT: 'Current',
-  STALE: 'Stale — source edited since recording',
-  UNAVAILABLE: 'Source unavailable — custody missing',
-  INDETERMINATE: 'Freshness indeterminate — no attested source root',
+  STALE: 'Stale: source edited since recording',
+  UNAVAILABLE: 'Source unavailable: custody missing',
+  INDETERMINATE: 'Freshness indeterminate: no attested source root',
 };
 
 /** Scoped security evidence, owner-bounded and advisory only. Reproduction is
@@ -81,7 +81,7 @@ const FINDING_SOURCE_STATE: Record<FindingRow['sourceState'], string> = {
 function Findings({ findings }: { findings: Model['findings'] }) {
   return <section className="verification-findings" aria-label="Security findings">
     <h4>Security findings</h4>
-    {findings.omitted > 0 && <p role="status">{findings.omitted} further finding{findings.omitted === 1 ? '' : 's'} omitted — the list is bounded.</p>}
+    {findings.omitted > 0 && <p role="status">{findings.omitted} further finding{findings.omitted === 1 ? '' : 's'} omitted (the list is bounded).</p>}
     {findings.rows.length === 0 ? <p>No security findings recorded for this owner.</p> : <ul>
       {findings.rows.map((finding) => <li key={`${finding.findingId}:${finding.blobRevision}`}>
         <dl>
@@ -91,8 +91,8 @@ function Findings({ findings }: { findings: Model['findings'] }) {
           <DetailField label="Authorized scope" wide>{finding.authorizedScope}</DetailField>
           <DetailField label="Observation" wide>{finding.observation}</DetailField>
           <DetailField label="Impact" wide>{finding.impact}</DetailField>
-          <DetailField label="Reproduction">{finding.reproductionRecorded ? 'Recorded — not executable here' : 'None recorded'}</DetailField>
-          <DetailField label="Evidence quality">Advisory — recorded observation, not an executed check</DetailField>
+          <DetailField label="Reproduction">{finding.reproductionRecorded ? 'Recorded (not executable here)' : 'None recorded'}</DetailField>
+          <DetailField label="Evidence quality">Advisory: recorded observation, not an executed check</DetailField>
         </dl>
       </li>)}
     </ul>}
@@ -173,7 +173,7 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
       <header>
         <span className="verification-title">Verification</span>
         {model.label && <span className={outcomeClass(model.label, model.staleBanner ? 'STALE' : 'CURRENT')}>{LABEL_TEXT[model.label]}</span>}
-        {model.staleBanner && <span className="verification-stale-banner">Stale results — evidence belongs to an earlier source</span>}
+        {model.staleBanner && <span className="verification-stale-banner">Stale results: evidence belongs to an earlier source</span>}
       </header>
       {model.summary.missing.length > 0 && (
         <p className="verification-missing">Missing checks: {model.summary.missing.join('; ')}</p>

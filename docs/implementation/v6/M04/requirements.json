@@ -170,14 +170,15 @@
         "packages/core/context-auxiliary.ts",
         "packages/core/service.ts",
         "scripts/m04-local-live-eval.ts",
-        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json"
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ],
       "testIds": [
         "tests/compaction-v3.test.ts",
         "tests/context-contract-preservation-v6.test.ts",
         "tests/context-auxiliary-integration.test.ts"
       ],
-      "reason": "The report-only observer and opt-in immutable shadow wrapper are implemented and composed through Service in merged PR #2869. Missing approval/budget yields OBSERVER_UNAVAILABLE with zero dispatch; foreground bytes are invariant. A source-locked free local LiteRT-LM qwen2.5-1.5b pilot executed five paired shadow repetitions: 5/5 completed public observations, 0/5 exactly matched both candidate set and byte savings, the protected row was never selected, foreground bytes remained unchanged, and every call has ModelRequestV1-shaped custody. Live quality is therefore NEGATIVE for adoption, not missing; no pruning or activation follows."
+      "reason": "The report-only observer and opt-in immutable shadow wrapper are implemented and composed through Service in merged PR #2869; PR #2947 adds exact host-side eligibility/arithmetic validation. Missing approval/budget yields OBSERVER_UNAVAILABLE with zero dispatch; foreground bytes are invariant. The Phi-4-mini ONNX zero-cost pilot executed five paired shadow repetitions to terminal outcomes: 0/5 exactly matched both candidate set and byte savings (four FAILED after returning the truncated id old-1 instead of tool-result:old-1 and one TIMED_OUT), the protected row was never selected, foreground bytes remained unchanged in 5/5, and every call has ModelRequestV1-shaped custody. Live shadow quality is therefore NEGATIVE for adoption, not missing; no pruning or activation follows."
     },
     {
       "id": "M04-S10",
@@ -213,13 +214,14 @@
         "packages/core/context-auxiliary.ts",
         "packages/core/service.ts",
         "scripts/m04-local-live-eval.ts",
-        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json"
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ],
       "testIds": [
         "tests/compaction-v3.test.ts",
         "tests/context-auxiliary-integration.test.ts"
       ],
-      "reason": "The default-off one-slot precompute coordinator is composed with source custody, use-time binding validation and ModelRequestV1-shaped accounting in merged PR #2869. The free local pilot executed 15 precompute repetitions across head/middle/tail decisive-line fixtures: 15/15 candidates became READY but were never applied, 15/15 changed-binding uses were DISCARDED, pair identity survived in 14/15 summaries, ALPHA-17 survived in 4/15, and all attempts/cost bytes were accounted. Live quality is NEGATIVE/Mixed for adoption while the safety invalidation gate passes."
+      "reason": "The default-off one-slot precompute coordinator is composed with source custody, use-time binding validation and ModelRequestV1-shaped accounting in merged PR #2869. The Phi-4-mini ONNX zero-cost pilot executed 15 precompute repetitions across head/middle/tail decisive-line fixtures: 15/15 candidates became READY but were never applied, 15/15 changed-binding uses were DISCARDED, ALPHA-17 survived in 15/15, complete call/result pair identity survived in 15/15, and the active free-local decision survived in 15/15. All attempts/cost bytes were accounted. Live precompute quality passed these fixed loss-preservation fixtures while remaining advisory-only; no pruning, flag activation or native apply follows."
     },
     {
       "id": "M04-S13",
@@ -227,7 +229,8 @@
       "sourcePaths": [
         "tests/fixtures/m04-context-v3.json",
         "scripts/m04-local-live-eval.ts",
-        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json"
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ],
       "testIds": [
         "tests/context-compiler-v3.test.ts",
@@ -235,7 +238,7 @@
         "tests/compaction-v3.test.ts",
         "tests/context-auxiliary-integration.test.ts"
       ],
-      "reason": "Fixed deterministic paired fixtures continue to pass, and the approved zero-cost local pilot now has raw paired artifacts plus a decision table. Twenty live calls were attempted and accounted with spend 0. Shadow quality was not adoption-quality (0/5 exact candidate+bytes); precompute quality was mixed (ALPHA-17 4/15, pair identity 14/15); stale candidates were discarded 15/15 and no actual required state loss, pruning, flag activation or native apply occurred. No statistical-significance claim is made from this five-pair-per-fixture pilot."
+      "reason": "Fixed deterministic paired fixtures continue to pass, and the approved zero-cost local Phi-4-mini ONNX pilot now has raw paired artifacts plus a decision table. Twenty live calls were attempted and accounted with spend 0. Shadow quality was not adoption-quality (0/5 exact candidate+bytes; exact IDs were truncated in four outputs and one public observation timed out); precompute quality passed the fixed loss fixtures (ALPHA-17 15/15, pair identity 15/15, active decision 15/15); stale candidates were discarded 15/15 and no actual required state loss, pruning, flag activation or native apply occurred. No statistical-significance claim is made from this five-pair-per-fixture pilot."
     },
     {
       "id": "M04-U01",

@@ -878,6 +878,59 @@
       "artifactRefs": [
         "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json"
       ]
+    },
+    {
+      "id": "v6.auxiliary-model-live-local-phi4-2026-11-30",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "source-locked-free-local-manifest",
+          "status": "PASS",
+          "evidence": "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json sourceLockedManifest; Phi-4-mini CPU INT4 through onnxruntime-genai local process, account null, 32-call budget, spend 0"
+        },
+        {
+          "id": "five-paired-shadow-repetitions",
+          "status": "PASS",
+          "evidence": "5/5 terminal public outcomes; quality negative: 0/5 exact candidate+bytes; protected row never selected; foreground unchanged 5/5"
+        },
+        {
+          "id": "five-paired-precompute-head-middle-tail-repetitions",
+          "status": "PASS",
+          "evidence": "15/15 READY, 15/15 stale uses discarded; ALPHA-17 15/15, pair identity 15/15 and active decision 15/15"
+        },
+        {
+          "id": "live-quality-adoption-decision",
+          "status": "EXPECTED_NEGATIVE",
+          "evidence": "Precompute fixed loss fixtures pass, but shadow relevance remains negative and all output is advisory-only; decision table adopts no assisted output and records no actual required state loss because nothing is applied"
+        },
+        {
+          "id": "request-custody-and-zero-spend",
+          "status": "PASS",
+          "evidence": "20/20 live calls have contextAuxiliaryRequest records; cost is 0; no paid provider"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m04-local-live-eval.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); onnxruntime-genai local CPU Phi-4-mini INT4",
+          "startedAt": "2026-11-30T20:21:23Z",
+          "endedAt": "2026-11-30T20:27:57Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json",
+          "logDigest": "95bb1626e55a6613fc0f138d274f63e1eeec197e8edd04bb72cbb9db7d05d4b1"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
+      ]
     }
   ],
   "changedFiles": [
@@ -1009,7 +1062,8 @@
     "2026-11-30 live auxiliary update: the free local qwen2.5-1.5b pilot is complete and rejects adoption for quality (0/5 exact shadow, 4/15 ALPHA-17, 14/15 pair identity; 15/15 stale discard); per PR #2891 usageCorrection, LiteRT-LM token counters are invalid and treated as UNKNOWN (null). The earlier gemma3-1b 6/6 failure raw evidence is UNRECOVERABLE and its re-run remains BLOCKED without local runtime/weights. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false.",
     "2026-11-30 platform re-run at main c3e247f2 (devin-cloud-m04-5d71a4): typecheck, lint, asset builds, pnpm build and the 11 M04-scoped suites PASS locally; local full pnpm test remains FAIL (360 failed, host-limited, none M04-scoped) so v6.platform-gates stays FAIL; required merge-queue CI on c3e247f2 (Linux shards, Windows checks, Browser tests, installed desktop) is green. This does not change M04-S11, the auxiliary-model quality result, flags (all false) or reviewerApproval (false).",
     "Evidence reconciliation (moved from the non-schema top-level lastEvidenceReconciliation key): {\"at\":\"2026-11-30T14:15:00Z\",\"worker\":\"devin-cloud-m04-8b3f1e\",\"pilot\":\"docs/implementation/v6/M04/live-local-pilot-2026-11-30.json\",\"implementationPr\":\"https://github.com/skytuhua-org/Gen-V1/pull/2869\",\"followupPrs\":[\"https://github.com/skytuhua-org/Gen-V1/pull/2884\",\"https://github.com/skytuhua-org/Gen-V1/pull/2885\",\"https://github.com/skytuhua-org/Gen-V1/pull/2891\",\"https://github.com/skytuhua-org/Gen-V1/pull/2901\",\"https://github.com/skytuhua-org/Gen-V1/pull/2911\"]}",
-    "2026-11-30T17:10Z schema repair at main 1dad68bd6: this bundle now parses with implementationEvidenceV3Schema and validateImplementationEvidence reports no issues (tests/m04-verification-evidence.test.ts). v6.auxiliary-model-live-local-2026-11-30 is FAIL, not PASS: live quality is NEGATIVE (NO_ADOPT) and the gemma3-1b pilot is BLOCKED/NOT_RUN. Its single command logDigest is the sha256 of the committed pilot artifact at this main (including the later PR #2891 usageCorrection), not of an original console log, which was never retained. v6.host-custody-integration has source-bound receipts: D01 and C3 PASS; U02 NOT_RUN (command exit 1 from the missing Playwright headless shell and the Linux path-guard broker on this host; exact-cut browser proof BLOCKED). The PR #2869 receipt was re-executed on Linux because the Windows receipt had no committed log."
+    "2026-11-30T17:10Z schema repair at main 1dad68bd6: this bundle now parses with implementationEvidenceV3Schema and validateImplementationEvidence reports no issues (tests/m04-verification-evidence.test.ts). v6.auxiliary-model-live-local-2026-11-30 is FAIL, not PASS: live quality is NEGATIVE (NO_ADOPT) and the gemma3-1b pilot is BLOCKED/NOT_RUN. Its single command logDigest is the sha256 of the committed pilot artifact at this main (including the later PR #2891 usageCorrection), not of an original console log, which was never retained. v6.host-custody-integration has source-bound receipts: D01 and C3 PASS; U02 NOT_RUN (command exit 1 from the missing Playwright headless shell and the Linux path-guard broker on this host; exact-cut browser proof BLOCKED). The PR #2869 receipt was re-executed on Linux because the Windows receipt had no committed log.",
+    "2026-11-30 Phi-4-mini ONNX live auxiliary update: the free local pilot is complete. Precompute preserves ALPHA-17, exact pair identity, active decision and stale rejection in 15/15 fixed cases, but shadow quality remains negative (0/5 exact candidate+bytes) so no assisted output is adopted. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false."
   ],
   "reviewerApproval": false
 }
