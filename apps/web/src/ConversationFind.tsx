@@ -93,12 +93,11 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
  // message mutation already passes through a commit of this component's subtree.
  useLayoutEffect(()=>{
   const root=transcript.current;if(!root)return;
-  // Mirror the scan's visibility filtering: markers left hidden in the DOM (a
-  // widget history retained out of view, a collapsed thread body) are not
-  // searchable, so they must not count as content either. Short-circuits at the
-  // first visible marker, which is the common case for non-empty transcripts.
-  const isEmpty=![...root.querySelectorAll<HTMLElement>('[data-message-id],[data-conversation-text],.message')]
-   .some(marker=>!marker.closest('[hidden],[inert]')&&marker.getClientRects().length>0&&getComputedStyle(marker).visibility!=='hidden');
+  // Visibility-agnostic on purpose: split-tab switches keep the conversation
+  // mounted but hidden, and its messages must still count — closing Find there
+  // would discard the query and highlights (whereas a truly empty transcript
+  // has no markers at all).
+  const isEmpty=!root.querySelector('[data-message-id],[data-conversation-text],.message');
   setEmpty(previous=>previous===isEmpty?previous:isEmpty);
   if(isEmpty&&openRef.current)close();
  });
