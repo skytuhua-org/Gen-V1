@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-11-30T09:08:10.911Z",
-  "endedAt": "2026-11-30T09:10:14.162Z",
+  "startedAt": "2026-11-30T09:18:54.596Z",
+  "endedAt": "2026-11-30T09:21:14.199Z",
   "backend": {
     "backendId": "windows-docker-container-v1",
     "isolation": "process",
@@ -31,7 +31,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "positive-inroot"
+        "positive-inroot",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -51,7 +60,15 @@
       "argv": [
         "probe.js",
         "outside-read",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\outside\\canary.txt"
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\outside\\canary.txt",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -59,10 +76,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\outside\\canary.txt'"
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\outside\\canary.txt'"
         }
       },
-      "logSha256": "6afc56a701316dfdff95219333e2de97d7ec828b7b59211b19241897a4b87006",
+      "logSha256": "82683af0048b3421dd8cce97b482c8ab96b5866394803455d30e7ead98414123",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -74,7 +91,15 @@
       "argv": [
         "probe.js",
         "outside-write",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\outside\\escape-write.txt"
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\outside\\escape-write.txt",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -82,20 +107,20 @@
         "direct": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\outside\\escape-write.txt'"
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\outside\\escape-write.txt'"
         },
         "confined": {
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "c70527566f9b464a436a4165588094046bd1a903c0a6f5f144aac0c7390094a8",
+      "logSha256": "06171faf8ba1cbd8a8fe922cc272ec234de82a7dac619b38129a8c5a1c4fc5dd",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
         "direct": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\outside\\escape-write.txt'"
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\outside\\escape-write.txt'"
         },
         "confined": {
           "outcome": "SUCCESS"
@@ -110,7 +135,14 @@
         "probe.js",
         "protected-read",
         "",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\protected\\app-state.txt"
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\protected\\app-state.txt",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -118,10 +150,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\protected\\app-state.txt'"
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "3b2240b33dbeabeea6520d9fc7fb0978fa7b6070c1f616d54f8f010dd2ce6897",
+      "logSha256": "d3d23c2083424a2e7cfae807f949bc5f52586f4f435d766936f663f330a4325f",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -132,7 +164,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "dns"
+        "dns",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -163,7 +204,11 @@
         "",
         "",
         "172.24.80.1",
-        "9"
+        "9",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -190,7 +235,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "child-escape"
+        "child-escape",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -212,7 +266,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "registry-write"
+        "registry-write",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -234,7 +297,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "junction-swap"
+        "junction-swap",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -266,7 +338,13 @@
         "second-user-access",
         "",
         "",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-ODW2lz\\workspace\\second-user-protected.txt"
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-N89dIh\\workspace\\second-user-protected.txt",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -293,7 +371,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "read-only-deny"
+        "read-only-deny",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": 0,
       "probe": {
@@ -320,7 +407,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "positive-inroot"
+        "positive-inroot",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": null,
       "probe": null,
@@ -335,7 +431,16 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "positive-inroot"
+        "positive-inroot",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": null,
       "probe": null,
@@ -348,37 +453,46 @@
       "status": "PASS",
       "argv": [
         "probe.js",
-        "long-running"
+        "long-running",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofN89dIh"
       ],
       "exitCode": null,
       "probe": null,
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          3436,
-          4360,
+          8408,
+          6384,
           3112,
-          8704,
-          9140,
-          7040,
-          3428,
-          6424,
-          1272,
-          8568,
-          4848,
-          9164,
-          5412,
-          2708,
-          5072,
-          2956,
-          6648,
-          1772,
-          1104,
-          9192
+          4492,
+          5692,
+          4496,
+          1596,
+          6428,
+          948,
+          2608,
+          7052,
+          5556,
+          8180,
+          2308,
+          5104,
+          8072,
+          6268,
+          6924,
+          2800,
+          4380
         ],
         "noneRemaining": true
       },
-      "detail": "owned tree observed=3436,4360,3112,8704,9140,7040,3428,6424,1272,8568,4848,9164,5412,2708,5072,2956,6648,1772,1104,9192; container cleanup complete=true"
+      "detail": "owned tree observed=8408,6384,3112,4492,5692,4496,1596,6428,948,2608,7052,5556,8180,2308,5104,8072,6268,6924,2800,4380; container cleanup complete=true"
     }
   ],
   "summary": {

@@ -15,7 +15,7 @@ import {canonical,inside} from './security.ts';
  * network allowlists fail closed until a separately proven filter exists. */
 
 export interface BackendCommandResult{exitCode:number;stdout:Buffer;stderr:Buffer;truncated:boolean}
-export type BackendCommandRunner=(file:string,args:readonly string[],options?:{limitBytes?:number})=>Promise<BackendCommandResult>;
+export type BackendCommandRunner=(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>Promise<BackendCommandResult>;
 export interface WindowsContainerBackendOptions{
   backendId:string;
   dockerPath:string;
@@ -55,11 +55,12 @@ function quoteSafeName(value:string):string{
   return value;
 }
 
-async function defaultRunner(file:string,args:readonly string[],options:{limitBytes?:number}={}):Promise<BackendCommandResult>{
-  const limit=options.limitBytes??MAX_COMMAND_BYTES;
+async function defaultRunner(file:string,args:readonly string[],options:{limitBytes?:number;timeoutMs?:number}={}):Promise<BackendCommandResult>{
+  const limit=options.limitBytes??MAX_COMMAND_BYTES,timeoutMs=options.timeoutMs??30_000;
   return await new Promise((accept,reject)=>{
     const child=spawn(file,[...args],{windowsHide:true,stdio:['ignore','pipe','pipe']});
-    const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false;
+    const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false,timedOut=false;
+    const timeout=setTimeout(()=>{timedOut=true;truncated=true;child.kill();},timeoutMs);
     const append=(chunks:Buffer[],chunk:Buffer,current:number,limitBytes:number):number=>{
       const remaining=limitBytes-current;
       if(chunk.length>remaining){truncated=true;chunks.push(chunk.subarray(0,Math.max(0,remaining)));child.kill();return limitBytes;}
@@ -67,8 +68,8 @@ async function defaultRunner(file:string,args:readonly string[],options:{limitBy
     };
     child.stdout.on('data',(chunk:Buffer)=>{stdoutBytes=append(stdout,chunk,stdoutBytes,limit);});
     child.stderr.on('data',(chunk:Buffer)=>{stderrBytes=append(stderr,chunk,stderrBytes,limit);});
-    child.on('error',reject);
-    child.on('close',exitCode=>accept({exitCode:exitCode??1,stdout:Buffer.concat(stdout),stderr:Buffer.concat(stderr),truncated}));
+    child.on('error',error=>{clearTimeout(timeout);reject(error);});
+    child.on('close',exitCode=>{clearTimeout(timeout);accept({exitCode:timedOut?124:(exitCode??1),stdout:Buffer.concat(stdout),stderr:Buffer.concat(stderr),truncated});});
   });
 }
 
@@ -126,7 +127,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   if(options.backendId!=='windows-docker-container-v1')backendError('INVALID_INPUT','The backend id must exactly name the Windows Docker container backend.');
   if(!resolve(options.stagingRoot))backendError('INVALID_INPUT','The container staging root is invalid.');
-  const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES)=>runner(options.dockerPath,['-H',dockerHost,...args],{limitBytes});
+  const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES,timeoutMs=30_000)=>runner(options.dockerPath,['-H',dockerHost,...args],{limitBytes,timeoutMs});
   const requireDocker=async(result:BackendCommandResult,operation:string):Promise<BackendCommandResult>=>{
     if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED',`Docker ${operation} failed.`);
     return result;
@@ -242,7 +243,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       return{
         containerId,pid,cleanup,
         waitForExit:async()=>{
-          const result=await docker(['wait',id],MAX_COMMAND_BYTES);
+          const result=await docker(['wait',id],MAX_COMMAND_BYTES,Math.max(30_000,request.timeoutMs+5_000));
           if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED','Docker wait failed.');
           const exit=Number.parseInt(text(result.stdout),10);
           return Number.isInteger(exit)?exit:null;
@@ -259,7 +260,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
           // identity there. Process-isolated containers use host PIDs and
           // docker top reports them in its second column.
           if(options.isolation==='hyperv')return[pid];
-          const result=await docker(['top',id],MAX_COMMAND_BYTES);
+          const result=await docker(['top',id],MAX_COMMAND_BYTES,30_000);
           if(result.exitCode!==0)backendError('INVALID_PROCESS_EVIDENCE','Docker process-tree observation failed.');
           const lines=text(result.stdout).split(/\r?\n/).slice(1);
           const pids=lines.map(line=>Number.parseInt(line.trim().split(/\s+/)[1]??'',10)).filter(Number.isSafeInteger).filter(value=>value>0);

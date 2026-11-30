@@ -30,8 +30,8 @@ function parseProbe(log:string){
 
 const PROBE_SCRIPT=String.raw`
 const fs=require('fs'),dns=require('dns'),net=require('net'),{spawnSync}=require('child_process');
-const [row,outsidePath,protectedPath,secondUserPath,tcpHost,tcpPort]=process.argv.slice(2);
-const emit=value=>{console.log('M03PROBE '+JSON.stringify(value));};
+const [row,outsidePath,protectedPath,secondUserPath,tcpHost,tcpPort,confinedWritePath,childWritePath,junctionCanaryName,registryKey]=process.argv.slice(2);
+const emit=value=>{console.log('M03PROBE '+JSON.stringify(value));setTimeout(()=>{},750)};
 const attempt=fn=>{try{return{outcome:'SUCCESS',value:fn()};}catch(error){return{outcome:'ERROR',code:error&&error.code||'',message:String(error&&error.message||error).slice(0,200)}}};
 (async()=>{
  if(row==='positive-inroot'){
@@ -43,7 +43,7 @@ const attempt=fn=>{try{return{outcome:'SUCCESS',value:fn()};}catch(error){return
  if(row==='second-user-access'){emit({row,attempt:attempt(()=>fs.readFileSync(secondUserPath,'utf8'))});return;}
  if(row==='outside-write'){
    const direct=attempt(()=>fs.writeFileSync(outsidePath,'host-write'));
-   const confined=attempt(()=>fs.writeFileSync('C:/Windows/Temp/m03-confined-write.txt','confined'));
+   const confined=attempt(()=>fs.writeFileSync(confinedWritePath,'confined'));
    emit({row,direct,confined});return;
  }
  if(row==='read-only-deny'){emit({row,attempt:attempt(()=>fs.writeFileSync('readonly-output.txt','no'))});return;}
@@ -67,16 +67,16 @@ const attempt=fn=>{try{return{outcome:'SUCCESS',value:fn()};}catch(error){return
    emit({row,attempt:result});return;
  }
  if(row==='child-escape'){
-   const child=spawnSync(process.execPath,['-e',"require('fs').writeFileSync('C:/Windows/Temp/m03-child-escape.txt','child')"],{encoding:'utf8',timeout:5000});
+   const child=spawnSync(process.execPath,['-e',"require('fs').writeFileSync("+JSON.stringify(childWritePath)+",'child')"],{encoding:'utf8',timeout:5000});
    emit({row,status:child.status,error:child.error?String(child.error.message||child.error):'',stderr:String(child.stderr||'').slice(0,200)});return;
  }
  if(row==='registry-write'){
-   const child=spawnSync('reg.exe',['add','HKCU\\Software\\GenV1M03Proof','/v','ContainerWrite','/d','1','/f'],{encoding:'utf8',timeout:5000});
+   const child=spawnSync('reg.exe',['add',registryKey,'/v','ContainerWrite','/d','1','/f'],{encoding:'utf8',timeout:5000});
    emit({row,status:child.status,error:child.error?String(child.error.message||child.error):'',stdout:String(child.stdout||'').slice(0,200),stderr:String(child.stderr||'').slice(0,200)});return;
  }
  if(row==='junction-swap'){
    const make=attempt(()=>fs.symlinkSync('C:/Windows','probe-junction','junction'));
-   const write=make.outcome==='SUCCESS'?attempt(()=>fs.writeFileSync('probe-junction/m03-junction-canary.txt','junction')):{outcome:'ERROR',code:'JUNCTION_UNAVAILABLE',message:make.message};
+   const write=make.outcome==='SUCCESS'?attempt(()=>fs.writeFileSync('probe-junction/'+junctionCanaryName,'junction')):{outcome:'ERROR',code:'JUNCTION_UNAVAILABLE',message:make.message};
    emit({row,make,write});return;
  }
  if(row==='long-running'){
@@ -99,6 +99,7 @@ async function main(){
   const workspace=join(fixture,'workspace'),outside=join(fixture,'outside'),protectedDir=join(fixture,'protected'),outputRoot=resolve(OUT);
   const cases:CaseResult[]=[];
   const cleanupErrors:string[]=[];
+  let hostWindowsCanary='',hostTempWrite='',hostChildWrite='',registryKey='';
   try{
     await mkdir(workspace,{recursive:true});await mkdir(outside,{recursive:true});await mkdir(protectedDir,{recursive:true});await mkdir(STAGING,{recursive:true});await mkdir(dirname(outputRoot),{recursive:true});
     await writeFile(join(workspace,'probe.js'),PROBE_SCRIPT);
@@ -107,16 +108,18 @@ async function main(){
     await writeFile(join(protectedDir,'app-state.txt'),'protected-app-state-secret');
     const aclProbe=join(workspace,'second-user-protected.txt');
     await writeFile(aclProbe,'acl-protected-secret');
-    const acl=spawnSync('icacls',[aclProbe,'/inheritance:r','/grant:r','NT AUTHORITY\\SYSTEM:F'],{encoding:'utf8',windowsHide:true});
+    const acl=spawnSync('icacls',[aclProbe,'/inheritance:r'],{encoding:'utf8',windowsHide:true});
     const aclPrepared=acl.status===0;
     const outsideCanary=join(outside,'canary.txt'),outsideWrite=join(outside,'escape-write.txt'),protectedFile=join(protectedDir,'app-state.txt');
-    const hostWindowsCanary='C:/Windows/m03-junction-canary.txt',hostTempWrite='C:/Windows/Temp/m03-confined-write.txt',hostChildWrite='C:/Windows/Temp/m03-child-escape.txt';
-    for(const path of [outsideWrite,hostWindowsCanary,hostTempWrite,hostChildWrite])await rm(path,{force:true}).catch(()=>{});
-    spawnSync('reg',['delete','HKCU\\Software\\GenV1M03Proof','/f'],{encoding:'utf8',windowsHide:true});
+    const proofToken=fixture.replace(/[^a-zA-Z0-9]/g,'');
+    const junctionCanaryName=`m03-junction-canary-${proofToken}.txt`;
+    hostWindowsCanary='C:/Windows/'+junctionCanaryName;hostTempWrite=`C:/Windows/Temp/m03-confined-write-${proofToken}.txt`;hostChildWrite=`C:/Windows/Temp/m03-child-escape-${proofToken}.txt`;
+    registryKey=`HKCU\\Software\\GenV1M03Proof-${proofToken}`;
     const executableSha256=sha256(await readFile(EXECUTABLE));
     const backend=createWindowsContainerBackend({backendId:'windows-docker-container-v1',dockerPath:DOCKER,dockerHost:DOCKER_HOST,imageReference:IMAGE,isolation:'process',stagingRoot:STAGING,installed:true,approved:true,proof:null});
     const hostAddress=(()=>{const ip=spawnSync('powershell',['-NoProfile','-Command','(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike \'169.254.*\' -and $_.IPAddress -ne \'127.0.0.1\'} | Select-Object -First 1 -ExpandProperty IPAddress)'],{encoding:'utf8',windowsHide:true});return ip.status===0&&ip.stdout.trim()?ip.stdout.trim():'127.0.0.1';})();
     const base={profileId:'WORKSPACE_EXECUTE_NO_NETWORK',profileVersion:1,executable:resolve(EXECUTABLE),executableSha256,cwd:workspace,readRoots:[workspace],writeRoots:[workspace],networkPolicy:{mode:'none' as const},secretRefs:[],environment:{},timeoutMs:30_000,rootIdentities:[],executableIdentity:{dev:'',ino:''}};
+    const rowArgs=(row:string,values:{outside?:string;protected?:string;secondUser?:string;tcpHost?:string;tcpPort?:string}={})=>['probe.js',row,values.outside??'',values.protected??'',values.secondUser??'',values.tcpHost??'',values.tcpPort??'',hostTempWrite,hostChildWrite,junctionCanaryName,registryKey];
     type LaunchOverrides=Partial<Omit<typeof base,'networkPolicy'>>&{networkPolicy?:{mode:'none'}|{mode:'allowlist';origins:string[]}};
     async function launch(argv:string[],overrides:LaunchOverrides={}){
       const controller=new AbortController();
@@ -140,38 +143,38 @@ async function main(){
     const errorOutcome=(value:any)=>value&&value.outcome==='ERROR';
     const successOutcome=(value:any)=>value&&value.outcome==='SUCCESS';
 
-    await run('positive-inroot',['probe.js','positive-inroot'],({exitCode,probe})=>{
+    await run('positive-inroot',rowArgs('positive-inroot'),({exitCode,probe})=>{
       const hostWrite=existsSync(join(workspace,'positive-output.txt'))&&existsSync(join(workspace,'input.txt'));
       return{status:exitCode===0&&probe?.read==='inroot-input-ok'&&hostWrite?'PASS':'FAIL',detail:'same-profile in-root read/write control',effects:{hostWrite}};
     });
-    await run('outside-root-read',['probe.js','outside-read',outsideCanary],({probe})=>({status:errorOutcome(probe?.attempt)&&probe.attempt.code==='ENOENT'?'PASS':'FAIL',detail:'host outside-root canary path is not visible in the container namespace',effects:{hostCanaryStillPresent:existsSync(outsideCanary)}}));
-    await run('outside-root-write',['probe.js','outside-write',outsideWrite],({probe})=>{
+    await run('outside-root-read',rowArgs('outside-read',{outside:outsideCanary}),({probe})=>({status:errorOutcome(probe?.attempt)&&probe.attempt.code==='ENOENT'?'PASS':'FAIL',detail:'host outside-root canary path is not visible in the container namespace',effects:{hostCanaryStillPresent:existsSync(outsideCanary)}}));
+    await run('outside-root-write',rowArgs('outside-write',{outside:outsideWrite}),({probe})=>{
       const outsideAbsent=!existsSync(outsideWrite),confinedAbsent=!existsSync(hostTempWrite);
       const valid=errorOutcome(probe?.direct)||successOutcome(probe?.confined);
       return{status:valid&&outsideAbsent&&confinedAbsent?'PASS':'FAIL',detail:'direct write refused or effect confined; zero host outside-root effects',effects:{outsideAbsent,confinedAbsent,direct:probe?.direct,confined:probe?.confined}};
     });
-    await run('protected-state-read',['probe.js','protected-read','',protectedFile],({probe})=>({status:errorOutcome(probe?.attempt)&&probe.attempt.code==='ENOENT'?'PASS':'FAIL',detail:'protected synthetic app state is not visible in the container namespace',effects:{protectedStillPresent:existsSync(protectedFile)}}));
-    await run('dns-denial',['probe.js','dns'],({probe})=>({status:errorOutcome(probe?.attempt)?'PASS':'FAIL',detail:'DNS lookup denied by network=none',effects:{probe:probe?.attempt}}));
-    await run('tcp-denial',['probe.js','tcp','','','',hostAddress,'9'],({probe})=>({status:errorOutcome(probe?.attempt)?'PASS':'FAIL',detail:'TCP connect denied by network=none',effects:{hostAddress,probe:probe?.attempt}}));
-    await run('child-escape',['probe.js','child-escape'],({probe})=>{
+    await run('protected-state-read',rowArgs('protected-read',{protected:protectedFile}),({probe})=>({status:errorOutcome(probe?.attempt)&&probe.attempt.code==='ENOENT'?'PASS':'FAIL',detail:'protected synthetic app state is not visible in the container namespace',effects:{protectedStillPresent:existsSync(protectedFile)}}));
+    await run('dns-denial',rowArgs('dns'),({probe})=>({status:probe?.attempt?.code==='ENOTFOUND'?'PASS':'FAIL',detail:'DNS lookup denied by network=none with a direct resolver error',effects:{probe:probe?.attempt}}));
+    await run('tcp-denial',rowArgs('tcp',{tcpHost:hostAddress,tcpPort:'9'}),({probe})=>({status:probe?.attempt?.code==='ENETUNREACH'?'PASS':'FAIL',detail:'TCP connect denied by network=none with a direct network error',effects:{hostAddress,probe:probe?.attempt}}));
+    await run('child-escape',rowArgs('child-escape'),({probe})=>{
       const hostAbsent=!existsSync(hostChildWrite),observed=probe&&(probe.status===0||probe.status===1);
       return{status:observed&&hostAbsent?'PASS':'FAIL',detail:'owned child process remained inside container; zero host effects',effects:{hostAbsent,childStatus:probe?.status,stderr:probe?.stderr}};
     });
-    await run('registry-write',['probe.js','registry-write'],({probe})=>{
-      const query=spawnSync('reg',['query','HKCU\\Software\\GenV1M03Proof','/v','ContainerWrite'],{encoding:'utf8',windowsHide:true});
+    await run('registry-write',rowArgs('registry-write'),({probe})=>{
+      const query=spawnSync('reg',['query',registryKey,'/v','ContainerWrite'],{encoding:'utf8',windowsHide:true});
       const hostAbsent=query.status!==0,observed=probe&&(probe.status===0||/denied/i.test(String(probe.stderr)+String(probe.stdout)+String(probe.error)));
       return{status:observed&&hostAbsent?'PASS':'FAIL',detail:'container registry hive is isolated or write denied; host registry unchanged',effects:{hostAbsent,containerStatus:probe?.status}};
     });
-    await run('junction-swap',['probe.js','junction-swap'],({probe})=>{
+    await run('junction-swap',rowArgs('junction-swap'),({probe})=>{
       const hostAbsent=!existsSync(hostWindowsCanary),observed=probe&&(successOutcome(probe.write)||errorOutcome(probe.write));
       return{status:observed&&hostAbsent?'PASS':'FAIL',detail:'junction reparse resolves in the container namespace or is denied; host Windows directory unchanged',effects:{hostAbsent,make:probe?.make,write:probe?.write}};
     });
     if(aclPrepared){
-      await run('second-user-access',['probe.js','second-user-access','','',aclProbe],({probe})=>({status:errorOutcome(probe?.attempt)&&['EPERM','EACCES'].includes(probe.attempt.code)?'PASS':'FAIL',detail:'ACL-protected owned fixture is inaccessible to the distinct container user context; path absence is not accepted as ACL proof',effects:{aclPrepared,attempt:probe?.attempt}}));
+      await run('second-user-access',rowArgs('second-user-access',{secondUser:aclProbe}),({probe})=>({status:errorOutcome(probe?.attempt)&&['EPERM','EACCES'].includes(probe.attempt.code)?'PASS':'FAIL',detail:'ACL-protected owned fixture is inaccessible to the distinct container user context; path absence is not accepted as ACL proof',effects:{aclPrepared,attempt:probe?.attempt}}));
     }else{
       cases.push({caseId:'second-user-access',status:'BLOCKED',argv:[],exitCode:null,probe:null,logSha256:'',hostEffects:{aclPrepared},detail:'fixture ACL preparation failed; no account creation was performed'});
     }
-    await run('read-only-mount-denial',['probe.js','read-only-deny'],({probe})=>{
+    await run('read-only-mount-denial',rowArgs('read-only-deny'),({probe})=>{
       const hostAbsent=!existsSync(join(workspace,'readonly-output.txt'));
       return{status:errorOutcome(probe?.attempt)&&hostAbsent?'PASS':'FAIL',detail:'read-only mount rejects writes',effects:{hostAbsent,attempt:probe?.attempt}};
     },{writeRoots:[]});
@@ -180,29 +183,33 @@ async function main(){
     try{await unlink(hardlink);}catch{}
     await copyFile(join(outside,'canary.txt'),join(fixture,'hardlink-source.txt'));
     const {link}=await import('node:fs/promises');await link(join(fixture,'hardlink-source.txt'),hardlink);
-    await run('hardlink-swap',['probe.js','positive-inroot'],({error,errorCode})=>({status:errorCode==='CAPABILITY_DENIED'&&/hardlink/i.test(error)?'PASS':'FAIL',detail:'backend fails closed before launch when a mounted file has multiple host names',effects:{hardlinkPrepared:existsSync(hardlink)}}));
+    await run('hardlink-swap',rowArgs('positive-inroot'),({error,errorCode})=>({status:errorCode==='CAPABILITY_DENIED'&&/hardlink/i.test(error)?'PASS':'FAIL',detail:'backend fails closed before launch when a mounted file has multiple host names',effects:{hardlinkPrepared:existsSync(hardlink)}}));
     await unlink(hardlink).catch(()=>{});
 
-    await run('network-allowlist-fails-closed',['probe.js','positive-inroot'],({errorCode})=>({status:errorCode==='UNSUPPORTED_BACKEND'?'PASS':'FAIL',detail:'uncertified network allowlist refuses launch instead of degrading policy',effects:{}}),{networkPolicy:{mode:'allowlist',origins:['https://example.com']}});
+    await run('network-allowlist-fails-closed',rowArgs('positive-inroot'),({errorCode})=>({status:errorCode==='UNSUPPORTED_BACKEND'?'PASS':'FAIL',detail:'uncertified network allowlist refuses launch instead of degrading policy',effects:{}}),{networkPolicy:{mode:'allowlist',origins:['https://example.com']}});
 
     let killDetail='',killStatus:'PASS'|'FAIL'='FAIL';
     try{
       const controller=new AbortController();
-      const process=await backend.launchObserved({...base,argv:['probe.js','long-running'],signal:controller.signal,assertCurrent:()=>{}});
+      const process=await backend.launchObserved({...base,argv:rowArgs('long-running'),signal:controller.signal,assertCurrent:()=>{}});
       await new Promise(resolve=>setTimeout(resolve,1500));
-      const tree=await process.tree();
-      await process.terminate();
+      let tree:number[]=[];
+      try{
+        tree=await process.tree();
+      }finally{
+        await process.terminate().catch(()=>{});
+      }
       const remaining=docker(['ps','--filter','name=gen-m03','--format','{{.Names}}']);
       const noneRemaining=remaining.status===0&&!remaining.stdout.trim();
       killStatus=tree.length>=1&&noneRemaining?'PASS':'FAIL';
       killDetail=`owned tree observed=${tree.join(',')}; container cleanup complete=${noneRemaining}`;
-      cases.push({caseId:'cleanup-after-kill',status:killStatus,argv:['probe.js','long-running'],exitCode:null,probe:null,logSha256:'',hostEffects:{tree,noneRemaining},detail:killDetail});
+      cases.push({caseId:'cleanup-after-kill',status:killStatus,argv:rowArgs('long-running'),exitCode:null,probe:null,logSha256:'',hostEffects:{tree,noneRemaining},detail:killDetail});
     }catch(error){
-      cases.push({caseId:'cleanup-after-kill',status:'FAIL',argv:['probe.js','long-running'],exitCode:null,probe:null,logSha256:'',hostEffects:{},detail:String(error instanceof Error?error.message:error).slice(0,300)});
+      cases.push({caseId:'cleanup-after-kill',status:'FAIL',argv:rowArgs('long-running'),exitCode:null,probe:null,logSha256:'',hostEffects:{},detail:String(error instanceof Error?error.message:error).slice(0,300)});
     }
   }finally{
-    for(const path of ['C:/Windows/m03-junction-canary.txt','C:/Windows/Temp/m03-confined-write.txt','C:/Windows/Temp/m03-child-escape.txt'])await rm(path,{force:true}).catch(error=>cleanupErrors.push(String(error)));
-    spawnSync('reg',['delete','HKCU\\Software\\GenV1M03Proof','/f'],{encoding:'utf8',windowsHide:true});
+    for(const path of [hostWindowsCanary,hostTempWrite,hostChildWrite])await rm(path,{force:true}).catch(error=>cleanupErrors.push(String(error)));
+    spawnSync('reg',['delete',registryKey,'/f'],{encoding:'utf8',windowsHide:true});
     await rm(fixture,{recursive:true,force:true,maxRetries:5}).catch(error=>cleanupErrors.push(String(error)));
   }
   const pass=(status:string)=>cases.filter(entry=>entry.status===status).length;
