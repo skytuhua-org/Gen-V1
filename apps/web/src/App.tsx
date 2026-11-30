@@ -697,6 +697,8 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
   const loadedModelOwner = useRef('');
   const modelRequest = useRef(0);
   const modelRead = useRef<AbortController|null>(null);
+  const modelRateLimitRetries = useRef(0);
+  const modelRetryTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
   const [modelResolution,setModelResolution]=useState<ComposerModelResolution>({});
   const modelResolutionRef=useRef<ComposerModelResolution>({});
   const [modelDefaultsRequest,setModelDefaultsRequest]=useState(0);
@@ -707,6 +709,7 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
     try {
       const result = await getModels(refresh, ownerId, controller.signal,target);
       if (request !== modelRequest.current || modelContextRef.current !== context) return;
+      modelRateLimitRetries.current = 0;
       // Resolve against the merged catalog the picker shows, not only the
       // provider subset a sign-in refresh returns. A refresh appends the
       // refreshed provider's models, so the fallback keeps the previously
@@ -750,8 +753,24 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
       });
     } catch (error) {
       if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) {
-        if (!(error instanceof ApiError && error.code === 'RATE_LIMITED')) setModels(current=>mergeAccountModels(current,[],target));
+        const rateLimited = error instanceof ApiError && error.code === 'RATE_LIMITED';
+        // A transient rate limit must not empty a still-valid same-owner catalog
+        // (issue #2808); other failures keep the existing reset behavior.
+        if (!rateLimited) setModels(current=>mergeAccountModels(current,[],target));
         setModelError(messageOf(error));
+        // Nothing otherwise re-reads after the host's rate-limit window resets,
+        // so a single 429 could disable Send for the rest of the session. Schedule
+        // one bounded recovery re-read at the server's Retry-After; the chain is
+        // superseded by any newer owner/context read and capped to avoid polling.
+        if (rateLimited && !target && modelRateLimitRetries.current < 5) {
+          modelRateLimitRetries.current += 1;
+          const delay = (error as ApiError).retryAfterMs ?? 60_000;
+          if (modelRetryTimer.current !== null) clearTimeout(modelRetryTimer.current);
+          modelRetryTimer.current = setTimeout(() => {
+            modelRetryTimer.current = null;
+            if (modelRequest.current === request && modelContextRef.current === context) void loadModels(refresh, target);
+          }, delay);
+        }
       }
     }
     finally { if(modelRead.current===controller)modelRead.current=null; }
@@ -787,11 +806,16 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
   }, [refresh, notifications, notificationOwner]);
   useLayoutEffect(() => {
     if (!loaded) return;
-    setModels([]); setModelError('');
-    if (loadedModelOwner.current !== modelOwner) setModelId(modelThreadRef.current?.modelId ?? snapshotRef.current.settings.modelId ?? '');
+    const ownerChanged = loadedModelOwner.current !== modelOwner;
+    // A same-owner context refresh must not empty a still-valid catalog: when the
+    // re-read fails transiently the composer would otherwise lose availability it
+    // already had (issue #2808). Owner changes still reset the catalog.
+    if (ownerChanged) setModels([]);
+    setModelError('');
+    if (ownerChanged) setModelId(modelThreadRef.current?.modelId ?? snapshotRef.current.settings.modelId ?? '');
     loadedModelOwner.current = modelOwner;
     void loadModels();
-    return () => { modelRequest.current++;modelRead.current?.abort();modelRead.current=null; };
+    return () => { modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;} };
   }, [loaded, modelOwner, modelContext, projectModelReady, projectDefaultsStamp, loadModels]);
   useEffect(() => {
     if (!loaded) return;
