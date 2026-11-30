@@ -63,8 +63,9 @@ it('sizes the slash palette for every footer block before the cap forces scrolli
   expect(height({skillStatus: true}) - bare).toBe(29);
   expect(height({loading: true, skillStatus: true}) - bare).toBe(58);
   expect(height({loading: true, error: true}) - bare).toBe(58);
-  expect(commandPaletteHeight({...base, options: 0, unavailableSources: 2, nextCursor: true})).toBe(26 + Math.min(76, 2 * 17 + 6) + 30 + 16);
-  expect(commandPaletteHeight({...base, options: 0})).toBe(110);
+  expect(commandPaletteHeight({...base, options: 0, unavailableSources: 2, nextCursor: true})).toBe(124);
+  expect(commandPaletteHeight({...base, options: 1, unavailableSources: 8})).toBeGreaterThanOrEqual(76 + 26 + 16 + 42);
+  expect(commandPaletteHeight({...base, options: 0})).toBe(113);
   expect(commandPaletteHeight({...base, options: 50, skillStatus: true, unavailableSources: 8, nextCursor: true})).toBe(352);
   expect(height({unavailableSources: 2})).toBeGreaterThan(170);
 });
@@ -130,6 +131,40 @@ describe('slash-command palette', () => {
       expect(metrics.height).toBeGreaterThan(170);
       expect(metrics.scrollable).toBeLessThanOrEqual(1);
       expect(metrics.clipped).toBeLessThanOrEqual(1);
+    } finally { await page.close(); }
+  });
+
+  it('keeps one command row visible when a narrow short viewport squeezes the palette', async () => {
+    const source = (id: string, label: string) => ({id, kind: 'personal', label, availability: {status: 'unavailable', reason: 'missing'}});
+    const catalog = {scope: {kind: 'personal'}, sources: [1, 2, 3, 4].map(index => source('s' + index, 'Missing source ' + index)), skills: [], inventoryRevision: 'a'.repeat(64), nextCursor: null};
+    const page = await openPage(catalog);
+    try {
+      await page.setViewportSize({width: 400, height: 220});
+      await page.addStyleTag({content: '*{box-sizing:border-box}body{margin:0}'});
+      await page.addStyleTag({path: 'apps/web/src/composer-commands.css'});
+      await page.locator('#ta').evaluate((node: HTMLTextAreaElement) => Object.assign(node.style, {position: 'fixed', left: '8px', top: '140px', width: '360px', height: '44px'}));
+      const area = page.locator('#ta');
+      await area.click();
+      await area.pressSequentially('/');
+      const popup = palette(page);
+      await popup.waitFor();
+      await expect.poll(() => popup.locator('.composer-command-unavailable').textContent()).toContain('Missing source 4');
+      const metrics = await popup.evaluate(node => {
+        const list = node.querySelector('.composer-command-list')!, sources = node.querySelector('.composer-command-unavailable')!, first = node.querySelector('.composer-command-option')!;
+        const listBox = list.getBoundingClientRect(), firstBox = first.getBoundingClientRect();
+        return {popup: (node as HTMLElement).offsetHeight, list: list.clientHeight, sources: sources.clientHeight, firstVisible: firstBox.top >= listBox.top && firstBox.bottom <= listBox.bottom + 1};
+      });
+      expect(metrics.popup).toBeLessThan(150);
+      expect(metrics.list).toBeGreaterThanOrEqual(42);
+      expect(metrics.sources).toBeLessThan(59);
+      expect(metrics.firstVisible).toBe(true);
+      const sourceMaxHeight = () => popup.locator('.composer-command-unavailable').evaluate(node => getComputedStyle(node).maxHeight);
+      await page.setViewportSize({width: 481, height: 220});
+      await expect.poll(sourceMaxHeight).toBe('76px');
+      await page.setViewportSize({width: 480, height: 220});
+      await expect.poll(sourceMaxHeight).toBe('59px');
+      await page.setViewportSize({width: 479, height: 220});
+      await expect.poll(sourceMaxHeight).toBe('59px');
     } finally { await page.close(); }
   });
 
