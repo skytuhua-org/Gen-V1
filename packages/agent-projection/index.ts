@@ -121,7 +121,7 @@ export class AgentProjection implements PersonalAgentInventory {
     // Creation and canonical IDs are stable; progress, unread, title and updatedAt never move a column.
     const prefix = JSON.stringify([base.projectId ?? '', parent.createdAt, parent.id]);
     const root: AgentSummary = { ...base, agentId: rootId(id), parentId: null, jobId: null, threadId: id,
-      title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), currentAction: this.action(id),
+      title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), mode: parent.mode === 'plan' ? 'plan' : 'build', currentAction: this.action(id),
       reportedPercent: null, createdAt: parent.createdAt, updatedAt: parent.updatedAt, orderKey: prefix + ':0', revision: this.sequence, readOnly: false, metadata: 'thread' };
     return [root, ...jobs.map(job => {
       const child = job.childThreadId ? this.store.get<Thread>('thread', job.childThreadId) : null;
