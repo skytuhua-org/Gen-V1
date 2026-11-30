@@ -1,6 +1,6 @@
 import {useCallback,useId,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {ArrowDown,ArrowUp,Search,X} from 'lucide-react';
-import {conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
+import {coalescedTranscriptScan,conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
 import {chordFor} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
 import './conversation-find.css';
@@ -20,7 +20,12 @@ export interface ConversationFindProps {
 export function ConversationFind({ownerKey,transcript,scope,active=true,onNavigate,onLoadEarlier,historyPending,historyLimited,historyError}:ConversationFindProps){
  const id=useId(),input=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null),restoreFocus=useRef(false),opener=useRef<HTMLElement|null>(null);
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[count,setCount]=useState(0),[index,setIndex]=useState(-1);
+ // Empty-transcript gate (issue #1724): the trigger is disabled and the shortcut is a no-op
+ // while the transcript has no messages; emptiness is observed on the transcript DOM so all
+ // three mount points (canvas, embedded, scoped) share one source of truth.
+ const [empty,setEmpty]=useState(true);
  const matches=useRef<ConversationMatch[]>([]),selected=useRef<string|null>(null),lastQuery=useRef('');
+ const openRef=useRef(false);openRef.current=open;
  const navigateRef=useRef(onNavigate);navigateRef.current=onNavigate;
  const jump=useCallback((value:number)=>{
   const match=matches.current[value],root=transcript.current;if(!match||!root)return;
@@ -29,17 +34,25 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
   selected.current=match.key;setIndex(value);highlightConversation(root.ownerDocument,id,matches.current,value);navigateRef.current?.();
  },[transcript,id]);
  const close=useCallback(()=>{restoreFocus.current=true;setOpen(false);},[]);
+ // No dependency array: transcript content is React-rendered by the owner, so every
+ // message mutation already passes through a commit of this component's subtree.
+ useLayoutEffect(()=>{
+  const root=transcript.current;if(!root)return;
+  const isEmpty=!root.querySelector('[data-message-id],[data-conversation-text],.message');
+  setEmpty(previous=>previous===isEmpty?previous:isEmpty);
+  if(isEmpty&&openRef.current)close();
+ });
  useLayoutEffect(()=>{setOpen(false);setQuery('');selected.current=null;matches.current=[];setCount(0);setIndex(-1);},[ownerKey]);
  useLayoutEffect(()=>{
   const root=scope.current;if(!root||!active)return;
   const key=(event:KeyboardEvent)=>{
    if(event.isComposing||event.keyCode===229)return;
    if(matchesShortcut(event,chordFor('find-in-conversation'))&&root.contains(root.ownerDocument.activeElement)){
-    event.preventDefault();if(!open)opener.current=root.ownerDocument.activeElement as HTMLElement;setOpen(true);input.current?.focus();input.current?.select();
+    event.preventDefault();if(empty)return;if(!open)opener.current=root.ownerDocument.activeElement as HTMLElement;setOpen(true);input.current?.focus();input.current?.select();
    }
   };
   root.ownerDocument.addEventListener('keydown',key);return()=>root.ownerDocument.removeEventListener('keydown',key);
- },[active,open,scope]);
+ },[active,empty,open,scope]);
  useLayoutEffect(()=>{if(open)input.current?.focus();else if(restoreFocus.current){restoreFocus.current=false;(opener.current?.isConnected?opener.current:trigger.current)?.focus({preventScroll:true});}},[open]);
  useLayoutEffect(()=>{
   const root=transcript.current;if(!root)return;
@@ -51,12 +64,12 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
    setCount(found.length);setIndex(next);highlightConversation(root.ownerDocument,id,found,next);
    if(changed&&next>=0)jump(next);
   };
-  scan();const observer=new MutationObserver(scan);observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-hidden']});
-  return()=>{observer.disconnect();highlightConversation(root.ownerDocument,id,[],-1);};
+  scan();const stopScan=coalescedTranscriptScan(root,()=>Boolean(query),scan);
+  return()=>{stopScan();highlightConversation(root.ownerDocument,id,[],-1);};
  },[open,active,query,ownerKey,transcript,id,jump]);
  if(!active)return null;
  return <div className="conversation-find-owner">
-  {!open?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" title="Find in conversation (Ctrl+F)" onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:
+  {!open?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} title={empty?'No messages to search':'Find in conversation (Ctrl+F)'} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:
    <div className="conversation-find" role="search" aria-label="Find in conversation" onKeyDown={event=>{
     if(event.nativeEvent.isComposing||event.keyCode===229)return;
     if(matchesShortcut(event,chordFor('close-find'))){event.preventDefault();event.stopPropagation();close();}

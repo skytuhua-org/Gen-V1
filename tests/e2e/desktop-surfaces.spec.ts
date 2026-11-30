@@ -36,6 +36,7 @@ test('desktop context and usage minimize in the workspace while thread detachmen
  await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeHidden();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:/^Detach (thread|artifact|workspace|plan|navigation|browser)|^Minimize chat window$/})).toHaveCount(0);
+ await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Detach thread',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
@@ -72,6 +73,7 @@ test('sidebar detaches a thread into its own window and the main workspace stays
  await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
  const input=page.getByRole('textbox',{name:'Review name',exact:true});
  await input.fill('Sidebar edit');
+ await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true}).click();
  await page.getByRole('menuitem',{name:'Detach thread',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['detach',{kind:'thread',threadId:'task-thread'}]);
@@ -138,7 +140,9 @@ test('review: a failed detached workspace close retains the editable surface',as
 });
 
 test('review: standalone workspace uses native sizing instead of inactive panel maximize controls',async({page})=>{
- await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'files'});await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('complementary',{name:'Workspace panel',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Maximize workspace panel',exact:true})).toHaveCount(0);await expect(page.getByRole('separator',{name:'Resize workspace panel',exact:true})).toHaveCount(0);
+ await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'files'});await serveTaskFixture(page,fixture());await page.goto('/');const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});await expect(panel).toBeVisible();await expect(page.getByRole('button',{name:'Maximize workspace panel',exact:true})).toHaveCount(0);await expect(page.getByRole('separator',{name:'Resize workspace panel',exact:true})).toHaveCount(0);
+ await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name:'Diff',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
+ await panel.getByRole('button',{name:'Close Diff tab',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveCount(0);await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toHaveAttribute('aria-selected','true');await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toBeFocused();
 });
 
 test('review: detached browser follows saved theme and subsequent system changes',async({page})=>{

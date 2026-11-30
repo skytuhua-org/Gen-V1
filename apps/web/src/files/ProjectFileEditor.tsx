@@ -6,11 +6,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Text } from "@codemirror/state";
-import {
-	closeSearchPanel,
-	searchPanelOpen,
-} from "@codemirror/search";
 import { ApiError } from "../api";
 import { journalRead, journalWrite } from "../journal";
 import { matchesShortcut } from "../shell-layout";
@@ -111,7 +106,6 @@ export function ProjectFileEditor({
 	const phaseRef = useRef<EditPhase>("loading");
 	const draftRef = useRef<Draft | null>(null);
 	const handleRef = useRef<CodeEditorHandle | undefined>(undefined);
-	const loadedDoc = useRef<Text | undefined>(Text.of(loadedDisplay.split("\n")));
 	const loadedText = useRef(loadedDisplay);
 	const diskConflictSha = useRef<string | undefined>(undefined);
 	const journalTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -206,7 +200,7 @@ export function ProjectFileEditor({
 					expectedSha256: expected ?? shaRef.current,
 				});
 				shaRef.current = result.sha256;
-				loadedDoc.current = handle.view.state.doc;
+				handle.rebase();
 				loadedText.current = handle.document();
 				writeDraft(handle.document(), result.sha256);
 				setPhaseBoth("clean");
@@ -240,7 +234,6 @@ export function ProjectFileEditor({
 			shaRef.current = disk.sha256;
 			loadedText.current = display;
 			handleRef.current?.replaceAll(display);
-			loadedDoc.current = handleRef.current?.view.state.doc;
 			writeDraft(display, disk.sha256);
 			setPhaseBoth("clean");
 		},
@@ -305,14 +298,8 @@ export function ProjectFileEditor({
 		return () => window.removeEventListener("beforeunload", warn);
 	}, [dirtyNow]);
 
-	const done = useCallback(() => {
-		const handle = handleRef.current;
-		if (handle && searchPanelOpen(handle.view.state)) {
-			closeSearchPanel(handle.view);
-			return;
-		}
-		onRequestExit();
-	}, [onRequestExit]);
+	// Inside the editor its own Escape handler closes the search panel first.
+	const done = onRequestExit;
 
 	useEffect(() => {
 		apiRef.current = {
@@ -501,7 +488,7 @@ export function ProjectFileEditor({
 										.querySelector(".app-shell")
 										?.getAttribute("data-word-wrap") === "true"
 								}
-								loadedDoc={loadedDoc}
+								baselineText={loadedDisplay}
 								onDirty={onDirty}
 								onSave={() => void save()}
 								onDone={done}
