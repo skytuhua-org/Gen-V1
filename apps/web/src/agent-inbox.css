@@ -66,6 +66,7 @@
 .agent-inbox .agent-inbox-empty p{font-size:12px;max-width:240px;line-height:1.6}
 .agent-inbox .agent-inbox-error{position:absolute;bottom:8px;left:8px;right:8px;padding:8px 12px;border:1px solid var(--danger);border-radius:7px;background:var(--surface);color:var(--danger);font-size:11px}
 .agent-inbox button:focus-visible{outline-offset:-2px}
+.agent-inbox .inbox-view-items:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 .agent-inbox .inbox-tasks-scroll::-webkit-scrollbar,.agent-inbox .desktop-inbox::-webkit-scrollbar{display:none}
 @media(hover:hover){.agent-inbox .ui-list-row:has(>button.ui-list-row-main):hover:not([data-current=true]){background:var(--hover)}}
 @media(prefers-reduced-motion:reduce){.agent-inbox .ui-list-row{transition:none}}

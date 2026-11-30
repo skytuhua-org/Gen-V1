@@ -499,3 +499,54 @@ test('a source-failed refresh reports Refresh failed briefly', async ({page}) =>
   await expect(count).toHaveText('Refresh failed');
   await expect(count).toHaveText('3', {timeout: 6000});
 });
+
+test('ArrowRight routes into the reader, Escape and ArrowLeft return to the row without clearing it', async ({page}) => {
+  await fixture(page);
+  const first = rows(page).filter({hasText: 'Question'}).first();
+  await first.click();
+  const reader = page.locator('.inbox-view-items');
+  await expect(reader).toBeVisible();
+  // Two-column route in: ArrowRight from the selected row focuses the reader pane.
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(reader).toBeFocused();
+  // The reader actions are reachable by Tab from here.
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.inbox-item-toolbar').getByRole('button', {name: /Mark as (un)?read/})).toBeFocused();
+  // Escape returns focus to the row and keeps the item open.
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(reader).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Question, Needs your input', exact: true})).toBeVisible();
+  // ArrowLeft from inside the reader also returns to the row.
+  await page.keyboard.press('l');
+  await expect(reader).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(first).toBeFocused();
+  await expect(reader).toBeVisible();
+});
+
+test('ArrowRight is a no-op in single-column layouts and inside the search input', async ({page}) => {
+  await page.setViewportSize({width: 700, height: 760});
+  await fixture(page);
+  // Single-column list mode, no selection: ArrowRight/l on a focused row do nothing.
+  const first = rows(page).first();
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('l');
+  await expect(first).toBeFocused();
+  // Single-column item mode: Escape keeps the existing back-out behavior.
+  await first.click();
+  const reader = page.locator('.inbox-view-items');
+  await expect(reader).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(page.getByRole('heading', {name: 'Inbox', exact: true})).toBeVisible();
+  // Search input owns the keys: no reader focus jump, characters still type.
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).fill('');
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).focus();
+  await page.keyboard.press('l');
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toBeFocused();
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toHaveValue('l');
+});
