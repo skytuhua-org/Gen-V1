@@ -462,4 +462,26 @@ test('a source-failed refresh reports Refresh failed briefly', async ({page}) =>
   await expect(count).toHaveText('Refresh failed');
   await expect(count).toHaveText('3', {timeout: 6000});
 });
+test('search clear button empties the query and returns focus to the input', async ({page}) => {
+  await fixture(page);
+  const input = page.getByRole('searchbox', {name: 'Search Inbox', exact: true});
+  await input.fill('zzz');
+  await expect(rows(page)).toHaveCount(0);
+  const clear = page.getByRole('button', {name: 'Clear search', exact: true});
+  await clear.click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(rows(page)).toHaveCount(5);
+  await expect(clear).toHaveCount(0);
+});
 
+test('filtered-out empty state reset clears both search and filter', async ({page}) => {
+  await fixture(page);
+  await choose(page, 'Unread');
+  await page.getByRole('searchbox', {name: 'Search Inbox', exact: true}).fill('zzz');
+  await expect(rows(page)).toHaveCount(0);
+  await page.getByRole('button', {name: 'Clear search and filter', exact: true}).click();
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox', exact: true})).toHaveValue('');
+  await expect(filter(page)).toHaveText('All');
+  await expect(rows(page)).toHaveCount(5);
+});
