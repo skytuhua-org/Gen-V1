@@ -4167,6 +4167,7 @@
     "tests/native-persistence.test.ts",
     "tests/network-proxy-inventory.test.ts",
     "tests/notes-delete-confirm.test.ts",
+    "tests/notes-field-errors.test.ts",
     "tests/notes-save-feedback.test.ts",
     "tests/notes-visible-limits.test.ts",
     "tests/official-claude-stdio.test.ts",
