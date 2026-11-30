@@ -55,7 +55,7 @@ test('copy writes the excerpt to the clipboard',async({page,context})=>{
  await page.route('**/api/projects/project-one/pull-requests/12/failures?*',route=>route.fulfill({json:report([job('101','lint')])}));
  await region.getByRole('button',{name:/log for lint/}).click();
  await region.getByRole('button',{name:'Copy',exact:true}).click();
- await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('▸ Build\nsome output 101\nAssertionError: expected 1 to equal 2\nmore context');
+ await expect.poll(async()=>(await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n')).toBe('▸ Build\nsome output 101\nAssertionError: expected 1 to equal 2\nmore context');
 });
 
 test('keyboard toggles the disclosure and flips aria-expanded',async({page})=>{
