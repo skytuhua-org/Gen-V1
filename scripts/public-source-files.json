@@ -4151,6 +4151,7 @@
     "tests/local-store.test.ts",
     "tests/lsp-revisions-v3.test.ts",
     "tests/lsp-stdio-lifecycle.test.ts",
+    "tests/m04-local-live-eval.test.ts",
     "tests/m05-evidence-inventory.test.ts",
     "tests/m05-evidence-log-bound.test.ts",
     "tests/m15-command-receipt.test.ts",
