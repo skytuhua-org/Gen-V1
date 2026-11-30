@@ -50,6 +50,7 @@ for (const width of [1024, 1440]) {
     await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
     await hoverTiming(page.getByRole('option', { name: 'Beta', exact: true }));
     await page.keyboard.press('Escape');
+    await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Existing thread', exact: true})}).hover();
     await page.getByRole('button', { name: 'Options for Existing thread', exact: true }).click();
     await hoverTiming(page.getByRole('menuitem', { name: 'Rename thread', exact: true }));
   });
