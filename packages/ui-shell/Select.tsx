@@ -26,6 +26,7 @@ export function Select({ value, onValueChange, options, 'aria-label': label, 'ar
   const [fieldsetDisabled, setFieldsetDisabled] = useState(false), [invalid, setInvalid] = useState(false);
   const listId = useId(), errorId = useId(), start = useRef<'selected' | 'last' | string>('selected');
   const selected = options.findIndex(option => option.value === value);
+  const displayLabel = options[selected]?.label ?? options.find(option => option.value === '')?.label ?? (required ? 'Choose an option' : '');
   const hasPlaceholder = options.some(option => option.value === '');
   const nativeValue = selected >= 0 ? value : '';
   const effectivelyDisabled = Boolean(disabled || fieldsetDisabled), showInvalid = invalid && required && (value === '' || selected < 0);
@@ -74,6 +75,7 @@ export function Select({ value, onValueChange, options, 'aria-label': label, 'ar
     <button ref={anchor} id={id} type="button" role="combobox" aria-label={label} aria-expanded={open && !effectivelyDisabled}
       aria-invalid={showInvalid ? true : suppliedInvalid} aria-describedby={showInvalid ? errorId : undefined}
       aria-controls={open ? listId : undefined} aria-haspopup="listbox" aria-required={required} disabled={disabled}
+      title={displayLabel || undefined}
       className="ui-select-trigger" onClick={() => { start.current = 'selected'; navigation.reset(); setOpen(!open); }}
       onKeyDown={event => {
         if (isComposing(event) || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -81,7 +83,7 @@ export function Select({ value, onValueChange, options, 'aria-label': label, 'ar
           event.preventDefault(); navigation.reset(); start.current = event.key === 'ArrowUp' ? 'last' : event.key === 'ArrowDown' ? 'selected' : event.key;
           setOpen(true);
         }
-      }}><span>{options[selected]?.label ?? options.find(option => option.value === '')?.label ?? (required ? 'Choose an option' : '')}</span><ChevronDown size={14} aria-hidden="true" /></button>
+      }}><span>{displayLabel}</span><ChevronDown size={14} aria-hidden="true" /></button>
     <select ref={native} className="ui-select-native" aria-hidden="true" tabIndex={-1} name={name} form={form} disabled={disabled} required={required}
       value={nativeValue} onChange={event => onValueChange(event.target.value)} onInvalid={event => { event.preventDefault(); setInvalid(true); anchor.current?.focus(); }}>
       {/* Prevent the native form from falling back to its first real option. */}

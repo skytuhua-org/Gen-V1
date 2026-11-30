@@ -50,6 +50,16 @@ function Fixture() {
       { value: 'all', label: 'All' }, { value: 'needs', label: 'Needs you' }, { value: 'unread', label: 'Unread' },
       { value: 'done', label: 'Completed' }, { value: 'long', label: 'A forty character option label to ellipsize' },
     ]} />
+    <div style={{ width: 200 }} data-testid="narrow-host-200">
+      <Select aria-label="Narrow file pick" value="agreement" onValueChange={() => {}} options={[
+        { value: 'agreement', label: 'agreement.pdf' }, { value: 'sqlite', label: 'project.sqlite' },
+      ]} />
+    </div>
+    <div style={{ width: 180 }} data-testid="narrow-host-long">
+      <Select aria-label="Long file pick" value="long" onValueChange={() => {}} options={[
+        { value: 'long', label: 'quarterly-service-agreement-final-signed-copy-2026.pdf' },
+      ]} />
+    </div>
   </main>;
   if (query.has('primitives')) return <main style={{ padding: '60px 16px' }}>
     <button type="button" onClick={() => setOpen(true)}>Open controls dialog</button>
