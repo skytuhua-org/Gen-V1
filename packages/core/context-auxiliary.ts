@@ -95,77 +95,76 @@ export async function runContextAuxiliaryText(
       if (item === null || typeof item === 'number' && Number.isFinite(item) && item >= 0) usage[key] = item;
     }
   };
+  let finish!: () => void;
+  let fail!: (error: unknown) => void;
   const completion = new Promise<void>((resolve, reject) => {
-    const finish = () => resolve();
-    const fail = (error: unknown) => reject(error instanceof Error ? error : new Error(String(error)));
-    const markFirst = () => { if (firstProviderDelta === null) firstProviderDelta = elapsed(); };
-    const configure = (instance: RuntimeAdapter) => instance.configure({
-      onEvent(event) {
-        if (event.threadId !== ctx.threadId || event.runId !== ctx.runId || event.epoch !== ctx.epoch) return;
-        if (event.type === 'usage' && event.usage && typeof event.usage === 'object') { markFirst(); usageValue(event.usage as RuntimeUsage); }
-        if (event.type === 'assistant.delta' || event.type === 'assistant.message') {
-          markFirst();
-          const messageId = typeof event.messageId === 'string' && event.messageId.length <= 200 ? event.messageId : 'reply';
-          const current = messages.get(messageId) ?? { delta: '', final: null };
-          if (event.type === 'assistant.delta') current.delta += String(event.delta ?? '');
-          else current.final = String(event.content ?? event.message ?? '');
-          messages.set(messageId, current);
-          if (Buffer.byteLength(outputText(messages)) > CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES)
-            fail(new HarnessError('CONTEXT_AUXILIARY_OUTPUT_LIMIT', 'The auxiliary output exceeded its bounded limit.'));
-        }
-        if (event.type === 'error') fail(new Error(String(event.message ?? 'The auxiliary model failed.')));
-        if (event.type === 'settled') {
-          settledAt = elapsed();
-          event.aborted ? fail(new HarnessError('CONTEXT_AUXILIARY_CANCELLED', 'The auxiliary model request was cancelled.')) : finish();
-        }
-      },
-      async onTool() {
-        throw new HarnessError('CONTEXT_AUXILIARY_TOOL_DENIED', 'The auxiliary model cannot invoke tools.');
-      },
-    });
-    const abort = () => {
-      cancelled = true;
-      if (adapter) void adapter.cancel(ctx).catch(() => {});
-      fail(new HarnessError('CONTEXT_AUXILIARY_CANCELLED', 'The auxiliary model request was cancelled.'));
-    };
-    signal?.addEventListener('abort', abort, { once: true });
-    void (async () => {
-      try {
-        if (hooks.admit) releaseAdmission = await hooks.admit(job, signal ?? new AbortController().signal);
-        acquired = elapsed();
-        if (cancelled) throw new HarnessError('CONTEXT_AUXILIARY_CANCELLED', 'The auxiliary model request was cancelled.');
-        adapter = await hooks.factory(job);
-        configure(adapter);
-        runtimeReady = elapsed();
-        if (cancelled) throw new HarnessError('CONTEXT_AUXILIARY_CANCELLED', 'The auxiliary model request was cancelled.');
-        await adapter.start({
-          ...ctx,
-          modelId: job.approval.modelId,
-          accountId: job.approval.accountId,
-          thinkingLevel: null,
-          sessionPath: null,
-          inputId: job.inputId,
-          inputIds: [job.inputId],
-          resources: [],
-          prompt: job.prompt,
-        });
-        requestSent = elapsed();
-        await completion;
-      } catch (error) {
-        fail(error);
-      }
-    })();
+    finish = resolve;
+    fail = error => reject(error instanceof Error ? error : new Error(String(error)));
   });
-  // The launcher promise above owns completion settlement; this outer await is
-  // intentionally simple because cancellation revokes publication, not the
-  // still-running native request or its measured cost.
-  try {
+  const markFirst = () => { if (firstProviderDelta === null) firstProviderDelta = elapsed(); };
+  const configure = (instance: RuntimeAdapter) => instance.configure({
+    onEvent(event) {
+      if (event.threadId !== ctx.threadId || event.runId !== ctx.runId || event.epoch !== ctx.epoch) return;
+      if (event.type === 'usage' && event.usage && typeof event.usage === 'object') { markFirst(); usageValue(event.usage as RuntimeUsage); }
+      if (event.type === 'assistant.delta' || event.type === 'assistant.message') {
+        markFirst();
+        const messageId = typeof event.messageId === 'string' && event.messageId.length <= 200 ? event.messageId : 'reply';
+        const current = messages.get(messageId) ?? { delta: '', final: null };
+        if (event.type === 'assistant.delta') current.delta += String(event.delta ?? '');
+        else current.final = String(event.content ?? event.message ?? '');
+        messages.set(messageId, current);
+        if (Buffer.byteLength(outputText(messages)) > CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES)
+          fail(new HarnessError('CONTEXT_AUXILIARY_OUTPUT_LIMIT', 'The auxiliary output exceeded its bounded limit.'));
+      }
+      if (event.type === 'error') fail(new Error(String(event.message ?? 'The auxiliary model failed.')));
+      if (event.type === 'settled') {
+        settledAt = elapsed();
+        event.aborted ? fail(new HarnessError('CONTEXT_AUXILIARY_CANCELLED', 'The auxiliary model request was cancelled.')) : finish();
+      }
+    },
+    async onTool() {
+      throw new HarnessError('CONTEXT_AUXILIARY_TOOL_DENIED', 'The auxiliary model cannot invoke tools.');
+    },
+  });
+  const cancelError = () => new HarnessError('CONTEXT_AUXILIARY_CANCELLED', 'The auxiliary model request was cancelled.');
+  const abort = () => {
+    cancelled = true;
+    if (adapter) void adapter.cancel(ctx).catch(() => {}).finally(() => fail(cancelError()));
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  const work = (async () => {
+    if (signal?.aborted) throw cancelError();
+    if (hooks.admit) releaseAdmission = await hooks.admit(job, signal ?? new AbortController().signal);
+    acquired = elapsed();
+    if (cancelled) throw cancelError();
+    adapter = await hooks.factory(job);
+    configure(adapter);
+    runtimeReady = elapsed();
+    if (cancelled) throw cancelError();
+    await adapter.start({
+      ...ctx,
+      modelId: job.approval.modelId,
+      accountId: job.approval.accountId,
+      thinkingLevel: null,
+      sessionPath: null,
+      inputId: job.inputId,
+      inputIds: [job.inputId],
+      resources: [],
+      prompt: job.prompt,
+    });
+    requestSent = elapsed();
     await completion;
+  })();
+  // Work is the physical request. Cancellation revokes publication and starts
+  // native cancellation, but admission is released only after this work settles.
+  try {
+    await work;
     status = cancelled ? 'CANCELLED' : 'COMPLETED';
   } catch (error) {
     status = cancelled || (error as { code?: unknown })?.code === 'CONTEXT_AUXILIARY_CANCELLED' ? 'CANCELLED' : 'FAILED';
     failure = error instanceof Error ? error.message : String(error);
   } finally {
+    signal?.removeEventListener('abort', abort);
     try {
       if (adapter) {
         if (status !== 'COMPLETED') await adapter.cancel(ctx).catch(() => {});
@@ -317,6 +316,10 @@ export class ContextAuxiliaryCoordinator {
     const summary = parsed.summary;
     const id = randomUUID(), now = Date.now();
     this.store.internal('context.auxiliary.summary_stored', input.threadId, () => {
+      for (const artifact of this.store.all<{ id: string; expiresAt?: string }>('contextAuxiliaryArtifact', input.threadId)) {
+        const expiresAt = typeof artifact.expiresAt === 'string' ? Date.parse(artifact.expiresAt) : NaN;
+        if (Number.isFinite(expiresAt) && expiresAt <= now) this.store.remove('contextAuxiliaryArtifact', artifact.id);
+      }
       this.store.put('contextAuxiliaryArtifact', 'summary:' + id, input.threadId, {
         id: 'summary:' + id, purpose: 'compaction-precompute', ownerThreadId: input.threadId,
         binding: input.binding, prefixDigest: input.prefixDigest, text: summary,
