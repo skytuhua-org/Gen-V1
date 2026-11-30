@@ -59,6 +59,15 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{for(const finish of slow.values())finish(null);await browser?.close();await app?.close();await service?.dispose();store?.close();if(attacker?.listening)await new Promise<void>(resolve=>attacker.close(()=>resolve()));if(documentPath)await rm(documentPath,{force:true});if(directory)await rm(directory,{recursive:true,force:true});});
 
+it('issues a one-time trusted bootstrap proof inside plug-in frame documents',async()=>{
+ const host=new URL(origin).host,bootstrap=await app.inject({url:'/api/bootstrap',headers:{host}}),cookie=String(bootstrap.headers['set-cookie']??'').split(';')[0],csrf=bootstrap.json().csrfToken;
+ const response=await app.inject({url:'/plugins/sample-plugin/frame?session=session-123&theme=dark',headers:{host}});
+ expect(response.statusCode).toBe(200);const token=/<meta name="gen-plugin-bootstrap" content="([^"]+)"/.exec(response.body)?.[1];expect(token).toBeTruthy();
+ const validate=(session:string,proof:string)=>app.inject({method:'POST',url:'/api/plugins/sample-plugin/frame-bootstrap',headers:{host,cookie,'x-harness-csrf':csrf,'content-type':'application/json'},body:JSON.stringify({session,token:proof})});
+ expect((await validate('session-123',token!)).statusCode).toBe(200);
+ expect((await validate('session-123',token!)).statusCode).toBe(403);
+});
+
 it('restricts parent frames to installed plug-in documents and the explicit widget destination',async()=>{
  const response=await app.inject({url:`/${documentName}`,headers:{host:new URL(origin).host}});
  expect(response.headers['content-security-policy']).toContain(`${origin}/plugins/sample-plugin/frame`);

@@ -17,9 +17,9 @@ function readPluginPresentation(pluginId:string):{introDismissed:boolean} {
 export function PluginFrame(props:PluginFrameProps){const [generation,reload]=useState(0);return <PluginFrameBody key={`${props.surface?desktopSurfaceKey(props.surface):props.plugin.id}:${props.workspace?.id??'conversation'}:${generation}`} {...props} reload={()=>reload(value=>value+1)}/>;}
 function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColors={},onReady,reload}:PluginFrameProps&{reload:()=>void}) {
   const desktop=useDesktop();
-  const desktopCurrent=useRef(desktop),readyCurrent=useRef(onReady);
+  const desktopCurrent=useRef(desktop),readyCurrent=useRef(onReady),themeCurrent=useRef(theme);
   const presentationCurrent=useRef({active,projectColors});
-  useLayoutEffect(()=>{desktopCurrent.current=desktop;readyCurrent.current=onReady;presentationCurrent.current={active,projectColors};});
+  useLayoutEffect(()=>{desktopCurrent.current=desktop;readyCurrent.current=onReady;themeCurrent.current=theme;presentationCurrent.current={active,projectColors};});
   const uiPresentation=useRef(readPluginPresentation(plugin.id));
   const frame=useRef<HTMLIFrameElement>(null),[session]=useState(()=>crypto.randomUUID()),[initialTheme]=useState(theme),[source]=useState(()=>pluginFrameSource(plugin.id,session,initialTheme,surface,workspace)),[error,setError]=useState(''),[listenerReady,setListenerReady]=useState(false),[navigated,setNavigated]=useState(false);
   const pending=useRef(new Map<string,AbortController>()),flushes=useRef(new Map<string,{resolve:()=>void;reject:()=>void;timer:ReturnType<typeof setTimeout>}>());
@@ -27,10 +27,11 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
   // A WindowProxy and opaque origin survive navigation. A transferred port is
   // owned by one document, so no reply or saved-state acknowledgement can move
   // to its replacement, even before the replacement's load event.
-  const bridge=useRef<MessagePort|null>(null),loaded=useRef(false),bootstrapped=useRef(false),revoked=useRef(false);
+  const bridge=useRef<MessagePort|null>(null),loaded=useRef(false),bootstrapped=useRef(false),revoked=useRef(false),initialLoad=useRef(false),validating=useRef(false),bootstrapTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sendPresentation=()=>{const presentation=presentationCurrent.current,colors:Record<string,string>={};for(const[key,value]of Object.entries(presentation.projectColors)){try{const identity:unknown=JSON.parse(key);if(Array.isArray(identity)&&identity.length===4&&identity[0]==='plugin'&&identity[1]===plugin.id)colors[key]=value;}catch{/* A plug-in receives only its own opaque color preferences. */}}bridge.current?.postMessage({type:'gen.plugin.visibility',session,active:presentation.active&&document.visibilityState!=='hidden'});bridge.current?.postMessage({type:'gen.plugin.appearance',session,projectColors:colors});bridge.current?.postMessage({type:'gen.plugin.presentation',session,presentation:uiPresentation.current});};
-  const revoke=()=>{revoked.current=true;bridge.current?.close();bridge.current=null;for(const controller of pending.current.values())controller.abort();pending.current.clear();pendingData.current.clear();for(const item of flushes.current.values()){clearTimeout(item.timer);item.reject();}flushes.current.clear();};
+  const revoke=()=>{revoked.current=true;if(bootstrapTimer.current){clearTimeout(bootstrapTimer.current);bootstrapTimer.current=null;}bridge.current?.close();bridge.current=null;for(const controller of pending.current.values())controller.abort();pending.current.clear();pendingData.current.clear();for(const item of flushes.current.values()){clearTimeout(item.timer);item.reject();}flushes.current.clear();};
   const unavailable=()=>{revoke();setError('This plug-in view changed unexpectedly. Reload the plug-in to reconnect. Saved work is retained.');};
+  const finishLoad=()=>{if(loaded.current||revoked.current||!bridge.current)return;loaded.current=true;if(bootstrapTimer.current){clearTimeout(bootstrapTimer.current);bootstrapTimer.current=null;}bridge.current.postMessage({type:'gen.plugin.theme',session,theme:themeCurrent.current});};
   const focused=useRef<{target:PluginSurface;id:string}|null>(null),focusSurface=desktop?.state.focusSurface;
   useLayoutEffect(()=>{if(!surface&&focusSurface?.kind==='plugin'&&focusSurface.pluginId===plugin.id){if(focused.current?.target!==focusSurface)focused.current={target:focusSurface,id:crypto.randomUUID()};}else focused.current=null;},[surface,focusSurface,plugin.id]);
   const sendFocusedSurface=()=>{const focus=focused.current;if(focus)bridge.current?.postMessage({type:'gen.plugin.focus-surface',session,id:focus.id,surface:focus.target});};
@@ -98,15 +99,27 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
     const connect=(event:MessageEvent)=>{
       if(event.source!==frame.current?.contentWindow||event.origin!=='null')return;
       const value=event.data;
-      // The trusted bootstrap transfers its document's port before its initial
-      // load. Never send a port/session through a surviving WindowProxy, nor
-      // accept a second bootstrap, a post-load bootstrap or legacy global RPC.
+      // The server-issued proof is present only in the document it injected.
+      // That proof, not load-event ordering across processes, distinguishes the
+      // trusted initial document from a replacement or legacy global RPC.
       if(value?.type!=='gen.plugin.connect'||value.pluginId!==plugin.id||value.session!==session||event.ports.length!==1)return;
-      const port=event.ports[0];
-      if(bootstrapped.current||loaded.current||revoked.current){port.close();return;}
-      bootstrapped.current=true;bridge.current=port;port.onmessage=event=>changed(event,port);port.onmessageerror=unavailable;port.start();
-      port.postMessage({type:'gen.plugin.connected',session});
-      sendPresentation();
+      const port=event.ports[0],proof=typeof value.bootstrap==='string'?value.bootstrap:'';
+      if(bootstrapped.current||validating.current||revoked.current){port.close();return;}
+      if(!proof){port.close();unavailable();return;}
+      validating.current=true;
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+      void authenticated(()=>fetch(`/api/plugins/${plugin.id}/frame-bootstrap`,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,headers:{'content-type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({session,token:proof})})).then(read<{ok?:boolean}>).then(result=>{
+        if(result?.ok!==true)throw Error('Invalid plug-in frame bootstrap.');
+        validating.current=false;
+        if(!alive||revoked.current){port.close();return;}
+        bootstrapped.current=true;bridge.current=port;port.onmessage=event=>changed(event,port);port.onmessageerror=unavailable;port.start();
+        port.postMessage({type:'gen.plugin.connected',session});
+        sendPresentation();
+        if(initialLoad.current)finishLoad();
+      }).catch(()=>{
+        validating.current=false;port.close();
+        if(alive&&!revoked.current)unavailable();
+      }).finally(()=>clearTimeout(timer));
     };
     addEventListener('message',connect);
     // Insert the frame only after this trusted bootstrap listener exists. Its
@@ -115,7 +128,18 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
     setListenerReady(true);
     disconnect.current={frame:null,close:()=>{alive=false;removeEventListener('message',connect);revoke();}};
   },[plugin.id,session]);
-  return <section className="plugin-workspace" aria-label={workspace?.title??plugin.name} hidden={!active}>{!surface&&!workspace&&<header className="workspace-header plugin-native-header"><strong>{plugin.name}</strong><DesktopWindowActions/></header>}{error&&<p className="notice" role="alert">{error}{revoked.current?<button className="quiet" onClick={reload}>Reload plug-in</button>:<><button className="quiet" onClick={()=>bridge.current?.postMessage({type:'gen.plugin.retry-saves',session})}>Retry saving drafts</button><button className="quiet" onClick={()=>setError('')}>Dismiss</button></>}</p>}{listenerReady&&<iframe ref={(element)=>{frame.current=element;if(element&&disconnect.current)disconnect.current.frame=element;}} src={navigated?source:undefined} srcDoc={navigated?undefined:'<!doctype html><title>Loading plug-in</title>'} title={workspace?.title??plugin.name} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={()=>{if(!navigated){setNavigated(true);return;}if(loaded.current||!bridge.current||revoked.current){unavailable();return;}loaded.current=true;bridge.current.postMessage({type:'gen.plugin.theme',session,theme});}}/>}</section>;
+  const frameLoad=()=>{
+    if(!navigated){
+      const element=frame.current;
+      if(element){element.setAttribute('src',source);element.removeAttribute('srcdoc');}
+      setNavigated(true);return;
+    }
+    if(loaded.current||revoked.current){unavailable();return;}
+    if(bridge.current){finishLoad();return;}
+    initialLoad.current=true;
+    if(!bootstrapTimer.current)bootstrapTimer.current=setTimeout(()=>{bootstrapTimer.current=null;if(!bootstrapped.current&&!validating.current&&!revoked.current)unavailable();},2000);
+  };
+  return <section className="plugin-workspace" aria-label={workspace?.title??plugin.name} hidden={!active}>{!surface&&!workspace&&<header className="workspace-header plugin-native-header"><strong>{plugin.name}</strong><DesktopWindowActions/></header>}{error&&<p className="notice" role="alert">{error}{revoked.current?<button className="quiet" onClick={reload}>Reload plug-in</button>:<><button className="quiet" onClick={()=>bridge.current?.postMessage({type:'gen.plugin.retry-saves',session})}>Retry saving drafts</button><button className="quiet" onClick={()=>setError('')}>Dismiss</button></>}</p>}{listenerReady&&<iframe ref={(element)=>{frame.current=element;if(element&&disconnect.current)disconnect.current.frame=element;}} src={navigated?source:undefined} srcDoc={navigated?undefined:'<!doctype html><title>Loading plug-in</title>'} title={workspace?.title??plugin.name} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={frameLoad}/>}</section>;
 }
 export function usePluginCatalog(enabled=true){const [catalog,setCatalog]=useState<{plugins:PluginManifest[];extensions?:ExtensionViewV1[];theme?:string;error?:string}>({plugins:[]});const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0);useEffect(()=>{if(!enabled)return;let active=true;void authenticated(()=>fetch('/api/plugins',{credentials:'same-origin',cache:'no-store'})).then(read<{plugins:PluginManifest[];extensions?:ExtensionViewV1[];theme?:string;error?:string}>).then(value=>{if(!Array.isArray(value?.plugins))throw Error('Invalid plug-in catalog');if(active){setCatalog(value);setLoaded(true);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[enabled,attempt]);const retry=useCallback(()=>{setLoaded(false);setFailed(false);setAttempt(value=>value+1);},[]);return {...catalog,loaded,failed,retry};}
 
