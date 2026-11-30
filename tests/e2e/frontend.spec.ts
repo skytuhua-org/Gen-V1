@@ -257,9 +257,10 @@ test('settings inventory is searchable across all sections and unavailable capab
   await host(page, populated()); await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
+  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
     await expect(settings.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
+  await expect(settings.getByRole('button', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
   await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: /^Send shortcut/ }).click();
@@ -1130,7 +1131,7 @@ test('resource picker survives thread creation and uploads contain the selected 
   await grant.getByRole('button', { name: 'Add resource', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('A draft before granting access');
-  await page.locator('input[type=file]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
   await expect.poll(() => state.commands.find(item => item.type === 'resource.upload')?.payload).toEqual({ name: 'evidence.txt', mimeType: 'text/plain', base64: Buffer.from('Actual attachment bytes').toString('base64') });
 });
 
@@ -1240,7 +1241,8 @@ test('state conflicts retain a recoverable local draft and prevent stale actions
   await expect(page.getByRole('alert')).toContainText('The saved draft changed');
   expect(state.commands.some(item => item.type === 'action.submit')).toBe(false);
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Keep both versions');
+  await expect(page.getByRole('button', { name: 'Newer state is saved · recovered draft kept' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Remote change');
 });
 
 test('real submit, pending input and operation approval carry exact host identities', async ({ page }) => {
