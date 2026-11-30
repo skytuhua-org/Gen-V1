@@ -60,10 +60,42 @@
 
 .ui-modal,
 dialog.ui-modal {
-  background: var(--glass-bg-elevated);
-  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 42%);
+  background: transparent;
   border-color: var(--glass-border);
   box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.ui-modal > .ui-modal-header,
+.ui-modal > .ui-modal-body,
+.ui-modal > .ui-modal-footer,
+.settings-layout {
+  background: var(--glass-bg);
+  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 46%, var(--glass-sheen-bottom) 100%);
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(200%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(200%) brightness(var(--glass-brightness));
+}
+
+.settings-navigation {
+  background: color-mix(in srgb, var(--glass-bg-subtle) 62%, transparent);
+  border-right-color: var(--glass-border);
+}
+
+.settings-navigation nav button.selected {
+  background: var(--glass-pill-hover);
+  border-color: var(--glass-hairline);
+  box-shadow: inset 0 1px 0 var(--glass-highlight-soft);
+}
+
+.settings-layout .settings-search,
+.settings-layout .ui-select-trigger,
+.settings-layout input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  background: var(--glass-pill-bg);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight-soft);
+}
+
+.settings-layout .settings-row {
+  border-color: var(--glass-hairline);
 }
 
 .split-surface-float,
@@ -109,6 +141,11 @@ dialog.ui-modal {
   .docked-summary,
   .ui-modal,
   dialog.ui-modal,
+  .ui-modal > .ui-modal-header,
+  .ui-modal > .ui-modal-body,
+  .ui-modal > .ui-modal-footer,
+  .settings-layout,
+  .settings-navigation,
   .split-float-header {
     background: var(--surface);
     background-image: none;
@@ -132,6 +169,11 @@ dialog.ui-modal {
 :root[data-contrast="more"] .docked-summary,
 :root[data-contrast="more"] .ui-modal,
 :root[data-contrast="more"] dialog.ui-modal,
+:root[data-contrast="more"] .ui-modal > .ui-modal-header,
+:root[data-contrast="more"] .ui-modal > .ui-modal-body,
+:root[data-contrast="more"] .ui-modal > .ui-modal-footer,
+:root[data-contrast="more"] .settings-layout,
+:root[data-contrast="more"] .settings-navigation,
 :root[data-contrast="more"] .split-float-header {
   background: var(--surface);
   background-image: none;
@@ -155,6 +197,11 @@ dialog.ui-modal {
   .docked-summary,
   .ui-modal,
   dialog.ui-modal,
+  .ui-modal > .ui-modal-header,
+  .ui-modal > .ui-modal-body,
+  .ui-modal > .ui-modal-footer,
+  .settings-layout,
+  .settings-navigation,
   .split-float-header {
     background: Canvas;
     background-image: none;
