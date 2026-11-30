@@ -145,9 +145,7 @@ it('stops dispatch once the shared host call budget is spent', async () => {
   const h = harness((input, callbacks) => settle(input, callbacks, '{"candidateIds":[],"estimatedSavingsBytes":0}'), shadowApproval(1));
   await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: cut('cut-1') })).resolves.toMatchObject({ status: 'COMPLETED' });
   const exhausted = await h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: cut('cut-2') });
-  expect(exhausted.status).not.toBe('COMPLETED');
-  expect(exhausted.observation).toBeNull();
-  expect(exhausted.requestObservationRef).toBeUndefined();
+  expect(exhausted).toEqual({ status: 'OBSERVER_UNAVAILABLE', observation: null });
   expect(h.starts).toHaveLength(1);
   expect(records(h.store)).toHaveLength(1);
 });
@@ -197,6 +195,6 @@ it('cancels an in-flight precompute physically and dispatches nothing after disp
   expect(records(h.store)).toEqual([expect.objectContaining({ status: 'CANCELLED', settled: true, modelRequest: expect.objectContaining({ outcome: 'cancelled' }) })]);
   h.coordinator.dispose();
   await expect(h.coordinator.summarizePrecompute({ threadId: 'thread', epoch: 1, binding, prefixDigest: 'f'.repeat(64), sourceText: 'fixed prefix' })).resolves.toBeNull();
-  await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: cut('cut-after-dispose') })).resolves.toMatchObject({ observation: null });
+  await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: cut('cut-after-dispose') })).resolves.toEqual({ status: 'OBSERVER_UNAVAILABLE', observation: null });
   expect(h.starts).toHaveLength(1);
 });
