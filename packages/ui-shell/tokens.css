@@ -42,6 +42,8 @@
   --ui-layer-scrim: 59;
   --ui-layer-drawer: 60;
   --ui-popup-layer: 80;
+  --ui-layer-right-panel: 28;
+  --ui-layer-floating: calc(var(--ui-layer-right-panel) + 10);
 }
 
 /* Native modality owns focus and inertness; only its backdrop is blurred. */

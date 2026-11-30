@@ -46,6 +46,20 @@ test('filter keyboard owns its listbox without selecting or reading Inbox rows',
   expect(await calls(page)).toEqual([]); expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
+test('arrow keys on a row read-toggle continue list navigation instead of trapping focus', async ({page}) => {
+  await fixture(page);
+  await rows(page).first().click();
+  const firstToggle = page.getByRole('button', {name: 'Mark as read', exact: true}).first();
+  await firstToggle.focus();
+  await expect(firstToggle).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  // List navigation must still own the keys: selection advances and focus leaves
+  // the toggle for the next row, exactly as it does from the row button itself.
+  await expect(firstToggle).not.toBeFocused();
+  await expect(page.locator('.ui-list-row-main').nth(1)).toBeFocused();
+  expect(await page.evaluate(() => window.inboxControls.calls.filter((c: {type: string}) => c.type !== 'refresh').length)).toBe(0);
+});
+
 test('exclusive filters keep the reader honest to the visible list', async ({page}) => {
   await fixture(page);
   await rows(page).filter({hasText: 'Review'}).click();
@@ -84,7 +98,7 @@ test('Escape, outside click, focus departure and Tab dismiss without changing th
   await filter(page).click(); await page.getByRole('searchbox').focus();
   await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('searchbox')).toBeFocused();
   await filter(page).click(); await page.keyboard.press('Tab');
-  await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('button', {name: 'Refresh inbox', exact: true})).toBeFocused();
+  await expect(page.getByRole('listbox')).toHaveCount(0); await expect(page.getByRole('button', {name: 'Mark all as read', exact: true})).toBeFocused();
   await expect(filter(page)).toHaveText('Completed');
   expect(await calls(page)).toEqual([]);
 });
@@ -106,7 +120,7 @@ for (const mode of ['reject', 'throw', 'source-error'] as const) {
     const {errors} = await fixture(page);
     await page.evaluate(mode => {window.inboxControls.refreshMode = mode;}, mode);
     await choose(page, 'Unread'); await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
-    await expect(page.getByRole('status').filter({hasText:mode === 'source-error' ? 'Inbox could not load.' : 'Refresh failed.'})).toBeVisible();
+    await expect(page.getByRole('alert').filter({hasText:mode === 'source-error' ? 'Inbox could not load.' : 'Refresh failed.'})).toBeVisible();
     await expect(filter(page)).toHaveText('Unread'); await expect(rows(page)).toHaveCount(3);
     expect(await calls(page)).toEqual([{type: 'refresh'}]); expect(errors).toEqual([]);
   });
@@ -116,10 +130,10 @@ test('reading and failed canonical navigation never approve or falsely mark an u
   const {requests, errors} = await fixture(page);
   await rows(page).filter({hasText: 'Question'}).first().click();
   await expect(page.getByRole('button', {name: 'Question, Needs your input', exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Mark unread'}).click();
+  await page.locator('.inbox-item-toolbar').getByRole('button', {name: 'Mark as unread'}).click();
   await page.evaluate(() => {window.inboxControls.openMode = 'reject';});
   await page.getByRole('button', {name: 'Open conversation'}).click();
-  await expect(page.getByRole('status').filter({hasText:'Navigation failed.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Navigation failed.'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Question, Needs your input, unread', exact: true})).toHaveAttribute('aria-current', 'true');
   expect(await calls(page)).toEqual([{type: 'read', id: 'question'}, {type: 'unread', id: 'question'}, {type: 'open', id: 'thread-question'}]);
   expect(await page.evaluate(() => window.inboxControls.items.find(item => item.id === 'question'))).toMatchObject({read: false, state: 'needs-input', actionable: true});
@@ -129,7 +143,7 @@ test('reading and failed canonical navigation never approve or falsely mark an u
 test('read-state rejection remains visible without changing read state or invoking navigation', async ({page}) => {
   await fixture(page); await page.evaluate(() => {window.inboxControls.readMode = 'reject';});
   await rows(page).filter({hasText: 'Question'}).first().click();
-  await expect(page.getByRole('status').filter({hasText:'Read state could not save.'})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'Read state could not save.'})).toBeVisible();
   expect(await calls(page)).toEqual([{type: 'read', id: 'question'}]);
   expect(await page.evaluate(() => window.inboxControls.items[0])).toMatchObject({read: false, state: 'needs-input', actionable: true});
 });
@@ -153,29 +167,44 @@ test('narrow themed controls and popup fit without overflow and retain list/read
 });
 
 
-test('Mark unread cancels the selected Inbox item’s delayed automatic read', async ({page}) => {
+test('Mark read settles immediately and the delayed automatic read does not double-write', async ({page}) => {
   await fixture(page);
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 100));
   await rows(page).filter({hasText: 'Question'}).first().click();
   expect(await calls(page)).toEqual([]);
-  await page.getByRole('button', {name: 'Mark unread', exact: true}).click();
+  await page.locator('.inbox-item-toolbar').getByRole('button', {name: 'Mark as read', exact: true}).click();
   await page.clock.runFor(600);
-  expect(await calls(page)).toEqual([{type: 'unread', id: 'question'}]);
-  await expect(page.getByRole('button', {name: 'Question, Needs your input, unread', exact: true})).toBeVisible();
+  expect(await calls(page)).toEqual([{type: 'read', id: 'question'}]);
+  await expect(page.getByRole('button', {name: 'Question, Needs your input', exact: true})).toBeVisible();
 });
 
-test('Mark unread wins over an automatic read already in flight for that Inbox item', async ({page}) => {
+test('automatic read stays unwritten at 499ms and settles once at 500ms', async ({page}) => {
+  await fixture(page);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 100));
+  await rows(page).filter({hasText: 'Question'}).first().click();
+  await page.clock.runFor(499);
+  expect(await calls(page)).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => calls(page)).toEqual([{type: 'read', id: 'question'}]);
+  await expect.poll(() => page.evaluate(() => window.inboxControls.items.find(item => item.id === 'question')?.read)).toBe(true);
+  await page.clock.runFor(500);
+  expect(await calls(page)).toEqual([{type: 'read', id: 'question'}]);
+});
+
+test('an automatic read in flight disables the reader action until it settles', async ({page}) => {
   await fixture(page);
   await page.evaluate(() => {
     window.inboxControls.holdRead = new Promise(resolve => window.addEventListener('fixture-release-read', () => resolve(), {once:true}));
   });
   await rows(page).filter({hasText: 'Question'}).first().click();
   await expect.poll(() => calls(page)).toEqual([{type: 'read', id: 'question'}]);
-  await page.getByRole('button', {name: 'Mark unread', exact: true}).click();
-  const beforeRelease=await calls(page);
+  await expect(page.locator('.inbox-item-toolbar').getByRole('button', {name: 'Mark as read', exact: true})).toBeDisabled();
   await page.evaluate(() => window.dispatchEvent(new Event('fixture-release-read')));
-  expect(beforeRelease).toEqual([{type: 'read', id: 'question'}]);
+  const unreadAction=page.locator('.inbox-item-toolbar').getByRole('button', {name: 'Mark as unread', exact: true});
+  await expect(unreadAction).toBeEnabled();
+  await unreadAction.click();
   await expect.poll(() => calls(page)).toEqual([{type: 'read', id: 'question'}, {type: 'unread', id: 'question'}]);
   await expect(page.getByRole('button', {name: 'Question, Needs your input, unread', exact: true})).toBeVisible();
 });
@@ -184,7 +213,7 @@ test('Mark unread wins over an automatic read already in flight for that Inbox i
 for(const action of ['refresh','unread','open'] as const){
   test(`successful ${action} retry clears only its current failure`,async({page})=>{
     await fixture(page);await rows(page).filter({hasText:'Review'}).click();
-    const button=page.getByRole('button',{name:action==='refresh'?'Refresh inbox':action==='unread'?'Mark unread':'Open conversation',exact:true});
+    const button=action==='unread'?page.locator('.inbox-item-toolbar').getByRole('button',{name:'Mark as unread',exact:true}):page.getByRole('button',{name:action==='refresh'?'Refresh inbox':'Open conversation',exact:true});
     await page.evaluate(action=>{const state=window.inboxControls;if(action==='refresh')state.refreshMode='reject';else if(action==='unread')state.unreadMode='reject';else state.openMode='reject';},action);
     await button.click();await expect(page.locator('.agent-inbox-error')).toContainText(action==='refresh'?'Refresh failed.':action==='unread'?'Unread state could not save.':'Navigation failed.');
     await page.evaluate(action=>{const state=window.inboxControls;if(action==='refresh')state.refreshMode='success';else if(action==='unread')state.unreadMode='success';else state.openMode='success';},action);
@@ -195,7 +224,7 @@ for(const outcome of ['success','reject'] as const){
   test(`late ${outcome} for item A cannot replace item B's current error`,async({page})=>{
     await fixture(page);await rows(page).filter({hasText:'Review'}).click();
     await page.evaluate(outcome=>{window.inboxControls.unreadMode=outcome;window.inboxControls.holdUnread=new Promise(resolve=>window.addEventListener('release-unread',()=>resolve(),{once:true}));},outcome);
-    await page.getByRole('button',{name:'Mark unread',exact:true}).click();
+    await page.locator('.inbox-item-toolbar').getByRole('button',{name:'Mark as unread',exact:true}).click();
     await expect.poll(()=>calls(page)).toEqual([{type:'unread',id:'review'}]);
     await page.evaluate(()=>{window.inboxControls.readMode='reject';});
     await rows(page).filter({hasText:'Failed task'}).click();
@@ -204,17 +233,20 @@ for(const outcome of ['success','reject'] as const){
     await page.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);});
     await expect(page.locator('.agent-inbox-error')).toHaveText('Read state could not save.');
   });
-  test(`late refresh ${outcome} cannot overwrite a newer refresh result`,async({page})=>{
+  test(`repeated activations during a refresh issue exactly one fetch (${outcome})`,async({page})=>{
     await fixture(page);
-    await page.evaluate(outcome=>{window.inboxControls.refreshMode=outcome;window.inboxControls.holdRefresh=new Promise(resolve=>window.addEventListener('release-refresh',()=>resolve(),{once:true}));},outcome);
-    const refresh=page.getByRole('button',{name:'Refresh inbox',exact:true});await refresh.click();
-    await expect.poll(()=>calls(page)).toEqual([{type:'refresh'}]);
-    await page.evaluate(outcome=>{window.inboxControls.holdRefresh=undefined;window.inboxControls.refreshMode=outcome==='success'?'reject':'success';},outcome);
+    await page.evaluate(()=>{window.inboxControls.holdRefresh=new Promise(resolve=>window.addEventListener('release-refresh',()=>resolve(),{once:true}));});
+    const refresh=page.getByRole('button',{name:'Refresh inbox',exact:true});
     await refresh.click();
-    if(outcome==='success')await expect(page.locator('.agent-inbox-error')).toContainText('Refresh failed.');else await expect(page.locator('.agent-inbox-error')).toHaveCount(0);
+    await expect.poll(()=>calls(page)).toEqual([{type:'refresh'}]);
+    // issue #2337: the in-flight refresh disables the action so double-clicks cannot queue another fetch
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toHaveAttribute('aria-busy','true');
+    await expect(refresh).toHaveAttribute('title','Refreshing…');
+    await page.keyboard.press('Enter');
     await page.evaluate(()=>window.dispatchEvent(new Event('release-refresh')));
-    await page.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);});
-    if(outcome==='success')await expect(page.locator('.agent-inbox-error')).toContainText('Refresh failed.');else await expect(page.locator('.agent-inbox-error')).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    expect(await calls(page)).toEqual([{type:'refresh'}]);
   });
 }
 
@@ -312,6 +344,18 @@ test('Escape ownership is limited to chosen reader dismissal and non-composing s
   await search.focus(); await search.press('Escape'); await expect(page.getByRole('region', {name: 'Review', exact: true})).toBeVisible();
   await review.evaluate(node => node.addEventListener('keydown', event => event.preventDefault(), {capture: true, once: true}));
   await review.focus(); await page.keyboard.press('Escape'); await expect(page.getByRole('region', {name: 'Review', exact: true})).toBeVisible();
+  const reader = page.getByRole('region', {name: 'Review', exact: true});
+  await filter(page).focus(); await page.keyboard.press('Escape'); await expect(reader).toBeVisible();
+  await filter(page).click(); await expect(page.getByRole('listbox', {name: 'Inbox filter', exact: true})).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(page.getByRole('listbox', {name: 'Inbox filter', exact: true})).toHaveCount(0); await expect(reader).toBeVisible();
+  await page.evaluate(() => {
+    const owner = document.querySelector('.agent-inbox');
+    const textarea = document.createElement('textarea'); textarea.className = 'escape-ownership-textarea';
+    const editable = document.createElement('div'); editable.className = 'escape-ownership-editable'; editable.contentEditable = 'true'; editable.tabIndex = 0; editable.textContent = 'editable';
+    owner?.append(textarea, editable);
+  });
+  await page.locator('.escape-ownership-textarea').focus(); await page.keyboard.press('Escape'); await expect(reader).toBeVisible();
+  await page.locator('.escape-ownership-editable').focus(); await page.keyboard.press('Escape'); await expect(reader).toBeVisible();
 });
 
 async function setInboxWidth(page: Page, target: number) {
@@ -437,4 +481,21 @@ test('a genuinely empty Inbox offers search clear without a filter reset', async
   await expect(page.getByRole('heading', {name: 'You are all caught up'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Clear search', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Clear search and filter'})).toHaveCount(0);
+});
+test('a successful refresh confirms Updated HH:MM then reverts to the unread count', async ({page}) => {
+  await fixture(page);
+  const count = page.locator('.inbox-unread-count');
+  await expect(count).toHaveText('3');
+  await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
+  await expect(count).toHaveText(/^Updated \d{2}:\d{2}$/);
+  await expect(count).toHaveText('3', {timeout: 6000});
+});
+
+test('a source-failed refresh reports Refresh failed briefly', async ({page}) => {
+  await fixture(page);
+  await page.evaluate(() => {window.inboxControls.refreshMode = 'source-error';});
+  const count = page.locator('.inbox-unread-count');
+  await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
+  await expect(count).toHaveText('Refresh failed');
+  await expect(count).toHaveText('3', {timeout: 6000});
 });

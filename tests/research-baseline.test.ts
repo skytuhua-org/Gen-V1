@@ -366,8 +366,8 @@ async function crashPipeline(seed: number, workspace: string): Promise<CrashTrac
   const marker = join(workspace, 'effects.log');
   const spawnWorker = () => {
     const child = spawn(process.execPath, ['-e',
-      `process.stdin.once('data',()=>{require('node:fs').appendFileSync(${JSON.stringify(marker)},'x');process.exit(0)});setInterval(()=>{},500)`],
-      { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+      `process.stdin.once('data',()=>{require('node:fs').appendFileSync(process.env.HARNESS_EFFECT_MARKER,'x');process.exit(0)});setInterval(()=>{},500)`],
+      { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, env: { ...process.env, HARNESS_EFFECT_MARKER: marker } });
     pids.push(child.pid!);
     return child;
   };

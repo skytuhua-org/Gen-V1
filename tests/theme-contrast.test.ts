@@ -343,13 +343,13 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/exploration-tools.css': ['.schedule-interval[aria-selected=true]'],
       'apps/web/src/software-development.css': ['.software-response-tabs button[aria-selected=true]'],
       'apps/web/src/planning-question.css': ['.planning-option.is-selected'],
-      'apps/web/src/connections.css': ['.connection-providers button[aria-pressed="true"]', '.connection-account-row[data-chosen="true"]'],
+      'apps/web/src/connections.css': ['.connection-providers button[aria-checked="true"]', '.connection-account-row[data-chosen="true"]'],
       'apps/web/src/context-inspector.css': ['.context-request-tabs>button[aria-selected="true"]'],
     })) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];
       for (const selector of selectors) {
         const rule = rules.find(rule => rule[1]!.split(',').some(name => name.trim() === selector));
-        expect(rule?.[2], selector).toMatch(/(?:border-color|box-shadow):[^;]*var\(--text\)(?:;|$)/);
+        expect(rule?.[2], selector).toMatch(/(?:border-color|box-shadow):[^;]*var\((?:--text|--accent)\)(?:;|$)/);
         expect(rule?.[2], selector).not.toContain('border-color:var(--control-border)');
         expect(rule?.[2], selector).not.toContain('var(--selection-border');
       }

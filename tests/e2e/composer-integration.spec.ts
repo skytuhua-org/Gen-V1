@@ -22,7 +22,7 @@ test('a RESUME_REQUIRED send failure offers Resume in the error banner and recov
  await expect.poll(()=>host.commands.some(command=>command.type==='run.resume')).toBe(true);
  await expect(banner).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Resume',exact:true})).toHaveCount(0);
- await expect(page.getByText('Working…',{exact:true})).toBeVisible();
+ await expect(page.locator('.working-status.run-strip')).toContainText('Working…');
 });
 test('the resume strip stays reachable above the composer while reading earlier messages',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads[0].status='stopped';
