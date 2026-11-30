@@ -147,3 +147,8 @@
 .discard-appearance-copy { font-size:13px;color:var(--muted);line-height:1.5;max-width:45ch;margin:0;padding:12px 16px; }
 .discard-appearance-actions { display:flex;justify-content:flex-end;gap:8px;padding:0 16px 16px;flex-wrap:wrap; }
 .discard-appearance-danger { color:var(--danger, #c93030); }
+
+/* #1531 T05 — Network proxy card */
+.network-proxy-card>h2 { display:flex;align-items:center;gap:8px; }
+.network-proxy-status { min-height:18px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:10px;transition:opacity var(--ui-motion-hover) var(--ui-ease-enter); }
+@media (prefers-reduced-motion:reduce) { .network-proxy-status { transition:none; } }
