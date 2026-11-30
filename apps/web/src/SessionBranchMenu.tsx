@@ -186,39 +186,40 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onChanged, o
   };
   const items: ActionMenuItem[] = [
     {
-      id: 'inspect', label: 'Inspect point', title: 'Copy a fixed view of this history. Files don\'t change.',
+      id: 'inspect', label: 'Inspect point', description: 'Copy a fixed view of this history. Files don\'t change.',
       icon: <History size={14} />, disabled: !branchEnabled,
       onSelect: () => run(inspectPoint(thread.id)),
     },
     {
-      id: 'quote', label: 'Start new task with quoted context', title: 'A new task quoting selected messages — not a replay. Files don\'t change.',
+      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages — not a replay. Files don\'t change.',
       icon: <GitBranch size={14} />, disabled: !branchEnabled || !messages.some(message => message.role !== 'activity'),
       onSelect: () => setQuoteOpen(true),
     },
-    {
-      id: 'fork', label: forkSupported ? 'Fork conversation' : `Fork conversation — unavailable (${(overview?.capabilities?.nativeFork ?? 'UNPROVEN').toLowerCase()})`,
-      title: forkSupported ? 'Create a native continuation at this point. Files don\'t change.' : 'No tested native fork API exists for this engine. Quote or inspect instead.',
-      icon: <GitBranch size={14} />, disabled: !branchEnabled || !forkSupported,
+    // Fork is omitted entirely when the engine can never support it; a
+    // permanently dead row would read as a defect (issue #1613).
+    ...(forkSupported ? [{
+      id: 'fork', label: 'Fork conversation', description: 'Create a native continuation at this point. Files don\'t change.',
+      icon: <GitBranch size={14} />, disabled: !branchEnabled,
       onSelect: () => run(forkConversation(thread.id)),
-    },
+    }] : []),
     {
-      id: 'import', label: 'Import ArchiveV1 JSON…', title: 'Stage and preview an inert ArchiveV1 history import. Files don\'t change.',
+      id: 'import', label: 'Import ArchiveV1 JSON…', description: 'Stage and preview an inert ArchiveV1 history import. Files don\'t change.',
       icon: <Import size={14} />, disabled: !importEnabled,
       onSelect: () => fileInput.current?.click(),
     },
     ...(overview?.captures?.length ? [{
-      id: 'capture', label: `Open latest inspect point (${overview.captures.length})`, title: 'Read the most recent fixed history cut.',
+      id: 'capture', label: `Open latest inspect point (${overview.captures.length})`, description: 'Read the most recent fixed history cut.',
       icon: <History size={14} />,
       onSelect: () => setCaptureId(overview.captures[overview.captures.length - 1]!.captureId),
     }] : []),
     ...(overview?.imports?.length ? [{
-      id: 'archive', label: `Open imported archive (${overview.imports.length})`, title: 'Read imported history — inert and read-only.',
+      id: 'archive', label: `Open imported archive (${overview.imports.length})`, description: 'Read imported history — inert and read-only.',
       icon: <Import size={14} />,
       onSelect: () => setImportId(overview.imports[overview.imports.length - 1]!.conversationId),
     }] : []),
   ];
   return <>
-    <ActionMenu label="History" icon={<History size={13} />} open={open} onOpenChange={setOpen} items={items} disabled={!overview} />
+    <ActionMenu label="History" icon={<History size={13} />} open={open} onOpenChange={setOpen} items={items} disabled={!overview} menuClassName="session-branch-history-menu" menuWidth={320} menuHeight={Math.min(480, items.length * 80 + 28)} />
     <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) pickFile(file); }} />
     {error && <span className="error-text" role="alert">{error}</span>}
     {captureId && <CaptureViewer captureId={captureId} onClose={() => setCaptureId(null)} />}

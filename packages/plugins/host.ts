@@ -1,10 +1,14 @@
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {pluginIdSchema,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
-import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
+import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validatePluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
 export {installPluginPackage,removePlugin} from './installation.ts';
 
-interface LoadedPlugin {record:ActivePlugin;verified:VerifiedPackage;instance?:PluginHostInstance;pending:Set<AbortController>}
+interface LoadedPlugin {record:ActivePlugin;verified:VerifiedPackage;instance?:PluginHostInstance;pending:Set<AbortController>;closeConfirmed?:boolean}
+/** The live registry of installed plug-ins returned by `loadInstalledPlugins`.
+ * Every read re-checks the index and package digest, so a tampered or replaced
+ * package fails closed rather than serving stale trust. Incompatible plug-ins
+ * stay listed but never activate; their errors surface via `failures`. */
 export interface PluginRegistry {
  list():PluginManifest[];
  failures():{id:string;message:string}[];
@@ -71,7 +75,7 @@ export async function loadInstalledPlugins(root:string,genVersion:string):Promis
  const current=async(id:string,requireHost=false)=>{
   if(closed||!pluginIdSchema.safeParse(id).success)throw unavailable();const entry=loaded.get(id),active=(await readPluginIndex(root)).find(row=>row.id===id);
   if(!entry||!active||active.version!==entry.record.version||active.digest!==entry.record.digest||requireHost&&!entry.instance){if(entry)for(const request of entry.pending)request.abort();throw unavailable();}
-  await verifyPluginPackage(entry.verified.directory,entry.record.digest);
+  await validatePluginPackage(entry.verified.directory,entry.record.digest);
   const latest=(await readPluginIndex(root)).find(row=>row.id===id);if(closed||!latest||latest.version!==entry.record.version||latest.digest!==entry.record.digest){for(const request of entry.pending)request.abort();throw unavailable();}return entry;
  };
  return {
@@ -90,13 +94,16 @@ export async function loadInstalledPlugins(root:string,genVersion:string):Promis
   async isBusy(){if(closed)return !shutdownConfirmed;if(admissions)return true;for(const entry of loaded.values()){if(entry.pending.size)return true;try{if(entry.instance?.isBusy&&await entry.instance.isBusy()!==false)return true;}catch{return true;}}return closed?!shutdownConfirmed:admissions>0;},
   async close(){
    if(closing)return closing;closed=true;
-   // Retain one settlement: revoked admission does not confirm host cleanup.
-   closing=Promise.allSettled([...loaded.values()].map(entry=>Promise.resolve().then(()=>entry.instance?.close()))).then(results=>{
+   // Revoked admission does not confirm host cleanup. Retry only hosts whose
+   // close was rejected; a confirmed close is never repeated.
+   const attempts=[...loaded.values()].filter(entry=>!entry.closeConfirmed).map(entry=>Promise.resolve().then(()=>entry.instance?.close()).then(()=>{entry.closeConfirmed=true;}));
+   const settle=Promise.allSettled(attempts).then(results=>{
     if(results.some(result=>result.status==='rejected'))throw Error('A plug-in host could not confirm shutdown.');
     shutdownConfirmed=true;
    });
+   closing=settle;settle.then(()=>{},()=>{if(closing===settle)closing=undefined;});
    for(const entry of loaded.values())for(const request of entry.pending)request.abort();
-   return closing;
+   return settle;
   },
  };
 }
