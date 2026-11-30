@@ -13,7 +13,16 @@ test('default launcher opens the real tool tabs and keeps browser and device bou
  await expect(launcher.getByRole('button',{name:'Memory',exact:true})).toBeEnabled();await expect(launcher.getByRole('button',{name:'Plan',exact:true})).toBeEnabled();
  for(const label of ['Terminal','Pull request','Linked pull requests']){
   await panel.getByRole('tab',{name:'Artifact',exact:true}).click();await launcher.getByRole('button',{name:label,exact:true}).click();
-  await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');await expect(panel.getByRole('tabpanel')).toContainText('Connect a project to use '+label.toLowerCase());
+  const tabpanel=panel.getByRole('tabpanel');
+  await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');
+  if(label==='Terminal')await expect(tabpanel).toContainText('Connect a project to use terminal');
+  else{
+   await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText('Connect this project to a local folder');
+   if(label==='Linked pull requests'){
+    await expect(tabpanel.getByText('Connect GitHub',{exact:true})).toBeVisible();
+    await expect(tabpanel).toContainText('Sign in to see pull requests linked to this project.');
+   }
+  }
  }
  await openSurface(page,panel,'Executor output');await expect(panel.getByRole('tabpanel')).toContainText('No executor output yet');await expect(panel.getByRole('tabpanel')).not.toContainText('PTY input are unavailable');
 });
@@ -182,8 +191,10 @@ test('PR handoff refuses an action started while the draft flush is pending',asy
 });
 
 test('Diff actions reject false and missing write capability while writable worktrees still stage',async({page})=>{
- for(const missingWrite of [false,true]){const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true,gitWrite:false,missingWrite});await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeDisabled();expect(actions).toHaveLength(0);}
- const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true,gitWrite:true});await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'Stage',exact:true}).click();await expect.poll(()=>actions.filter(action=>action.type==='stage').length).toBe(1);expect(actions[0].payload).toMatchObject({paths:['source.ts'],expectedHead:'a'.repeat(40),revision:'c'.repeat(64)});
+ for(const missingWrite of [false,true]){const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true,gitWrite:false,missingWrite});await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeDisabled();if(!missingWrite)await expect(panel.getByRole('button',{name:'Stage',exact:true})).toHaveAttribute('title','Git writes are disabled for this project');expect(actions).toHaveLength(0);}
+ const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true,gitWrite:true});
+ await expect(panel.locator('.live-change-status')).toHaveText('Modified');await expect(panel.locator('.live-change-count')).toHaveText('+1 −0');await expect(panel.locator('.review-revision')).toContainText('1 changed file');await expect(panel.locator('.live-change-list')).not.toContainText('?');
+ await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'Stage',exact:true}).click();await expect.poll(()=>actions.filter(action=>action.type==='stage').length).toBe(1);expect(actions[0].payload).toMatchObject({paths:['source.ts'],expectedHead:'a'.repeat(40),revision:'c'.repeat(64)});
 });
 
 test('PR submission rechecks the worktree before creating or reviewing',async({page})=>{

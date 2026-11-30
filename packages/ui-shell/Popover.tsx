@@ -32,6 +32,7 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   present?: boolean;
   width: number;
   height: number;
+  contentSized?: boolean;
   preferredSide?: OverlaySide;
   align?: 'start' | 'end';
   layoutRevision?: number;
@@ -40,7 +41,7 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   children: ReactNode;
 }
 
-export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initialFocus, open, present, width, height, preferredSide, align, layoutRevision,
+export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initialFocus, open, present, width, height, contentSized = false, preferredSide, align, layoutRevision,
   onDismiss, onReady, children, className = '', style, onKeyDown, ...attributes }: PopoverProps) {
   const ownRef = useRef<HTMLDivElement>(null), content = contentRef ?? ownRef;
   const dismiss = useRef(onDismiss); dismiss.current = onDismiss;
@@ -81,7 +82,10 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
         const value = Number.parseFloat(window.getComputedStyle(owner).zoom);
         if (Number.isFinite(value) && value > 0) zoom *= value;
       }
-      const physical = placePopover({ anchor: getAnchorRect?.() ?? element.getBoundingClientRect(), width: width * zoom, height: height * zoom, preferredSide, align, boundary: getBoundary?.() ?? undefined,
+      const popup = contentSized && content.current
+        ? content.current.scrollHeight + Number.parseFloat(window.getComputedStyle(content.current).borderTopWidth) + Number.parseFloat(window.getComputedStyle(content.current).borderBottomWidth)
+        : height;
+      const physical = placePopover({ anchor: getAnchorRect?.() ?? element.getBoundingClientRect(), width: width * zoom, height: Math.min(height, popup) * zoom, preferredSide, align, boundary: getBoundary?.() ?? undefined,
         viewport: { left, top, width: viewport?.width ?? window.innerWidth, height: Math.max(0, visibleTop + visibleHeight - top) } });
       const next = {...physical, left: physical.left / zoom, top: physical.top / zoom, width: physical.width / zoom, height: physical.height / zoom};
       setPlacement(previous => previous && Object.keys(next).every(key => previous[key as keyof PopoverPlacement] === next[key as keyof PopoverPlacement]) ? previous : next);
@@ -90,6 +94,7 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
     const onScroll = (event: Event) => { if (!content.current?.contains(event.target as Node)) place(); };
     const observer = new ResizeObserver(place);
     for (let owner: HTMLElement | null = element; owner; owner = owner.parentElement) observer.observe(owner);
+    if (contentSized && content.current) observer.observe(content.current);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onScroll, true);
     window.visualViewport?.addEventListener('resize', place);
@@ -108,7 +113,7 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
       portalRoot.removeEventListener('animationend', place);
       portalRoot.removeEventListener('transitionend', place);
     };
-  }, [open, anchor, getAnchorRect, getBoundary, content, width, height, preferredSide, align, layoutRevision]);
+  }, [open, anchor, getAnchorRect, getBoundary, content, width, height, contentSized, preferredSide, align, layoutRevision, root]);
 
   useLayoutEffect(() => {
     const node = content.current;
@@ -145,9 +150,10 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
 
   if (!(present ?? (open || leaving)) || !root || !placement) return null;
   const { side, ...geometry } = placement;
+  const popupGeometry = contentSized ? { ...geometry, height: 'auto', maxHeight: geometry.height } : geometry;
   return createPortal(<div {...attributes} ref={content} className={`ui-popover ${className}`} data-side={side} data-escape-scope
     data-state={open ? 'open' : 'closed'} aria-hidden={!open} inert={!open}
-    style={{ ...style, ...geometry, position: 'fixed', '--popover-max-height': `${geometry.height}px` } as CSSProperties} onKeyDown={event => {
+    style={{ ...style, ...popupGeometry, position: 'fixed', '--popover-max-height': `${geometry.height}px` } as CSSProperties & { '--popover-max-height': string }} onKeyDown={event => {
       onKeyDown?.(event);
       if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault(); event.stopPropagation(); dismiss.current(); anchor.current?.focus();

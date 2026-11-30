@@ -21,22 +21,35 @@
 @container agents-grid (min-width: 1080px) { .agents-agent-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .agents-grid-slot { min-width: 0; min-height: var(--agents-card-height); display: flex; }
 .agents-agent { min-width: 0; display: flex; flex-direction: column; }
-.agents-grid-slot > .agents-agent { flex: 1 1 auto; height: var(--agents-card-height); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.agents-grid-slot > .agents-agent { flex: 1 1 auto; height: var(--agents-card-height); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 10px; background: var(--surface); transition: border-color var(--ui-motion-hover) var(--ui-ease-move), box-shadow var(--ui-motion-hover) var(--ui-ease-move); animation: agents-card-enter var(--ui-motion-insert) var(--ui-ease-enter) backwards; }
+.agents-grid-slot > .agents-agent:hover { border-color: var(--border); box-shadow: 0 8px 24px -14px rgb(0 0 0/.5); }
+.agents-grid-slot:nth-child(2) > .agents-agent { animation-delay: var(--ui-motion-agents-stagger); }
+.agents-grid-slot:nth-child(3) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 2); }
+.agents-grid-slot:nth-child(4) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 3); }
+.agents-grid-slot:nth-child(5) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 4); }
+.agents-grid-slot:nth-child(6) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 5); }
+.agents-grid-slot:nth-child(7) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 6); }
+.agents-grid-slot:nth-child(8) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 7); }
+.agents-grid-slot:nth-child(n+9) > .agents-agent { animation-delay: calc(var(--ui-motion-agents-stagger) * 8); }
+@keyframes agents-card-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .agents-agent > .agents-empty { flex: 1; }
 .agents-agent-header { display: flex; align-items: flex-start; gap: 8px; padding: 12px 12px 4px; }
 .agents-agent-title { display: flex; align-items: baseline; gap: 8px; flex: 1; flex-wrap: wrap; min-width: 0; }
 .agents-agent-title h3 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.agents-agent-state { font-size: 12px; color: var(--muted); text-transform: capitalize; white-space: nowrap; }
-.agents-agent-state[data-state="failed"] { color: var(--danger); }
-.agents-agent-state[data-state="needs_review"], .agents-agent-state[data-state="awaiting_input"] { color: var(--pending); }
-.agents-agent-state[data-state="working"] { color: var(--accent-fg); }
-.agents-agent-state[data-state="completed"] { color: var(--success-fg); }
+.agents-agent-state { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 999px; background: var(--subtle); font-size: 11px; color: var(--muted); text-transform: capitalize; white-space: nowrap; }
+.agents-agent-state::before { content: ''; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: currentColor; }
+.agents-agent-state[data-state="failed"] { color: var(--danger-fg); background: var(--danger-bg); }
+.agents-agent-state[data-state="needs_review"], .agents-agent-state[data-state="awaiting_input"] { color: var(--warning-fg); background: var(--warning-bg); }
+.agents-agent-state[data-state="working"], .agents-agent-state[data-state="running"] { color: var(--accent-fg); background: var(--accent-bg); }
+.agents-agent-state[data-state="working"]::before, .agents-agent-state[data-state="running"]::before { animation: agents-state-pulse var(--ui-motion-agent-pulse) var(--ui-ease-move) infinite alternate; }
+.agents-agent-state[data-state="completed"] { color: var(--success-fg); background: var(--success-bg); }
+@keyframes agents-state-pulse { to { opacity: .35; } }
 .agents-activity { margin: 0 12px 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .agents-activity p { line-height: 1.5; }
 .agents-model { display: block; margin-bottom: 4px; }
 .agents-activity progress { width: 100%; height: 4px; display: block; margin-top: 8px; accent-color: var(--accent); }
 .agents-transcript-wrap { position: relative; margin: 4px 12px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.agents-transcript { flex: 1 1 auto; height: auto; min-height: 120px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 5px; background: var(--canvas); overflow-anchor: none; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.agents-transcript { flex: 1 1 auto; height: auto; min-height: 120px; overflow: auto; padding: 12px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--surface) 60%, transparent); overflow-anchor: none; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .agents-child .agents-transcript { flex: 0 1 auto; max-height: 192px; min-height: 96px; }
 .agents-message { padding-bottom: 16px; overflow-wrap: anywhere; line-height: 1.65; }
 .agents-message:last-child { padding-bottom: 0; }
@@ -66,7 +79,13 @@
 .agents-virtual-reveal { width: 100%; height: 100%; color: var(--muted); border: 1px solid var(--control-border) !important; }
 .agents-workspace[data-density="compact"] .agents-message { padding-bottom: 12px; }
 @media (max-height: 650px) { .agents-workspace { --agents-card-height: 360px; } }
-@media (prefers-reduced-motion: reduce) { .agents-workspace *, .agents-workspace *::before, .agents-workspace *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .agents-grid-slot > .agents-agent, .agents-agent-state[data-state="working"]::before, .agents-agent-state[data-state="running"]::before { animation: none !important; transition: none !important; }
+  .agents-workspace *, .agents-workspace *::before, .agents-workspace *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+:root:is([data-motion="reduced"], [data-motion="off"]) .agents-workspace *,
+:root:is([data-motion="reduced"], [data-motion="off"]) .agents-workspace *::before,
+:root:is([data-motion="reduced"], [data-motion="off"]) .agents-workspace *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 @media (forced-colors: active) { .agents-agent-state, .agents-project-mark { color: CanvasText; } }
 
 /* M09 agent work surface */
