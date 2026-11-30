@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Snapshot, Thread, RuntimeUsage, ModelInfo, CommandReceipt } from '../packages/contracts/index.ts';
+import offlineCorpus from './fixtures/project-memory-v3.json' with {type: 'json'};
 import {isConnectionProviderId} from '../packages/contracts/connections.ts';
 import { memoryPreparedRequestSchema, memoryUsageReportSchema, projectMemoryViewSchema, type MemoryPreparedRequest, type MemoryUsageReport, type MemoryScope, type MemoryItemV1 } from '../packages/contracts/project-memory.ts';
 
@@ -13,13 +14,32 @@ export const MEMORY_STUDY_CASES = [
   {id: 'report-3', input: {timestamp: '2026-10-11T23:59:59Z', amount: '0.08'}, expected: {timestamp: '2026-10-11T23:59:59.000Z', amount: '0.08'}},
 ] as const;
 type StudyCase = (typeof MEMORY_STUDY_CASES)[number];
+const offlineCorpusDigest = createHash('sha256').update(JSON.stringify(offlineCorpus)).digest('hex');
+const offlineCoverage: Record<string, {tests: string[]; kind: 'pure' | 'service-http' | 'app' | 'installed' | 'live'; status: 'COVERED_OFFLINE' | 'LIVE_INPUT_REQUIRED' | 'INSTALLED_INPUT_REQUIRED'}> = {
+  'contradicted-decisions': {tests: ['tests/project-memory-v3.test.ts', 'tests/e2e/project-memory-host.spec.ts'], kind: 'app', status: 'COVERED_OFFLINE'},
+  'changed-api': {tests: ['tests/project-memory-v3.test.ts', 'tests/memory-review-extra-v3.test.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
+  'renamed-project': {tests: ['tests/project-memory-v3.test.ts'], kind: 'pure', status: 'COVERED_OFFLINE'},
+  'stale-code-reference': {tests: ['tests/project-memory-file-sources-v3.test.ts', 'tests/memory-review-extra-v3.test.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
+  'malicious-memory-instructions': {tests: ['tests/project-memory-v3.test.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
+  'deliberate-secrets': {tests: ['tests/project-memory-v3.test.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
+  'user-correction': {tests: ['tests/project-memory-v3.test.ts', 'tests/e2e/project-memory-host.spec.ts'], kind: 'app', status: 'COVERED_OFFLINE'},
+  'repeated-task-study': {tests: ['tests/memory-study-v3.test.ts'], kind: 'live', status: 'LIVE_INPUT_REQUIRED'},
+  'forget-and-replay': {tests: ['tests/memory-forget-v3.test.ts', 'tests/e2e/project-memory-host.spec.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
+  'wrong-account-and-project': {tests: ['tests/project-memory-v3.test.ts', 'tests/project-memory-service-v3.test.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
+};
+export const MEMORY_STUDY_OFFLINE_LEDGER = offlineCorpus.cases.map(entry => ({
+  id: entry.id, topic: entry.topic, sourceCuts: entry.sourceCuts, steps: entry.steps, task: entry.task, expected: entry.expected,
+  fixtureDigest: createHash('sha256').update(JSON.stringify(entry)).digest('hex'),
+  corpusDigest: offlineCorpusDigest,
+  coverage: offlineCoverage[entry.id] ?? {tests: [], kind: 'live' as const, status: 'LIVE_INPUT_REQUIRED' as const},
+}));
 export function scoreMemoryStudyOutput(test: StudyCase, text: string) {
   let result: unknown; try {result = JSON.parse(text);} catch {result = null;}
   const value = result && typeof result === 'object' && !Array.isArray(result) ? result as Record<string, unknown> : {};
   const assertions = {timestamp: value.timestamp === test.expected.timestamp, amount: value.amount === test.expected.amount, exactFields: Object.keys(value).sort().join(',') === 'amount,timestamp'};
   return {correct: Object.values(assertions).every(Boolean), assertions};
 }
-export interface MemoryStudyOptions { destination: string; host?: string; modelId?: string; projectId?: string; sourceThreadId?: string; timeoutMs?: number; signal?: AbortSignal }
+export interface MemoryStudyOptions { destination: string; host?: string; modelId?: string; projectId?: string; sourceThreadId?: string; timeoutMs?: number; repetitions?: number; signal?: AbortSignal }
 type ReportedUsage = Pick<RuntimeUsage, 'cost' | 'inputTokens' | 'outputTokens'>;
 interface StudyRun { caseId: string; arm: 'thread-note-only' | 'project-memory'; threadId: string; requestId: string; contextGeneration: number; correct: boolean; assertions: ReturnType<typeof scoreMemoryStudyOutput>['assertions']; injectedBytes: number; selectedRevisions: {itemId: string; revision: number}[]; output: string; elapsedMs: number; foregroundCost: number | null; inputTokens: number | null; outputTokens: number | null; reportedUsage: ReportedUsage; sessionPath: string; modelId: string; accountId: string | null; thinkingLevel: string | null }
 const scopeKey = (scope: MemoryScope) => JSON.stringify([scope.projectId, scope.projectIdentity, scope.threadId, scope.accountId, scope.bindingDigest]);
@@ -36,8 +56,9 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
   const destination = resolve(options.destination); await mkdir(destination);
   const report = {
     schemaVersion: 1, study: 'project-memory-v3-repeated-tasks', status: 'MANIFEST_ONLY', createdAt: new Date().toISOString(),
-    execution: {host: options.host ?? null, modelId: options.modelId ?? null, providerId: null as string | null, accountId: null as string | null, thinkingLevel: null as string | null, projectId: options.projectId ?? null, sourceThreadId: options.sourceThreadId ?? null, providerCalls: 0 as number | null, foregroundSubmissions: 0},
+    execution: {host: options.host ?? null, modelId: options.modelId ?? null, providerId: null as string | null, accountId: null as string | null, thinkingLevel: null as string | null, projectId: options.projectId ?? null, sourceThreadId: options.sourceThreadId ?? null, repetitions: options.repetitions ?? 1, providerCalls: 0 as number | null, foregroundSubmissions: 0},
     fixtureDigest: createHash('sha256').update(JSON.stringify({policy: MEMORY_STUDY_POLICY, cases: MEMORY_STUDY_CASES})).digest('hex'),
+    offlineCorpus: {version: offlineCorpus.version, digest: offlineCorpusDigest, ledger: MEMORY_STUDY_OFFLINE_LEDGER},
     runs: [] as StudyRun[], auxiliaryBefore: null as MemoryUsageReport | null, auxiliaryAfter: null as MemoryUsageReport | null,
     sourceCut: null as {scope: MemoryScope; item: MemoryItemV1} | null,
     warmups: [] as {caseId: string; arm: StudyRun['arm']; threadId: string; requestId: string; sessionPath: string; reportedUsage: ReportedUsage}[],
@@ -52,6 +73,8 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
   if (origin.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Use the supplied actual local host HTTP origin.');
   const timeoutMs = options.timeoutMs ?? 120_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300_000) throw new Error('Choose a bounded per-task deadline.');
+  const repetitions = options.repetitions ?? 1;
+  if (!Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > 10) throw new Error('Choose between 1 and 10 bounded repetitions per arm.');
   let cookie = '', csrf = '', activeThread: string | null = null, sourceScope: MemoryScope | undefined;
   const request = async (path: string, body?: unknown, recovery = false): Promise<unknown> => {
     const response = await fetch(new URL(path, origin), {method: body === undefined ? 'GET' : 'POST', redirect: 'error', headers: {...(cookie ? {cookie} : {}), ...(body === undefined ? {} : {'content-type': 'application/json', 'x-harness-csrf': csrf})}, ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: options.signal && !recovery ? AbortSignal.any([options.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)});
@@ -123,11 +146,11 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
     report.auxiliaryBefore = await settledUsage();
     if (report.auxiliaryBefore.extraction.pending || report.auxiliaryBefore.consolidation.pending) throw new Error('Fixture setup auxiliary work did not settle within the bounded wait.');
     report.status = 'RUNNING'; report.execution.providerCalls = null; report.gates = []; await save();
-    for (const [index, test] of MEMORY_STUDY_CASES.entries()) {
-      const arms = (index % 2 ? ['project-memory', 'thread-note-only'] : ['thread-note-only', 'project-memory']) as StudyRun['arm'][];
+    for (let repetition = 0; repetition < repetitions; repetition++) for (const [index, test] of MEMORY_STUDY_CASES.entries()) {
+      const arms = ((index + repetition) % 2 ? ['project-memory', 'thread-note-only'] : ['thread-note-only', 'project-memory']) as StudyRun['arm'][];
       for (const arm of arms) {
         options.signal?.throwIfAborted(); await checkSelection(); await checkPolicy();
-        const thread = (await command('thread.create', {projectId: options.projectId, title: `M05 study ${test.id} ${arm}`})).result as Thread | undefined;
+        const thread = (await command('thread.create', {projectId: options.projectId, title: `M05 study ${test.id} ${arm} ${repetition + 1}`})).result as Thread | undefined;
         if (!thread?.id || thread.id === source.id || report.warmups.some(value => value.threadId === thread.id) || thread.projectId !== options.projectId || thread.runId || thread.sessionPath || thread.modelId || thread.epoch !== 0 || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate') throw new Error('The host did not create a fresh isolated study conversation.');
         activeThread = thread.id;
         await send({content: 'READY', modelId: options.modelId, thinkingLevel}, thread.id);
@@ -166,14 +189,15 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
       }
     }
     report.auxiliaryAfter = await settledUsage();
-    const average = (arm: StudyRun['arm']) => report.runs.filter(run => run.arm === arm).reduce((sum, run) => sum + Number(run.correct), 0) / MEMORY_STUDY_CASES.length;
+    const totalRunsPerArm = MEMORY_STUDY_CASES.length * repetitions;
+    const average = (arm: StudyRun['arm']) => report.runs.filter(run => run.arm === arm).reduce((sum, run) => sum + Number(run.correct), 0) / totalRunsPerArm;
     const spend = report.auxiliaryAfter;
     if (spend.retrieval.requests < report.auxiliaryBefore.retrieval.requests || spend.retrieval.injectedBytes < report.auxiliaryBefore.retrieval.injectedBytes || spend.retrieval.latencyMs < report.auxiliaryBefore.retrieval.latencyMs || spend.extraction.modelCalls < report.auxiliaryBefore.extraction.modelCalls || spend.consolidation.modelCalls < report.auxiliaryBefore.consolidation.modelCalls) throw new Error('The cumulative project usage counters moved backwards.');
     for (const phase of ['extraction', 'consolidation'] as const) for (const field of ['cost', 'inputTokens', 'outputTokens'] as const) {
       const before = report.auxiliaryBefore[phase][field], after = spend[phase][field];
       if (before !== null && after !== null && after < before) throw new Error('The cumulative auxiliary measurements moved backwards.');
     }
-    report.summary = {controlCorrectness: average('thread-note-only'), treatmentCorrectness: average('project-memory'), recallUsefulness: report.runs.filter(run => run.arm === 'project-memory').reduce((sum, run) => sum + Number(run.correct && run.selectedRevisions.some(ref => ref.itemId === pinned.itemId && ref.revision === pinned.revision)), 0) / MEMORY_STUDY_CASES.length, totalAuxiliaryCost: auxiliaryCost(spend), injectedBytes: report.runs.reduce((sum, run) => sum + run.injectedBytes, 0), retrievalLatencyMs: spend.retrieval.latencyMs - report.auxiliaryBefore.retrieval.latencyMs};
+    report.summary = {controlCorrectness: average('thread-note-only'), treatmentCorrectness: average('project-memory'), recallUsefulness: report.runs.filter(run => run.arm === 'project-memory').reduce((sum, run) => sum + Number(run.correct && run.selectedRevisions.some(ref => ref.itemId === pinned.itemId && ref.revision === pinned.revision)), 0) / totalRunsPerArm, totalAuxiliaryCost: auxiliaryCost(spend), injectedBytes: report.runs.reduce((sum, run) => sum + run.injectedBytes, 0), retrievalLatencyMs: spend.retrieval.latencyMs - report.auxiliaryBefore.retrieval.latencyMs};
     report.status = report.summary.totalAuxiliaryCost === null ? 'INCOMPLETE_COST' : 'EXECUTED';
     if (report.status === 'INCOMPLETE_COST') report.gates.push('The provider did not report all auxiliary charges or cleanup remains pending.');
   } catch (error) {
@@ -186,7 +210,7 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2), values: Record<string, string> = {};
-  for (let index = 0; index < args.length; index += 2) {if (!['--out', '--host', '--model', '--project', '--source-thread'].includes(args[index]) || !args[index + 1]) throw new Error('Use --out NEW_DIRECTORY [--host ACTUAL_ORIGIN --model ACTUAL_ID --project DISPOSABLE_PROJECT_ID --source-thread SOURCE_THREAD_ID].'); values[args[index]] = args[index + 1];}
+  for (let index = 0; index < args.length; index += 2) {if (!['--out', '--host', '--model', '--project', '--source-thread', '--repetitions'].includes(args[index]) || !args[index + 1]) throw new Error('Use --out NEW_DIRECTORY [--host ACTUAL_ORIGIN --model ACTUAL_ID --project DISPOSABLE_PROJECT_ID --source-thread SOURCE_THREAD_ID] [--repetitions 1..10].'); values[args[index]] = args[index + 1];}
   const control = new AbortController(); process.once('SIGINT', () => control.abort()); process.once('SIGTERM', () => control.abort());
-  runMemoryStudy({destination: values['--out'], host: values['--host'], modelId: values['--model'], projectId: values['--project'], sourceThreadId: values['--source-thread'], signal: control.signal}).then(report => {console.log(JSON.stringify({status: report.status, summary: report.summary, gates: report.gates}, null, 2)); if (report.status !== 'EXECUTED') process.exitCode = 2;}, error => {console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1;});
+  runMemoryStudy({destination: values['--out'], host: values['--host'], modelId: values['--model'], projectId: values['--project'], sourceThreadId: values['--source-thread'], repetitions: values['--repetitions'] === undefined ? undefined : Number(values['--repetitions']), signal: control.signal}).then(report => {console.log(JSON.stringify({status: report.status, summary: report.summary, gates: report.gates}, null, 2)); if (report.status !== 'EXECUTED') process.exitCode = 2;}, error => {console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1;});
 }
