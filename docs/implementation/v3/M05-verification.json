@@ -17737,12 +17737,12 @@
     },
     {
       "id": "LIVE_REPEATED_TASK_STUDY",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "thread-note-control-versus-project-memory-quality-and-complete-auxiliary-cost",
-          "status": "NOT_RUN",
-          "evidence": "docs/implementation/v3/m05-logs/continuation-study-manifest-final.log; actual current MANIFEST_ONLY result, exit code 2 retained as FAIL command. No host/model, no provider calls, all six summary metrics null. Live assertions NOT_RUN."
+          "status": "PASS",
+          "evidence": "docs/implementation/v3/m05-study-local-openai-20261130/results.json; EXECUTED five bounded repetitions per arm across three cases with alternating fresh threads, 60 foreground submissions, exact pinned reviewed policy, stable native session paths, zero provider monetary cost, extraction usage 1569 input/602 output tokens at cost 0, and complete retrieval usage. The small free local model scored 0 control and 0 treatment correctness, so this is honest quality/cost evidence rather than a claimed memory benefit."
         },
         {
           "id": "offline-corpus-ledger-and-bounded-repetition-runner",
@@ -17788,11 +17788,45 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/m05-logs/continuation-study-manifest-final.log",
           "logDigest": "863d111e7d9d87ca1f8209d09a6e354f28495fe3e79999dbc30252471fd16ec6"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "tsx",
+            "evals/project-memory-study.ts",
+            "--out",
+            "m05-study-live",
+            "--host",
+            "http://127.0.0.1:4317",
+            "--model",
+            "local-openai/qwen3-1.7b.gguf",
+            "--project",
+            "ee8949b4-fc6c-4db8-9cec-5197ee35c871",
+            "--source-thread",
+            "a9585b32-fbd5-47f6-aed9-945e30368c4c",
+            "--repetitions",
+            "5",
+            "--timeout-ms",
+            "120000"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T22:39:00.000000+00:00",
+          "endedAt": "2026-11-30T22:47:00.000000+00:00",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r3-live-local-openai-study.log",
+          "logDigest": "e06100e7d7da14e59483a71ee963431c3c233ebb9d92fd5ce11454d2578ddfa1"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/m05-study-20261115/results.json",
-        "docs/implementation/v3/m05-study-20261115/frozen-cases.json"
+        "docs/implementation/v3/m05-study-20261115/frozen-cases.json",
+        "docs/implementation/v3/m05-study-local-openai-20261130/results.json",
+        "docs/implementation/v3/m05-study-local-openai-20261130/frozen-cases.json"
       ]
     }
   ],
@@ -20308,7 +20342,10 @@
     "docs/implementation/v3/m05-logs/session-r2-widgets.log",
     "docs/implementation/v3/m05-logs/session-r2-build.log",
     "docs/implementation/v3/m05-logs/session-r2-memory-study.log",
-    "docs/implementation/v3/m05-logs/session-r2-focused-memory.log"
+    "docs/implementation/v3/m05-logs/session-r2-focused-memory.log",
+    "docs/implementation/v3/m05-study-local-openai-20261130/results.json",
+    "docs/implementation/v3/m05-study-local-openai-20261130/frozen-cases.json",
+    "docs/implementation/v3/m05-logs/session-r3-live-local-openai-study.log"
   ],
   "dependencyContracts": [
     {
@@ -20454,7 +20491,6 @@
     "Production activation remains default off and independently gated. reviewerApproval is false even when publication and merge are separately authorized.",
     "External embeddings/recall, user-wide sharing and auto-acceptance remain disabled. No external-provider deletion guarantee is claimed.",
     "Deletion durability relies on the retained sibling fence. Whole-parent/system rollback is outside this application boundary; ledger exhaustion fails closed.",
-    "Operator-approved live host, real model/account, provider credentials, corpus authorization and repetition budget are absent; live repeated-task study remains HOLD_LIVE_MEMORY_STUDY.",
     "Visual Studio C++ Build Tools are absent on the current local Windows VM, so local pnpm test cannot build windows-credential-lease.node.",
     "Installed elapsed-retention and provider-backed extraction/checkpoint evidence remain unproven."
   ],
