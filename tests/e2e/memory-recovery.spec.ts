@@ -113,7 +113,8 @@ test('Delete keeps the existing editor lock until its exact-revision acknowledgm
   const gate = deferred();
   const commands = await mount(page, {}, async (route, command) => { await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } }); });
   await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft explicitly forgotten.');
-  await page.getByRole('button', { name: 'Forget decision' }).click(); await expect.poll(() => commands.length).toBe(1);
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision' }).click(); await expect.poll(() => commands.length).toBe(1);
   await expect(editor(page)).toBeDisabled(); await page.locator('form').dispatchEvent('submit'); expect(commands).toHaveLength(1);
   gate.resolve(); await expect(editor(page)).toBeEnabled();
   expect(commands[0]).toMatchObject({ type: 'memory.delete', threadId: 'thread-a', payload: { key: 'decision', baseRevision: 3 } });
