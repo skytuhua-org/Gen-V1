@@ -152,29 +152,31 @@ export function getComposerPrediction(input: { threadId: string; replyId: string
 }
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillDetail>);};
 export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillProposal>);
-// Identical catalog reads are deduplicated in flight: concurrent composers and
-// owner-context refreshes otherwise multiply requests against the host's
-// per-session budget (issue #2808). The shared fetch is not tied to any single
-// caller's signal — an aborted caller detaches without cancelling the read its
-// siblings still await, and the completed result remains shareable.
-const inflightModelReads = new Map<string, Promise<{ models: ModelInfo[]; error?: string }>>();
-export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget): Promise<{ models: ModelInfo[]; error?: string }> => {
+// Catalog reads are deduplicated app-wide while in flight: every composer, Settings and
+// background surface asks for the same binding's catalog, and uncoordinated effect refires
+// once fired 45 requests in a single test — well past the server's per-session budget of 30.
+// The binding state is part of the key because the catalog a conversation is offered narrows
+// to its account/provider once the first send binds it. A caller's abort detaches only its
+// own view of the shared read: siblings still awaiting it are unaffected. Entries evict as
+// soon as the read settles, so retries after a failure always reach the network.
+const modelsReads = new Map<string, Promise<{ models: ModelInfo[]; error?: string }>>();
+export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget, binding?: string) => {
   const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
-  let shared = inflightModelReads.get(query);
+  const key = `${query}|${binding ?? ''}`;
+  let shared = modelsReads.get(key);
   if (!shared) {
-    const promise = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
-    inflightModelReads.set(query, promise);
-    const cleanup = () => { if (inflightModelReads.get(query) === promise) inflightModelReads.delete(query); };
-    promise.then(cleanup, cleanup);
-    shared = promise;
+    shared = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    modelsReads.set(key, shared);
+    const cleanup = () => { if (modelsReads.get(key) === shared) modelsReads.delete(key); };
+    shared.then(cleanup, cleanup);
   }
   if (!signal) return shared;
-  return new Promise((resolve, reject) => {
+  return new Promise<{ models: ModelInfo[]; error?: string }>((resolve, reject) => {
     const aborted = () => reject(new DOMException('The read was aborted.', 'AbortError'));
     if (signal.aborted) { aborted(); return; }
     const onAbort = () => aborted();
     signal.addEventListener('abort', onAbort, { once: true });
-    shared.then(
+    shared!.then(
       value => { signal.removeEventListener('abort', onAbort); if (signal.aborted) aborted(); else resolve(value); },
       cause => { signal.removeEventListener('abort', onAbort); reject(cause); },
     );
