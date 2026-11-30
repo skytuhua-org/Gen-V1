@@ -8,7 +8,7 @@ import {createWindowsContainerBackend, probeWindowsDockerBackend} from '../packa
 
 /** Real Windows-container proof matrix. This is intentionally a standalone
  * verifier because its result is evidence, not self-approval: every row uses a
- * Hyper-V isolated Windows container, an unpinned tag is rejected, network
+ * process-isolated Windows container, an unpinned tag is rejected, network
  * allowlists remain uncertified, and the output never claims native-token proof. */
 
 const IMAGE='mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd';
@@ -114,7 +114,7 @@ async function main(){
     for(const path of [outsideWrite,hostWindowsCanary,hostTempWrite,hostChildWrite])await rm(path,{force:true}).catch(()=>{});
     spawnSync('reg',['delete','HKCU\\Software\\GenV1M03Proof','/f'],{encoding:'utf8',windowsHide:true});
     const executableSha256=sha256(await readFile(EXECUTABLE));
-    const backend=createWindowsContainerBackend({backendId:'windows-docker-container-v1',dockerPath:DOCKER,dockerHost:DOCKER_HOST,imageReference:IMAGE,isolation:'hyperv',stagingRoot:STAGING,installed:true,approved:true,proof:null});
+    const backend=createWindowsContainerBackend({backendId:'windows-docker-container-v1',dockerPath:DOCKER,dockerHost:DOCKER_HOST,imageReference:IMAGE,isolation:'process',stagingRoot:STAGING,installed:true,approved:true,proof:null});
     const hostAddress=(()=>{const ip=spawnSync('powershell',['-NoProfile','-Command','(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike \'169.254.*\' -and $_.IPAddress -ne \'127.0.0.1\'} | Select-Object -First 1 -ExpandProperty IPAddress)'],{encoding:'utf8',windowsHide:true});return ip.status===0&&ip.stdout.trim()?ip.stdout.trim():'127.0.0.1';})();
     const base={profileId:'WORKSPACE_EXECUTE_NO_NETWORK',profileVersion:1,executable:resolve(EXECUTABLE),executableSha256,cwd:workspace,readRoots:[workspace],writeRoots:[workspace],networkPolicy:{mode:'none' as const},secretRefs:[],environment:{},timeoutMs:30_000,rootIdentities:[],executableIdentity:{dev:'',ino:''}};
     type LaunchOverrides=Partial<Omit<typeof base,'networkPolicy'>>&{networkPolicy?:{mode:'none'}|{mode:'allowlist';origins:string[]}};
@@ -207,8 +207,8 @@ async function main(){
   }
   const pass=(status:string)=>cases.filter(entry=>entry.status===status).length;
   const artifact={
-    schemaVersion:1,proofKind:'WINDOWS_CONTAINER_HYPERV_NO_NETWORK',notNativeTokenProof:true,startedAt,endedAt:now(),
-    backend:{backendId:'windows-docker-container-v1',isolation:'hyperv',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId},
+    schemaVersion:1,proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK',notNativeTokenProof:true,startedAt,endedAt:now(),
+    backend:{backendId:'windows-docker-container-v1',isolation:'process',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId},
     executable:{path:resolve(EXECUTABLE),sha256:sha256(await readFile(EXECUTABLE)),note:process.env.M03_PROOF_EXECUTABLE?'operator-selected proof executable':'host Node executable; not yet a packaged desktop artifact'},
     limits:['networkPolicy=none only','no browser/network-allowlist proof','container proof is not native restricted-token proof'],
     cases,summary:{total:cases.length,pass:pass('PASS'),fail:pass('FAIL'),blocked:pass('BLOCKED'),cleanupErrors},
