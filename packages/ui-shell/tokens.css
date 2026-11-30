@@ -45,46 +45,46 @@
   --ui-layer-right-panel: 28;
   --ui-layer-floating: calc(var(--ui-layer-right-panel) + 10);
   /* Apple-inspired Liquid Glass optical tokens (light defaults). */
-  --glass-bg: color-mix(in srgb, var(--surface, #ffffff) 74%, transparent);
-  --glass-bg-elevated: color-mix(in srgb, var(--surface, #ffffff) 82%, transparent);
-  --glass-bg-subtle: color-mix(in srgb, var(--canvas, #ffffff) 72%, transparent);
-  --glass-border: rgb(15 23 42 / .11);
-  --glass-border-focus: rgb(59 91 219 / .38);
-  --glass-hairline: rgb(15 23 42 / .07);
-  --glass-highlight: rgb(255 255 255 / .82);
-  --glass-highlight-strong: rgb(255 255 255 / .96);
-  --glass-highlight-soft: rgb(255 255 255 / .55);
-  --glass-inner-shadow: rgb(15 23 42 / .06);
-  --glass-sheen-top: rgb(255 255 255 / .38);
-  --glass-sheen-bottom: rgb(148 163 184 / .06);
-  --glass-pill-bg: color-mix(in srgb, var(--subtle, #f5f5f5) 72%, transparent);
-  --glass-pill-hover: color-mix(in srgb, var(--hover, #ededed) 86%, transparent);
-  --glass-blur-soft: 12px;
-  --glass-blur: 18px;
-  --glass-blur-heavy: 24px;
-  --glass-brightness: 1.02;
-  --glass-shadow: 0 8px 28px -12px rgb(15 23 42 / .16), 0 1px 2px rgb(15 23 42 / .06);
-  --glass-shadow-elevated: 0 18px 46px -16px rgb(15 23 42 / .24), 0 2px 6px rgb(15 23 42 / .08);
+  --glass-bg: color-mix(in srgb, var(--surface, #ffffff) 62%, transparent);
+  --glass-bg-elevated: color-mix(in srgb, var(--surface, #ffffff) 72%, transparent);
+  --glass-bg-subtle: color-mix(in srgb, var(--canvas, #ffffff) 58%, transparent);
+  --glass-border: rgb(15 23 42 / .13);
+  --glass-border-focus: rgb(59 91 219 / .42);
+  --glass-hairline: rgb(15 23 42 / .08);
+  --glass-highlight: rgb(255 255 255 / .88);
+  --glass-highlight-strong: rgb(255 255 255 / .98);
+  --glass-highlight-soft: rgb(255 255 255 / .62);
+  --glass-inner-shadow: rgb(15 23 42 / .07);
+  --glass-sheen-top: rgb(255 255 255 / .52);
+  --glass-sheen-bottom: rgb(56 189 248 / .08);
+  --glass-pill-bg: color-mix(in srgb, var(--subtle, #f5f5f5) 66%, transparent);
+  --glass-pill-hover: color-mix(in srgb, var(--hover, #ededed) 82%, transparent);
+  --glass-blur-soft: 14px;
+  --glass-blur: 20px;
+  --glass-blur-heavy: 26px;
+  --glass-brightness: 1.03;
+  --glass-shadow: 0 8px 28px -12px rgb(15 23 42 / .18), 0 1px 2px rgb(15 23 42 / .07);
+  --glass-shadow-elevated: 0 18px 46px -16px rgb(15 23 42 / .26), 0 2px 6px rgb(15 23 42 / .09);
 }
 
 :root[data-theme="dark"] {
-  --glass-bg: color-mix(in srgb, var(--surface, #0f0f0f) 60%, transparent);
-  --glass-bg-elevated: color-mix(in srgb, var(--surface, #0f0f0f) 68%, transparent);
-  --glass-bg-subtle: color-mix(in srgb, var(--canvas, #000000) 64%, transparent);
-  --glass-border: rgb(255 255 255 / .12);
-  --glass-border-focus: rgb(145 167 255 / .42);
-  --glass-hairline: rgb(255 255 255 / .07);
-  --glass-highlight: rgb(255 255 255 / .16);
-  --glass-highlight-strong: rgb(255 255 255 / .26);
-  --glass-highlight-soft: rgb(255 255 255 / .09);
-  --glass-inner-shadow: rgb(0 0 0 / .36);
-  --glass-sheen-top: rgb(255 255 255 / .07);
-  --glass-sheen-bottom: rgb(125 211 252 / .04);
-  --glass-pill-bg: color-mix(in srgb, var(--subtle, #171717) 68%, transparent);
-  --glass-pill-hover: color-mix(in srgb, var(--hover, #262626) 84%, transparent);
-  --glass-brightness: 1.06;
-  --glass-shadow: 0 10px 30px -14px rgb(0 0 0 / .62), 0 1px 2px rgb(0 0 0 / .42);
-  --glass-shadow-elevated: 0 22px 54px -16px rgb(0 0 0 / .78), 0 2px 8px rgb(0 0 0 / .5);
+  --glass-bg: color-mix(in srgb, var(--surface, #0f0f0f) 46%, transparent);
+  --glass-bg-elevated: color-mix(in srgb, var(--surface, #0f0f0f) 54%, transparent);
+  --glass-bg-subtle: color-mix(in srgb, var(--canvas, #000000) 48%, transparent);
+  --glass-border: rgb(255 255 255 / .16);
+  --glass-border-focus: rgb(145 167 255 / .48);
+  --glass-hairline: rgb(255 255 255 / .09);
+  --glass-highlight: rgb(255 255 255 / .28);
+  --glass-highlight-strong: rgb(255 255 255 / .40);
+  --glass-highlight-soft: rgb(255 255 255 / .15);
+  --glass-inner-shadow: rgb(0 0 0 / .42);
+  --glass-sheen-top: rgb(255 255 255 / .13);
+  --glass-sheen-bottom: rgb(125 211 252 / .07);
+  --glass-pill-bg: color-mix(in srgb, var(--subtle, #171717) 56%, transparent);
+  --glass-pill-hover: color-mix(in srgb, var(--hover, #262626) 76%, transparent);
+  --glass-brightness: 1.10;
+  --glass-shadow: 0 12px 34px -14px rgb(0 0 0 / .68), 0 1px 2px rgb(0 0 0 / .46);
+  --glass-shadow-elevated: 0 24px 58px -16px rgb(0 0 0 / .82), 0 2px 8px rgb(0 0 0 / .54);
 }
 
 /* Native modality owns focus and inertness; only its backdrop is blurred. */
