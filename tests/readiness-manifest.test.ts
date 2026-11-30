@@ -1,11 +1,12 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {reserveDesktopRelease} from '../scripts/desktop-assets.ts';
 import {
   aggregateStatus,blockedResult,buildManifest,childEnvironment,detectBrowserPrerequisite,
-  redactSecrets,runCheck,readinessPackageChecks,windowsVerificationPlan,type CheckResult,type CheckSpec,
+  redactSecrets,runCheck,runInstalledVerification,readinessPackageChecks,readinessRevision,windowsVerificationPlan,type CheckResult,type CheckSpec,
 } from '../scripts/verify-readiness.ts';
 
 // Negative-case contract for scripts/verify-readiness.ts (WO-F01 spec step 5).
@@ -34,6 +35,13 @@ const resultWith=(status:CheckResult['status'],required=true):CheckResult=>({
 });
 
 describe('runCheck child-process contract',()=>{
+  it('preserves both unterminated pipe tails as separate diagnostic records',async()=>{
+    const directory=temporaryDirectory();
+    const spec=specFor(directory,{args:['-e',"process.stdout.write('output tail');process.stderr.write('error tail');"]});
+    expect((await runCheck(spec)).status).toBe('PASS');
+    expect(readFileSync(spec.logPath,'utf8').trimEnd().split('\n').sort()).toEqual(['error tail','output tail']);
+  });
+
   it('zero exit yields PASS with timestamps, duration and a log artifact',async()=>{
     const directory=temporaryDirectory();
     const result=await runCheck(specFor(directory));
@@ -83,6 +91,18 @@ describe('runCheck child-process contract',()=>{
     expect(Date.now()-started).toBeLessThan(10_000);
     expect(result.durationMs).toBeLessThan(10_000);
   },15_000);
+
+  it.each([
+    ['newline-free output',"process.stdout.write('x'.repeat(2*1024*1024));setTimeout(()=>{},30000)"],
+    ['interleaved stdout/stderr output',"process.stdout.write(('out\\n').repeat(160000));process.stderr.write(('err\\n').repeat(160000))"],
+    ['multibyte output',"process.stdout.write('界'.repeat(400000))"],
+    ['expanded redaction output',"process.stdout.write('password: a\\n'.repeat(60000))"],
+  ])('fails closed and bounds the log for %s',async(_label,script)=>{
+    const directory=temporaryDirectory();
+    const result=await runCheck(specFor(directory,{args:['-e',script]}));
+    expect(result).toMatchObject({status:'FAIL',errorKind:'output-limit'});
+    expect(statSync(result.artifact).size).toBeLessThanOrEqual(1024*1024);
+  },20_000);
 
   it('bad cwd yields FAIL without spawning',async()=>{
     const directory=temporaryDirectory();
@@ -145,6 +165,7 @@ describe('readiness package-manager launch',()=>{
     writeFileSync(join(installed,'package.json'),JSON.stringify({name:'pnpm',version:'10.30.3'}));
     writeFileSync(join(installed,'bin','pnpm.cjs'),'console.log(JSON.stringify(process.argv.slice(2)))');
     vi.stubEnv('PATH',directory);
+    vi.stubEnv('PNPM_HOME','');
     const run=readinessPackageChecks(directory);
     const result=await run(specFor(directory,{command:'pnpm',args:['test:browser','--suite','root']}));
     expect(result).toMatchObject({status:'PASS',command:process.execPath,
@@ -223,6 +244,30 @@ describe('aggregate and manifest',()=>{
     expect(aggregateStatus([resultWith('PASS',false)])).toBe('FAIL');
     expect(aggregateStatus([])).toBe('FAIL');
     expect(aggregateStatus([resultWith('PASS'),resultWith('SKIP',false)])).toBe('PASS');
+  });
+
+  it('requires an actual Git commit and observes a changed HEAD in a disposable checkout',()=>{
+    const directory=temporaryDirectory();
+    expect(()=>readinessRevision(directory)).toThrow('repository revision');
+    const git=(...args:string[])=>execFileSync('git',args,{cwd:directory,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+    git('init');
+    expect(()=>readinessRevision(directory)).toThrow('repository revision');
+    const commit=(message:string)=>git('-c','user.name=Readiness fixture','-c','user.email=readiness@example.invalid','-c','commit.gpgSign=false','commit','--allow-empty','-m',message);
+    commit('baseline');
+    const initial=readinessRevision(directory);
+    expect(initial).toBe(git('rev-parse','HEAD'));
+    const nested=join(directory,'exported-copy');mkdirSync(nested);
+    expect(()=>readinessRevision(nested)).toThrow('repository revision');
+    commit('changed');
+    expect(readinessRevision(directory)).toBe(git('rev-parse','HEAD'));
+    expect(readinessRevision(directory)).not.toBe(initial);
+  });
+
+  it('refuses to publish passing command results without a valid source SHA',()=>{
+    const results=[resultWith('PASS')];
+    const base={platform:'linux-x64',runId:'synthetic',startedAt:'2026-11-14T11:00:00.000Z',endedAt:'2026-11-14T11:01:00.000Z',results};
+    for(const repositorySha of ['unknown','abc123','z'.repeat(40),''])expect(()=>buildManifest({...base,repositorySha})).toThrow('repository revision');
+    expect(buildManifest({...base,repositorySha:'a'.repeat(40)}).aggregate).toBe('PASS');
   });
 
   it('manifest is keyed by SHA, platform, command, timestamps, exitCode, errorKind and artifact',()=>{
@@ -319,6 +364,53 @@ describe('aggregate and manifest',()=>{
     expect(log).toContain('after\n');
     expect(log).not.toContain('SYNTHETIC_CHILD_A_4482');
     expect(log).not.toContain('SYNTHETIC_CHILD_B_4482');
+  });
+
+  it.each([
+    '  "password":',
+    '{"password":',
+    '  "Authorization":',
+    '  "api_key":',
+  ])('suppresses a pretty-printed JSON credential value after %s',async label=>{
+    const directory=temporaryDirectory();
+    const script=String.raw`const label=process.argv[1];process.stdout.write(label+"\n");setTimeout(()=>process.stdout.write("  \"SYNTHETIC_PRETTY_JSON_CANARY_2411\"\n"),40);`;
+    const result=await runCheck(specFor(directory,{args:['-e',script,label]}));
+    expect(result.status).toBe('PASS');
+    const log=readFileSync(result.artifact,'utf8');
+    expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
+    expect(log).not.toContain('SYNTHETIC_PRETTY_JSON_CANARY_2411');
+  });
+
+  it('holds opposite-pipe output while a quoted JSON credential label is fragmented',async()=>{
+    for(const label of ['  "password":','{"api_key":']){
+      for(const cut of [2,label.length-1]){
+        const directory=temporaryDirectory();
+        const script=String.raw`const label=process.argv[1],cut=Number(process.argv[2]);process.stdout.write(label.slice(0,cut));setTimeout(()=>process.stderr.write("SYNTHETIC_QUOTED_OTHER_PIPE_2412\n"),40);setTimeout(()=>process.stdout.write(label.slice(cut)+"\n"),80);`;
+        const result=await runCheck(specFor(directory,{args:['-e',script,label,String(cut)]}));
+        expect(result.status).toBe('PASS');
+        const log=readFileSync(result.artifact,'utf8');
+        expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
+        expect(log).not.toContain('SYNTHETIC_QUOTED_OTHER_PIPE_2412');
+      }
+    }
+  });
+
+  it('redacts an interleaved split token while preserving an ordinary split-line control',async()=>{
+    const sensitiveDirectory=temporaryDirectory();
+    const sensitiveScript=String.raw`process.stdout.write("token=SYNTHETIC_PREFIX_");setTimeout(()=>process.stderr.write("ordinary diagnostic\n"),40);setTimeout(()=>process.stdout.write("SYNTHETIC_SUFFIX_973\n"),80);`;
+    const sensitive=await runCheck(specFor(sensitiveDirectory,{args:['-e',sensitiveScript]}));
+    expect(sensitive.status).toBe('PASS');
+    const sensitiveLog=readFileSync(sensitive.artifact,'utf8');
+    expect(sensitiveLog).not.toContain('SYNTHETIC_PREFIX_SYNTHETIC_SUFFIX_973');
+    expect(sensitiveLog).not.toContain('SYNTHETIC_SUFFIX_973');
+
+    const controlDirectory=temporaryDirectory();
+    const controlScript=String.raw`process.stdout.write("note=ORDINARY_PREFIX_");setTimeout(()=>process.stderr.write("ordinary diagnostic\n"),40);setTimeout(()=>process.stdout.write("ORDINARY_SUFFIX\n"),80);`;
+    const control=await runCheck(specFor(controlDirectory,{args:['-e',controlScript]}));
+    expect(control.status).toBe('PASS');
+    const controlLog=readFileSync(control.artifact,'utf8');
+    expect(controlLog).toContain('note=ORDINARY_PREFIX_ORDINARY_SUFFIX\n');
+    expect(controlLog).toContain('ordinary diagnostic\n');
   });
 
   it('log redaction survives secrets split across stream chunks',async()=>{
@@ -608,4 +700,39 @@ describe('aggregate and manifest',()=>{
     }
   });
 
+});
+
+
+describe('Windows package-to-installed readiness gate',()=>{
+  function fixture(){
+    const directory=temporaryDirectory(),version='0.6.1';
+    const plan=windowsVerificationPlan('win32',version,directory,'x64');
+    const spec=specFor(directory,{id:'windows-installed-verification',args:plan.commands[1]!.args});
+    return {spec,release:join(directory,`desktop-release-${version}`),installer:spec.args[3]!};
+  }
+
+  it.each(['missing output directory','wrong version','expected path is a directory'])('records an unusable installer (%s) without losing earlier evidence',async scenario=>{
+    const {spec,release,installer}=fixture();
+    if(scenario!=='missing output directory')mkdirSync(release);
+    if(scenario==='wrong version')writeFileSync(join(release,'Gen-V1-Setup-0.6.0-win-x64.exe'),'fixture');
+    if(scenario==='expected path is a directory')mkdirSync(installer);
+    const run=vi.fn(async()=>resultWith('PASS'));
+    const result=await runInstalledVerification(spec,'PASS',run);
+    const earlier=resultWith('PASS');
+    expect(buildManifest({repositorySha:'a'.repeat(40),platform:'win32-x64',runId:'fixture',startedAt:earlier.startedAt,endedAt:result.endedAt,results:[earlier,result]})).toMatchObject({
+      aggregate:'FAIL',checks:[{status:'PASS'},{id:'windows-installed-verification',required:true,status:'BLOCKED',errorKind:'prerequisite-unavailable'}],
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('passes the exact planned installer to verification and keeps the verifier result',async()=>{
+    const {spec,release,installer}=fixture();
+    mkdirSync(release);
+    writeFileSync(join(release,'Gen-V1-Setup-0.6.0-win-x64.exe'),'other version');
+    writeFileSync(installer,'fixture');
+    const verified=resultWith('PASS');
+    const run=vi.fn(async()=>verified);
+    await expect(runInstalledVerification(spec,'PASS',run)).resolves.toBe(verified);
+    expect(run).toHaveBeenCalledExactlyOnceWith(spec);
+  });
 });
