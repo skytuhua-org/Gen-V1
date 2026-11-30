@@ -22,7 +22,7 @@ test('a RESUME_REQUIRED send failure offers Resume in the error banner and recov
  await expect.poll(()=>host.commands.some(command=>command.type==='run.resume')).toBe(true);
  await expect(banner).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Resume',exact:true})).toHaveCount(0);
- await expect(page.getByText('Working…',{exact:true})).toBeVisible();
+ await expect(page.locator('.working-status.run-strip')).toContainText('Working…');
 });
 test('the resume strip stays reachable above the composer while reading earlier messages',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads[0].status='stopped';
@@ -51,4 +51,66 @@ test('fresh assistant messages reveal, while restored history and unchanged snap
  await page.addInitScript(()=>{const animate=Element.prototype.animate;Object.assign(window,{sentenceStarts:0});Element.prototype.animate=function(...args){if((this as HTMLElement).dataset.revealStart!==undefined)(window as unknown as {sentenceStarts:number}).sentenceStarts++;return animate.apply(this,args);};});
  const snapshot=taskFixture(spec),host=await serveTaskFixture(page,snapshot);await page.goto('/');await expect(page.getByText(snapshot.messages[0].content,{exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBe(0);
  snapshot.messages.push({id:'new-answer',threadId:'task-thread',runId:null,role:'assistant',content:'The checkout failure comes from the quantity calculation. The public API can stay unchanged.',createdAt:new Date().toISOString()});await host.publish();await expect(page.getByText(snapshot.messages[1].content,{exact:true})).toBeVisible();await expect.poll(()=>page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBeGreaterThan(0);const count=await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts);await host.publish();expect(await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBe(count);await page.reload();await expect(page.getByText(snapshot.messages[1].content,{exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBe(0);
+});
+
+test('the composer textarea is focused on a new conversation and on an empty thread',async({page})=>{
+ const empty=taskFixture(spec);empty.threads=[];empty.activeThreadId=null;empty.messages=[];empty.artifacts=[];empty.userStates=[];
+ await serveTaskFixture(page,empty);
+ await page.goto('/');
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeFocused({timeout:15000});
+ const blank=taskFixture(spec);blank.messages=[];blank.artifacts=[];blank.userStates=[];
+ await serveTaskFixture(page,blank);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeFocused({timeout:15000});
+ await draft.pressSequentially('hello');
+ await expect(draft).toHaveValue('hello');
+});
+test('the composer does not steal focus on a conversation with history',async({page})=>{
+ const snapshot=taskFixture(spec);
+ await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeVisible();
+ await page.waitForTimeout(300);
+ expect(await page.evaluate(()=>document.activeElement instanceof HTMLElement?document.activeElement.getAttribute('aria-label'):null)).not.toBe('Message');
+});
+
+test('an open dialog at mount suppresses composer autofocus',async({page})=>{
+ const empty=taskFixture(spec);empty.messages=[];
+ await serveTaskFixture(page,empty);
+ await page.route(url=>url.pathname==='/'||url.pathname==='/index.html',async route=>{
+  const response=await route.fetch();const html=await response.text();
+  await route.fulfill({response,body:html.replace('</body>','<div role="dialog" aria-modal="true" id="fixture-modal"></div></body>')});
+ });
+ await page.goto('/');
+ const textarea=page.getByRole('textbox',{name:'Message',exact:true});await textarea.waitFor();
+ await expect(textarea).toBeEnabled();
+ expect(await page.evaluate(()=>document.activeElement?.tagName)).not.toBe('TEXTAREA');
+});
+
+test('disabled composer controls expose their reasons through aria-describedby',async({page})=>{
+ const snapshot=taskFixture(spec);
+ await serveTaskFixture(page,snapshot);
+ await page.route('**/api/models*',route=>route.fulfill({json:{models:[]}}));
+ await page.goto('/');
+ // Unavailable model state: the model picker exposes its reason in its accessible name; the send button through aria-describedby.
+ const model=page.getByRole('combobox',{name:'No model connected'});
+ await expect(model).toBeDisabled({timeout:15000});
+ const send=page.getByRole('button',{name:'Send message',exact:true});
+ await expect(send).toBeDisabled();
+ const sendDesc=await send.getAttribute('aria-describedby');
+ expect(sendDesc).toBeTruthy();
+ await expect(page.locator('[id="'+sendDesc+'"]')).toHaveText('Connect an available model in Settings to send.');
+});
+test('the disabled new-conversation saved-drafts trigger exposes its reason through aria-describedby',async({page})=>{
+ const snapshot=taskFixture(spec);snapshot.threads=[];snapshot.activeThreadId=null;snapshot.messages=[];
+ await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const drafts=page.getByRole('button',{name:'Saved drafts',exact:true});
+ await expect(drafts).toBeDisabled({timeout:15000});
+ expect(await drafts.getAttribute('title')).toBe('Start a conversation to save named drafts.');
+ const draftsDesc=await drafts.getAttribute('aria-describedby');
+ expect(draftsDesc).toBeTruthy();
+ await expect(page.locator('[id="'+draftsDesc+'"]')).toHaveText('Start a conversation to save named drafts.');
 });

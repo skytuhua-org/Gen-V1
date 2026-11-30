@@ -583,7 +583,8 @@
           "bytes": 5418,
           "sha256": "941bd99e52b2ba21449719bb7969607ac8117e3dc173d0c9dfe64fd274c65938",
           "source": "https://raw.githubusercontent.com/blader/humanizer/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8/scripts/validate-package.py",
-          "gitBlob": "9b20d72cecd28bb4589ca05039e8586f902e74b6"
+          "gitBlob": "9b20d72cecd28bb4589ca05039e8586f902e74b6",
+          "use": "upstream-validator"
         }
       ],
       "skills": [
@@ -982,10 +983,9 @@
         },
         {
           "path": "third-party/integrations/impeccable/skills/impeccable/scripts/impeccable.cmd",
-          "bytes": 10817,
-          "sha256": "5d36d9b48e050e20ac5b3823db4d49fd4e84086d4acae6630cade81fd971b68d",
-          "source": "https://raw.githubusercontent.com/pbakaus/impeccable/414603bf14c7a344edb466bb1f85690c77ce8b7d/.hermes/skills/impeccable/scripts/impeccable.cmd",
-          "gitBlob": "5f2039ec9ed66a899809b3becdc660089b68fa7f"
+          "bytes": 11704,
+          "sha256": "75a6a041635b46dd88d207116e522eb7683f76220cb62cd63339848c4b419e19",
+          "source": "https://raw.githubusercontent.com/pbakaus/impeccable/414603bf14c7a344edb466bb1f85690c77ce8b7d/.hermes/skills/impeccable/scripts/impeccable.cmd"
         },
         {
           "path": "third-party/integrations/impeccable/skills/impeccable/scripts/live-browser-dom.js",
@@ -1720,7 +1720,8 @@
           "bytes": 5054,
           "sha256": "40ae5ebe497fdf310200e43fe986552546d0a22837c0d39e855db1cfd33eb88e",
           "source": "https://raw.githubusercontent.com/obra/superpowers/2ce8aa15d05bd57213e6f746f953aafb7ded7a8b/skills/systematic-debugging/condition-based-waiting-example.ts",
-          "gitBlob": "703a06b653160d060bbf46ab5c6e0cd7446bd592"
+          "gitBlob": "703a06b653160d060bbf46ab5c6e0cd7446bd592",
+          "use": "reference-example"
         },
         {
           "path": "third-party/integrations/superpowers/skills/systematic-debugging/condition-based-waiting.md",
@@ -2059,5 +2060,5 @@
       }
     }
   ],
-  "bytes": 23700634
+  "bytes": 23701521
 }
