@@ -649,7 +649,12 @@
         {
           "id": "request-custody-and-zero-spend",
           "status": "PASS",
-          "evidence": "20/20 live calls have contextAuxiliaryRequest records; cost is 0; no paid provider"
+          "evidence": "20/20 live calls have contextAuxiliaryRequest records; cost is 0; no paid provider. Per usageCorrection (PR #2891), all 20 LiteRT-LM raw calls returned {promptTokenCount:0,candidatesTokenCount:1,totalTokenCount:1} for 47-181 byte outputs, so provider token counts are UNKNOWN (null); host-measured bytes and latency remain valid."
+        },
+        {
+          "id": "gemma3-1b-pilot-failure-disclosure",
+          "status": "BLOCKED",
+          "evidence": "Earlier 6/6 gemma3-1b local LiteRT-LM failure/timeout raw records are UNRECOVERABLE (never committed); cause (6000 ms shadow timeout vs 4.8-5.4 s qwen latency and/or non-JSON output) is UNVERIFIED. Re-run is BLOCKED on this VM (no LiteRT-LM runtime/weights and no PyPI/Hugging Face egress)."
         }
       ],
       "commands": [
@@ -802,13 +807,18 @@
     "Native compaction apply: exact-source-cut CAS implemented end to end (worker.py agent.compact expectedHistorySha256 precondition verified inside the native process before mutation + agent.history historySha256; service applyLossAwareCompaction -> adapter nativeHistoryDigest -> runtime.compact digest precondition; measured before/after bytes in compactionUsage). Adapters without nativeHistoryDigest still refuse via UNSUPPORTED_COMPACTION.",
     "Platform: linux-arm64 local gates have documented environment-limited failures (Python 3.14 Windows-x64 pin, sandbox launcher, native engines); required windows-latest CI on the PR head covers browser/Windows/Python evidence.",
     "All four M04 flags remain default false; no production enablement or native history mutation; reviewerApproval stays false.",
-    "2026-11-30 live auxiliary update: the free local pilot is complete and rejects adoption for quality; this resolves HOLD_AUXILIARY_MODEL as a measurement hold but does not make the optional experiment adoption-quality. Host flags remain false and native compaction apply remains separately gated."
+    "2026-11-30 live auxiliary update: the free local qwen2.5-1.5b pilot is complete and rejects adoption for quality (0/5 exact shadow, 4/15 ALPHA-17, 14/15 pair identity; 15/15 stale discard); per PR #2891 usageCorrection, LiteRT-LM token counters are invalid and treated as UNKNOWN (null). The earlier gemma3-1b 6/6 failure raw evidence is UNRECOVERABLE and its re-run remains BLOCKED without local runtime/weights. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false."
   ],
   "reviewerApproval": false,
   "lastEvidenceReconciliation": {
-    "at": "2026-11-30T10:05:28.333030Z",
-    "worker": "devin-cloud-m04-7c41",
+    "at": "2026-11-30T12:17:00Z",
+    "worker": "devin-cloud-m04-e7c2b9",
     "pilot": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
-    "implementationPr": "https://github.com/skytuhua-org/Gen-V1/pull/2869"
+    "implementationPr": "https://github.com/skytuhua-org/Gen-V1/pull/2869",
+    "followupPrs": [
+      "https://github.com/skytuhua-org/Gen-V1/pull/2884",
+      "https://github.com/skytuhua-org/Gen-V1/pull/2885",
+      "https://github.com/skytuhua-org/Gen-V1/pull/2891"
+    ]
   }
 }
