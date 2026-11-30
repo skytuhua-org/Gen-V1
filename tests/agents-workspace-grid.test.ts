@@ -118,7 +118,7 @@ describe('agents workspace grid layout', () => {
     } finally {await page.close();}
   });
 
-  it('reserves a 420px card, gives the transcript two thirds of the body and keeps the composer at one 72px-capped line', async () => {
+  it('reserves a compact 340px card, gives the transcript space and keeps the composer at one 60px-capped line', async () => {
     const page = await open(1440);
     try {
       const card = cards(page).nth(3);
@@ -133,17 +133,17 @@ describe('agents workspace grid layout', () => {
         const messageFont = getComputedStyle(element.querySelector('.agents-message p')!).fontSize;
         return {height, body: height - header - activity, transcript, composer, textareaHeight: textarea.getBoundingClientRect().height, textareaMax: getComputedStyle(textarea).maxHeight, messageFont};
       });
-      expect(metrics.height).toBeGreaterThanOrEqual(416);
-      expect(metrics.height).toBeLessThanOrEqual(430);
-      expect(metrics.messageFont).toBe('14px');
-      expect(metrics.transcript).toBeGreaterThanOrEqual(metrics.body * 2 / 3);
-      expect(metrics.textareaHeight).toBeGreaterThanOrEqual(30);
-      expect(metrics.textareaHeight).toBeLessThanOrEqual(42);
-      expect(metrics.textareaMax).toBe('72px');
+      expect(metrics.height).toBeGreaterThanOrEqual(336);
+      expect(metrics.height).toBeLessThanOrEqual(350);
+      expect(metrics.messageFont).toBe('12.5px');
+      expect(metrics.transcript).toBeGreaterThanOrEqual(metrics.body * 0.55);
+      expect(metrics.textareaHeight).toBeGreaterThanOrEqual(24);
+      expect(metrics.textareaHeight).toBeLessThanOrEqual(36);
+      expect(metrics.textareaMax).toBe('60px');
       const textarea = card.locator('textarea');
       await textarea.fill('first\nsecond\nthird\nfourth');
       const grown = await textarea.evaluate(element => ({height: element.getBoundingClientRect().height, scrollable: element.scrollHeight > element.clientHeight}));
-      expect(grown.height).toBeLessThanOrEqual(74);
+      expect(grown.height).toBeLessThanOrEqual(62);
       expect(grown.scrollable).toBe(true);
     } finally {await page.close();}
   });

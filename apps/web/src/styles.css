@@ -10,8 +10,9 @@ button,input,textarea,select { font:inherit; }
 button { color:inherit; cursor:pointer; border:0; background:none; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
 button:disabled { cursor:not-allowed; opacity:.45; }
 button,input,textarea,select,summary,a { -webkit-tap-highlight-color:transparent; }
-button,a,input,textarea,select,summary { outline-offset:3px; }
+button,a,select,summary { outline-offset:3px; }
 :focus-visible { outline:2px solid var(--ui-focus-ring,#808080); }
+input:focus-visible,textarea:focus-visible { outline:none; border-color:var(--composer-focus-border); }
 button { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move),opacity var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),transform var(--ui-motion-press) var(--ui-ease-move); }
 /* Zero specificity: any control that owns its transform (drag handles, centred buttons) keeps it. */
 :where(button:active:not(:disabled,[draggable="true"],[role="tab"],[role="option"],[role="row"],[role="separator"],[class*="-move"],[class*="grip"],[class*="resize"],[class*="handle"])) { transform:scale(.97); }
@@ -285,7 +286,8 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .disclosure-body>.markdown { padding-top:1px; }
 fieldset { border:0; padding:0; margin:0; min-width:0; }
 .markdown :is(h1,h2,h3,h4,h5,h6) { margin:18px 0 9px; font-size:15px; line-height:1.5; letter-spacing:0; }
-.jump-latest { position:absolute; bottom:165px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }
+.jump-latest { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }
+.conversation-scroll.has-jump-latest { padding-bottom:52px; }
 .load-history { display:flex; margin:0 auto 22px; }
 .table-scroll { overflow:auto; margin:0 -4px; }
 table { width:100%; border-collapse:collapse; font-size:12px; text-align:left; font-variant-numeric:tabular-nums; }

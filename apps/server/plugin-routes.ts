@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
+import {randomUUID} from 'node:crypto';
 import type {PluginRegistry} from '../../packages/plugins/host.ts';
 import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.ts';
 import {pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
@@ -12,6 +13,15 @@ const unavailable='This plug-in is unavailable. Your saved work is retained.';
 // The verified runtime resolves beside this module, never beside process.cwd().
 const assets=fileURLToPath(new URL('../..',import.meta.url));
 export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry|undefined,origin:string,theme?:()=>string,error?:string,admit:()=>boolean=()=>true,isolated?:IsolatedExtensionHost) {
+  const frameBootstraps=new Map<string,{pluginId:string;session:string;expires:number}>();
+  const bootstrapBody=z.strictObject({session:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/),token:z.string().uuid()});
+  app.post<{Params:{id:string}}>('/api/plugins/:id/frame-bootstrap',{bodyLimit:1024},async(request,reply)=>{
+    const body=bootstrapBody.safeParse(request.body);if(!body.success)return reply.code(400).send({error:{code:'INVALID_INPUT',message:unavailable}});
+    const item=frameBootstraps.get(body.data.token),now=Date.now();
+    for(const [key,value] of frameBootstraps)if(value.expires<now)frameBootstraps.delete(key);
+    if(!item||item.expires<now||item.pluginId!==request.params.id||item.session!==body.data.session)return reply.code(403).send({error:{code:'INVALID_BOOTSTRAP',message:unavailable}});
+    frameBootstraps.delete(body.data.token);return reply.send({ok:true});
+  });
   app.get('/api/plugins',async(_request,reply)=>{const extensions=isolated?.catalog(registry?.list()??[])??[];return reply.header('Cache-Control','no-store').send({plugins:registry?.list()??[],...(extensions.length?{extensions}:{}),...(theme?{theme:theme()}:{}),...(error?{error}:{})});});
   // Isolated-lane lifecycle actions. Holds surface as their recorded reason;
   // nothing here can enable the lane or bypass its admission gate.
@@ -55,8 +65,11 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
       if(parsed&&!parsed.success)return reply.code(400).send(unavailable);
       const surface=parsed?.success?parsed.data:undefined;
       if(surface&&!await registry.validateSurface(surface))return reply.code(403).send(unavailable);
+      const session=typeof query.session==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(query.session)?query.session:'';
       const asset=await registry.readAsset(manifest.id,manifest.frontendEntry);
-      const runtime=`<meta name="gen-plugin-id" content="${manifest.id}"><link rel="stylesheet" href="/plugin-runtime/runtime.css"><script src="/plugin-runtime/runtime.js"></script>`;
+      const bootstrap=session?randomUUID():'',proof=bootstrap?`<meta name="gen-plugin-bootstrap" content="${bootstrap}">`:'';
+      if(bootstrap)frameBootstraps.set(bootstrap,{pluginId:manifest.id,session,expires:Date.now()+60_000});
+      const runtime=`<meta name="gen-plugin-id" content="${manifest.id}">${proof}<link rel="stylesheet" href="/plugin-runtime/runtime.css"><script src="/plugin-runtime/runtime.js"></script>`;
       const html=Buffer.from(asset.bytes).toString('utf8'),head=/<head(?:\s[^>]*)?>/i.exec(html);
       return reply.header('Content-Security-Policy',`sandbox allow-scripts; default-src 'none'; script-src ${origin}; style-src ${origin} 'unsafe-inline'; font-src ${origin} data:; img-src ${origin} data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`).header('Cache-Control','no-store').type('text/html; charset=utf-8').send(head?html.slice(0,head.index)+head[0]+runtime+html.slice(head.index+head[0].length):runtime+html);
     }catch{return reply.code(503).send(unavailable);}

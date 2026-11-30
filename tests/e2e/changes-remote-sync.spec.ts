@@ -119,7 +119,7 @@ test('toolbar refresh reloads the local sync read', async ({ page }) => {
 test('pull is disabled with a reason for every blocker', async ({ page }) => {
   for (const [blockers, reason] of [
     [['UP_TO_DATE'], 'Already up to date.'],
-    [['DIVERGED'], 'Diverged — ask the agent or rebase.'],
+    [['DIVERGED'], 'Diverged. Ask the agent or rebase.'],
     [['NO_UPSTREAM'], 'This branch is not on origin yet.'],
     [['DIRTY_OVERLAP'], 'Commit or discard changes'],
   ] as const) {

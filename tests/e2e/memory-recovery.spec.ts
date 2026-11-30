@@ -449,3 +449,112 @@ test('only the expanded create form shows recovery and its footer stays in place
  await expect(editor(page)).toBeEnabled();
  await expect(saved.getByRole('status')).toHaveCount(0);
 });
+
+test('a deleted note hands keyboard focus to the next, previous or add control', async ({ page }) => {
+  const keyed = (key: string, revision = 3): Note => ({ id: `thread-a:${key}`, threadId: 'thread-a', key, content: `Saved ${key}.`, revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
+  let failNext = false;
+  const commands = await mount(page, { notes: [keyed('alpha'), keyed('beta'), keyed('gamma')] }, async (route, command) => {
+    if (command.type === 'memory.delete' && failNext) { failNext = false; await route.fulfill({ status: 503, json: { error: { code: 'SYNTHETIC_FAILURE', message: 'Synthetic delete failed.' } } }); return; }
+    await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  const publish = (keys: string[]) => page.evaluate(list => window.memoryFixture.publish(list), keys.map(keyed));
+  const active = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  const remove = async (key: string, count: number, keyboard = false) => {
+    const forget = page.getByRole('button', { name: `Forget ${key}`, exact: true });
+    if (keyboard) { await forget.focus(); await forget.press('Enter'); }
+    else await forget.click();
+    const confirm = page.getByRole('button', { name: `Confirm forget ${key}`, exact: true });
+    if (keyboard) await confirm.press('Enter');
+    else await confirm.click();
+    await expect.poll(() => commands.filter(item => item.type === 'memory.delete').length).toBe(count);
+  };
+  failNext = true;
+  await remove('alpha', 1);
+  await expect(page.getByRole('button', { name: 'Forget alpha', exact: true })).toBeVisible();
+  await expect.poll(active).toBe('Forget alpha');
+  await remove('beta', 2, true);
+  await expect.poll(active).toBe('BODY');
+  await publish(['alpha', 'beta', 'gamma']);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect.poll(active).toBe('BODY');
+  await publish(['alpha', 'gamma']);
+  await expect.poll(active).toBe('Forget gamma');
+  await remove('gamma', 3);
+  await publish(['alpha']);
+  await expect.poll(active).toBe('Forget alpha');
+  await remove('alpha', 4);
+  await publish([]);
+  await expect.poll(active).toBe('Add memory note');
+});
+
+test('a delete focus frame is cancelled during replacement thread layout', async ({ page }) => {
+  const other = note('other', 1, 'thread-b');
+  const commands = await mount(page, { notes: [note(), other] });
+  await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  await page.evaluate(other => {
+    const callbacks = new Map<number, FrameRequestCallback>();
+    const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+    let next = 0;
+    window.requestAnimationFrame = callback => { const id = ++next; callbacks.set(id, callback); return id; };
+    window.cancelAnimationFrame = id => { callbacks.delete(id); };
+    Object.assign(window, { deleteLayoutFrames: {
+      count: () => callbacks.size,
+      release: () => { window.requestAnimationFrame = request; window.cancelAnimationFrame = cancel; for (const callback of callbacks.values()) callback(performance.now()); callbacks.clear(); },
+    } });
+    window.memoryFixture.publish([other]);
+  }, other);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { deleteLayoutFrames: { count(): number } }).deleteLayoutFrames.count())).toBe(1);
+  await page.evaluate(() => {
+    [...document.querySelectorAll('button')].find(button => button.textContent === 'Switch synthetic thread')!.focus();
+    window.memoryFixture.onNextLayout(() => (window as unknown as { deleteLayoutFrames: { release(): void } }).deleteLayoutFrames.release());
+    window.memoryFixture.change('thread-b');
+  });
+  await expect(page.getByRole('textbox', { name: 'Note other', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch synthetic thread', exact: true })).toBeFocused();
+});
+
+test('a disposed delete command cannot move focus after returning to its thread', async ({ page }) => {
+  const gate = deferred(), other = note('other', 1, 'thread-b');
+  const commands = await mount(page, { notes: [note(), other] }, async (route, command) => {
+    await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft submitted before leaving this thread.');
+  await page.evaluate(() => window.memoryFixture.flush());
+  await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  const switcher = page.getByRole('button', { name: 'Switch synthetic thread', exact: true });
+  await switcher.click();
+  await expect(page.getByRole('textbox', { name: 'Note other', exact: true })).toBeEnabled();
+  await switcher.click();
+  await expect(editor(page)).toBeEnabled();
+  await switcher.focus();
+  gate.resolve();
+  await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
+  await page.evaluate(other => window.memoryFixture.publish([other]), other);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(switcher).toBeFocused();
+});
+
+test('a current delete still hands off focus when its removal snapshot precedes the receipt', async ({ page }) => {
+  const gate = deferred();
+  const commands = await mount(page, {}, async (route, command) => {
+    await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft submitted before the removal snapshot.');
+  await page.evaluate(() => window.memoryFixture.flush());
+  await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  const switcher = page.getByRole('button', { name: 'Switch synthetic thread', exact: true });
+  await switcher.focus();
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(editor(page)).toHaveCount(0);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(switcher).toBeFocused();
+  gate.resolve();
+  await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
+  await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeFocused();
+});
