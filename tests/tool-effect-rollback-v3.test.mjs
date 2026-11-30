@@ -176,6 +176,55 @@ it.each([
   expect(await x.effects()).toEqual([]);
 });
 
+it('keeps committed history separate from an approved prepared restart after interruption', async () => {
+  const x = await fixture();
+  x.store.internal('fixture.interrupted-owner-combined', x.thread.id, () => {
+    const existing = x.store.get('thread', x.thread.id);
+    x.store.put('thread', existing.id, existing.id,
+      { ...existing, runId: 'interrupted-host-run', epoch: existing.epoch + 2, status: 'working' });
+  });
+  const original = x.store.get('thread', x.thread.id);
+  const committed = x.prepare('Committed before interrupted recovery');
+  const committedApproval = x.service.effects.issueApproval(committed, original);
+  x.store.internal('fixture.committed-approval', committed.threadId, () =>
+    x.store.put('approval', committedApproval.approvalId, committed.threadId, committedApproval));
+  const admitted = x.service.effects.admitOperationDispatch(committed, original, () =>
+    x.store.put('operation', committed.id, committed.threadId, { ...committed, approved: true, status: 'running' }));
+  expect(admitted?.state).toBe('DISPATCHED');
+  x.store.internal('fixture.committed-before-effect-settlement', committed.threadId, () =>
+    x.store.put('operation', committed.id, committed.threadId,
+      { ...committed, approved: true, status: 'succeeded', result: { completed: true } }));
+
+  const pending = x.prepare('Approved before crash but never dispatched');
+  const pendingApproval = x.service.effects.issueApproval(pending, original);
+  x.store.internal('fixture.pending-approval', pending.threadId, () => {
+    x.store.put('approval', pendingApproval.approvalId, pending.threadId, pendingApproval);
+    x.store.put('operation', pending.id, pending.threadId, { ...pending, approved: true });
+  });
+  const committedInvocationId = 'operation:' + committed.id + '@' + committed.revision;
+  const pendingInvocationId = 'operation:' + pending.id + '@' + pending.revision;
+
+  await x.restart(enabled);
+  await x.service.recover();
+  expect(x.store.get('toolEffect', committedInvocationId).state).toBe('SUCCEEDED');
+  expect(x.store.get('toolEffect', committedInvocationId).owner).toEqual(admitted.owner);
+  expect(x.store.get('outbox', 'operation-result:' + committed.id) ?? null).toBeNull();
+  expect(x.store.get('operation', pending.id)).toMatchObject({ approved: true, status: 'prepared' });
+  expect(x.store.get('toolEffect', pendingInvocationId) ?? null).toBeNull();
+  expect(await x.effects()).toEqual([]);
+
+  await x.command('run.resume', x.thread.id, { modelId: 'test/model' });
+  await vi.waitFor(() => expect(x.store.get('operation', pending.id).approved).toBe(false), { timeout: 5000, interval: 25 });
+  expect(x.store.get('operation', pending.id).status).toBe('prepared');
+  expect(x.store.get('toolEffect', pendingInvocationId) ?? null).toBeNull();
+  expect(x.store.get('approval', pendingApproval.approvalId).remainingUses).toBe(1);
+  expect(await x.effects()).toEqual([]);
+
+  await x.approve(x.store.get('operation', pending.id));
+  await x.service.dispatchOperation(pending.id);
+  expect(await x.effects()).toEqual([pending.id]);
+});
+
 it('retains authenticated admission when the authority flag still supplies the complete ledger path', async () => {
   const { x, completed, pending } = await history();
   await x.restart({ 'security.authorityV1': true }); await x.service.recover();
