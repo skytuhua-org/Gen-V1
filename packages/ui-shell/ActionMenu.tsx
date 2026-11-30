@@ -9,6 +9,7 @@ export interface ActionMenuItem {
   label: string;
   accessibleLabel?: string;
   title?: string;
+  description?: string;
   shortcut?: string;
   icon?: ReactNode;
   disabled?: boolean;
@@ -23,9 +24,12 @@ export interface ActionMenuProps {
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;
   items: readonly ActionMenuItem[];
+  menuClassName?: string;
+  menuWidth?: number;
+  menuHeight?: number;
 }
 
-export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items }: ActionMenuProps) {
+export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, menuWidth = 280, menuHeight }: ActionMenuProps) {
   const anchor = useRef<HTMLButtonElement>(null), content = useRef<HTMLDivElement>(null);
   const id = useId(), start = useRef(false);
   const [fieldsetDisabled, setFieldsetDisabled] = useState(false);
@@ -70,18 +74,20 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
           if (open) navigation.focus(navigation.edge(start.current)); else onOpenChange(true);
         }
       }}>{icon}{!iconOnly && <>{label}<ChevronDown size={12} aria-hidden="true" /></>}</button>
-    <Popover anchor={anchor} contentRef={content} open={open && !effectivelyDisabled} width={280} height={Math.min(420, items.length * 36 + 26)} preferredSide="below"
-      id={id} role="menu" aria-label={label} tabIndex={-1} className="ui-control-popup"
+    <Popover anchor={anchor} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(420, items.length * 36 + 26)} preferredSide="below"
+      id={id} role="menu" aria-label={label} tabIndex={-1} className={`ui-control-popup${menuClassName ? ' ' + menuClassName : ''}`}
       onDismiss={() => onOpenChange(false)} onKeyDown={navigation.onKeyDown}
       onReady={() => { content.current?.focus(); navigation.focus(navigation.edge(start.current)); }}>
       {items.map((item, index) => {
         const reason = item.disabled && item.title && item.title !== item.label ? item.title : undefined;
         const reasonId = reason ? id + '-reason-' + index : undefined;
+        const descriptionId = item.description ? id + '-description-' + index : undefined;
+        const describedBy = [reasonId, descriptionId].filter(Boolean).join(' ') || undefined;
         return <button key={item.id} ref={node => { navigation.rows.current[index] = node; }}
           type="button" tabIndex={-1} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-          aria-checked={item.checked} aria-label={item.accessibleLabel} aria-describedby={reasonId} title={item.title} aria-disabled={item.disabled || undefined}
+          aria-checked={item.checked} aria-label={item.accessibleLabel ?? (item.description ? item.label : undefined)} aria-describedby={describedBy} title={item.title} aria-disabled={item.disabled || undefined}
           className="ui-control-option" onFocus={() => navigation.onFocus(index)} onClick={() => choose(index)}>
-          {item.icon}<span>{item.label}{reason && <small id={reasonId} className="ui-control-reason" aria-hidden="true">{reason}</small>}</span>
+          {item.icon}<span><span className="ui-control-label">{item.label}</span>{item.description && <small id={descriptionId} className="ui-control-description">{item.description}</small>}{reason && <small id={reasonId} className="ui-control-reason" aria-hidden="true">{reason}</small>}</span>
           {item.shortcut && <kbd className="ui-control-shortcut" aria-hidden="true">{item.shortcut}</kbd>}
           {item.checked !== undefined && <Check size={14} aria-hidden="true" style={{ visibility: item.checked ? 'visible' : 'hidden' }} />}
         </button>;
