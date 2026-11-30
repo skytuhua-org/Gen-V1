@@ -208,9 +208,15 @@ function InlineComposer({agent, composers, controller,onOpenConversation}: {agen
  };
  const openCommands = () => {
   if (held || !state.ready) return;
-  const next = state.draft.trimStart().startsWith('/') ? state.draft : `/${state.draft}`;
-  void composers.edit(agent, next);
-  requestAnimationFrame(() => input.current?.focus());
+  const hasTrailingToken = /(?:^|\s)\/[^\s/\\]*$/u.test(state.draft);
+  const next = hasTrailingToken ? state.draft : !state.draft || /\s$/u.test(state.draft) ? `${state.draft}/` : `${state.draft} /`;
+  if (next !== state.draft) void composers.edit(agent, next);
+  requestAnimationFrame(() => {
+   const el = input.current;
+   if (!el) return;
+   el.focus();
+   el.setSelectionRange(next.length, next.length);
+  });
  };
  return <><div inert={held}><ComposerView className="agents-composer" onSubmit={event => {event.preventDefault(); send();}}>
   <textarea ref={input} aria-label={`Message to ${agent.title}`} placeholder={agent.parentId ? 'Follow up…' : 'Ask anything…'} rows={1} value={state.draft} disabled={held || !state.ready} onFocus={() => controller.setView(agent.agentId, {focus: 'composer'})} onChange={event => {void composers.edit(agent, event.target.value);}} onKeyDown={event => {if(commands.current?.keyDown(event))return;if (isComposing(event) || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return; if (event.key === 'Enter') {event.preventDefault(); send();}}}/>
