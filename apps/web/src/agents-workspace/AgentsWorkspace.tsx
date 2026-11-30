@@ -1,5 +1,5 @@
 import {Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
-import {ChevronDown, ChevronRight, ExternalLink, Search, Send, Square, X} from 'lucide-react';
+import {Bot, ChevronDown, ChevronRight, ExternalLink, Search, Send, Square, X} from 'lucide-react';
 import {Select} from '../../../../packages/ui-shell/Select';
 import {isComposing} from '../../../../packages/ui-shell/list-navigation';
 import {agentStatuses, type AgentStatus, type AgentSummary} from '../../../../packages/contracts/agent-inventory';
@@ -25,6 +25,10 @@ export interface AgentsWorkspaceProps {
  preferences?: {density?: 'compact' | 'comfortable'; projectColors?: Record<string, string>};
  projects?: readonly {id: string; name: string}[];
  hasConversations?: boolean;
+ /** Same path as the sidebar New thread action; the zero-agent hero hides its action without it. */
+ onNewConversation?: () => void;
+ /** Label of the new-thread keybinding for the hero subline. */
+ newThreadShortcut?: string;
 }
 const Visibility = createContext<(id: string, visible: boolean) => void>(() => {});
 const statusLabel = (value: AgentStatus) => value.replaceAll('_', ' ');
@@ -32,7 +36,7 @@ const statusLabel = (value: AgentStatus) => value.replaceAll('_', ' ');
 export const columnsForWidth = (width: number): 1 | 2 | 4 => width >= 1080 ? 4 : width >= 768 ? 2 : 1;
 
 /** Personal-only leaf: the outer host selects compact bootstrap before mounting any legacy App. */
-export function AgentsWorkspace({controller, composers, onOpenConversation, preferences, projects = [], hasConversations = false}: AgentsWorkspaceProps) {
+export function AgentsWorkspace({controller, composers, onOpenConversation, preferences, projects = [], hasConversations: _hasConversations, onNewConversation, newThreadShortcut = 'Ctrl+Shift+O'}: AgentsWorkspaceProps) {
  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot), [searchOpen, setSearchOpen] = useState(Boolean(state.scope.text)), [text, setText] = useState(state.scope.text ?? '');
  const rows = useMemo(() => groupAgents(state.agents), [state.agents]);
  const catalog = useMemo(() => agentProjectCatalog(projects, state.agents), [projects, state.agents]);
@@ -67,11 +71,21 @@ export function AgentsWorkspace({controller, composers, onOpenConversation, pref
   {state.error && <ErrorState className="agents-error" message={state.error} retryLabel="Retry connection" onRetry={() => {void controller.start();}} />}
   <div className="agents-projects" ref={viewport} onScroll={event => controller.setView('$workspace', {top: event.currentTarget.scrollTop})}>
    <LoadingState pending={state.pending} hasContent={Boolean(state.scopeKey) || rows.length > 0} label="Loading agents…" skeleton={<AgentsSkeleton/>}>
-   {Boolean(state.scopeKey) && !rows.length && <p className="agents-empty">{state.scope.text || state.scope.statuses || state.scope.projectId !== undefined ? 'No agents match these filters.' : hasConversations ? 'No active agents. Agents appear here once a conversation starts working.' : 'No agents yet. Open a conversation to begin.'}</p>}
+   {Boolean(state.scopeKey) && !rows.length && <AgentsEmptyState filtered={Boolean(state.scope.text || state.scope.statuses || state.scope.projectId !== undefined)} onClear={() => {pushed.current = undefined; setText(''); void controller.setScope({});}} onNewConversation={onNewConversation} newThreadShortcut={newThreadShortcut}/>}
    {rows.map(row => <Project key={row.id ?? '$none'} row={row} controller={controller} composers={composers} onOpenConversation={onOpenConversation} preferences={preferences}/>)}
    </LoadingState>
   </div>
  </section></Visibility.Provider>;
+}
+
+function AgentsEmptyState({filtered, onClear, onNewConversation, newThreadShortcut}: {filtered: boolean; onClear: () => void; onNewConversation?: () => void; newThreadShortcut: string}) {
+ if (filtered) return <div className="agents-empty-filtered" role="region" aria-label="No matching agents"><Bot size={20} aria-hidden="true"/><span>No agents match these filters.</span><button type="button" className="agents-empty-clear" onClick={onClear}>Clear filters</button></div>;
+ return <div className="agents-empty-state" role="region" aria-label="No active agents">
+  <div className="agents-empty-tile" aria-hidden="true"><Bot size={23} strokeWidth={1.4}/></div>
+  <h2>No active agents</h2>
+  <p>Agents appear here once a conversation starts working. Start one from the sidebar or press {newThreadShortcut}.</p>
+  {onNewConversation && <div className="agents-empty-actions"><button type="button" onClick={onNewConversation}>New conversation</button></div>}
+ </div>;
 }
 
 function VirtualSlot({children, className, label}: {children: ReactNode; className: string; label: string}) {
@@ -130,11 +144,11 @@ function Agent({node, controller, composers, onOpenConversation, preferences}: {
  return <section className={`agents-agent${child ? ' agents-child' : ''}`} tabIndex={-1} role="group" aria-label={`Agent ${agent.title}`} data-agent-id={agent.agentId}>
 
   <header className="agents-agent-header"><div className="agents-agent-title"><h3>{agent.title}</h3><span className="agents-agent-state" data-state={agent.status}>{statusLabel(agent.status)}</span></div>
+   {!child && agent.threadId && <AgentWorkPanel threadId={agent.threadId}/>}
    {!child && agent.threadId && <button type="button" className="agents-icon" aria-label={`Open conversation ${agent.title}`} onClick={() => onOpenConversation(agent.threadId!)}><ExternalLink size={15}/></button>}
   </header>
   <div className="agents-activity">{agent.modelId && <span className="agents-model">{agent.modelId}</span>}<p>{agent.currentAction || (agent.status === 'completed' ? 'Work completed' : statusLabel(agent.status))}</p>{agent.reportedPercent !== null && <progress max={100} value={agent.reportedPercent} aria-label={`${agent.title} progress`}/>}</div>
   {agent.threadId ? <Transcript agent={agent} controller={controller}/> : <p className="agents-empty">Transcript unavailable.</p>}
-  {!child && agent.threadId && <AgentWorkPanel threadId={agent.threadId}/>}
   {composers.supports(agent) ? <InlineComposer agent={agent} composers={composers} controller={controller} onOpenConversation={onOpenConversation}/> : child && <p className="agents-readonly">{agent.status === 'working' ? 'Follow-up unavailable' : 'Read-only'}</p>}
   {Boolean(children.length) && <div className="agents-children"><button type="button" className="agents-disclosure" aria-expanded={!view.collapsed} aria-controls={groupId} onClick={toggle}>{view.collapsed ? <ChevronRight size={15}/> : <ChevronDown size={15}/>}Subagents · {children.length}</button><div id={groupId} hidden={view.collapsed}>{children.map(child => <Agent key={child.agent.agentId} node={child} controller={controller} composers={composers} onOpenConversation={onOpenConversation} preferences={preferences}/>)}</div></div>}
  </section>;
@@ -167,7 +181,7 @@ function Transcript({agent, controller}: {agent: AgentSummary; controller: Agent
   <LoadingState pending={state.pending && !state.error} hasContent={state.loaded} label="Loading messages…" skeleton={<ConversationSkeleton/>}>
   {!state.loaded && !state.error && <p className="agents-transcript-empty">Messages load as they come into view.</p>}
   {state.loaded && !state.messages.length && <p className="agents-transcript-empty">No messages yet.</p>}
-  {state.messages.map(message => <Fragment key={message.id}>{state.gaps.some(gap => gap.beforeId === message.id) && <button type="button" className="agents-earlier" disabled={state.pending} onClick={() => {void controller.loadEarlier(agent.agentId, message.id);}}>Load missing messages</button>}<article className={`agents-message agents-message-${message.role}`} data-message-id={message.id}><span className="agents-message-role">{message.role}</span><Markdown text={message.content}/></article></Fragment>)}
+  {state.messages.map(message => <Fragment key={message.id}>{state.gaps.some(gap => gap.beforeId === message.id) && <button type="button" className="agents-earlier" disabled={state.pending} onClick={() => {void controller.loadEarlier(agent.agentId, message.id);}}>Load missing messages</button>}<article className={`agents-message agents-message-${message.role}`} data-message-id={message.id}><span className="agents-message-role">{message.role}</span>{message.content.trim() ? <Markdown text={message.content}/> : <p className="agents-message-empty">Shared a result card — open the conversation to view</p>}</article></Fragment>)}
   </LoadingState>
   {state.error && <ErrorState className="agents-error" message={state.error} retryLabel="Retry history" onRetry={() => {void controller.retryHistory(agent.agentId);}} />}
  </div>{view.unread && <button type="button" className="agents-new-output" onClick={() => {controller.setView(agent.agentId, {atEnd: true, unread: false}, true); log.current?.scrollTo({top: log.current.scrollHeight});}}>New output</button>}</div>;
@@ -181,14 +195,13 @@ function InlineComposer({agent, composers, controller,onOpenConversation}: {agen
  const modeOwner = useRef({held, revision: 0, active: true});
  if (modeOwner.current.held !== held) modeOwner.current = {...modeOwner.current, held, revision: modeOwner.current.revision + 1};
  useEffect(() => {modeOwner.current.active = true; return () => {modeOwner.current.active = false; modeOwner.current.revision++;};}, []);
- const skillsBlocked = !agent.parentId && Boolean(state.skills?.length) && !state.retry;
- const send = () => {if (!currentHeld.current && !skillsBlocked) void composers.submit(agent);};
+ const send = () => {if (!currentHeld.current) void composers.submit(agent);};
  return <><div inert={held}><ComposerView className="agents-composer" onSubmit={event => {event.preventDefault(); send();}}>
   <textarea ref={input} aria-label={`Message to ${agent.title}`} placeholder={agent.parentId ? 'Follow up…' : 'Message…'} rows={1} value={state.draft} disabled={held || !state.ready} onFocus={() => controller.setView(agent.agentId, {focus: 'composer'})} onChange={event => {void composers.edit(agent, event.target.value);}} onKeyDown={event => {if(commands.current?.keyDown(event))return;if (isComposing(event) || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return; if (event.key === 'Enter') {event.preventDefault(); send();}}}/>
-  {!agent.parentId&&<><ComposerSkillBindings bindings={state.skills??[]} retry={state.retry} disabled={held} onRemove={id=>{void composers.removeSkill(agent,id).catch(()=>{});}}/><ComposerCommands ref={commands} input={input} draft={state.draft} threadId={agent.threadId??undefined} projectId={agent.projectId??undefined} disabled={held||!state.ready||state.busy||state.stopping} onDraft={text=>{void composers.edit(agent,text);}} onModel={()=>{if(agent.threadId)onOpenConversation(agent.threadId,'model');}} onMode={async mode=>{if(agent.status==='working')throw Error('Wait for the active run to finish to change mode.');const revision=modeOwner.current.revision,owner=desktop?desktop.ownership(surface):0;if(agent.threadId)await command('thread.mode',{mode},agent.threadId,undefined,()=>modeOwner.current.active&&!currentHeld.current&&modeOwner.current.revision===revision&&owner!==undefined&&(!desktop||desktop.ownership(surface)===owner));}}/></>}
+  {!agent.parentId&&<><ComposerSkillBindings bindings={state.skills??[]} retry={state.retry} disabled={held} onRemove={id=>{void composers.removeSkill(agent,id).catch(()=>{});}}/><ComposerCommands ref={commands} input={input} draft={state.draft} threadId={agent.threadId??undefined} projectId={agent.projectId??undefined} disabled={held||!state.ready||state.busy||state.stopping} onDraft={text=>{void composers.edit(agent,text);}} onModel={()=>{if(agent.threadId)onOpenConversation(agent.threadId,'model');}} onMode={async mode=>{if(agent.status==='working')throw Error('Wait for the active run to finish to change mode.');const revision=modeOwner.current.revision,owner=desktop?desktop.ownership(surface):0;if(agent.threadId)await command('thread.mode',{mode},agent.threadId,undefined,()=>modeOwner.current.active&&!currentHeld.current&&modeOwner.current.revision===revision&&owner!==undefined&&(!desktop||desktop.ownership(surface)===owner));}} skills={state.skills??[]} onSkill={(_entry,binding)=>composers.addSkill(agent,binding)}/></>}
   <div className="agents-composer-actions"><span role="status">{state.ticket ? `${state.ticket.status.replaceAll('_', ' ')}${state.ticket.error ? ': ' + state.ticket.error : ''}` : state.busy ? 'Sending…' : ''}</span>
    {!agent.parentId && agent.status === 'working' && <button type="button" aria-label={`Stop ${agent.title}`} disabled={held || state.stopping} onClick={() => {if (!currentHeld.current) void composers.stop(agent);}}><Square size={13}/>{state.stopping ? 'Stopping…' : 'Stop'}</button>}
-   <button type="submit" aria-label={`${state.retry ? 'Retry send to' : 'Send to'} ${agent.title}`} disabled={held || skillsBlocked || !composers.canSend(agent) || !state.retry && !state.draft.trim()}><Send size={14}/>{state.retry ? 'Retry send' : 'Send'}</button>
+   <button type="submit" aria-label={`${state.retry ? 'Retry send to' : 'Send to'} ${agent.title}`} disabled={held || !composers.canSend(agent) || !state.retry && !state.draft.trim()}><Send size={14}/>{state.retry ? 'Retry send' : 'Send'}</button>
   </div>
   {!agent.parentId && !agent.modelId && <p className="agents-readonly">Choose a model in this conversation to send.</p>}
   {state.error && <ErrorState className="agents-error" message={state.error} />}

@@ -1,7 +1,8 @@
 export type TaskStatus = "ready" | "working" | "awaiting_input" | "stopped" | "interrupted" | "completed" | "failed";
 export interface ModelInfo { id: string; provider: string; name: string; thinkingLevels?: string[] }
+export const normalizeThreadTitle = (title: string): string => title.replace(/\s+/g, ' ').trim();
 export interface Thread { id: string; title: string; projectName: string | null; createdAt: string; updatedAt: string; status: TaskStatus; epoch: number; runId: string | null; modelId: string | null; sessionPath: string | null; accountId?: string | null; mode?: 'plan' | 'build'; kind?:'main'|'side'|'delegate'; parentThreadId?:string;jobId?:string;projectId?:string;workspaceId?:string;sideParentId?:string; thinkingLevel?:string|null; error?: string | null; presentation?: { pinned?: boolean; unread?: boolean; settled?: boolean; order?: number } }
-export interface Message { id: string; threadId: string; role: "user" | "assistant" | "activity"; content: string; createdAt: string; runId: string | null; sourceRefs?: import('./source-selection.ts').SourceRefV1[]; sendMode?: import('./source-selection.ts').SendModeV1 }
+export interface Message { id: string; threadId: string; role: "user" | "assistant" | "activity"; content: string; createdAt: string; runId: string | null; sourceRefs?: import('./source-selection.ts').SourceRefV1[]; sendMode?: import('./source-selection.ts').SendModeV1; ciFailure?: import('./ci-failures.ts').CiStoredFailure }
 export interface TaskMemory { id: string; threadId: string; key: string; content: string; revision: number; author: 'user' | 'agent'; updatedAt: string }
 export interface ElementSpec { type: string; props: Record<string, unknown>; children?: string[] }
 export interface SurfaceSpec { root: string; elements: Record<string, ElementSpec> }
@@ -27,7 +28,7 @@ export interface ApprovedWriteOrigin extends RunContext {sessionPath:string;mode
 export interface CompletedWriteReceipt {operationId:string;revision:number;inputId:string;origin:ApprovedWriteOrigin;path:string;sha256:string;bytes:number;delivery?:RunContext}
 export interface WriteHookDiagnostic {operationId:string;revision:number;inputId:string;status:'applied'|'failed'|'stale'|'disabled'|'no_project'|'scope_unavailable'|'unknown';message:string}
 export interface HostCommand { id: string; type: string; threadId?: string; payload: Record<string, unknown> }
-export interface CommandReceipt { commandId: string; eventSeq: number; result: unknown }
+export interface CommandReceipt { commandId: string; eventSeq: number; result: unknown; /** Set by the retention sweep when the stored result was expired; the command still dedupes by id+hash. */ expired?: boolean }
 export interface ToolCall { name: string; args: Record<string, unknown> }
 export interface RuntimeEvent { type: string; threadId: string; runId: string; epoch: number; [key: string]: unknown }
 export interface RuntimeCallbacks { onEvent: (event: RuntimeEvent) => void; onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>; onMemoryCheckpoint?: (request: import('./memory-checkpoint.ts').MemoryCheckpointRequestV1) => Promise<import('./memory-checkpoint.ts').MemoryCheckpointAckV1>; onBeforeInference?: (request: import('./request-context.ts').InferenceAdmissionV1) => void | Promise<void>; onCompactionCommit?: (request: import('./native-compaction.ts').NativeCompactionAdmissionV1) => import('./native-compaction.ts').NativeCompactionAckV1 }

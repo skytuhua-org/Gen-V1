@@ -574,6 +574,111 @@
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-lint.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-build.log"
       ]
+    },
+    {
+      "id": "v6.host-custody-integration-pr2869",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "service-shadow-approved-injected-route",
+          "status": "PASS",
+          "evidence": "tests/context-auxiliary-integration.test.ts actual Service path; merged PR #2869"
+        },
+        {
+          "id": "service-shadow-denied-zero-dispatch",
+          "status": "PASS",
+          "evidence": "tests/context-auxiliary-integration.test.ts; merged PR #2869"
+        },
+        {
+          "id": "precompute-source-custody-and-use-validation",
+          "status": "PASS",
+          "evidence": "tests/context-auxiliary-integration.test.ts; merged PR #2869"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/context-auxiliary-integration.test.ts",
+            "tests/compaction-v3.test.ts",
+            "tests/context-contract-preservation-v6.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64)",
+          "startedAt": "2026-11-30T10:04:07Z",
+          "endedAt": "2026-11-30T10:04:19Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+          "logDigest": null
+        }
+      ],
+      "artifactRefs": [
+        "https://github.com/skytuhua-org/Gen-V1/pull/2869"
+      ]
+    },
+    {
+      "id": "v6.auxiliary-model-live-local-2026-11-30",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "source-locked-free-local-manifest",
+          "status": "PASS",
+          "evidence": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json sourceLockedManifest; qwen2.5-1.5b local LiteRT-LM, account null, 32-call budget, spend 0"
+        },
+        {
+          "id": "five-paired-shadow-repetitions",
+          "status": "PASS",
+          "evidence": "5/5 completed; quality negative: 0/5 exact candidate+bytes; protected row never selected"
+        },
+        {
+          "id": "five-paired-precompute-head-middle-tail-repetitions",
+          "status": "PASS",
+          "evidence": "15/15 READY, 15/15 stale uses discarded; ALPHA-17 4/15 and pair identity 14/15"
+        },
+        {
+          "id": "live-quality-adoption-decision",
+          "status": "NO_ADOPT_NEGATIVE_QUALITY",
+          "evidence": "Local small-model output is not adoption-quality; decision table adopts no assisted output and records no actual required state loss because nothing is applied"
+        },
+        {
+          "id": "request-custody-and-zero-spend",
+          "status": "PASS",
+          "evidence": "20/20 live calls have contextAuxiliaryRequest records; cost is 0; no paid provider. Per usageCorrection (PR #2891), all 20 LiteRT-LM raw calls returned {promptTokenCount:0,candidatesTokenCount:1,totalTokenCount:1} for 47-181 byte outputs, so provider token counts are UNKNOWN (null); host-measured bytes and latency remain valid."
+        },
+        {
+          "id": "gemma3-1b-pilot-failure-disclosure",
+          "status": "BLOCKED",
+          "evidence": "Earlier 6/6 gemma3-1b local LiteRT-LM failure/timeout raw records are UNRECOVERABLE (never committed); cause (6000 ms shadow timeout vs 4.8-5.4 s qwen latency and/or non-JSON output) is UNVERIFIED. Re-run is BLOCKED on this VM (no LiteRT-LM runtime/weights and no PyPI/Hugging Face egress)."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m04-local-live-eval.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); LiteRT-LM local CPU qwen2.5-1.5b",
+          "startedAt": "2026-11-30T09:56:57Z",
+          "endedAt": "2026-11-30T10:02:59Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+          "logDigest": null
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json"
+      ]
     }
   ],
   "changedFiles": [
@@ -697,13 +802,25 @@
   "remainingGates": [
     "Re-verification at current main 26ddf4d16c2fc1196b520d8a46c5441d64d01463 (2026-11-19 UTC, after the M04 source-cut CAS #503): every PASS phase command was re-run on this source tree; prior receipts at 161953c7 predated the CAS change and are superseded.",
     "v6.native-compaction: Corrective source review at 2026-11-18 UTC: native agent.history/agent.compact at the qualified source cut include expectedHistorySha256 compare-and-swap. The prior future-dated user confirmation and absent-CAS claim were inconsistent with inspected source. Recorded tests demonstrate code-level admission and protected history; complete same-revision Windows and installed verification remain separate release gates.",
-    "v6.auxiliary-model: Corrective review at 2026-11-18 UTC: the previous 2026-12-16 owner-authorization claim is future-dated and no approved provider/model/account, request identifiers, authenticated usage receipts or independently inspectable live evaluation command are recorded. The prior aux-live-gpt-6-luna.json artifact is preserved as an unverified summary, not evidence of ten actual API calls. Offline negative and bounded-coordinator cases have separate source-bound tests; the three LIVE cases are NOT_RUN, with HOLD_AUXILIARY_MODEL. Do not authorize spending, model calls or production activation from the historical record.",
     "v6.ui-inspector: U01 fields and the U03 data path resolved on source. Keep the historical launch failures separate from continuation-3 Linux Chromium assertion results. Exact-cut real-browser acceptance remains BLOCKED.",
     "M04 host-custody integration: recorded D01, C3 and U02 behavior is preserved as historical text, but this acceptance phase has no executed command receipts; a same-source source-bound command record is required before PASS.",
-    "HOLD_AUXILIARY_MODEL: no source-bound authorization and provider receipts establish a live shadow/precompute quality or cost study; the future-dated summary is unverified.",
     "Native compaction apply: exact-source-cut CAS implemented end to end (worker.py agent.compact expectedHistorySha256 precondition verified inside the native process before mutation + agent.history historySha256; service applyLossAwareCompaction -> adapter nativeHistoryDigest -> runtime.compact digest precondition; measured before/after bytes in compactionUsage). Adapters without nativeHistoryDigest still refuse via UNSUPPORTED_COMPACTION.",
     "Platform: linux-arm64 local gates have documented environment-limited failures (Python 3.14 Windows-x64 pin, sandbox launcher, native engines); required windows-latest CI on the PR head covers browser/Windows/Python evidence.",
-    "All four M04 flags remain default false; no production enablement or native history mutation; reviewerApproval stays false."
+    "All four M04 flags remain default false; no production enablement or native history mutation; reviewerApproval stays false.",
+    "2026-11-30 live auxiliary update: the free local qwen2.5-1.5b pilot is complete and rejects adoption for quality (0/5 exact shadow, 4/15 ALPHA-17, 14/15 pair identity; 15/15 stale discard); per PR #2891 usageCorrection, LiteRT-LM token counters are invalid and treated as UNKNOWN (null). The earlier gemma3-1b 6/6 failure raw evidence is UNRECOVERABLE and its re-run remains BLOCKED without local runtime/weights. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false."
   ],
-  "reviewerApproval": false
+  "reviewerApproval": false,
+  "lastEvidenceReconciliation": {
+    "at": "2026-11-30T14:15:00Z",
+    "worker": "devin-cloud-m04-8b3f1e",
+    "pilot": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+    "implementationPr": "https://github.com/skytuhua-org/Gen-V1/pull/2869",
+    "followupPrs": [
+      "https://github.com/skytuhua-org/Gen-V1/pull/2884",
+      "https://github.com/skytuhua-org/Gen-V1/pull/2885",
+      "https://github.com/skytuhua-org/Gen-V1/pull/2891",
+      "https://github.com/skytuhua-org/Gen-V1/pull/2901",
+      "https://github.com/skytuhua-org/Gen-V1/pull/2911"
+    ]
+  }
 }

@@ -1,9 +1,10 @@
-import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ConversationReadState} from './reader';
 import type {ScopedConversation} from './useScopedConversation';
 import './conversation-pane.css';
 import {ConversationFind} from '../ConversationFind';
 import {ErrorState} from '../../../../packages/ui-shell/Feedback';
+import {formatMessageTime,formatAbsoluteTime,messageRoleLabel} from '../message-meta';
 
 export interface ConversationPaneProps {
   conversation: ScopedConversation;
@@ -29,6 +30,8 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
     return () => {document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', releaseFocus, true);};
   }, []);
   const [atBottom, setAtBottom] = useState(true), [newMessages, setNewMessages] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {const i = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(i);}, []);
   const latest = state.messages.at(-1)?.head.id ?? null;
   function remember() {
     const element = viewport.current;
@@ -75,15 +78,15 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
   const pending = state.pending || state.historyPending;
   return <section ref={scope} className="scoped-conversation" hidden={hidden} aria-label="Optional conversation">
     {renderContext && <div className="scoped-conversation-context">{renderContext(state)}</div>}
-    <ConversationFind ownerKey={state.selectionKey ?? 'closed'} transcript={viewport} scope={scope} active={!hidden} onNavigate={() => {reading.current.follow = false; remember();}} onLoadEarlier={state.nextCursor ? () => {void reader.loadOlder();} : undefined} historyPending={pending} historyLimited={state.historyLimited} historyError={state.error}/>
+    <ConversationFind ownerKey={state.selectionKey ?? 'closed'} transcript={viewport} scope={scope} active={!hidden} empty={state.phase==='ready'&&!state.messages.length} onNavigate={() => {reading.current.follow = false; remember();}} onLoadEarlier={state.nextCursor ? () => {void reader.loadOlder();} : undefined} historyPending={pending} historyLimited={state.historyLimited} historyError={state.error}/>
     <div ref={viewport} className="scoped-conversation-transcript" role="region" aria-label="Conversation transcript" aria-busy={pending} tabIndex={0} onScroll={remember}>
       <div className="scoped-conversation-messages">
         {state.nextCursor && <button type="button" className="ui-action-trigger" disabled={pending || state.historyLimited} onClick={() => {focusAfterRead.current = reading.current.anchor?.id ?? state.messages[0]?.head.id ?? null; void reader.loadOlder();}}>{state.historyLimited ? 'History limit reached' : state.historyPending ? 'Loading older messages…' : 'Load older messages'}</button>}
-        {state.messages.map(message => <article key={message.head.id} data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={message.head.role === 'user' ? 'You' : message.head.role === 'assistant' ? 'Assistant' : 'Activity'}>
-          <span className="scoped-conversation-role">{message.head.role === 'user' ? 'You' : message.head.role === 'assistant' ? 'Assistant' : 'Activity'}</span>
+        {state.messages.map(message => {const roleLabel=messageRoleLabel(message.head.role,'Activity'),t=formatMessageTime(message.head.createdAt,now);return <article key={message.head.id} data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+', '+(formatAbsoluteTime(message.head.createdAt)||'time unknown')}>
+          <span className="scoped-conversation-role">{roleLabel}{t?' · '+t:''}</span>
           <div className="scoped-conversation-text">{message.text}</div>
           {message.tail.nextContentCursor && <button type="button" className="ui-action-trigger" disabled={message.pending || message.limited} onClick={() => {focusAfterRead.current = message.head.id; void reader.loadContent(message.head.id);}}>{message.limited ? 'Content limit reached' : message.pending ? 'Loading text…' : 'Read more'}</button>}
-        </article>)}
+        </article>;})}
         {state.pending && <p role="status">{state.phase === 'resync' ? 'Refreshing conversation…' : 'Loading conversation…'}</p>}
         {!state.pending && state.phase === 'ready' && !state.messages.length && <p>No messages yet.</p>}
         {state.error && <ErrorState message={state.error} onRetry={state.phase === 'error' ? () => {void reader.retry();} : undefined} />}
