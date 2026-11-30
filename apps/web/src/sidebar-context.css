@@ -193,13 +193,20 @@
   margin: 0;
   padding: 6px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   width: 100%;
   text-align: left;
 }
 
-.sidebar .sidebar-thread-row:is(:hover, :focus-within) .thread-item-meta {
+.sidebar .sidebar-thread-row .thread-item:has(.thread-item-status) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 7px 10px;
+}
+
+.sidebar .sidebar-thread-row:is(:hover, :focus-within) .thread-item-meta time {
   opacity: 0;
 }
 
@@ -298,7 +305,7 @@
   flex: 1 1 0;
   min-width: 0;
   font-size: 12.5px;
-  font-weight: 450;
+  font-weight: 500;
   line-height: 17px;
   color: var(--text);
   overflow: hidden;
@@ -306,19 +313,38 @@
   white-space: nowrap;
 }
 
+.sidebar .sidebar-thread-row .thread-item:has(.thread-item-status) .thread-item-title {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
 .app-shell .sidebar .thread-item-meta,
 .sidebar .thread-item-meta {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 6px;
   flex: 0 0 auto;
   min-width: 0;
-  min-height: 16px;
+  min-height: 15px;
   font-size: 11px;
-  line-height: 16px;
+  line-height: 15px;
   text-transform: none;
   font-variant-numeric: tabular-nums;
+}
+
+.sidebar .sidebar-thread-row .thread-item:has(.thread-item-status) .thread-item-meta {
+  order: -1;
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.sidebar .thread-item-meta time {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--muted);
   transition: opacity var(--ui-motion-hover) var(--ui-ease-move);
 }
 
@@ -401,7 +427,12 @@
 .app-shell .sidebar .sidebar-settled-row .thread-item,
 .sidebar .sidebar-settled-row .thread-item {
   min-height: 31px;
-  padding: 5px 28px 5px 8px;
+  padding: 5px 10px;
+}
+
+.sidebar .sidebar-settled-row .thread-item-meta {
+  order: 0;
+  width: auto;
 }
 
 .sidebar .thread-settled-line {
@@ -604,14 +635,9 @@
   cursor: default;
 }
 
-.app-shell .sidebar .sidebar-thread-row .thread-item,
-.sidebar .sidebar-thread-row .thread-item {
-  padding-right: 52px;
-}
-
-.app-shell .sidebar .sidebar-settled-row .thread-item,
-.sidebar .sidebar-settled-row .thread-item {
-  padding-right: 52px;
+.sidebar .sidebar-thread-actions {
+  top: 4px;
+  right: 6px;
 }
 
 /* --- Drag to pin / reorder --- */

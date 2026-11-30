@@ -1,5 +1,5 @@
-.chat-view-slot{position:relative;min-width:0;min-height:0;isolation:isolate}
-.chat-view-surface{margin:0;min-width:0;min-height:0;transform-origin:top left;background:var(--canvas);overflow:hidden}
+.chat-view-slot{position:relative;display:flex;flex-direction:column;height:100%;min-width:0;min-height:0;overflow:hidden;isolation:isolate}
+.chat-view-surface{margin:0;flex:1;height:100%;min-width:0;min-height:0;transform-origin:top left;background:var(--canvas);overflow:hidden}
 .chat-view-surface[data-chat-mode=full]{--narrative-width:760px}
 .app-shell[data-chat-width=comfortable] .chat-view-surface{--narrative-width:680px}
 /* The slot's isolation:isolate traps the child's z-index, so the layer win must happen on the wrapper — only while a floating (non-full) surface lives inside it. */
