@@ -171,7 +171,7 @@ export const getModels = (refresh = false, threadId?: string, signal?: AbortSign
     shared.then(cleanup, cleanup);
   }
   if (!signal) return shared;
-  return new Promise((resolve, reject) => {
+  return new Promise<{ models: ModelInfo[]; error?: string }>((resolve, reject) => {
     const aborted = () => reject(new DOMException('The read was aborted.', 'AbortError'));
     if (signal.aborted) { aborted(); return; }
     const onAbort = () => aborted();
