@@ -22,7 +22,60 @@ type RawCall = {
   usageMetadata: unknown;
   promptBytes: number;
   normalization: 'none' | 'markdown-fence-stripped';
+  aborted?: boolean;
 };
+
+export type LiveCallFailureClass =
+  | 'OK'
+  | 'ENDPOINT_UNREACHABLE'
+  | 'ABORTED_BY_HOST_TIMEOUT_OR_CANCEL'
+  | 'HTTP_ERROR'
+  | 'OUTPUT_NOT_JSON_OBJECT'
+  | 'OUTPUT_SCHEMA_INVALID';
+
+/** Classifies one raw local call deterministically from its recorded bytes, so a
+ * failed pilot names its cause instead of an aggregate "failed or timed out". */
+export function classifyLiveCall(call: Pick<RawCall, 'inputId' | 'httpStatus' | 'error' | 'normalizedText' | 'aborted'>): LiveCallFailureClass {
+  if (call.aborted) return 'ABORTED_BY_HOST_TIMEOUT_OR_CANCEL';
+  if (call.httpStatus === null) return 'ENDPOINT_UNREACHABLE';
+  if (call.httpStatus < 200 || call.httpStatus > 299) return 'HTTP_ERROR';
+  let value: unknown;
+  try { value = JSON.parse(call.normalizedText); } catch { return 'OUTPUT_NOT_JSON_OBJECT'; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'OUTPUT_NOT_JSON_OBJECT';
+  const record = value as Record<string, unknown>;
+  if (call.inputId.startsWith('shadow:'))
+    return Array.isArray(record.candidateIds) && record.candidateIds.every(id => typeof id === 'string') &&
+      Number.isSafeInteger(record.estimatedSavingsBytes) && (record.estimatedSavingsBytes as number) >= 0 ? 'OK' : 'OUTPUT_SCHEMA_INVALID';
+  return typeof record.summary === 'string' && record.summary.trim().length > 0 ? 'OK' : 'OUTPUT_SCHEMA_INVALID';
+}
+
+export function summarizeLiveCallFailures(calls: readonly Parameters<typeof classifyLiveCall>[0][]): Record<LiveCallFailureClass, number> {
+  const counts: Record<LiveCallFailureClass, number> = {
+    OK: 0, ENDPOINT_UNREACHABLE: 0, ABORTED_BY_HOST_TIMEOUT_OR_CANCEL: 0, HTTP_ERROR: 0, OUTPUT_NOT_JSON_OBJECT: 0, OUTPUT_SCHEMA_INVALID: 0,
+  };
+  for (const call of calls) counts[classifyLiveCall(call)]++;
+  return counts;
+}
+
+/** Refuses to start a pilot when no local server answers, so an absent runtime
+ * records zero pilot calls rather than ambiguous failures. */
+export async function preflightEndpoint(url: string, fetchImpl: typeof fetch = fetch, timeoutMs = 120_000): Promise<{ httpStatus: number; latencyMs: number }> {
+  const started = performance.now();
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }], generationConfig: { maxOutputTokens: 8, temperature: 0 } }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    throw new Error(`M04 live eval preflight failed: no local LiteRT-LM server answered at ${url} (${error instanceof Error ? error.message : String(error)}); no pilot calls were made.`);
+  }
+  if (!response.ok) throw new Error(`M04 live eval preflight failed: ${url} returned HTTP ${response.status}; no pilot calls were made.`);
+  await response.text();
+  return { httpStatus: response.status, latencyMs: performance.now() - started };
+}
 
 type FixtureResult = Record<string, unknown> & { fixtureId: string; repetition: number };
 
@@ -94,6 +147,7 @@ function litertAdapter(rawCalls: RawCall[]): RuntimeAdapter {
         callbacks?.onEvent({ ...input, type: 'settled', aborted: false });
       } catch (error) {
         raw.latencyMs = performance.now() - started;
+        raw.aborted = controller.signal.aborted;
         raw.error = error instanceof Error ? error.message : String(error);
         callbacks?.onEvent({ ...input, type: 'error', code: 'LITERT_LOCAL_FAILED', message: raw.error });
         callbacks?.onEvent({ ...input, type: 'settled', aborted: controller.signal.aborted });
@@ -157,6 +211,7 @@ async function waitFor(check: () => boolean, timeoutMs = 10_000): Promise<void> 
 }
 
 async function run(): Promise<void> {
+  const preflight = await preflightEndpoint(endpoint);
   const directory = mkdtempSync(join(tmpdir(), 'm04-live-eval-'));
   const store = new Store(directory);
   const rawCalls: RawCall[] = [];
@@ -285,6 +340,9 @@ async function run(): Promise<void> {
       fixtureCount: 4,
       repetitionsPerFixture: 5,
       liveCallCount: rawCalls.length,
+      preflight,
+      failureClassification: summarizeLiveCallFailures(rawCalls),
+      callClassifications: rawCalls.map(call => ({ inputId: call.inputId, latencyMs: call.latencyMs, classification: classifyLiveCall(call) })),
       fixtures,
       rawCalls,
       auxiliaryRequestRecords: requests,

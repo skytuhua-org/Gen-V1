@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { liteRtUsage, stripFence } from '../scripts/m04-local-live-eval.ts';
+import { classifyLiveCall, liteRtUsage, preflightEndpoint, stripFence, summarizeLiveCallFailures } from '../scripts/m04-local-live-eval.ts';
 
 const pilot = JSON.parse(readFileSync('docs/implementation/v6/M04/live-local-pilot-2026-11-30.json', 'utf8')) as {
   liveCallCount: number;
   approval: { spendUsd: number; budgetCalls: number };
-  rawCalls: Array<{ usageMetadata: unknown; error: string | null }>;
+  rawCalls: Array<{ inputId: string; httpStatus: number | null; normalizedText: string; usageMetadata: unknown; error: string | null }>;
   auxiliaryRequestRecords: Array<{ settled: boolean; modelRequest: { usage: { cost: number | null } } }>;
   decisionTable: Array<{ adoptAssistedOutput: boolean }>;
   activation: Record<string, boolean>;
   usageCorrection: { rawRecordsUnchanged: boolean };
   gemmaPilotDiagnosis: { rawEvidence: string; hypothesis: string; timeoutChanged: boolean };
+  qwenCallClassification: Record<string, number>;
 };
 
 it('treats zero or implausible LiteRT-LM counters as unknown, not measured', () => {
@@ -42,4 +43,32 @@ it('records the gemma3-1b failure as unrecovered negative evidence, not success'
   expect(pilot.gemmaPilotDiagnosis.rawEvidence).toMatch(/^UNRECOVERABLE/);
   expect(pilot.gemmaPilotDiagnosis.hypothesis).toMatch(/^UNVERIFIED/);
   expect(pilot.gemmaPilotDiagnosis.timeoutChanged).toBe(false);
+});
+
+it('classifies each local call failure deterministically from its recorded bytes', () => {
+  const base = { inputId: 'shadow:x:1', httpStatus: 200, error: null, normalizedText: '{"candidateIds":["a"],"estimatedSavingsBytes":3}' };
+  expect(classifyLiveCall(base)).toBe('OK');
+  expect(classifyLiveCall({ ...base, aborted: true, httpStatus: null, error: 'This operation was aborted' })).toBe('ABORTED_BY_HOST_TIMEOUT_OR_CANCEL');
+  expect(classifyLiveCall({ ...base, httpStatus: null, error: 'fetch failed' })).toBe('ENDPOINT_UNREACHABLE');
+  expect(classifyLiveCall({ ...base, httpStatus: 500, error: 'LiteRT-LM HTTP 500' })).toBe('HTTP_ERROR');
+  expect(classifyLiveCall({ ...base, normalizedText: 'Sure! Here are the ids: a' })).toBe('OUTPUT_NOT_JSON_OBJECT');
+  expect(classifyLiveCall({ ...base, normalizedText: '["a"]' })).toBe('OUTPUT_NOT_JSON_OBJECT');
+  expect(classifyLiveCall({ ...base, normalizedText: '{"candidateIds":["a"],"estimatedSavingsBytes":"3"}' })).toBe('OUTPUT_SCHEMA_INVALID');
+  expect(classifyLiveCall({ ...base, inputId: 'precompute:p', normalizedText: '{"summary":"kept ALPHA-17"}' })).toBe('OK');
+  expect(classifyLiveCall({ ...base, inputId: 'precompute:p', normalizedText: '{"summary":"  "}' })).toBe('OUTPUT_SCHEMA_INVALID');
+});
+
+it('refuses to start a pilot when no local server answers', async () => {
+  const refused = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+  await expect(preflightEndpoint('http://localhost:9/x', refused)).rejects.toThrow(/no pilot calls were made/);
+  const failing = (async () => new Response('{}', { status: 404 })) as unknown as typeof fetch;
+  await expect(preflightEndpoint('http://localhost:9/x', failing)).rejects.toThrow(/HTTP 404; no pilot calls were made/);
+  const ok = (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch;
+  await expect(preflightEndpoint('http://localhost:9/x', ok)).resolves.toMatchObject({ httpStatus: 200 });
+});
+
+it('reclassifies the committed qwen2.5-1.5b raw calls without changing them', () => {
+  const counts = summarizeLiveCallFailures(pilot.rawCalls);
+  expect(Object.values(counts).reduce((sum, value) => sum + value, 0)).toBe(pilot.liveCallCount);
+  expect(counts).toEqual(pilot.qwenCallClassification);
 });
