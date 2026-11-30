@@ -84,7 +84,7 @@ test('empty command results explain that Enter dismisses before normal send resu
  const menu=page.getByRole('listbox',{name:'Commands and skills'});
  await expect(menu).toBeVisible();
  await expect(page.getByText('No commands or skills found',{exact:true})).toBeVisible();
- await expect(page.getByText('Enter or Esc Dismiss',{exact:true})).toBeVisible();
+ await expect(page.locator('.composer-command-hint')).toHaveText('Esc Close');
  await f.input.press('Enter');
  await expect(menu).toHaveCount(0);
  await expect(f.input).toHaveValue('/unmatched');
