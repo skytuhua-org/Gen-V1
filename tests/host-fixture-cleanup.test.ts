@@ -41,7 +41,7 @@ it('bounds a stalled close stage and force-releases instead of hanging', async (
   try {
     await fixture.start();
     const realClose = fixture.host.close.bind(fixture.host);
-    fixture.host.close = () => new Promise<never>(() => {});
+    fixture.host.close = (() => new Promise<never>(() => {})) as typeof fixture.host.close;
     const started = performance.now();
     await fixture.close();
     const elapsed = performance.now() - started;
