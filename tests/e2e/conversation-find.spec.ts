@@ -5,8 +5,9 @@ import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell
 
 import {scopedContext,scopedEnvelope,scopedMessage} from '../scoped-conversation-fixture';
 import {growingQaSpec,serveTaskFixture,serveTaskSplitLayout,taskFixture} from './task-interface-fixture';
-async function setup(page:Page,count=3){
+async function setup(page:Page,count=3,prepare?:(snapshot:ReturnType<typeof shellSnapshot>)=>void){
  const snapshot=shellSnapshot();snapshot.messages=Array.from({length:count},(_,i)=>({...snapshot.messages[0],id:'m'+i,content:i===0?'Review the **work**space, sidebar and composer.':i===1?'I reviewed the workspace and found two areas to check.':'The workspace panel starts closed.',role:i===0?'user':'assistant'}));
+ prepare?.(snapshot);
  await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();return snapshot;
 }
 const phrase=(p:Page)=>p.getByRole('textbox',{name:'Find phrase'});
@@ -14,7 +15,7 @@ async function open(p:Page){await p.locator('.composer textarea').focus();await 
 test('literal ranges cross formatting without modifying markup or copied code',async({page})=>{
  await setup(page);const before=await page.locator('.message-content').first().innerHTML();await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();
  expect(await page.locator('.message-content').first().innerHTML()).toBe(before);expect(await page.evaluate(()=>CSS.highlights.get('conversation-find-all')?.size)).toBe(3);
- await phrase(page).fill('[a].');await expect(page.getByRole('status').filter({hasText:'0 results'})).toBeVisible();await expect(page.getByLabel('Next match')).toBeDisabled();
+ await phrase(page).fill('[a].');await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();await expect(page.getByLabel('Next match')).toBeDisabled();
 });
 test('find skips screen-reader-only labels without removing them from the transcript',async({page})=>{
  await setup(page);
@@ -23,7 +24,7 @@ test('find skips screen-reader-only labels without removing them from the transc
  });
  await open(page);
  await phrase(page).fill('Assistant role label');
- await expect(page.getByRole('status').filter({hasText:'0 results'})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();
  await expect(page.locator('.message-content .sr-only').first()).toHaveText('Assistant role label');
  await phrase(page).fill('workspace');
  await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();
@@ -60,9 +61,12 @@ for(const [width,theme] of [[1280,'dark'],[560,'light']] as const){
   expect(await page.evaluate(()=>[...CSS.highlights.get('conversation-find-current')??[]].map(range=>range.startContainer.parentElement?.closest('.artifact')!==null))).toEqual([true]);
   await page.keyboard.press('Shift+Enter');
   await expect(page.getByRole('status').filter({hasText:'1 of 2'})).toBeVisible();
-  for(const excluded of ['Can delivery be split?','Your confirmation shows the fee','Task surface']){
-   await phrase(page).fill(excluded);
-   await expect(page.getByRole('status').filter({hasText:'0 results'})).toBeVisible();
+  // Surface scope indexes visible artifact chrome (titles, the frame header) but not
+  // content the widget keeps visibility-hidden inside a collapsed disclosure.
+  for(const [probe,matchable] of [['Can delivery be split?',true],['Your confirmation shows the fee',false],['Task surface',true]] as const){
+   await phrase(page).fill(probe);
+   if(matchable)await expect(page.getByRole('status').filter({hasText:/[1-9]\d* of [1-9]\d*/})).toBeVisible();
+   else await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();
   }
  });
 }
@@ -75,6 +79,21 @@ test('a rendered artifact is searchable when no transcript messages are loaded',
  await phrase(page).fill('tracking entry');
  await expect(page.getByRole('status').filter({hasText:'1 of 1'})).toBeVisible();
 });
+
+test('finds inline surface rows by default and messages-only excludes them',async({page})=>{
+ await setup(page,3,snapshot=>{
+  const surface=taskFixture({root:'records',elements:{records:{type:'Table',props:{rowsBinding:'rows',caption:'Review records',columns:[{key:'name',label:'Name'}]}}}},{rows:[{id:'row-1',name:'Merge into main'}]});
+  snapshot.artifacts=[{...surface.artifacts[0],threadId:snapshot.threads[0].id,messageId:'m0',stateId:'find-state'}];
+  snapshot.userStates=[{...surface.userStates[0],id:'find-state',threadId:snapshot.threads[0].id}];
+  snapshot.data=surface.data.map(row=>({...row,threadId:snapshot.threads[0].id}));
+ });
+ await expect(page.getByText('Merge into main',{exact:true})).toBeVisible();
+ await open(page);await phrase(page).fill('merge');await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+ expect(await page.evaluate(()=>CSS.highlights.get('conversation-find-all')?.size)).toBe(1);
+ await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Messages only',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('No matches');
+ await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Messages + surfaces',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+});
+
 test('wraps both directions; Escape restores opener and draft caret',async({page})=>{
  await setup(page);const draft=page.locator('.composer textarea');await draft.fill('Retained draft workspace');await draft.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(3,3));await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');await expect(page.getByRole('status').filter({hasText:'2 of 3'})).toBeVisible();await page.keyboard.press('Shift+Enter');await page.keyboard.press('Shift+Enter');await expect(page.getByRole('status').filter({hasText:'3 of 3'})).toBeVisible();await page.keyboard.press('Escape');await expect(draft).toBeFocused();await expect(draft).toHaveValue('Retained draft workspace');expect(await draft.evaluate((el:HTMLTextAreaElement)=>el.selectionStart)).toBe(3);
 });
@@ -82,21 +101,21 @@ test('ignores composing keyboard events',async({page})=>{
  await setup(page);await open(page);await phrase(page).fill('workspace');await phrase(page).dispatchEvent('keydown',{key:'Enter',isComposing:true});await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();await phrase(page).dispatchEvent('keydown',{key:'Escape',isComposing:true});await expect(phrase(page)).toBeVisible();
 });
 test('extends loaded history beyond 100; keeps the selected range when older messages mount',async({page})=>{
- await setup(page,125);await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();await page.getByRole('button',{name:'Load older messages',exact:true}).click();await expect(page.locator('.message')).toHaveCount(125);await expect(page.getByRole('status').filter({hasText:'26 of 125'})).toBeVisible();await expect(page.getByText('Loaded messages',{exact:true})).toBeVisible();
+ await setup(page,125);await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();await page.getByRole('button',{name:'Load older messages',exact:true}).click();await expect(page.locator('.message')).toHaveCount(125);await expect(page.getByRole('status').filter({hasText:'26 of 125'})).toBeVisible();await expect(page.getByRole('combobox',{name:'Find scope'})).toContainText('Messages + surfaces');
 });
 test('scoped reader keeps partial scope and exposes real loading and retry errors',async({page})=>{
  let older=false,hold:()=>void=()=>{};let fail=false;const gate=new Promise<void>(resolve=>{hold=resolve;});await page.route('**/api/**',async r=>{const url=new URL(r.request().url());if(url.pathname==='/api/bootstrap')return r.fulfill({json:{csrfToken:'fixture'}});if(url.pathname.endsWith('/transcript')){if(url.searchParams.has('cursor')){await gate;older=true;if(fail)return r.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}});}return r.fulfill({json:{...scopedEnvelope,messages:[scopedMessage(older?'old':'m','workspace')],nextCursor:older?null:'older'}});}if(url.pathname.endsWith('/updates'))return r.fulfill({json:{...scopedEnvelope,fromSequence:scopedContext.sequence,owner:null,transcriptChanged:false}});return r.fulfill({json:scopedContext});});
- await page.goto('/fixture?scoped=1');await expect(page.locator('[data-message-id]')).toHaveCount(1);await page.getByLabel('Find in conversation',{exact:true}).click();await phrase(page).fill('workspace');await page.getByRole('search').getByText('Load older messages').click();await expect(page.getByRole('search').getByText('Loading older messages…')).toBeVisible();fail=true;hold();await expect(page.getByRole('search').getByRole('alert')).toContainText('Could not load');await expect(page.getByText('Loaded messages',{exact:true})).toBeVisible();
+ await page.goto('/fixture?scoped=1');await expect(page.locator('[data-message-id]')).toHaveCount(1);await page.getByLabel('Find in conversation',{exact:true}).click();await phrase(page).fill('workspace');await page.getByRole('search').getByText('Load older messages').click();await expect(page.getByRole('search').getByText('Loading older messages…')).toBeVisible();fail=true;hold();await expect(page.getByRole('search').getByRole('alert')).toContainText('Could not load');await expect(page.getByRole('combobox',{name:'Find scope'})).toContainText('Messages + surfaces');
 });
 test('keyboard and reduced/off motion find paths are immediate at desktop and smoke widths',async({page},info)=>{
  await setup(page);await page.emulateMedia({reducedMotion:'reduce'});await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});
  for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(phrase(page)).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(await page.getByRole('search').evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0);await page.screenshot({path:`${out}/4-after-${width}.png`});}
- await page.evaluate(()=>{document.documentElement.dataset.theme='light';document.documentElement.style.setProperty('--ui-motion-scale','0');});await phrase(page).fill('no-matches');await expect(page.getByRole('status').filter({hasText:'0 results'})).toBeVisible();
+ await page.evaluate(()=>{document.documentElement.dataset.theme='light';document.documentElement.style.setProperty('--ui-motion-scale','0');});await phrase(page).fill('no-matches');await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();
 });
 
 test('owner switch clears find and excluded composer text is never counted',async({page})=>{
- await setup(page);await page.locator('.composer textarea').fill('unique-draft-phrase');await open(page);await phrase(page).fill('unique-draft-phrase');await expect(page.getByRole('status').filter({hasText:'0 results'})).toBeVisible();
+ await setup(page);await page.locator('.composer textarea').fill('unique-draft-phrase');await open(page);await phrase(page).fill('unique-draft-phrase');await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();
  await phrase(page).fill('workspace');await page.getByRole('button',{name:'Review keyboard navigation Ready',exact:true}).click();await expect(phrase(page)).toBeHidden();expect(await page.evaluate(()=>CSS.highlights.get('conversation-find-all')?.size??0)).toBe(0);
 });
 test('retains active match and reading position on rendered background additions',async({page})=>{
@@ -188,3 +207,6 @@ test('the shortcut leaves an active modal in control',async({page})=>{
  await page.keyboard.press('Control+f');
  await expect(phrase(page)).toHaveCount(0);await expect(dialog).toBeVisible();
 });
+
+
+

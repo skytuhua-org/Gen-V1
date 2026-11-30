@@ -431,6 +431,15 @@
       "reason": "Issue #1880 combobox semantics: the textarea is owned by the parent composer, so only this effect can annotate it; role/aria wiring applies only while the palette is open and is removed on close and unmount. Migrate once the composer input is expressed through a shared primitive.",
       "evidence": "element.setAttribute('role', 'combobox');",
       "disposition": "staged-migration"
+    },
+    {
+      "file": "apps/web/src/conversation-find.css",
+      "line": 2,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "d2b8464678142cf89f1dd925ca29670acfd515d1bb92caba3b27df13e4d94e74",
+      "reason": "Find-in-conversation dropdown must overlay pane chrome: in-flow expansion inside the fixed-height workspace header overflows upward and is clipped by .workspace overflow:hidden, making the close control unclickable in split surfaces. Anchored below the trigger until migration to the ui-shell Popover primitive."
     }
   ]
 }
