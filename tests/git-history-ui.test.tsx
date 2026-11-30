@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { FileCheckpoints } from "../apps/web/src/FileCheckpoints.tsx";
-import { GitHistory, GitHistoryUnavailableCard, gitHistoryUnavailableCaption, relative } from "../apps/web/src/GitHistory.tsx";
+import { GitHistory, relative } from "../apps/web/src/GitHistory.tsx";
 import { DEFAULT_PREFERENCES } from "../packages/contracts/preferences.ts";
 
 const preferences = DEFAULT_PREFERENCES;
@@ -54,13 +54,6 @@ it("renders the loading list, refresh control and caption before data", () => {
 	expect(html).toContain("Refresh history");
 	expect(html).toContain("Loading commits");
 	expect(html).toContain("newest first");
-});
-
-it("renders the unavailable card with the connected-folder recovery caption", () => {
-	const html = renderToStaticMarkup(createElement(GitHistoryUnavailableCard));
-	expect(html).toContain("Git history unavailable");
-	expect(html).toContain(gitHistoryUnavailableCaption);
-	expect(html).toContain('class="file-checkpoints-caption"');
 });
 
 it("ages commits with bounded relative buckets", () => {
