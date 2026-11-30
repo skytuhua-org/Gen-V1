@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -56,8 +57,8 @@ function trimReport(report:CiFailureReport){
   const largest=report.jobs.reduce<CiFailedJob|undefined>((best,job)=>job.excerpt&&(!best||Buffer.byteLength(job.excerpt,'utf8')>Buffer.byteLength(best.excerpt,'utf8'))?job:best,undefined);
   if(!largest)return;
   const lines=largest.excerpt.split('\n');
-  if(lines.length<=1){largest.excerpt='';largest.excerptLines=0;largest.truncated=true;continue;}
-  lines.shift();largest.excerpt=lines.join('\n');largest.excerptLines=lines.length;largest.truncated=true;
+  if(lines.length<=1){largest.excerpt='';largest.excerptLines=0;largest.errorLines=[];largest.truncated=true;continue;}
+  lines.shift();largest.excerpt=lines.join('\n');largest.excerptLines=lines.length;largest.errorLines=largest.errorLines.flatMap(index=>index>0?[index-1]:[]);largest.truncated=true;
  }
 }
 /** Versioned persisted provider check observation: one record per repo+PR,
@@ -82,7 +83,7 @@ export class GitHubTools{
  readonly failureReports=new CiFailureReports();
  private static readonly CHECK_BACKOFF_BASE_MS=5_000;
  private static readonly CHECK_BACKOFF_MAX_MS=60_000;
- constructor(private readonly projects:ProjectTools,_terminals:TerminalHost,private readonly executable=bundledGh,private readonly remoteUrl:(repo:string)=>string=(repo)=>'https://github.com/'+repo+'.git'){this.auth=new GitHubAuth(projects.store.dataDir);}
+ constructor(private readonly projects:ProjectTools,_terminals:TerminalHost,private readonly executable=bundledGh,private readonly remoteUrl:(repo:string)=>string=(repo)=>'https://github.com/'+repo+'.git'){this.auth=new GitHubAuth(projects.store.dataDir,networkProxyFetch);}
  private environment(){const root=join(this.projects.store.dataDir,'github');return{...processEnvironment(),HOME:root,USERPROFILE:root,GH_CONFIG_DIR:join(root,'config'),GH_HOST:'github.com',GH_PROMPT_DISABLED:'1',GH_NO_UPDATE_NOTIFIER:'1',GIT_TERMINAL_PROMPT:'0'};}
  private parseOutput(output:string){try{return JSON.parse(output) as unknown;}catch{throw new HarnessError('GITHUB_CLI_OUTPUT_INVALID','The GitHub CLI returned unreadable output. Check the bundled gh tool and the repository state.');}}
  private async run(path:string,args:string[]){
@@ -243,7 +244,7 @@ export class GitHubTools{
    const parsed=z.object({detailsUrl:z.string().max(2048).optional(),conclusion:z.string().nullable().optional(),state:z.string().optional(),status:z.string().optional()}).safeParse(entry.row);
    const data=parsed.success?parsed.data:{},conclusion=(data.conclusion??data.state??data.status)??'';
    const match=checkJobUrl.exec(data.detailsUrl??''),actions=match&&match[1].toLowerCase()===repo.toLowerCase()?match:null;
-   const job:CiFailedJob={id:actions?actions[3]:`ext:${position}`,checkName:entry.check.name,workflowName:null,failedStep:null,conclusion,url:actions?actions[0]:'',logState:'not-actions',excerpt:'',excerptLines:0,truncated:false};
+   const job:CiFailedJob={id:actions?actions[3]:`ext:${position}`,checkName:entry.check.name,workflowName:null,failedStep:null,conclusion,url:actions?actions[0]:'',logState:'not-actions',excerpt:'',excerptLines:0,errorLines:[],truncated:false};
    if(!actions){jobs.push(job);continue;}
    attempts+=1;
    try{
@@ -256,8 +257,8 @@ export class GitHubTools{
     else{job.logState='unavailable';if(!/\b(404|410)\b/.test(fetched.error)&&!isBlobMissing(fetched.error))systemic+=1;}
     jobs.push(job);continue;
    }
-   const{excerpt,lines,truncated}=extractFailureExcerpt(redactor.redact(fetched.stdout).text);
-   Object.assign(job,{logState:'ready' as const,excerpt,excerptLines:lines,truncated});jobs.push(job);
+   const{excerpt,lines,truncated,errorIndexes}=extractFailureExcerpt(redactor.redact(fetched.stdout).text);
+   Object.assign(job,{logState:'ready' as const,excerpt,excerptLines:lines,errorLines:errorIndexes,truncated});jobs.push(job);
   }
   if(systemic>0&&systemic===attempts)throw new HarnessError('CI_LOGS_UNAVAILABLE','None of the failed job logs could be fetched from GitHub.');
   const report:CiFailureReport={id:'',repo,number:selected,headOid,localHead:head,observedAt:new Date().toISOString(),jobs,omittedJobs:Math.max(0,failed.length-jobs.length)};

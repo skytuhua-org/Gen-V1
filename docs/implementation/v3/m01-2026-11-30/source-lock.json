@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 3,
+  "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
+  "executionBaseSha": "c2b36463d17d3b211111a37ad38ef83f45611379",
+  "inspectedPaths": [
+    {
+      "path": "package.json",
+      "blobSha": "e23c7af0885390e7fd4a5c11db550f4ae2734ab1"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "blobSha": "6ad62ffc1692d6c062ee93160be59b1bb204b32c"
+    },
+    {
+      "path": "docs/architecture.md",
+      "blobSha": "ee3afd4ceb16499595e33d1cc3e54789c1908ed6"
+    },
+    {
+      "path": "scripts/test-browser.ts",
+      "blobSha": "311a6c612e72fb3e444fff365698318e3b2f81a6"
+    },
+    {
+      "path": "scripts/browser-suites.ts",
+      "blobSha": "29d44224add7a88827df65df35f1101387cbe247"
+    },
+    {
+      "path": "scripts/research-baseline.ts",
+      "blobSha": "39379359b60c10d0b89d6099df8880a97456132f"
+    },
+    {
+      "path": "scripts/select-regression-tests.ts",
+      "blobSha": "ef4688d8731defaf2d3974a5e1a68324a6560cc6"
+    },
+    {
+      "path": "scripts/run-dependency-contracts.ts",
+      "blobSha": "8ec913d6047e77995bfa62b37b517e21969a603f"
+    },
+    {
+      "path": "scripts/verify-readiness.ts",
+      "blobSha": "50f606625d853cb2e0a7bf51fc3cb758148c1a33"
+    },
+    {
+      "path": "evals/runner.ts",
+      "blobSha": "45cef4cce2712d15d978d2bf333db6d463057d78"
+    },
+    {
+      "path": "evals/cases.ts",
+      "blobSha": "ebc6205fa39fdfb4f2b10e3456196bddcb726487"
+    },
+    {
+      "path": "packages/capabilities/process.ts",
+      "blobSha": "488307541c9049a7049dcdbe46fa31536eb5efc6"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "blobSha": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "blobSha": "eba52ff9a05bb6ac3cec1d64815042211618ae55"
+    },
+    {
+      "path": "packages/contracts/index.ts",
+      "blobSha": "b6671dfb6a78418b11bee7288f8074fc64d831e6"
+    },
+    {
+      "path": "packages/contracts/preferences.ts",
+      "blobSha": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+    },
+    {
+      "path": "vitest.config.ts",
+      "blobSha": "d71e0f2cf435de401a10f21807fde03618426124"
+    },
+    {
+      "path": "tests/browser-runner.test.ts",
+      "blobSha": "ebf352c09985550998131efc8c0c637f30ec2ae0"
+    },
+    {
+      "path": "tests/build-runner.test.ts",
+      "blobSha": "5a84db77dd1bae8ca34d3e0ed7596415420d48d9"
+    },
+    {
+      "path": "tests/capabilities.test.ts",
+      "blobSha": "d69899a869ab814be517c79e76e8004e6d15b94d"
+    },
+    {
+      "path": "tests/store.test.ts",
+      "blobSha": "dad15af8e98e714839fdbb791b88c6135d28372b"
+    },
+    {
+      "path": "tests/compact-settings.test.ts",
+      "blobSha": "8e45fea7c3c55edb790c77b40ac83a8e431ad4a1"
+    },
+    {
+      "path": "tests/research-baseline.test.ts",
+      "blobSha": "89490de3a58405b48f080baee5a9f411f3d4ec88"
+    },
+    {
+      "path": "tests/regression-selection.test.ts",
+      "blobSha": "7e8433e63ad6ffb9731aea6b99e16ffa8ee4eaf0"
+    }
+  ],
+  "publicContracts": [
+    {
+      "name": "runtime-adapter",
+      "version": "b6671dfb6a78418b11bee7288f8074fc64d831e6",
+      "testIds": [
+        "tests/capabilities.test.ts",
+        "tests/store.test.ts"
+      ]
+    },
+    {
+      "name": "store-command",
+      "version": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
+      "testIds": [
+        "tests/store.test.ts"
+      ]
+    },
+    {
+      "name": "process-launcher",
+      "version": "488307541c9049a7049dcdbe46fa31536eb5efc6",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ]
+    },
+    {
+      "name": "eval-runner",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ]
+    },
+    {
+      "name": "browser-suite-registry",
+      "version": "29d44224add7a88827df65df35f1101387cbe247",
+      "testIds": [
+        "tests/browser-runner.test.ts"
+      ]
+    },
+    {
+      "name": "preference-schema",
+      "version": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c",
+      "testIds": [
+        "tests/store.test.ts",
+        "tests/compact-settings.test.ts"
+      ]
+    }
+  ],
+  "acceptedDependencyCommits": [],
+  "approvedDrift": []
+}
