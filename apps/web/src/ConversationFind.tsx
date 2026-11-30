@@ -74,6 +74,9 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
  // while the transcript has no messages; emptiness is observed on the transcript DOM so all
  // three mount points (canvas, embedded, scoped) share one source of truth.
  const [empty,setEmpty]=useState(true);
+ // The bar overlays pane chrome and can be clipped by narrow split surfaces: cap its
+ // width to the measured conversation width so the field never hides inside the clip.
+ const [barMax,setBarMax]=useState<number|null>(null);
  const matches=useRef<ConversationMatch[]>([]),selected=useRef<string|null>(null),lastQuery=useRef('');
  const openRef=useRef(false);openRef.current=open;
  const navigateRef=useRef(onNavigate);navigateRef.current=onNavigate;
@@ -96,6 +99,7 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
  // message mutation already passes through a commit of this component's subtree.
  useLayoutEffect(()=>{
   const root=transcript.current;if(!root)return;
+  if(open){const width=Math.floor(root.getBoundingClientRect().width);if(width>0)setBarMax(value=>value===width?value:width);}
   // Visibility-agnostic on purpose: split-tab switches keep the conversation
   // mounted but hidden, and its messages must still count — closing Find there
   // would discard the query and highlights (whereas a truly empty transcript
@@ -142,7 +146,7 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
  if(!active)return null;
  return <div className="conversation-find-owner">
   {!open?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} title={empty?'No messages to search':'Find in conversation (Ctrl+F)'} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:
-   <div className="conversation-find" role="search" aria-label="Find in conversation" onKeyDown={event=>{
+   <div className="conversation-find" style={barMax?{maxWidth:barMax}:undefined} role="search" aria-label="Find in conversation" onKeyDown={event=>{
     if(event.nativeEvent.isComposing||event.keyCode===229)return;
     if(matchesShortcut(event,chordFor('close-find'))){event.preventDefault();event.stopPropagation();close();}
     if(event.target===input.current&&matchesShortcut(event,chordFor('find-next-match'))){event.preventDefault();jump(nextFindIndex(index,1,count));}
