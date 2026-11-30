@@ -146,6 +146,9 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     update();
     const observer = new ResizeObserver(update);
     observer.observe(dock);
+    for (let owner = dock.parentElement; owner && owner !== portal.ownerDocument.body; owner = owner.parentElement) {
+      if (getComputedStyle(owner).display !== 'contents') observer.observe(owner);
+    }
     window.addEventListener('resize', update);
     return () => { observer.disconnect(); window.removeEventListener('resize', update); portal.style.paddingBottom = ''; };
   }, [dock, modal, portal]);
