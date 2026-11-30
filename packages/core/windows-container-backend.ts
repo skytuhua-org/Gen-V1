@@ -1,0 +1,318 @@
+import {spawn} from 'node:child_process';
+import {copyFile,lstat,mkdir,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {basename,join,resolve,win32} from 'node:path';
+import {HarnessError} from '../contracts/index.ts';
+import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
+import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
+import type {LaunchedProcess} from './project-verification.ts';
+import {canonical,inside} from './security.ts';
+
+/** Windows Docker container execution backend. This is a separately named
+ * container boundary, not native restricted-token proof. The backend never
+ * self-approves: installed/approved/proof are operator/source-lock inputs, and
+ * network allowlists fail closed until a separately proven filter exists. */
+
+export interface BackendCommandResult{exitCode:number;stdout:Buffer;stderr:Buffer;truncated:boolean}
+export type BackendCommandRunner=(file:string,args:readonly string[],options?:{limitBytes?:number})=>Promise<BackendCommandResult>;
+export interface WindowsContainerBackendOptions{
+  backendId:string;
+  dockerPath:string;
+  dockerHost:string;
+  imageReference:string;
+  isolation:'process'|'hyperv';
+  stagingRoot:string;
+  installed:boolean;
+  approved:boolean;
+  proof:PlatformProof|null;
+  runner?:BackendCommandRunner;
+}
+
+const MAX_LOG_BYTES=1024*1024;
+const MAX_COMMAND_BYTES=64*1024;
+const WINDOWS_ABSOLUTE=/^(?:[a-zA-Z]:[\\/]|\\\\)/;
+const MAX_MOUNT_SCAN_FILES=200_000;
+const MAX_MOUNT_SCAN_DIRECTORIES=30_000;
+
+function backendError(code:string,message:string):never{throw new HarnessError(code,message);}
+function text(value:Buffer):string{return value.toString('utf8').trim();}
+function digestBytes(bytes:Buffer):string{return createHash('sha256').update(bytes).digest('hex');}
+function dockerPipeHost(host:string):string{
+  if(!host.startsWith('npipe:////./pipe/')||host.length>200||!/^[a-zA-Z0-9_.-]+$/.test(host.slice('npipe:////./pipe/'.length)))
+    backendError('INVALID_INPUT','The Windows Docker host must be an explicit bounded named pipe.');
+  return host;
+}
+function assertImageReference(reference:string):void{
+  if(!/^[a-z0-9]+(?:[.-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/i.test(reference))
+    backendError('INVALID_INPUT','The Windows container image must be pinned by digest.');
+}
+function isWindowsAbsolute(value:string):boolean{return WINDOWS_ABSOLUTE.test(value);}
+function normalizeContainerPath(value:string):string{return value.replaceAll('/','\\');}
+function containerJoin(...parts:string[]):string{return normalizeContainerPath(win32.join(...parts));}
+function quoteSafeName(value:string):string{
+  if(!/^[a-zA-Z0-9_.-]{1,120}$/.test(value))backendError('INVALID_INPUT','Container object name is invalid.');
+  return value;
+}
+
+async function defaultRunner(file:string,args:readonly string[],options:{limitBytes?:number}={}):Promise<BackendCommandResult>{
+  const limit=options.limitBytes??MAX_COMMAND_BYTES;
+  return await new Promise((accept,reject)=>{
+    const child=spawn(file,[...args],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+    const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false;
+    const append=(chunks:Buffer[],chunk:Buffer,current:number,limitBytes:number):number=>{
+      const remaining=limitBytes-current;
+      if(chunk.length>remaining){truncated=true;chunks.push(chunk.subarray(0,Math.max(0,remaining)));child.kill();return limitBytes;}
+      chunks.push(chunk);return current+chunk.length;
+    };
+    child.stdout.on('data',(chunk:Buffer)=>{stdoutBytes=append(stdout,chunk,stdoutBytes,limit);});
+    child.stderr.on('data',(chunk:Buffer)=>{stderrBytes=append(stderr,chunk,stderrBytes,limit);});
+    child.on('error',reject);
+    child.on('close',exitCode=>accept({exitCode:exitCode??1,stdout:Buffer.concat(stdout),stderr:Buffer.concat(stderr),truncated}));
+  });
+}
+
+interface MountSpec{hostPath:string;containerPath:string;writable:boolean;kind:'read'|'write'|'payload'}
+interface PreparedLaunch{
+  containerId:string;
+  pid:number;
+  cleanup:()=>Promise<void>;
+  waitForExit:()=>Promise<number|null>;
+  readLog:()=>Promise<{text:string;truncated:boolean}>;
+  listPids:()=>Promise<number[]>;
+}
+
+async function pathExistsDirectory(path:string):Promise<boolean>{
+  try{return (await stat(path)).isDirectory();}catch{return false;}
+}
+
+/** A Windows hardlink is another host name for the same bytes. Bind-mounting
+ * a directory otherwise smuggles outside host bytes into the container, so a
+ * multi-link regular file anywhere in an admitted root fails closed. Reparse
+ * points are not followed here: inside the container they resolve in the
+ * container namespace, not as host aliases. */
+async function assertSingleLinkMountTree(root:string):Promise<void>{
+  let files=0,directories=0;
+  const walk=async(directory:string):Promise<void>=>{
+    if(++directories>MAX_MOUNT_SCAN_DIRECTORIES)backendError('RESOURCE_LIMIT','Execution root exceeds the directory scan limit.');
+    const entries=await readdir(directory,{withFileTypes:true});
+    for(const entry of entries){
+      const path=join(directory,entry.name);
+      if(entry.isSymbolicLink())continue;
+      if(entry.isDirectory()){await walk(path);continue;}
+      if(!entry.isFile())continue;
+      if(++files>MAX_MOUNT_SCAN_FILES)backendError('RESOURCE_LIMIT','Execution root exceeds the file scan limit.');
+      const info=await lstat(path,{bigint:true});
+      if(info.nlink>1n)backendError('CAPABILITY_DENIED','Execution roots cannot contain hardlinked files because a Windows bind mount would expose the aliased host bytes.');
+    }
+  };
+  await walk(root);
+}
+
+export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;dockerCliSha256:string}>{
+  const runner=options.runner??defaultRunner;
+  const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
+  const dockerCliSha256=digestBytes(await readFile(options.dockerPath));
+  const version=await runner(options.dockerPath,['-H',dockerHost,'version','--format','{{json .Server}}'],{limitBytes:MAX_COMMAND_BYTES});
+  if(version.exitCode!==0)return{installed:false,serverVersion:null,osType:null,imageId:null,dockerCliSha256};
+  let serverVersion:string|null=null,osType:string|null=null;
+  try{const parsed=JSON.parse(text(version.stdout)) as {Version?:unknown;Os?:unknown};serverVersion=typeof parsed.Version==='string'?parsed.Version:null;osType=typeof parsed.Os==='string'?parsed.Os:null;}catch{/* unavailable */}
+  const image=await runner(options.dockerPath,['-H',dockerHost,'image','inspect',options.imageReference,'--format','{{.Id}}'],{limitBytes:MAX_COMMAND_BYTES});
+  return{installed:version.exitCode===0&&image.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,dockerCliSha256};
+}
+
+export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend{
+  const runner=options.runner??defaultRunner;
+  const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
+  if(options.backendId!=='windows-docker-container-v1')backendError('INVALID_INPUT','The backend id must exactly name the Windows Docker container backend.');
+  if(!resolve(options.stagingRoot))backendError('INVALID_INPUT','The container staging root is invalid.');
+  const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES)=>runner(options.dockerPath,['-H',dockerHost,...args],{limitBytes});
+  const requireDocker=async(result:BackendCommandResult,operation:string):Promise<BackendCommandResult>=>{
+    if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED',`Docker ${operation} failed.`);
+    return result;
+  };
+
+  async function prepareMount(hostPath:string,containerPath:string,writable:boolean,kind:MountSpec['kind'],mounts:MountSpec[]):Promise<MountSpec>{
+    const canonicalPath=await canonical(hostPath);
+    if(!await pathExistsDirectory(canonicalPath))backendError('CAPABILITY_DENIED','A declared execution root is unavailable.');
+    if(mounts.some(mount=>mount.containerPath===containerPath))backendError('INVALID_INPUT','Container mount collision.');
+    const existing=mounts.find(mount=>resolve(mount.hostPath)===resolve(canonicalPath));
+    if(existing){
+      if(!existing.writable&&writable){existing.writable=true;existing.kind='write';}
+      return existing;
+    }
+    await assertSingleLinkMountTree(canonicalPath);
+    const mount={hostPath:canonicalPath,containerPath,writable,kind};
+    mounts.push(mount);
+    return mount;
+  }
+
+  function translatePath(value:string,mounts:readonly MountSpec[]):string|null{
+    if(!isWindowsAbsolute(value))return null;
+    let candidate:string;
+    try{candidate=resolve(value);}catch{return null;}
+    const ordered=[...mounts].sort((a,b)=>b.hostPath.length-a.hostPath.length);
+    for(const mount of ordered){
+      if(inside(mount.hostPath,candidate)||resolve(mount.hostPath)===candidate){
+        const relative=win32.relative(mount.hostPath,candidate);
+        return relative?containerJoin(mount.containerPath,relative):mount.containerPath;
+      }
+    }
+    return null;
+  }
+
+  async function launchContainer(request:ApprovedLaunch&{
+    environment:Readonly<Record<string,string>>;
+    timeoutMs:number;
+    signal:AbortSignal;
+    assertCurrent:()=>void;
+  }):Promise<PreparedLaunch>{
+    if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows container backend only runs on win32.');
+    if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows container proof covers only networkPolicy=none; allowlist filtering is not certified.');
+    if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
+    if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
+    const launchId=`m03-${randomUUID().replaceAll('-','')}`;
+    const staging=join(options.stagingRoot,launchId),payload=join(staging,'payload');
+    let containerId:string|null=null,stagingOwned=false;
+    const cleanup=async()=>{
+      if(containerId){
+        const id=containerId,removal=await docker(['rm','--force',id]);
+        if(removal.exitCode!==0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+        containerId=null;
+      }
+      if(stagingOwned)await rm(staging,{recursive:true,force:true});
+      stagingOwned=false;
+    };
+    try{
+      await mkdir(payload,{recursive:true});stagingOwned=true;
+      const mounts:MountSpec[]=[];
+      const readMounts:MountSpec[]=[];const writeMounts:MountSpec[]=[];
+      for(let index=0;index<request.readRoots.length;index++)
+        readMounts.push(await prepareMount(request.readRoots[index]!,containerJoin('C:\\m03','read'+index),false,'read',mounts));
+      for(let index=0;index<request.writeRoots.length;index++)
+        writeMounts.push(await prepareMount(request.writeRoots[index]!,containerJoin('C:\\m03','write'+index),true,'write',mounts));
+      const allMounts=[...writeMounts,...readMounts];
+      const requestCwd=await canonical(request.cwd),requestExecutable=await canonical(request.executable);
+      const cwd=translatePath(requestCwd,allMounts);
+      if(!cwd)backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
+      let executableContainer=translatePath(requestExecutable,allMounts);
+      if(!executableContainer){
+        const executableName=basename(request.executable);
+        if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(executableName))backendError('INVALID_INPUT','Executable name cannot be represented in the container payload.');
+        const staged=join(payload,executableName);
+        await copyFile(requestExecutable,staged);
+        const hash=createHash('sha256');
+        for await(const chunk of createReadStream(staged))hash.update(chunk as Buffer);
+        if(hash.digest('hex')!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The staged executable bytes do not match the approved digest.');
+        const payloadMount=await prepareMount(payload,containerJoin('C:\\m03','payload'),false,'payload',mounts);
+        executableContainer=containerJoin(payloadMount.containerPath,executableName);
+      }
+      const argv:string[]=[];
+      for(const value of request.argv){
+        if(value.length>4096||value.includes('\0'))backendError('INVALID_INPUT','Launch argv is invalid.');
+        let translated:string|null=null;
+        if(isWindowsAbsolute(value)){
+          let candidate=value;
+          try{candidate=await canonical(value);}catch{/* nonexistent output paths are translated syntactically */}
+          translated=translatePath(candidate,allMounts);
+        }
+        argv.push(translated??value);
+      }
+      const envFile=join(staging,'environment.txt');
+      const envLines=Object.entries(request.environment).map(([name,value])=>{
+        if(!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)||value.includes('\0')||value.includes('\r')||value.includes('\n'))backendError('INVALID_INPUT','Container environment is invalid.');
+        return `${name}=${value}`;
+      });
+      await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',mode:0o600});
+      const name=quoteSafeName(`gen-${launchId}`);
+      const args=['create','--name',name,'--isolation',options.isolation,'--network','none','--workdir',cwd,'--env-file',envFile];
+      for(const mount of mounts)args.push('--volume',`${mount.hostPath}:${mount.containerPath}:${mount.writable?'rw':'ro'}`);
+      args.push(options.imageReference,executableContainer,...argv);
+      request.assertCurrent();
+      if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
+      const create=await requireDocker(await docker(args),'container create');
+      containerId=text(create.stdout);
+      if(!/^[a-f0-9]{64}$/.test(containerId))backendError('INVALID_PROCESS_EVIDENCE','Docker did not return a container identity.');
+      const id=containerId;
+      request.assertCurrent();
+      await requireDocker(await docker(['start',id]),'container start');
+      const inspect=await requireDocker(await docker(['inspect','--format','{{.State.Pid}}',id]),'container inspect');
+      const pid=Number.parseInt(text(inspect.stdout),10);
+      if(!Number.isSafeInteger(pid)||pid<=0)backendError('INVALID_PROCESS_EVIDENCE','Docker did not expose a positive host process identity.');
+      return{
+        containerId,pid,cleanup,
+        waitForExit:async()=>{
+          const result=await docker(['wait',id],MAX_COMMAND_BYTES);
+          if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED','Docker wait failed.');
+          const exit=Number.parseInt(text(result.stdout),10);
+          return Number.isInteger(exit)?exit:null;
+        },
+        readLog:async()=>{
+          const result=await docker(['logs',id],MAX_LOG_BYTES);
+          if(result.exitCode!==0&&!result.truncated)backendError('VERIFICATION_BACKEND_FAILED','Docker log collection failed.');
+          const combined=Buffer.concat([result.stdout,result.stderr]);
+          return{text:new TextDecoder('utf-8').decode(combined),truncated:result.truncated||combined.length>=MAX_LOG_BYTES};
+        },
+        listPids:async()=>{
+          // Hyper-V guests do not expose their child processes as host PIDs;
+          // the host-side root identity is the only truthful host process
+          // identity there. Process-isolated containers use host PIDs and
+          // docker top reports them in its second column.
+          if(options.isolation==='hyperv')return[pid];
+          const result=await docker(['top',id],MAX_COMMAND_BYTES);
+          if(result.exitCode!==0)backendError('INVALID_PROCESS_EVIDENCE','Docker process-tree observation failed.');
+          const lines=text(result.stdout).split(/\r?\n/).slice(1);
+          const pids=lines.map(line=>Number.parseInt(line.trim().split(/\s+/)[1]??'',10)).filter(Number.isSafeInteger).filter(value=>value>0);
+          return[...new Set([pid,...pids])];
+        },
+      };
+    }catch(error){
+      await cleanup().catch(()=>{});
+      throw error;
+    }
+  }
+
+  async function launchObserved(request:ApprovedLaunch&{
+    environment:Readonly<Record<string,string>>;timeoutMs:number;
+    rootIdentities:readonly unknown[];executableIdentity:{dev:string;ino:string};
+    signal:AbortSignal;assertCurrent:()=>void;
+  }):Promise<LaunchedProcess>{
+    void request.rootIdentities;void request.executableIdentity;
+    const prepared=await launchContainer(request);
+    let terminated:Promise<void>|undefined;
+    const wait=(async()=>{
+      try{
+        const exitCode=await prepared.waitForExit();
+        return{exitCode,termination:'NONE' as const};
+      }catch(error){
+        if(request.signal.aborted)return{exitCode:null,termination:'CANCELLED' as const};
+        throw error;
+      }
+    })();
+    void wait.catch(()=>{});
+    return{
+      pid:prepared.pid,
+      tree:prepared.listPids,
+      wait:()=>wait,
+      terminate:()=>terminated??=(async()=>{await prepared.cleanup();})(),
+      log:prepared.readLog,
+    };
+  }
+
+  const backend:ObservedVerificationBackend={
+    backendId:options.backendId,
+    platform:'win32',
+    installed:options.installed===true,
+    approved:options.approved===true,
+    proof:options.proof,
+    launch:async request=>{
+      const controller=new AbortController();
+      const process=await launchObserved({...request,environment:{},timeoutMs:600_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:()=>{}});
+      return{id:`windows-container-${process.pid}`,terminate:process.terminate};
+    },
+    launchObserved,
+  };
+  return backend;
+}
+
+export type {ExecutionBackend};

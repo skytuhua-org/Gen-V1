@@ -1,0 +1,74 @@
+import {link,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {afterEach,describe,expect,it} from 'vitest';
+import {createWindowsContainerBackend,type BackendCommandResult} from '../packages/core/windows-container-backend.ts';
+
+const IMAGE='mcr.microsoft.com/windows/servercore@sha256:'+'a'.repeat(64);
+const roots:string[]=[];
+afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true,maxRetries:5})));});
+const baseOptions={
+ backendId:'windows-docker-container-v1',dockerPath:'C:/docker.exe',dockerHost:'npipe:////./pipe/docker_m03',imageReference:IMAGE,isolation:'hyperv' as const,installed:true,approved:true,proof:null,
+};
+function ok(stdout=''):BackendCommandResult{return{exitCode:0,stdout:Buffer.from(stdout),stderr:Buffer.alloc(0),truncated:false};}
+function fakeDocker(calls:string[][]){
+ return async(_file:string,args:readonly string[])=>{
+  calls.push([...args]);
+  const command=args[2];
+  if(command==='create')return ok('a'.repeat(64)+'\n');
+  if(command==='inspect')return ok('4321\n');
+  if(command==='wait')return ok('0\n');
+  if(command==='logs')return ok('log-text\n');
+  if(command==='top')return ok('PID\n4321\n');
+  return ok();
+ };
+}
+async function fixture(){
+ const root=await mkdtemp(join(tmpdir(),'windows-container-backend-'));roots.push(root);
+ const workspace=join(root,'workspace'),staging=join(root,'staging'),executable=join(root,'tool.exe');
+ await writeFile(join(root,'input'),'x');
+ await writeFile(executable,'self-contained-test-bytes');
+ await import('node:fs/promises').then(fs=>fs.mkdir(workspace));
+ return{root,workspace,staging,executable,sha256:createHash('sha256').update(await readFile(executable)).digest('hex')};
+}
+function request(f:Awaited<ReturnType<typeof fixture>>,over:Record<string,unknown>={}){
+ return{profileId:'WORKSPACE_EXECUTE_NO_NETWORK',profileVersion:1,executable:f.executable,executableSha256:f.sha256,argv:['probe.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace],networkPolicy:{mode:'none' as const},secretRefs:[],environment:{},timeoutMs:1000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:new AbortController().signal,assertCurrent:()=>{},...over};
+}
+
+describe('Windows Docker container backend',()=>{
+ it('rejects mutable image references before any Docker call',()=>{
+   expect(()=>createWindowsContainerBackend({...baseOptions,stagingRoot:'C:/staging',imageReference:'mcr.microsoft.com/windows/servercore:ltsc2022'})).toThrow(/pinned by digest/i);
+ });
+ it('fails closed for uncertified network allowlists',async()=>{
+   const f=await fixture(),calls:string[][]=[];
+   const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:fakeDocker(calls)});
+   await expect(backend.launchObserved(request(f,{networkPolicy:{mode:'allowlist',origins:['https://example.com']}}))).rejects.toMatchObject({code:'UNSUPPORTED_BACKEND'});
+   expect(calls).toEqual([]);
+ });
+ it.skipIf(process.platform!=='win32')('creates a Hyper-V no-network container with exact mounts and bounded observation',async()=>{
+   const f=await fixture(),calls:string[][]=[];
+   const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:fakeDocker(calls)});
+   const process=await backend.launchObserved(request(f));
+   expect(process.pid).toBe(4321);
+   expect(await process.tree()).toEqual([4321]);
+   expect(await process.wait()).toEqual({exitCode:0,termination:'NONE'});
+   expect((await process.log()).text).toBe('log-text\n');
+   await process.terminate();
+   const create=calls.find(args=>args[2]==='create')!;
+   expect(create).toContain('--isolation');expect(create).toContain('hyperv');
+   expect(create).toContain('--network');expect(create).toContain('none');
+   const volumes=create.flatMap((value,index)=>value==='--volume'?[create[index+1]!]:[]);
+   expect(volumes.some(value=>value.endsWith(':rw'))).toBe(true);
+   expect(volumes.some(value=>value.endsWith(':ro'))).toBe(true);
+   expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
+ });
+ it.skipIf(process.platform!=='win32')('refuses hardlinked mount content before container creation',async()=>{
+   const f=await fixture(),calls:string[][]=[];
+   const source=join(f.root,'source.txt'),alias=join(f.workspace,'alias.txt');
+   await writeFile(source,'aliased bytes');await link(source,alias);
+   const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:fakeDocker(calls)});
+   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+   expect(calls).toEqual([]);
+ });
+});
