@@ -585,3 +585,45 @@ test('a pending page change retains committed pixels, highlight and status until
   } finally { await page.evaluate(() => (window as unknown as { __releasePage2?: () => void }).__releasePage2?.()); }
   await expect(preview(page).getByRole('status')).toContainText('Page 2 of 2'); await expect(preview(page).locator('.document-active-field')).toHaveCount(0);
 });
+
+test('a failed preview collapses to a compact error row without dead chrome', async ({ page }) => {
+  await fixtureHost(page, new TextEncoder().encode('not a pdf')); await page.goto('/');
+  const failure = page.locator('.document-preview-failure');
+  await expect(failure).toBeVisible({ timeout: 20000 });
+  await expect(failure).toContainText('Preview unavailable');
+  await expect(failure.getByRole('button', { name: 'Retry preview' })).toBeVisible();
+  await expect(failure.getByRole('link', { name: 'Open source PDF' })).toBeVisible();
+  await expect(page.locator('.document-preview-paging')).toHaveCount(0);
+  await expect(page.locator('.document-preview-tools')).toHaveCount(0);
+  await expect(page.locator('.document-preview-footer')).toHaveCount(0);
+  const clip = await failure.locator('p').evaluate(element => ({ scroll: element.scrollHeight, client: element.clientHeight }));
+  expect(clip.scroll).toBeLessThanOrEqual(clip.client + 1);
+});
+
+test('a grant-expired preview shows the full recovery sentence without clipping', async ({ page }) => {
+  await fixtureHost(page, new TextEncoder().encode('not a pdf'), { status: 403 }); await page.goto('/');
+  const failure = page.locator('.document-preview-failure');
+  await expect(failure).toBeVisible({ timeout: 20000 });
+  const body = failure.locator('p');
+  await expect(body).toContainText('This PDF is no longer available to this thread. Reattach it or renew its grant.');
+  const clip = await body.evaluate(element => ({ scroll: element.scrollHeight, client: element.clientHeight }));
+  expect(clip.scroll).toBeLessThanOrEqual(clip.client + 1);
+});
+
+for (const layout of ['steps', 'centered'] as const) for (const width of [900, 500]) {
+ test(`a failed preview stays compact beside ${layout} at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({width: 1440, height: 1000});
+  const snapshot = workspace(), fields = snapshot.artifacts[0].spec!.elements.fields;
+  if (layout === 'steps') {
+   fields.type = 'Steps'; fields.props = {stateKey: 'currentStep', steps: [{key: 'name', label: 'Name'}, {key: 'email', label: 'Email'}, {key: 'signature', label: 'Signature'}]};
+  } else { fields.type = 'Panel'; fields.props = {align: 'center'}; }
+  await fixtureHost(page, new TextEncoder().encode('not a pdf'), {snapshot}); await page.goto('/');
+  const failure = page.locator('.document-preview-failure'), surface = page.locator('.document-preview'), pair = page.locator('.document-pair-container');
+  await expect(failure).toBeVisible({timeout: 20000});
+  await pair.evaluate((node, size) => {node.style.width = `${size}px`; node.style.maxWidth = 'none';}, width);
+  await expect.poll(async () => Math.round((await pair.boundingBox())!.width)).toBe(width);
+  await expect.poll(() => surface.evaluate(node => getComputedStyle(node).minHeight)).toBe('0px');
+  expect((await surface.boundingBox())!.height).toBeLessThanOrEqual((await failure.boundingBox())!.height + 60);
+  await expect(surface.locator('.document-preview-tools,.document-preview-paging,.document-preview-footer')).toHaveCount(0);
+ });
+}
