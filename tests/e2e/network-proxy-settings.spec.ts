@@ -57,7 +57,7 @@ test('search finds the card and Save persists a canonical endpoint with bypass',
 test('remove asks for in-place confirmation and DELETEs the revision', async ({ page }) => {
   const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443', hasCredentials: true }, calls: { method: string; body: Record<string, unknown> }[] = [];
   const { dialog } = await openSettings(page, state, calls);
-  await dialog.getByRole('button', { name: 'Models & Accounts' }).click();
+  await dialog.getByRole('tab', { name: 'Models & Accounts' }).click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   await expect(card.getByText('https://proxy.example:8443')).toBeVisible();
   await card.getByRole('button', { name: 'Remove proxy' }).click();
@@ -73,7 +73,7 @@ test('remove asks for in-place confirmation and DELETEs the revision', async ({ 
 test('a stale revision conflict refreshes the card and keeps the saved endpoint', async ({ page }) => {
   const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443' }, calls: { method: string; body: Record<string, unknown> }[] = [];
   const { dialog } = await openSettings(page, state, calls);
-  await dialog.getByRole('button', { name: 'Models & Accounts' }).click();
+  await dialog.getByRole('tab', { name: 'Models & Accounts' }).click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   state.revision = 7; // someone else saved in between
   await card.getByRole('button', { name: 'Change proxy URL' }).click();
