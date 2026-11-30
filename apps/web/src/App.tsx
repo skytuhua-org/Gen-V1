@@ -721,7 +721,7 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
       const first=target?(catalog.find(item=>modelsRef.current.some(old=>old.id===item.id))??catalog[0]):catalog[0];
       setModels(current=>mergeAccountModels(current,result.models,target)); setModelError(result.error ?? '');
       const bound=hasPinnedAccount(owner,snapshotRef.current);
-      let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined;
+      let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='';
       // Also resolve on catalog refreshes (target set): a sign-in can make the
       // saved project model available, and the unavailable notice must re-resolve.
       if(!bound){
@@ -733,14 +733,15 @@ function ConversationWorkspace({onComposerChangesAvailability,sharedComposers,em
         const projectDefault=project?projectModelDefaultFor(preferences,project.authority,project.id):null;
         const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
         if(request!==modelRequest.current||modelContextRef.current!==context)return;
-        resolved=resolveNewThreadModel({bound:false,explicitModelId:(typeof choice==='string'&&choice)||owner?.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:snapshotRef.current.settings.modelId,catalog});
+        explicitChoice=(typeof choice==='string'&&choice)||'';
+        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||owner?.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:snapshotRef.current.settings.modelId,catalog});
         resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
       }
       modelResolutionRef.current=resolution;setModelResolution(resolution);
       setModelId(previous => {
         if(resolved){
-          // A catalog refresh never moves an explicit pick.
-          if(target&&resolved.source==='explicit')return previous;
+          // A catalog refresh never moves an explicit pick, even when that pick just became unavailable.
+          if(target&&(resolved.source==='explicit'||explicitChoice&&previous===explicitChoice&&!catalog.some(item=>item.id===explicitChoice)))return previous;
           const keep=previous&&catalog.some(item=>item.id===previous)?previous:undefined;
           return resolved.modelId||(resolved.source==='project-unavailable'?'':keep??first?.id??'');
         }
