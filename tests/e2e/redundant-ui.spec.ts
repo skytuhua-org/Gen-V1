@@ -214,8 +214,8 @@ test('retained destinations surface actual loading/error/empty boundaries',async
 test('Diff surface disconnected state uses the shared connect-folder notice (#1560)',async({page},info)=>{
  await page.goto('/redundant-ui?state=disconnected');
  await page.getByRole('button',{name:'Current changes',exact:true}).click();
- const notice=page.getByRole('button',{name:'Connect this project to a local folder',exact:true});
- await expect(notice).toBeVisible();
+ const notice=page.locator('.connect-folder-notice[role="note"]');
+ await expect(notice).toHaveText("This thread can't connect a folder once it has started.");
  await expect(page.locator('.error-text[role="status"]')).toHaveCount(0);
  await expect(page.getByText('No recorded diffs',{exact:true})).toBeHidden();
  await page.screenshot({path:info.outputPath('1560-diff-connect-folder.png'),fullPage:true});

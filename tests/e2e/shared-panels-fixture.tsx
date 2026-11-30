@@ -18,6 +18,7 @@ import '../../apps/web/src/appearance.css';
 const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Fixture'}}}});
 snapshot.artifacts=[];
 if(new URLSearchParams(location.search).has('project'))snapshot.threads.find(thread=>thread.id==='task-thread')!.projectId='project-one';
+if(new URLSearchParams(location.search).has('unstarted'))snapshot.threads.find(thread=>thread.id==='task-thread')!.sessionPath=null;
 const w=window as unknown as {__saved?:string[];__refuseSave?:boolean;__reject?:boolean;__opened?:string[]};
 function WebEditor({name}:{name:string}){
  const [draft,setDraft]=useState('');
