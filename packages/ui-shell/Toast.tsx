@@ -43,7 +43,7 @@ const remove = (id: number) => publish(entries.filter(entry => entry.id !== id))
 const icons = { info: Info, success: CheckCircle2, error: AlertCircle };
 
 function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
-  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : VISIBLE_MS));
+  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : entry.action ? 10000 : VISIBLE_MS));
   useEffect(() => {
     if (paused || entry.leaving || remaining.current === Infinity) return;
     const started = Date.now(), timer = setTimeout(() => dismissToast(entry.id), remaining.current);
@@ -89,7 +89,24 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     return () => container.remove();
   }, []);
   const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
-  const stack = useRef<HTMLDivElement>(null);
+  const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const focusNewest = (event: KeyboardEvent) => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'n' && !(event.isComposing || event.keyCode === 229)) {
+        const root = stack.current;
+        if (!root) return;
+        const open = [...root.querySelectorAll<HTMLElement>('.ui-toast[data-state="open"]')].at(-1);
+        const target = open?.querySelector<HTMLElement>('.ui-toast-action') ?? open?.querySelector<HTMLElement>('.ui-toast-close');
+        if (!target) return;
+        const active = root.ownerDocument.activeElement;
+        if (active instanceof HTMLElement && !root.contains(active)) returnFocus.current = active;
+        target.focus({ preventScroll: true });
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', focusNewest);
+    return () => window.removeEventListener('keydown', focusNewest);
+  }, []);
   useLayoutEffect(() => {
     if (!portal) return;
     const host = modal ?? portal.ownerDocument.body;
@@ -133,7 +150,14 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
       }
     }
   }, [list, modal]);
-  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+  useLayoutEffect(() => {
+    if (list.length) return;
+    const target = returnFocus.current;
+    if (!target) return;
+    returnFocus.current = null;
+    if (target.isConnected) target.focus({ preventScroll: true });
+  }, [list.length]);
+  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" aria-keyshortcuts="Alt+N" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
     onFocus={() => { setFocused(true); if (stack.current) stack.current.dataset.prevHadFocus = 'true'; }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); event.currentTarget.dataset.prevHadFocus = 'false'; } }}
     onKeyDown={event => {

@@ -30,6 +30,7 @@ export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'open-settings', label: 'Open settings', scope: 'Global', preference: 'openSettings', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
   {id: 'stop-run', label: 'Stop active run', scope: 'Global', preference: 'stop', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
   {id: 'find-in-conversation', label: 'Find in the conversation', scope: 'Conversation', chords: ['Ctrl+F'], handlers: [module('ConversationFind.tsx')]},
+  {id: 'focus-notifications', label: 'Focus the newest notification', scope: 'Global', chords: ['Alt+N'], handlers: ['packages/ui-shell/Toast.tsx']},
   {id: 'find-next-match', label: 'Next match', scope: 'Conversation', chords: ['Enter'], handlers: [module('ConversationFind.tsx')]},
   {id: 'find-previous-match', label: 'Previous match', scope: 'Conversation', chords: ['Shift+Enter'], handlers: [module('ConversationFind.tsx')]},
   {id: 'close-find', label: 'Close find', scope: 'Conversation', chords: ['Escape'], handlers: [module('ConversationFind.tsx')]},

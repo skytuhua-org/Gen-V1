@@ -6,11 +6,12 @@ import {chromium, type Browser, type Page} from '@playwright/test';
 const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {toast, Toaster} from './packages/ui-shell/Toast';
+import {dismissToast, toast, Toaster} from './packages/ui-shell/Toast';
 import {TooltipLayer} from './packages/ui-shell/Tooltip';
 import {ErrorState, BusyButton} from './packages/ui-shell/Feedback';
 
 window.toast = toast;
+window.dismissToast = dismissToast;
 function BusyProbe(){
  const [state,setState] = React.useState('idle');
  return <>
@@ -117,6 +118,62 @@ describe('feedback primitives', () => {
     await item.waitFor();
     await item.waitFor({state: 'detached', timeout: 4000});
     await page.close();
+  });
+
+  it('keeps action toasts visible for ten seconds while plain toasts use six', async () => {
+    const page = await open();
+    try {
+      await page.clock.install();
+      await page.evaluate(`window.toast('Plain notice'); window.toast('Undoable notice', {action:{label:'Undo', onClick(){}}})`);
+      const plain = page.locator('.ui-toast', {hasText:'Plain notice'});
+      const action = page.locator('.ui-toast', {hasText:'Undoable notice'});
+      await action.waitFor();
+      await page.clock.runFor(6500);
+      expect(await plain.getAttribute('data-state')).toBe('closed');
+      expect(await action.getAttribute('data-state')).toBe('open');
+      await page.clock.runFor(3400);
+      expect(await action.getAttribute('data-state')).toBe('open');
+      await page.clock.runFor(200);
+      expect(await action.getAttribute('data-state')).toBe('closed');
+    } finally { await page.close(); }
+  });
+
+  it('focuses a plain notification close button with Alt+N and does nothing when empty', async () => {
+    const page = await open();
+    try {
+      await page.locator('#tip').focus();
+      await page.keyboard.down('Alt');
+      await page.keyboard.press('n');
+      await page.keyboard.up('Alt');
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('tip');
+      await page.evaluate(`window.toast('Plain notice')`);
+      const close = page.locator('.ui-toast', {hasText:'Plain notice'}).locator('.ui-toast-close');
+      await close.waitFor();
+      await page.keyboard.down('Alt');
+      await page.keyboard.press('n');
+      await page.keyboard.up('Alt');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toContain('ui-toast-close');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.id), {timeout: 3000}).toBe('tip');
+    } finally { await page.close(); }
+  });
+
+  it('focuses the newest notification action with Alt+N and restores prior focus when emptied', async () => {
+    const page = await open();
+    try {
+      await page.locator('#tip').focus();
+      await page.evaluate(`window.plainToastId = window.toast('Plain notice'); window.toast('Undoable notice', {action:{label:'Undo', onClick(){}}})`);
+      const action = page.locator('.ui-toast', {hasText:'Undoable notice'}).locator('.ui-toast-action');
+      await action.waitFor();
+      await page.keyboard.down('Alt');
+      await page.keyboard.press('n');
+      await page.keyboard.up('Alt');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Undo');
+      await page.evaluate(`window.dismissToast(window.plainToastId)`);
+      await page.locator('.ui-toast', {hasText:'Plain notice'}).waitFor({state:'detached'});
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.id), {timeout: 3000}).toBe('tip');
+    } finally { await page.close(); }
   });
 
   it('resumes sibling timers after a keyboard-dismissed toast loses focus', async () => {
