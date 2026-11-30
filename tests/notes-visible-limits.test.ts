@@ -33,6 +33,15 @@ describe('Notes field counters',()=>{
   expect(html).toContain('memory-count is-full');
   expect(html).toContain('aria-hidden="true">768/768 bytes');
  });
+ it('blocks submit and exposes the byte overage when multibyte content exceeds the cap',()=>{
+  const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...blank,key:'unicode',content:'🙂'.repeat(400)},threadId:'t1',fresh:true}));
+  const field=html.match(/<textarea[^>]*>/)![0];
+  expect(field).toContain('aria-invalid="true"');
+  expect(html).toContain('1600/768 bytes');
+  expect(html).toContain('Maximum 768 UTF-8 bytes; over the limit by 832 bytes.');
+  const save=html.match(/<button[^>]*>Add note<\/button>/)![0];
+  expect(save).toContain('disabled');
+ });
 });
 
 describe('Notes header counter and cap',()=>{

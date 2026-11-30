@@ -89,6 +89,26 @@ for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry m
   await expect(row).toHaveCount(0);
 });
 
+test('the UTF-8 byte cap gates submit and an exactly-full note still saves', async ({ page }) => {
+  const commands = await mount(page, { notes: [] });
+  await page.getByRole('button', { name: 'Add memory note' }).click();
+  await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('bytecap');
+  const content = page.getByRole('textbox', { name: 'New thread note', exact: true });
+  await content.fill('🙂'.repeat(384)); // 768 UTF-16 units, admitted by maxLength, but 1536 UTF-8 bytes
+  await expect(content).toHaveAttribute('aria-invalid', 'true');
+  const limit = page.locator(`#${await content.getAttribute('aria-describedby')}`);
+  await expect(limit).toHaveText('Maximum 768 UTF-8 bytes; over the limit by 768 bytes.');
+  const add = page.getByRole('button', { name: 'Add note', exact: true });
+  await expect(add).toBeDisabled();
+  await content.fill('x'.repeat(768));
+  await expect(content).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(limit).toHaveText('Maximum 768 UTF-8 bytes');
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect.poll(() => commands.length).toBe(1);
+  expect(commands[0]).toMatchObject({ type: 'memory.save', payload: { key: 'bytecap', content: 'x'.repeat(768), baseRevision: 0 } });
+});
+
 test('Delete keeps the existing editor lock until its exact-revision acknowledgment', async ({ page }) => {
   const gate = deferred();
   const commands = await mount(page, {}, async (route, command) => { await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } }); });
