@@ -53,7 +53,8 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
    target.focus({preventScroll:true});
   });
  };
- const activeReads=useRef(new Map<string,Promise<void>>());
+ const activeReads=useRef(new Map<string,Promise<void>>()),unreadWrites=useRef(new Map<string,Promise<void>>());
+ const [,setWriteTick]=useState(0),bumpWrites=()=>setWriteTick(tick=>tick+1);
  const act=(work:()=>void|Promise<void>,version=++actionVersion.current)=>{
   const request=Promise.resolve().then(work);
   void request.then(()=>{if(version===actionVersion.current)setActionError('');},cause=>{if(version===actionVersion.current)setActionError(cause instanceof Error?cause.message:String(cause));});
@@ -61,14 +62,20 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  };
  const recordRead=(id:string,version:number)=>{
   const pending=activeReads.current.get(id);
-  const request=act(()=>pending??attention.markRead(id),version);if(pending)return;activeReads.current.set(id,request);
-  const finish=()=>activeReads.current.delete(id);void request.then(finish,finish);
+  const request=act(()=>pending??attention.markRead(id),version);if(pending)return;activeReads.current.set(id,request);bumpWrites();
+  const finish=()=>{activeReads.current.delete(id);bumpWrites();};void request.then(finish,finish);
  };
  const markUnread=(id:string)=>{
   clearTimeout(markTimer.current);
   // An explicit unread must be the last write, even if the delayed read already started.
-  const read=activeReads.current.get(id);return act(async()=>{await read?.catch(()=>{});await attention.markUnread(id);});
+  const read=activeReads.current.get(id),request=act(async()=>{await read?.catch(()=>{});await attention.markUnread(id);});
+  unreadWrites.current.set(id,request);bumpWrites();
+  const finish=()=>{unreadWrites.current.delete(id);bumpWrites();};void request.then(finish,finish);
+  return request;
  };
+ // The reader action is reversible and immediate: an unread item offers Mark read with no
+ // auto-read delay, and it cancels the pending delayed write so it cannot double-write.
+ const markReadNow=(id:string)=>{clearTimeout(markTimer.current);recordRead(id,++actionVersion.current);};
  // Arrow-key traversal calls choose() per step; only the settled selection
  // earns a mark-read write, so coalesce rapid choices into one request.
  const choose=(item:AttentionItem,focusReader=false)=>{const version=++actionVersion.current;chosenRef.current=item.id;setChosen(item.id);setExplicitDismissed(false);setActionError('');clearTimeout(markTimer.current);if(!item.read)markTimer.current=setTimeout(()=>recordRead(item.id,version),500);if(focusReader&&single)requestFocus('reader',item.id,'choose');};
@@ -119,7 +126,7 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  };
  const head=<header className="ui-toolbar inbox-list-head" data-place="inbox" tabIndex={-1}><h2 id={heading}>Inbox</h2>{(attention.unread>0||refreshFeedback)&&<span className="inbox-unread-count" aria-live="polite" aria-label={refreshFeedback?undefined:attention.unread+' unread'}>{refreshFeedback??attention.unread}</span>}<div className="inbox-view-controls"><Select aria-label="Inbox filter" value={filter} options={filters} onValueChange={value=>setFilter(value as Filter)}/>{attention.unread>0&&<button type="button" className="quiet" aria-label="Mark all as read" disabled={markingAll} onClick={markAllRead}>{markingAll?"Marking…":"Mark all read"}</button>}<button type="button" className="icon-button" aria-label="Refresh inbox" title={refreshing?'Refreshing\u2026':'Refresh inbox'} disabled={refreshing} aria-busy={refreshing||undefined} onClick={onRefresh} ref={refreshButton}><RefreshCw size={14} aria-hidden="true" className={refreshing?'spinning':undefined}/></button></div></header>;
  const search=<search className="inbox-search"><label><Search size={14}/><input type="search" placeholder="Search inbox" aria-label="Search Inbox" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&query&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.preventDefault();event.stopPropagation();setQuery('');}}}/></label></search>;
- const toolbar=selected?<header className="ui-toolbar inbox-item-toolbar" data-place="inbox-item">{single&&<button type="button" className="quiet" onClick={()=>back()}><ArrowLeft size={14}/>Inbox</button>}<span className="inbox-item-crumb"><Bot size={13}/>{sourceLabels[selected.kind]}</span><span className="inbox-item-toolbar-actions"><button type="button" className="quiet" onClick={()=>void markUnread(selected.id)}><Circle size={12}/>Mark unread</button></span></header>:null;
+ const toolbar=selected?<header className="ui-toolbar inbox-item-toolbar" data-place="inbox-item">{single&&<button type="button" className="quiet" onClick={()=>back()}><ArrowLeft size={14}/>Inbox</button>}<span className="inbox-item-crumb"><Bot size={13}/>{sourceLabels[selected.kind]}</span><span className="inbox-item-toolbar-actions">{(()=>{const updating=activeReads.current.has(selected.id)||unreadWrites.current.has(selected.id);return selected.read?<button type="button" className="quiet" aria-label="Mark as unread" disabled={updating} aria-disabled={updating||undefined} title={updating?'Updating read state':undefined} onClick={()=>void markUnread(selected.id)}><Circle size={12}/>Mark unread</button>:<button type="button" className="quiet" aria-label="Mark as read" disabled={updating} aria-disabled={updating||undefined} title={updating?'Updating read state':undefined} onClick={()=>markReadNow(selected.id)}><Check size={12}/>Mark read</button>;})()}</span></header>:null;
  const footer=selected?<div className="agent-inbox-answer"><button type="button" className="primary" onClick={()=>{void act(()=>onOpenThread(selected.destination.threadId));}}>Open conversation<ArrowUpRight size={14}/></button><small>{inboxFooterHint(selected)}</small></div>:null;
  return <section className="agent-inbox inbox-view" aria-label="Agent inbox" ref={root} data-columns={columns} onKeyDown={keyboard}>
   <InboxList label="Inbox items" hidden={columns==='item'} head={head} search={search} empty={!visible.length} note={!visible.length?empty:undefined}>
