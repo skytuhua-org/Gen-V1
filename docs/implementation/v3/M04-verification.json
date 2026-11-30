@@ -407,35 +407,43 @@
       "requiredCases": [
         {
           "id": "typecheck",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "Re-run at main c3e247f2 (2026-11-30, linux-x64): pnpm typecheck exit 0 (1,797 files, no type errors)."
         },
         {
           "id": "lint",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "Re-run at main c3e247f2 (2026-11-30, linux-x64): pnpm lint exit 0 (UI guard 706 sources, 0 violations)."
         },
         {
           "id": "public-source-inventory",
           "status": "PASS",
-          "evidence": "Re-verified at main 26ddf4d1: tests/public-source.test.ts passes inside the support run."
+          "evidence": "Re-run at main c3e247f2 (2026-11-30): tests/public-source.test.ts passes inside the M04-scoped run (11 files / 237 tests PASS). Prior: Re-verified at main 26ddf4d1: tests/public-source.test.ts passes inside the support run."
         },
         {
           "id": "asset-builds",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "Re-run at main c3e247f2 (2026-11-30): pnpm build:credential-lease and pnpm build:widgets exit 0."
         },
         {
           "id": "pnpm-build",
           "status": "PASS",
-          "evidence": "Re-verified at main 26ddf4d1: pnpm build exit 0."
+          "evidence": "Re-run at main c3e247f2 (2026-11-30): pnpm build exit 0. Prior: Re-verified at main 26ddf4d1: pnpm build exit 0."
         },
         {
           "id": "pnpm-test-full",
           "status": "FAIL",
-          "evidence": "Re-verified at main 26ddf4d1 on linux-x64: 293 failed / 5586 passed / 318 skipped (6197 tests, 75 failed files, exit 1). Every M04-scoped and dependency-contract suite passes in its own run; the failures are host-limited (no Playwright browsers, git/sandbox launcher, skill catalog, native Hermes). Required CI on the PR head is the platform evidence."
+          "evidence": "Re-run at main c3e247f2 (2026-11-30T15:34Z-15:39Z, linux-x64): pnpm test exit 1, 360 failed / 8120 passed / 465 skipped (8945 tests; 113 failed / 601 passed / 7 skipped of 721 files). No M04-scoped or dependency-contract suite is in the failed-file list; the same 11 M04 suites pass alone (237/237). Top local failure signatures: Playwright headless_shell not installed (71), linux-path-guard CAPABILITY_DENIED \"File access check failed\" (34+), skill-catalog fixtures (32). Local root causes are not further diagnosed and no local PASS is claimed. Full log sha256 a616d72cb5492f3cddedea9590198e6a0af53ca49883fe744485169e06ea954b (384546 bytes, not committed); committed bounded extract lists every failed file and case. Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46441414700 (event merge_group, head c3e247f2c) concluded success: Tests shards 1-4, Windows checks, Browser tests and Installed desktop memory retention all success. Prior: Re-verified at main 26ddf4d1 on linux-x64: 293 failed / 5586 passed / 318 skipped (6197 tests, 75 failed files, exit 1). Every M04-scoped and dependency-contract suite passes in its own run; the failures are host-limited (no Playwright browsers, git/sandbox launcher, skill catalog, native Hermes). Required CI on the PR head is the platform evidence."
         },
         {
           "id": "pnpm-test-browser",
           "status": "FAIL",
-          "evidence": "Not re-run locally: the usage-context browser suite pins a browser channel absent on this host. The PR head's required CI browser job is the evidence; no local PASS is claimed."
+          "evidence": "Not re-run locally at main c3e247f2: no Playwright browser is installed on this host and no download was made. Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46441414700 (event merge_group, head c3e247f2c) concluded success: Tests shards 1-4, Windows checks, Browser tests and Installed desktop memory retention all success. No local browser PASS is claimed. Prior: Not re-run locally: the usage-context browser suite pins a browser channel absent on this host. The PR head's required CI browser job is the evidence; no local PASS is claimed."
+        },
+        {
+          "id": "required-ci-merge-group",
+          "status": "PASS",
+          "evidence": "Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46441414700 (event merge_group, head c3e247f2c) concluded success: Tests shards 1-4, Windows checks, Browser tests and Installed desktop memory retention all success."
         }
       ],
       "commands": [
@@ -565,6 +573,125 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
           "logDigest": "43ce921c6b9059939c478a0e8cb6df7cf1982f42699b5fa1716e98acfa2c3a29"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build:credential-lease"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:20Z",
+          "endedAt": "2026-11-30T15:33:21Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-credential-lease.log",
+          "logDigest": "3b3a324483149529160bada4179c799bf7148e114187b382b729eeae671058bd"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build:widgets"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:21Z",
+          "endedAt": "2026-11-30T15:33:21Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-widgets.log",
+          "logDigest": "5fbc32775c13a927d725818a07d45bcaa3a849ac20b249b57767c2fc7088c5ef"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:21Z",
+          "endedAt": "2026-11-30T15:33:23Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
+          "logDigest": "89578da8c6da049a1f147d5d0585808b6e92896a50415fdbb1382b37ddcc695d"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:23Z",
+          "endedAt": "2026-11-30T15:33:53Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-lint.log",
+          "logDigest": "a2077365c820fdb438ac6c5c565f41d1a14f08c0158bc1e51fdfadc756a7e7e1"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:53Z",
+          "endedAt": "2026-11-30T15:34:04Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-build.log",
+          "logDigest": "1486c448678351b63d71186482b5a0c52ce1791cd6348071f7fac369451e4b73"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:34:04Z",
+          "endedAt": "2026-11-30T15:39:26Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-full-test.log",
+          "logDigest": "da568c5f9e1eb4263327cf2c1d4deda0c6ba04293f9785ae9f558a883ae9da36"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/context-compiler-v3.test.ts",
+            "tests/context-results-v3.test.ts",
+            "tests/compaction-v3.test.ts",
+            "tests/context-contract-preservation-v6.test.ts",
+            "tests/context-request-observation.test.ts",
+            "tests/compaction-model-requests.test.ts",
+            "tests/context-auxiliary-integration.test.ts",
+            "tests/context-auxiliary-coordinator.test.ts",
+            "tests/m04-local-live-eval.test.ts",
+            "tests/research-baseline.test.ts",
+            "tests/public-source.test.ts",
+            "--maxWorkers=2"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:42:56Z",
+          "endedAt": "2026-11-30T15:43:04Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log",
+          "logDigest": "325f6f727d30e64105872a18424b626c89032b8d191a6bff44d6cd66a56e0fa3"
         }
       ],
       "artifactRefs": [
@@ -572,7 +699,14 @@
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-typecheck.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-lint.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-build.log"
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-build.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-credential-lease.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-widgets.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-lint.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-build.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-full-test.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log"
       ]
     },
     {
@@ -807,7 +941,8 @@
     "Native compaction apply: exact-source-cut CAS implemented end to end (worker.py agent.compact expectedHistorySha256 precondition verified inside the native process before mutation + agent.history historySha256; service applyLossAwareCompaction -> adapter nativeHistoryDigest -> runtime.compact digest precondition; measured before/after bytes in compactionUsage). Adapters without nativeHistoryDigest still refuse via UNSUPPORTED_COMPACTION.",
     "Platform: linux-arm64 local gates have documented environment-limited failures (Python 3.14 Windows-x64 pin, sandbox launcher, native engines); required windows-latest CI on the PR head covers browser/Windows/Python evidence.",
     "All four M04 flags remain default false; no production enablement or native history mutation; reviewerApproval stays false.",
-    "2026-11-30 live auxiliary update: the free local qwen2.5-1.5b pilot is complete and rejects adoption for quality (0/5 exact shadow, 4/15 ALPHA-17, 14/15 pair identity; 15/15 stale discard); per PR #2891 usageCorrection, LiteRT-LM token counters are invalid and treated as UNKNOWN (null). The earlier gemma3-1b 6/6 failure raw evidence is UNRECOVERABLE and its re-run remains BLOCKED without local runtime/weights. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false."
+    "2026-11-30 live auxiliary update: the free local qwen2.5-1.5b pilot is complete and rejects adoption for quality (0/5 exact shadow, 4/15 ALPHA-17, 14/15 pair identity; 15/15 stale discard); per PR #2891 usageCorrection, LiteRT-LM token counters are invalid and treated as UNKNOWN (null). The earlier gemma3-1b 6/6 failure raw evidence is UNRECOVERABLE and its re-run remains BLOCKED without local runtime/weights. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false.",
+    "2026-11-30 platform re-run at main c3e247f2 (devin-cloud-m04-5d71a4): typecheck, lint, asset builds, pnpm build and the 11 M04-scoped suites PASS locally; local full pnpm test remains FAIL (360 failed, host-limited, none M04-scoped) so v6.platform-gates stays FAIL; required merge-queue CI on c3e247f2 (Linux shards, Windows checks, Browser tests, installed desktop) is green. This does not change M04-S11, the auxiliary-model quality result, flags (all false) or reviewerApproval (false)."
   ],
   "reviewerApproval": false,
   "lastEvidenceReconciliation": {

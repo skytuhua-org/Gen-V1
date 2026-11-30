@@ -248,7 +248,13 @@ describe('appearance theme contrast audit', () => {
     ]) {
       const rule = [...source('apps/web/src/' + path).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
         .find(rule => rule[1]!.trim() === selector);
-      expect(rule?.[2], selector).toMatch(/border:\s*1px solid var\(--border\)/);
+      if (selector === '.agents-transcript') {
+        expect(rule?.[2], selector).toMatch(/border:\s*0\b/);
+        expect(rule?.[2], selector).toMatch(/border-radius:\s*8px/);
+        expect(rule?.[2], selector).toMatch(/background:\s*color-mix\(in srgb, var\(--surface\) 60%, transparent\)/);
+      } else {
+        expect(rule?.[2], selector).toMatch(/border:\s*1px solid var\(--border\)/);
+      }
     }
   });
 
