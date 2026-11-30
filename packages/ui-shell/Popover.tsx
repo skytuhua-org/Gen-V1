@@ -102,7 +102,10 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
     const document = anchor.current.ownerDocument;
     const outside = (event: Event) => {
       const target = event.target as Node;
-      if (!anchor.current?.contains(target) && !content.current?.contains(target)) dismiss.current();
+      if (anchor.current?.contains(target) || content.current?.contains(target)) return;
+      const nested = target instanceof Element ? target.closest('.ui-popover') : null;
+      if (nested && content.current && (content.current.compareDocumentPosition(nested) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+      dismiss.current();
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
