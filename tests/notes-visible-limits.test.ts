@@ -40,6 +40,20 @@ describe('Notes header counter and cap',()=>{
   expect(panel([])).toContain('0/12');
   expect(panel([note])).toContain('1/12');
  });
+ it('shows the total byte budget in the header with its explanation title',()=>{
+  const html=panel([note]);
+  expect(html).toContain('/4096 bytes');
+  expect(html).toContain('title="Total storage used across this thread&#x27;s notes (4096 bytes max)"');
+ });
+ it('explains the byte-full state below the 12-note cap and keeps count-full copy otherwise',()=>{
+  const big=Array.from({length:6},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`,content:'x'.repeat(768)}));
+  const html=panel(big);
+  expect(html).toContain('6/12 ·');
+  expect(html).toContain('Thread notes are full — remove or shorten a note to add another.');
+  expect(html).not.toContain('12 notes saved');
+  const counts=panel(Array.from({length:12},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`})));
+  expect(counts).toContain('12 notes saved — remove a note to add another.');
+ });
  it('explains the cap only at 12 notes',()=>{
   const notes=Array.from({length:12},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`}));
   expect(panel(notes)).toContain('12 notes saved — remove a note to add another.');
