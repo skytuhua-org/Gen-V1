@@ -46,11 +46,21 @@ describe('Windows container backend command settlement',()=>{
   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'VERIFICATION_BACKEND_FAILED'});
   expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
  });
+ it.skipIf(process.platform!=='win32')('fails cleanup when teardown absence cannot be confirmed',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+  const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='inspect'&&args.includes('{{.Id}}'))return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('daemon unavailable'),truncated:false};
+    if(args[2]==='rm')return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('remove failed'),truncated:false};
+    return base(file,args,options);
+  }});
+  const process=await backend.launchObserved(request(f));
+  await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED'});
+ });
  it.skipIf(process.platform!=='win32')('bounds timeout settlement and reports unconfirmed termination',async()=>{
-  const result=await runBackendCommand(process.execPath,['-e',"require('fs').writeSync(1,process.pid+'\\n');setInterval(()=>{},1000)"],{timeoutMs:20,settlementTimeoutMs:20,terminateTree:()=>{}});
+  let pid=0;
+  const result=await runBackendCommand(process.execPath,['-e','setInterval(()=>{},1000)'],{timeoutMs:20,settlementTimeoutMs:20,terminateTree:value=>{pid=value;}});
   expect(result.exitCode).toBe(124);
   expect(result.terminationConfirmed).toBe(false);
-  const pid=Number.parseInt(result.stdout.toString('utf8'),10);
   expect(pid).toBeGreaterThan(0);
   spawnSync('taskkill',['/pid',String(pid),'/t','/f'],{stdio:'ignore'});
  });

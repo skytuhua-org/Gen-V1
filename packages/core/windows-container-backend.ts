@@ -37,6 +37,7 @@ const MAX_MOUNT_SCAN_DIRECTORIES=30_000;
 
 function backendError(code:string,message:string):never{throw new HarnessError(code,message);}
 function text(value:Buffer):string{return value.toString('utf8').trim();}
+function pause(ms:number):Promise<void>{return new Promise(resolve=>setTimeout(resolve,ms));}
 function digestBytes(bytes:Buffer):string{return createHash('sha256').update(bytes).digest('hex');}
 function dockerPipeHost(host:string):string{
   if(!host.startsWith('npipe:////./pipe/')||host.length>200||!/^[a-zA-Z0-9_.-]+$/.test(host.slice('npipe:////./pipe/'.length)))
@@ -209,8 +210,10 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       if(containerId||createAttempted){
         const target=containerId??name,removal=await docker(['rm','--force',target]);
         if(removal.exitCode!==0&&containerId){
-          const stillPresent=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
-          if(stillPresent.exitCode===0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+          const inspect=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
+          if(inspect.exitCode===0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+          const inspectOutput=(inspect.stdout.toString('utf8')+inspect.stderr.toString('utf8')).toLowerCase();
+          if(!/no such (container|object)/.test(inspectOutput))throw new HarnessError('CLEANUP_FAILED','Docker container teardown could not be confirmed.');
         }
         containerId=null;
       }
@@ -267,8 +270,11 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       const create=await docker(args,MAX_COMMAND_BYTES,5_000);
       if(create.exitCode===0)containerId=text(create.stdout);
       else if(create.exitCode===124&&create.terminationConfirmed!==false){
-        const created=await docker(['inspect','--format','{{.Id}}',name]);
-        if(created.exitCode===0)containerId=text(created.stdout);
+        for(let attempt=0;attempt<20&&containerId===null;attempt++){
+          const created=await docker(['inspect','--format','{{.Id}}',name],MAX_COMMAND_BYTES,5_000);
+          if(created.exitCode===0)containerId=text(created.stdout);
+          else await pause(250);
+        }
       }
       if(containerId===null)backendError('VERIFICATION_BACKEND_FAILED','Docker container create failed.');
       if(!/^[a-f0-9]{64}$/.test(containerId))backendError('INVALID_PROCESS_EVIDENCE','Docker did not return a container identity.');
@@ -282,6 +288,10 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       }
       const inspect=await requireDocker(await docker(['inspect','--format','{{.State.Pid}}',id]),'container inspect');
       const pid=Number.parseInt(text(inspect.stdout),10);
+      // Docker erases State.Pid after a short-lived container exits. Failing
+      // closed is intentional: the backend cannot truthfully reconstruct host
+      // process identity, so proof payloads must remain observable long enough
+      // for this inspection.
       if(!Number.isSafeInteger(pid)||pid<=0)backendError('INVALID_PROCESS_EVIDENCE','Docker did not expose a positive host process identity.');
       return{
         containerId,pid,cleanup,

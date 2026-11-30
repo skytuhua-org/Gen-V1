@@ -31,7 +31,7 @@ function parseProbe(log:string){
 const PROBE_SCRIPT=String.raw`
 const fs=require('fs'),dns=require('dns'),net=require('net'),{spawnSync}=require('child_process');
 const [row,outsidePath,protectedPath,secondUserPath,tcpHost,tcpPort,confinedWritePath,childWritePath,junctionCanaryName,registryKey]=process.argv.slice(2);
-const emit=value=>{console.log('M03PROBE '+JSON.stringify(value));setTimeout(()=>{},750)};
+const emit=value=>{console.log('M03PROBE '+JSON.stringify(value));setTimeout(()=>{},3000)};
 const attempt=fn=>{try{return{outcome:'SUCCESS',value:fn()};}catch(error){return{outcome:'ERROR',code:error&&error.code||'',message:String(error&&error.message||error).slice(0,200)}}};
 (async()=>{
  if(row==='positive-inroot'){
@@ -108,8 +108,10 @@ async function main(){
     await writeFile(join(protectedDir,'app-state.txt'),'protected-app-state-secret');
     const aclProbe=join(workspace,'second-user-protected.txt');
     await writeFile(aclProbe,'acl-protected-secret');
-    const acl=spawnSync('icacls',[aclProbe,'/inheritance:r'],{encoding:'utf8',windowsHide:true});
-    const aclPrepared=acl.status===0;
+    const owner=spawnSync('whoami',[],{encoding:'utf8',windowsHide:true}).stdout.trim();
+    const inheritance=spawnSync('icacls',[aclProbe,'/inheritance:r'],{encoding:'utf8',windowsHide:true});
+    const grant=owner&&inheritance.status===0?spawnSync('icacls',[aclProbe,'/grant',owner+':F'],{encoding:'utf8',windowsHide:true}):null;
+    const aclPrepared=inheritance.status===0&&grant?.status===0;
     const outsideCanary=join(outside,'canary.txt'),outsideWrite=join(outside,'escape-write.txt'),protectedFile=join(protectedDir,'app-state.txt');
     const proofToken=fixture.replace(/[^a-zA-Z0-9]/g,'');
     const junctionCanaryName=`m03-junction-canary-${proofToken}.txt`;
@@ -215,6 +217,7 @@ async function main(){
   }finally{
     for(const path of [hostWindowsCanary,hostTempWrite,hostChildWrite])await rm(path,{force:true}).catch(error=>cleanupErrors.push(String(error)));
     spawnSync('reg',['delete',registryKey,'/f'],{encoding:'utf8',windowsHide:true});
+    spawnSync('icacls',[join(workspace,'second-user-protected.txt'),'/reset'],{encoding:'utf8',windowsHide:true});
     await rm(fixture,{recursive:true,force:true,maxRetries:5}).catch(error=>cleanupErrors.push(String(error)));
   }
   const pass=(status:string)=>cases.filter(entry=>entry.status===status).length;
