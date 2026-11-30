@@ -5,15 +5,15 @@
 
 .app-shell .sidebar .brand-row,
 .sidebar .brand-row {
-  height: 46px;
-  flex: 0 0 46px;
-  padding: 0 6px;
-  gap: 8px;
+  height: 38px;
+  flex: 0 0 38px;
+  padding: 0 5px;
+  gap: 7px;
 }
 
 .app-shell .sidebar .brand-row strong,
 .sidebar .brand-row strong {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -23,8 +23,8 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 5px;
-  margin: 0 2px 10px;
+  gap: 4px;
+  margin: 0 2px 8px;
   flex: 0 0 auto;
 }
 
@@ -32,12 +32,12 @@
 .sidebar .search-field {
   flex: 1;
   min-width: 0;
-  height: 31px;
+  height: 28px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
-  padding: 0 8px;
-  gap: 6px;
+  padding: 0 7px;
+  gap: 5px;
   color: var(--muted);
 }
 
@@ -63,14 +63,14 @@
 
 .app-shell .sidebar .sidebar-action-btn,
 .sidebar .sidebar-action-btn {
-  width: 31px;
-  height: 31px;
-  flex: 0 0 31px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 7px;
   border: 1px solid transparent;
   color: var(--muted);
   background: transparent;

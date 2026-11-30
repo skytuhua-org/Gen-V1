@@ -10,8 +10,8 @@
   --ui-dialog-inset: 24px;
   --ui-nav-gap: 4px;
   --ui-focus-ring: var(--muted, #808080);
-  --ui-row-compact: 32px;
-  --ui-row-comfortable: 36px;
+  --ui-row-compact: 28px;
+  --ui-row-comfortable: 32px;
   --ui-row-touch: 44px;
   --ui-popup-gap: 8px;
   --ui-popup-gutter: 8px;
