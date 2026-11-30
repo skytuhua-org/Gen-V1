@@ -23,7 +23,6 @@ import {
 import {
 	LanguageDescription,
 	bracketMatching,
-	defaultHighlightStyle,
 	indentOnInput,
 	syntaxHighlighting,
 } from "@codemirror/language";
@@ -36,6 +35,7 @@ import {
 	searchPanelOpen,
 } from "@codemirror/search";
 import { editLineSeparator } from "./manual-edit-state";
+import { codeEditorTheme, codeHighlightStyle } from "./code-editor-theme";
 
 /** Imperative surface the edit host uses: the doc the server will receive. */
 export interface CodeEditorHandle {
@@ -164,7 +164,8 @@ export default function CodeEditor({
 								EditorView.editable.of(false),
 							]
 						: [],
-					syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+					codeEditorTheme,
+				syntaxHighlighting(codeHighlightStyle, { fallback: true }),
 				],
 			}),
 		});
