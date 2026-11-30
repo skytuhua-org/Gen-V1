@@ -325,5 +325,5 @@
 .verification-retained-artifact { min-width:0; max-width:100%; margin:12px 0; }
 .verification-retained-artifact img { display:block; max-width:100%; height:auto; border:1px solid var(--border); }
 .verification-retained-artifact figcaption { color:var(--muted); margin-bottom:8px; }
-.message-meta { display:block; font-size:11px; font-weight:500; color:var(--muted); line-height:1.4; margin-bottom:4px; padding-left:2px; max-width:var(--narrative-width); margin-left:auto; margin-right:auto; }
-.message-user>.message-meta { text-align:right; padding-right:4px; padding-left:0; max-width:min(86%,var(--narrative-width)); margin-right:0; }
+.message-meta { max-width:var(--narrative-width); margin-left:auto; margin-right:auto; }
+.message-user>.message-meta { max-width:min(86%,var(--narrative-width)); margin-right:0; }

@@ -13,4 +13,4 @@ export function formatAbsoluteTime(iso:string):string{
  const p=(n:number)=>String(n).padStart(2,'0');
  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-export const messageRoleLabel=(role:string)=>role==='user'?'You':role==='assistant'?'Assistant':'Tool';
+export const messageRoleLabel=(role:string,fallback='Tool')=>role==='user'?'You':role==='assistant'?'Assistant':fallback;

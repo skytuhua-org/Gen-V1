@@ -4,7 +4,7 @@ import type {ScopedConversation} from './useScopedConversation';
 import './conversation-pane.css';
 import {ConversationFind} from '../ConversationFind';
 import {ErrorState} from '../../../../packages/ui-shell/Feedback';
-import {formatMessageTime,formatAbsoluteTime} from '../message-meta';
+import {formatMessageTime,formatAbsoluteTime,messageRoleLabel} from '../message-meta';
 
 export interface ConversationPaneProps {
   conversation: ScopedConversation;
@@ -82,7 +82,7 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
     <div ref={viewport} className="scoped-conversation-transcript" role="region" aria-label="Conversation transcript" aria-busy={pending} tabIndex={0} onScroll={remember}>
       <div className="scoped-conversation-messages">
         {state.nextCursor && <button type="button" className="ui-action-trigger" disabled={pending || state.historyLimited} onClick={() => {focusAfterRead.current = reading.current.anchor?.id ?? state.messages[0]?.head.id ?? null; void reader.loadOlder();}}>{state.historyLimited ? 'History limit reached' : state.historyPending ? 'Loading older messages…' : 'Load older messages'}</button>}
-        {state.messages.map(message => {const roleLabel=message.head.role==='user'?'You':message.head.role==='assistant'?'Assistant':'Activity',t=formatMessageTime(message.head.createdAt,now);return <article key={message.head.id} data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+', '+(formatAbsoluteTime(message.head.createdAt)||'time unknown')}>
+        {state.messages.map(message => {const roleLabel=messageRoleLabel(message.head.role,'Activity'),t=formatMessageTime(message.head.createdAt,now);return <article key={message.head.id} data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+', '+(formatAbsoluteTime(message.head.createdAt)||'time unknown')}>
           <span className="scoped-conversation-role">{roleLabel}{t?' · '+t:''}</span>
           <div className="scoped-conversation-text">{message.text}</div>
           {message.tail.nextContentCursor && <button type="button" className="ui-action-trigger" disabled={message.pending || message.limited} onClick={() => {focusAfterRead.current = message.head.id; void reader.loadContent(message.head.id);}}>{message.limited ? 'Content limit reached' : message.pending ? 'Loading text…' : 'Read more'}</button>}
