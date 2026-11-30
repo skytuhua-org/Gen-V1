@@ -1,7 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {hostname} from 'node:os';
 import {lstat,mkdir,readFile,realpath,open,rm} from 'node:fs/promises';
-import {dirname,join,relative,resolve} from 'node:path';
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {Store} from '../storage/store.ts';
 import {HarnessError,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
@@ -10,7 +10,7 @@ import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
 import {gitExecutable} from '../capabilities/process.ts';
-import {readBoundFile,withPathGuard} from '../core/file-access.ts';
+import {readBoundFile,removeOwnedFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
@@ -377,5 +377,31 @@ export class ProjectTools{
   return hash('gen-files-binding:v1\0'+JSON.stringify(admitted.workspace?['managed',admitted.project.id,admitted.workspace.id,admitted.workspace.identity.dev,admitted.workspace.identity.ino]:['legacy',admitted.project.id,root?.identity.dev??'',root?.identity.ino??'']));
  }
  async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
+ // Manual edit save (issue #1344): SHA-256 precondition + guarded atomic replace.
+ // Mirrors the file.replace write sequence in packages/capabilities/index.ts.
+ async saveFile(projectId:string,threadId:string|undefined,relativePath:string,text:string,expectedSha256:string,preWrite?:(preimage:Buffer,identity:Identity)=>Promise<void>){
+  const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const resolved=await realpath(target),offset=relative(root,resolved);
+  if(offset==='..'||offset.startsWith('..'+sep)||isAbsolute(offset)||gitSegment(offset)||gitSegment(relativePath)||protectedPath(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const data=Buffer.from(text,'utf8');
+  if(data.length>1024*1024)throw new HarnessError('RESOURCE_LIMIT','Manual edits are capped at 1 MiB.');
+  if(data.includes(0))throw new HarnessError('CAPABILITY_DENIED','Text cannot contain NUL characters.');
+  const signal=new AbortController().signal;
+  // Guard the parent for child writes; pinning the destination leaf blocks atomic rename.
+  return withPathGuard([{path:dirname(target),leaf:false,allowChildWrites:true}],signal,async()=>{
+   const current=await readBoundFile(target,1024*1024),diskSha=hash(current);
+   if(diskSha!==expectedSha256)throw new HarnessError('PRECONDITION_FAILED','File changed on disk.',{sha256:diskSha});
+   const info=await lstat(target,{bigint:true});if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Manual edits require an ordinary file.');
+   const temp=join(dirname(target),'.'+basename(target)+'.gen-'+randomUUID().replaceAll('-','').slice(0,8)+'.tmp'),handle=await open(temp,'wx',Number(info.mode)&0o777),tempId=await handle.stat({bigint:true});
+   let moved=false;
+   try{
+    await handle.writeFile(data);await handle.sync();await handle.close();
+    await preWrite?.(current,{dev:String(info.dev),ino:String(info.ino)});
+    await replaceOwnedFile(temp,target,tempId,hash(data),signal,expectedSha256);moved=true;
+   }finally{await handle.close().catch(()=>{});if(!moved)await removeOwnedFile(temp,tempId,new AbortController().signal).catch(()=>{});}
+   return{sha256:hash(data),bytes:data.length};
+  });
+ }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }
