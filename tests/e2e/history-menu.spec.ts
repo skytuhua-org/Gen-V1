@@ -46,6 +46,7 @@ test('the History menu keeps full entries legible and restores trigger focus',as
  expect(await quote.getAttribute('aria-describedby')).toBeTruthy();
  const labelClip=await quote.locator('.ui-control-label').evaluate(node=>node.scrollHeight-node.clientHeight);
  expect(labelClip).toBeLessThanOrEqual(1);
+ await list.evaluate(async node=>{await Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{})));});
  const geometry=await list.evaluate(node=>({width:node.getBoundingClientRect().width,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight}));
  expect(geometry.width).toBeGreaterThanOrEqual(320);
  expect(geometry.width).toBeLessThanOrEqual(360);
@@ -54,6 +55,7 @@ test('the History menu keeps full entries legible and restores trigger focus',as
  await expect(trigger).toBeFocused();
  await page.setViewportSize({width:480,height:800});
  await trigger.click();
+ await list.evaluate(async node=>{await Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{})));});
  const narrowBox=await list.boundingBox();
  expect(narrowBox?.width).toBeGreaterThanOrEqual(318);
  expect(narrowBox?.x).toBeGreaterThanOrEqual(0);

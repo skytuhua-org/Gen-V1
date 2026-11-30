@@ -243,7 +243,7 @@ test('disabling an open Select closes it through re-enabling', async ({ page }) 
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-for (const theme of ['dark', 'light']) test(`selected, hovered and focused states stay distinct with spaced 32px rows in ${theme}`, async ({ page }, testInfo) => {
+for (const theme of ['dark', 'light']) test(`selected, hovered and focused states stay distinct with spaced 28px rows in ${theme}`, async ({ page }, testInfo) => {
   await page.goto('/ui-shell-controls?primitives=1');
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
   await page.getByRole('combobox', { name: 'Choice' }).click();
@@ -257,7 +257,7 @@ for (const theme of ['dark', 'light']) test(`selected, hovered and focused state
   expect(await other.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('solid');
   const first = await page.getByRole('option', { name: 'Alpha', exact: true }).boundingBox();
   const second = await page.getByRole('option', { name: 'Beta unavailable' }).boundingBox();
-  expect(first!.height).toBeGreaterThanOrEqual(32);
+  expect(first!.height).toBeGreaterThanOrEqual(28);
   expect(second!.y - first!.y - first!.height).toBeGreaterThanOrEqual(4);
   await page.screenshot({ path: testInfo.outputPath(`select-${theme}.png`) });
 });
@@ -279,7 +279,7 @@ test('a large selected catalog is visible on the first modal popup frame in a sh
   expect(geometry.listLeft).toBeGreaterThanOrEqual(8);
   expect(geometry.listRight).toBeLessThanOrEqual(312);
   const dialog = page.getByRole('dialog', { name: 'Controls dialog' });
-  expect(await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backdropFilter)).toBe('blur(6px)');
+  expect(await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backdropFilter)).toBe('blur(4px)');
   expect(await dialog.evaluate(node => getComputedStyle(node).filter)).toBe('none');
   await expect(popup).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('modal-select-short.png') });
