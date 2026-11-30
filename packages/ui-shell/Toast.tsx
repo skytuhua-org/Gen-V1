@@ -43,7 +43,7 @@ const remove = (id: number) => publish(entries.filter(entry => entry.id !== id))
 const icons = { info: Info, success: CheckCircle2, error: AlertCircle };
 
 function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
-  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : VISIBLE_MS));
+  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : entry.action ? 10000 : VISIBLE_MS));
   useEffect(() => {
     if (paused || entry.leaving || remaining.current === Infinity) return;
     const started = Date.now(), timer = setTimeout(() => dismissToast(entry.id), remaining.current);
@@ -51,7 +51,7 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
   }, [paused, entry.leaving, entry.id]);
   useEffect(() => {
     if (!entry.leaving) return;
-    const running = element.current?.getAnimations?.() ?? [];
+    const running = (element.current?.getAnimations?.() ?? []).filter(animation => typeof CSSAnimation !== 'undefined' && animation instanceof CSSAnimation);
     if (!running.length) { remove(entry.id); return; }
     let cancelled = false;
     void Promise.allSettled(running.map(animation => animation.finished)).then(() => { if (!cancelled) remove(entry.id); });
@@ -60,7 +60,15 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
   const tone = entry.tone ?? 'info', Icon = icons[tone];
   return <div ref={element} className="ui-toast" data-toast-id={entry.id} data-tone={tone} data-state={entry.leaving ? 'closed' : 'open'} role={tone === 'error' ? 'alert' : 'status'}>
     <Icon size={15} aria-hidden="true" /><span>{entry.message}</span>
-    {entry.action && <button type="button" className="ui-toast-action" onClick={() => { entry.action?.onClick(); dismissToast(entry.id); }}>{entry.action.label}</button>}
+    {entry.action && <button type="button" className="ui-toast-action" onClick={() => {
+      try {
+        entry.action?.onClick();
+      } catch (cause) {
+        toast(cause instanceof Error && cause.message.trim() ? cause.message : 'The action could not be completed.', { tone: 'error' });
+        return;
+      }
+      dismissToast(entry.id);
+    }}>{entry.action.label}</button>}
     <button type="button" className="ui-toast-close" aria-label="Dismiss notification" onClick={() => dismissToast(entry.id)}><X size={14} /></button>
   </div>;
 }
@@ -81,7 +89,41 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     return () => container.remove();
   }, []);
   const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
-  const stack = useRef<HTMLDivElement>(null);
+  const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null), prevTops = useRef(new Map<number, number>());
+  useEffect(() => {
+    const focusNewest = (event: KeyboardEvent) => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'n' && !(event.isComposing || event.keyCode === 229)) {
+        const root = stack.current;
+        if (!root) return;
+        const open = [...root.querySelectorAll<HTMLElement>('.ui-toast[data-state="open"]')].at(-1);
+        const target = open?.querySelector<HTMLElement>('.ui-toast-action') ?? open?.querySelector<HTMLElement>('.ui-toast-close');
+        if (!target) return;
+        const active = root.ownerDocument.activeElement;
+        if (active instanceof HTMLElement && !root.contains(active)) returnFocus.current = active;
+        target.focus({ preventScroll: true });
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', focusNewest);
+    return () => window.removeEventListener('keydown', focusNewest);
+  }, []);
+  useLayoutEffect(() => {
+    const root = stack.current;
+    if (!root) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || root.ownerDocument.documentElement.dataset.motion !== 'system';
+    const tops = new Map<number, number>();
+    for (const child of root.querySelectorAll<HTMLElement>('.ui-toast')) {
+      const id = Number(child.dataset.toastId);
+      if (!id) continue;
+      const top = child.getBoundingClientRect().top;
+      tops.set(id, top);
+      if (reduced || child.dataset.state === 'closed') continue;
+      const before = prevTops.current.get(id);
+      if (before === undefined || before === top) continue;
+      child.animate([{ transform: `translateY(${before - top}px)` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.4, 0, .2, 1)' });
+    }
+    prevTops.current = tops;
+  }, [list]);
   useLayoutEffect(() => {
     if (!portal) return;
     const host = modal ?? portal.ownerDocument.body;
@@ -128,7 +170,14 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
       }
     }
   }, [list, modal]);
-  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+  useLayoutEffect(() => {
+    if (list.length) return;
+    const target = returnFocus.current;
+    if (!target) return;
+    returnFocus.current = null;
+    if (target.isConnected) target.focus({ preventScroll: true });
+  }, [list.length]);
+  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" aria-keyshortcuts="Alt+N" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
     onFocus={() => { setFocused(true); if (stack.current) stack.current.dataset.prevHadFocus = 'true'; }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); event.currentTarget.dataset.prevHadFocus = 'false'; } }}
     onKeyDown={event => {
