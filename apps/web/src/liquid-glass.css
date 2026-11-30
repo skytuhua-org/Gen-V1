@@ -60,14 +60,20 @@
 
 .ui-modal,
 dialog.ui-modal {
-  background: transparent;
+  background: var(--glass-bg-elevated);
+  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 42%);
   border-color: var(--glass-border);
   box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
 }
 
-.ui-modal > .ui-modal-header,
-.ui-modal > .ui-modal-body,
-.ui-modal > .ui-modal-footer,
+dialog.ui-modal.settings-dialog {
+  background: transparent;
+  background-image: none;
+}
+
+.settings-dialog > .ui-modal-header,
+.settings-dialog > .ui-modal-body,
+.settings-dialog > .ui-modal-footer,
 .settings-layout {
   background: var(--glass-bg);
   background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 46%, var(--glass-sheen-bottom) 100%);
@@ -155,26 +161,28 @@ dialog.ui-modal {
   }
 }
 
-:root[data-contrast="more"] .composer,
-:root[data-contrast="more"] .workspace-switcher,
-:root[data-contrast="more"] .split-pane-header,
-:root[data-contrast="more"] .chat-view-surface > .workspace-header,
-:root[data-contrast="more"] .message-user > .message-content,
-:root[data-contrast="more"] .artifact,
-:root[data-contrast="more"] .artifact > .artifact-header,
-:root[data-contrast="more"] .ui-popover,
-:root[data-contrast="more"] .ui-menu,
-:root[data-contrast="more"] .ui-select-menu,
-:root[data-contrast="more"] .project-overview-popover,
-:root[data-contrast="more"] .docked-summary,
-:root[data-contrast="more"] .ui-modal,
-:root[data-contrast="more"] dialog.ui-modal,
-:root[data-contrast="more"] .ui-modal > .ui-modal-header,
-:root[data-contrast="more"] .ui-modal > .ui-modal-body,
-:root[data-contrast="more"] .ui-modal > .ui-modal-footer,
-:root[data-contrast="more"] .settings-layout,
-:root[data-contrast="more"] .settings-navigation,
-:root[data-contrast="more"] .split-float-header {
+:is(:root[data-contrast="more"], :root[data-contrast="high"], [data-contrast="high"]) :is(
+  .composer,
+  .workspace-switcher,
+  .split-pane-header,
+  .chat-view-surface > .workspace-header,
+  .message-user > .message-content,
+  .artifact,
+  .artifact > .artifact-header,
+  .ui-popover,
+  .ui-menu,
+  .ui-select-menu,
+  .project-overview-popover,
+  .docked-summary,
+  .ui-modal,
+  dialog.ui-modal,
+  .settings-dialog > .ui-modal-header,
+  .settings-dialog > .ui-modal-body,
+  .settings-dialog > .ui-modal-footer,
+  .settings-layout,
+  .settings-navigation,
+  .split-float-header
+) {
   background: var(--surface);
   background-image: none;
   backdrop-filter: none;
