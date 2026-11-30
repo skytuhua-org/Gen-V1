@@ -198,9 +198,9 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await host(page,'  Legacy conversation\nwith a\t multiline   title  ');
  const row=page.getByRole('button',{name:new RegExp('^'+title)});
  await expect(row).toHaveAttribute('aria-label',new RegExp('^'+title));
- const header=page.locator('.breadcrumb strong').first();
- await expect(header).toHaveText(title);
- expect(await header.textContent()).toBe(title);
+ const header=page.locator('.chat-view-header:visible').first();
+ await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
+ await expect(header.locator('.breadcrumb strong')).toHaveCount(0);
  await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
  const options=page.getByRole('button',{name:'Options for '+title,exact:true});
  await page.locator('.sidebar-thread-row',{has:options}).hover();
