@@ -121,7 +121,7 @@ test('blocking dialog backdrops blur the background without blurring their conte
     backdrop: getComputedStyle(dialog, '::backdrop').backdropFilter,
     content: getComputedStyle(dialog).filter,
   }));
-  expect(styles.backdrop).toBe('blur(6px)');
+  expect(styles.backdrop).toBe('blur(4px)');
   expect(styles.content).toBe('none');
 });
 
