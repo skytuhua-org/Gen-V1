@@ -1,38 +1,35 @@
 GitHub Actions job receipt
 job=Tests (shard 2/4)
-jobId=141731762172
-runId=46384633629
-url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46384633629/job/141731762172
+jobId=141763602538
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763602538
 status=completed
 conclusion=success
-startedAt=2026-11-30T08:46:55Z
-completedAt=2026-11-30T09:00:35Z
+startedAt=2026-11-30T09:49:03Z
+completedAt=2026-11-30T09:59:36Z
 --- bounded redacted log excerpts ---
-﻿2026-11-30T08:46:56.0260898Z Current runner version: '2.338.2'
-2026-11-30T08:46:56.0288605Z ##[group]Runner Image Provisioner
-2026-11-30T08:46:56.0297364Z ##[group]Runner Image
-2026-11-30T08:47:10.5193247Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-2026-11-30T08:47:11.1456060Z (node:8168) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:47:22.9310617Z ##[group]Run pnpm install --frozen-lockfile
-2026-11-30T08:48:11.2297555Z (node:6948) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:48:20.0076635Z (node:2636) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:48:24.4337942Z ##[group]Run pnpm build
-2026-11-30T08:48:38.8024064Z ##[group]Run pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
-2026-11-30T08:48:38.8025099Z pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
-2026-11-30T08:52:53.9071182Z    ✓ keeps private intent, result, credentials and errors out of events, receipts and snapshots 6280ms
-2026-11-30T08:53:19.4844481Z      ✓ a failed disclosure action keeps error and retry truthful 842ms
-2026-11-30T08:54:48.5278028Z  ✓ tests/integration-error-stack-redaction-v3.test.ts (32 tests) 36ms
-2026-11-30T08:55:55.7081156Z      ✓ contains Cursor stdout errors and settles even when the error observer throws 335ms
-2026-11-30T08:57:29.8233338Z      ✓ does not show an old action error in B 549ms
-2026-11-30T08:57:29.8239249Z      ✓ does not show an old checkpoint error in B 441ms
-2026-11-30T08:57:29.8242837Z      ✓ keeps old A lease error bound to its original generation after A-B-A 421ms
-2026-11-30T08:57:29.8245669Z      ✓ does not show an old lease error in B 420ms
-2026-11-30T08:58:21.2737201Z    ✓ reserves the exact named profile for sign-in and releases it after a failed native login 471ms
+﻿2026-11-30T09:49:04.3845304Z Current runner version: '2.338.2'
+2026-11-30T09:49:04.3862780Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:04.3867967Z ##[group]Runner Image
+2026-11-30T09:49:16.3140473Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:16.7235255Z (node:1868) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:47.1411788Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:13.1542558Z (node:7412) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:16.6887073Z (node:4620) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:20.4526426Z ##[group]Run pnpm build
+2026-11-30T09:50:31.7048304Z ##[group]Run pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
+2026-11-30T09:50:31.7048913Z pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
+2026-11-30T09:53:42.4019256Z    ✓ keeps private intent, result, credentials and errors out of events, receipts and snapshots 4392ms
+2026-11-30T09:54:04.6047217Z      ✓ a failed disclosure action keeps error and retry truthful 596ms
+2026-11-30T09:55:06.9118883Z  ✓ tests/integration-error-stack-redaction-v3.test.ts (32 tests) 20ms
+2026-11-30T09:57:20.3416401Z      ✓ does not show an old action error in B 372ms
+2026-11-30T09:57:20.3417946Z      ✓ does not show an old checkpoint error in B 328ms
+2026-11-30T09:57:20.3419348Z      ✓ keeps old A lease error bound to its original generation after A-B-A 344ms
+2026-11-30T09:57:20.3420475Z      ✓ does not show an old lease error in B 334ms
+2026-11-30T09:58:01.7096988Z    ✓ reserves the exact named profile for sign-in and releases it after a failed native login 513ms
 The measured sequence includes command receipt serialization and source rereads; thread/setup/cleanup and final assertions are outside it.","The scenario includes 32 extra rejected commands. This compares conflict-recovery overhead, not a product optimization or historical implementation."]},"observations":{"rounds":32,"baseline":{"accepted":64,"rejected":0,"final":{"key":"decision","content":"seed-42-final-edit-31","revision":65,"author":"user"}},"candidate":{"accepted":64,"rejected":32,"final":{"key":"decision","content":"seed-42-final-edit-31","revision":65,"author":"user"}},"rejectedCode":"STALE_MEMORY","rejectedCommandsPersisted":0,"runtimeCalls":0},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
-2026-11-30T08:58:51.0038762Z    ✓ side draft error ownership (4)
-2026-11-30T08:58:51.0040078Z      ✓ keeps errors from typing during migration with the destination owner 438ms
-2026-11-30T08:58:51.0041666Z      ✓ does not show an old draft error after A to B 404ms
-2026-11-30T08:58:51.0043592Z      ✓ does not show an old draft error after A to B to A 381ms
-2026-11-30T09:00:07.9396794Z  ✓ tests/notes-field-errors.test.ts (3 tests) 4ms
-2026-11-30T09:00:12.1971514Z  Test Files  179 passed (179)
-2026-11-30T09:00:12.1989600Z       Tests  2043 passed | 3 skipped (2046)
+2026-11-30T09:58:27.3660042Z    ✓ side draft error ownership (4)
+2026-11-30T09:58:27.3660580Z      ✓ keeps errors from typing during migration with the destination owner 454ms
+2026-11-30T09:59:28.5045255Z  ✓ tests/notes-field-errors.test.ts (3 tests) 3ms
+2026-11-30T09:59:31.5814126Z  Test Files  179 passed (179)
+2026-11-30T09:59:31.5824388Z       Tests  2050 passed | 3 skipped (2053)
