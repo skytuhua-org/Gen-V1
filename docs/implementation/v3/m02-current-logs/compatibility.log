@@ -1,0 +1,16 @@
+command=corepack pnpm exec vitest run tests/m01-m02-compatibility.test.ts --maxWorkers=1
+argv=["corepack", "pnpm", "exec", "vitest", "run", "tests/m01-m02-compatibility.test.ts", "--maxWorkers=1"]
+cwd=C:\Users\Administrator\repos\Gen-V1-m02-evidence
+startedAt=2026-11-30T09:32:00.015649Z
+endedAt=2026-11-30T09:32:01.385968Z
+exitCode=0
+--- output ---
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m02-evidence
+
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  09:32:00
+   Duration  526ms (import 67%, transform 29%, tests 3%, worker 1%)
+

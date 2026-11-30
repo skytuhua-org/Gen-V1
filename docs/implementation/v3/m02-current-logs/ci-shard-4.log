@@ -1,0 +1,35 @@
+GitHub Actions job receipt
+job=Tests (shard 4/4)
+jobId=141731762275
+runId=46384633629
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46384633629/job/141731762275
+status=completed
+conclusion=success
+startedAt=2026-11-30T08:46:55Z
+completedAt=2026-11-30T08:59:04Z
+--- bounded redacted log excerpts ---
+﻿2026-11-30T08:46:55.8874177Z Current runner version: '2.338.2'
+2026-11-30T08:46:55.8895535Z ##[group]Runner Image Provisioner
+2026-11-30T08:46:55.8902423Z ##[group]Runner Image
+2026-11-30T08:47:12.5057416Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T08:47:13.0076655Z (node:6932) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T08:47:26.2461146Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T08:48:09.6491856Z (node:2812) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T08:48:14.6408415Z (node:6072) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T08:48:19.1076704Z ##[group]Run pnpm build
+2026-11-30T08:48:30.5043565Z ##[group]Run pnpm test --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
+2026-11-30T08:48:30.5044347Z pnpm test --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
+2026-11-30T08:49:27.9707240Z    ✓ keeps unverified ledger history retryable while current content remains readable: PermissionError 438ms
+2026-11-30T08:53:59.0809501Z      ✓ returns project context with capability flags and a status error for non-Git folders 671ms
+2026-11-30T08:54:44.1191080Z Gen V1 could not remove the failed terminal registration.
+2026-11-30T08:54:44.1201182Z Gen V1 could not remove the failed terminal registration.
+2026-11-30T08:54:44.2360991Z Gen V1 could not remove the failed terminal registration.
+2026-11-30T08:57:01.5923935Z    ✓ keeps B clean and restores A's failed layout after a late write failure 551ms
+2026-11-30T08:57:09.8289979Z Error: AttachConsole failed
+2026-11-30T08:57:09.8904773Z Error: AttachConsole failed
+2026-11-30T08:58:15.1231729Z    ✓ publishes a failed M15 validation summary when a command log is missing 1106ms
+2026-11-30T08:58:20.0773727Z      ✓ keeps A's error when B renders but never commits 335ms
+2026-11-30T08:58:22.3369256Z Error: AttachConsole failed
+2026-11-30T08:58:26.1182045Z  ✓ tests/workspace-error-padding.test.ts (2 tests) 1944ms
+2026-11-30T08:58:32.9603338Z  Test Files  174 passed | 4 skipped (178)
+2026-11-30T08:58:32.9614057Z       Tests  2171 passed | 78 skipped (2249)
