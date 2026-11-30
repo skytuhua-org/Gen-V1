@@ -1427,3 +1427,22 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
 });
 
+
+test('composer model CTA reflects run state and thread lifecycle', async ({ page }) => {
+  await host(page, snapshot(), false);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeVisible();
+
+  const replied = populated();
+  await host(page, replied, false);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect a model to reply' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeHidden();
+
+  const running = populated();
+  running.threads[0] = { ...running.threads[0]!, status: 'working', runId: 'run-1' };
+  await host(page, running, false);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect a model to reply' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeHidden();
+});

@@ -87,10 +87,10 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, initialAc
     }
   }, [locked, colorKey]);
   const closeColor = () => { if (!pending.current && !busy) { setColorKey(null); colorAnchor.current?.focus(); } };
-  const saveColor = (value: string | null) => {
+  const saveColor = (value: string | null, close = true) => {
     if (!editing || locked) return;
     if (value !== null && !projectColorSchema.safeParse(value).success) { setColorError('Choose a six-digit hex color, such as #4F6EFF.'); return; }
-    void run(async () => { await onColorChange(editing, value); restoreColorFocus.current = true; setColorKey(null); }, true);
+    void run(async () => { await onColorChange(editing, value); if (close) { restoreColorFocus.current = true; setColorKey(null); } }, true);
   };
 
   return <Modal open title={title} className="project-picker" onClose={() => { if (!busy && !pending.current) onClose(); }}>
@@ -146,10 +146,10 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, initialAc
         if (event.key === 'Escape' && locked) { event.preventDefault(); event.stopPropagation(); }
       }}>
       <div className="project-picker-color-grid">
-        <div className="project-picker-swatches">{Object.entries(PROJECT_PALETTE).map(([name, value]) => <button type="button" key={name} disabled={locked} aria-label={name}
-          aria-pressed={override?.toLowerCase() === value.toLowerCase()} onClick={() => saveColor(value)}>
-          <span style={{ backgroundColor: value }} aria-hidden="true" /></button>)}</div>
-        {editing && <p className="project-picker-current">{override ? `Current: Custom ${override.toUpperCase()}` : `Current: Automatic (${projectColor(editing.authority, editing.id, colors)?.toUpperCase() ?? '—'})`}</p>}
+        <div className="project-picker-swatches">{Object.entries(PROJECT_PALETTE).map(([name, value]) => { const pressed = override?.toLowerCase() === value.toLowerCase(); return <button type="button" key={name} disabled={locked} aria-label={name}
+          aria-pressed={pressed} onClick={() => saveColor(value, false)}>
+          <span style={{ backgroundColor: value }} aria-hidden="true" />{pressed && <Check size={12} className="project-picker-swatch-check" aria-hidden="true" />}</button>; })}</div>
+        {editing && <p className="project-picker-current" aria-live="polite">{override ? (Object.entries(PROJECT_PALETTE).find(([, value]) => value.toLowerCase() === override.toLowerCase())?.[0] ? `Current: ${Object.entries(PROJECT_PALETTE).find(([, value]) => value.toLowerCase() === override.toLowerCase())![0]}` : `Current: Custom ${override.toUpperCase()}`) : `Current: Automatic (${projectColor(editing.authority, editing.id, colors)?.toUpperCase() ?? '—'})`}</p>}
         <form id="project-picker-color-form" onSubmit={event => { event.preventDefault(); if (canSaveCustom) saveColor(customValue.data); }}><label>Custom color<input ref={colorInput} aria-label="Custom color" value={custom} maxLength={80} readOnly={locked}
           aria-invalid={Boolean(shownColorError)} aria-describedby={shownColorError ? 'project-picker-color-error' : undefined}
           onChange={event => { setCustom(event.target.value); setColorError(''); }} onKeyDown={event => { if (isComposing(event) && event.key === 'Enter') event.preventDefault(); }} placeholder="#4F6EFF" spellCheck={false} /></label></form>

@@ -5,7 +5,7 @@ import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
 import type {Thread} from '../../packages/contracts/index.ts';
-import {manualEditCapabilityV1} from '../../packages/contracts/manual-edit.ts';
+import {MANUAL_EDIT_LIMITS,manualEditCapabilityV1,manualEditSaveRequestV1,manualEditSaveResponseV1} from '../../packages/contracts/manual-edit.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
 import {workspaceHost,githubFor} from './workspace-host.ts';
@@ -122,6 +122,20 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(thread&&(thread.kind==='side'||thread.kind==='delegate'||thread.sideParentId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'thread_kind'});
   try{await projects.binding(projectId,threadId);return manualEditCapabilityV1.parse({available:true,checkpoints});}
   catch{return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'no_project'});}
+ });
+ app.post('/api/projects/:projectId/file/save',{bodyLimit:MANUAL_EDIT_LIMITS.bodyLimit},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.manualEditV1'))throw new HarnessError('CAPABILITY_DENIED','Manual editing is disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=manualEditSaveRequestV1.parse(request.body);
+  const checkpointsOn=capabilityEnabled('workspace.checkpointsV1'),bound=await projects.binding(projectId,input.threadId),owner=workspaceOwnerScope(projectId,input.threadId,bound.workspace);
+  let checkpoint:'captured'|'excluded'|'unavailable'|'disabled'=checkpointsOn?'excluded':'disabled',checkpointId:string|undefined;
+  const result=await projects.saveFile(projectId,input.threadId,input.path,input.text,input.expectedSha256,checkpointsOn?async (preimage,identity)=>{
+   try{
+    const stored=await checkpoints.createFromBytes({owner,files:[{path:input.path,data:preimage,identity}],label:'Manual edit: '+input.path,provenance:{kind:'manual_edit',operationId:'man-'+randomUUID()}});
+    checkpointId=stored.id;checkpoint=stored.files.length>0?'captured':'excluded';
+   }catch{checkpoint='unavailable';}
+  }:undefined);
+  return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
  });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);if(!linked)return github.list(projectId,threadId);
