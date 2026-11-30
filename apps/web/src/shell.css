@@ -293,7 +293,7 @@
 
 .workspace-overview-trigger { display:inline-flex; align-items:center; gap:5px; padding:4px 8px; min-height:26px; font-size:11.5px; border-radius:6px; color:var(--muted); background:transparent; border:1px solid transparent; }
 .workspace-overview-trigger:hover:not(:disabled),.workspace-overview-trigger.selected { background:var(--selection-bg); color:var(--text); }
-.project-overview-popover { width:min(320px,calc(100vw - 24px)); max-height:min(520px,74dvh); overflow:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--elevation); }
+.project-overview-popover { width:min(320px,calc(100vw - 24px)); height:auto !important; max-height:min(520px,74dvh); overflow:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--elevation); }
 .project-overview-popover .project-context-machine strong { white-space:normal; overflow-wrap:anywhere; }
 .workspace-tools[hidden] { display:none!important; }
 .verification-panel { min-width:0; max-width:100%; margin:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:10px 12px; font-size:12px; }
