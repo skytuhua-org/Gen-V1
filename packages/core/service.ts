@@ -665,7 +665,7 @@ export class Service {
       if(!cut)return;
       const shadow=await this.contextAuxiliary.observeShadow({threadId:thread.id,epoch:event.epoch,cut});
       const current=this.store.get<Thread>('thread',thread.id),currentUsage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)?.value,currentLast=currentUsage?.lastRequest;
-      if(!current||current.runId!==event.runId||current.epoch!==event.epoch||!currentLast||currentLast.runId!==event.runId||currentLast.epoch!==event.epoch||currentLast.sequence!==event.sequence||currentLast.relevance?.cutId!==last.relevance.cutId)return;
+      if(this.closed||!capabilityEnabled('context.compilerV1')||!current||current.runId!==event.runId||current.epoch!==event.epoch||!currentLast||currentLast.runId!==event.runId||currentLast.epoch!==event.epoch||currentLast.sequence!==event.sequence||currentLast.relevance?.cutId!==last.relevance.cutId)return;
       const relevance={...currentLast.relevance,shadow:{status:shadow.status,candidateIds:shadow.observation?.candidateIds??[],estimatedSavingsBytes:shadow.observation?.estimatedSavingsBytes??0,measurement:'BYTE_ONLY' as const,...(shadow.requestObservationRef?{requestObservationRef:shadow.requestObservationRef}:{})}};
       this.store.internal('context.shadow_relevance.observed',thread.id,()=>{
         this.store.put('usage',thread.id,thread.id,{id:thread.id,value:{...currentUsage,lastRequest:{...currentLast,relevance}}});

@@ -6,6 +6,7 @@ import { Service } from '../packages/core/service';
 import { Store } from '../packages/storage/store';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
 import { ContextAuxiliaryCoordinator } from '../packages/core/context-auxiliary';
+import { createPrecomputeExperiment } from '../packages/core/context-compaction';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -165,4 +166,111 @@ it('prepares precompute from the exact admitted Service source cut without delay
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ purpose: 'compaction-precompute', status: 'COMPLETED', settled: true });
   expect(JSON.stringify(records)).not.toContain('migration constraint must remain');
+});
+
+function deferredAuxiliaryRuntime(text: string, starts: StartRun[]): { factory: () => RuntimeAdapter; release: () => void } {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  return {
+    release,
+    factory: () => {
+      let callbacks!: RuntimeCallbacks;
+      return {
+        configure: next => { callbacks = next; },
+        models: async () => [],
+        start: async input => {
+          starts.push({ ...input, resources: [...input.resources] });
+          await gate;
+          callbacks.onEvent({ ...input, type: 'usage', usage: { contextTokens: null, contextWindow: null, inputTokens: 13, outputTokens: 4, cost: null, activity: 'idle', sessionPercent: null, weeklyPercent: null } });
+          callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'reply', content: text, inputIds: input.inputIds });
+          callbacks.onEvent({ ...input, type: 'settled', aborted: false });
+        },
+        followUp: async () => { throw new Error('followUp denied'); },
+        cancel: async () => {}, compact: async () => { throw new Error('compact denied'); }, history: async () => { throw new Error('history denied'); },
+        dispose: async () => {},
+      };
+    },
+  };
+}
+
+it('cancels shadow publication when a new foreground owner takes over during await while retaining late usage', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'm04-aux-owner-race-')), store = new Store(directory);
+  const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
+  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts);
+  const service = new Service(store, outerRuntime(outer), {
+    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
+    contextAuxiliaryRuntimeFactory: deferred.factory,
+    contextAuxiliaryAdmission: async () => () => {},
+  });
+  cleanup.push(async () => { deferred.release(); await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  const ctx = { threadId: 'thread', runId: 'run-1', epoch: 2 };
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
+  }));
+  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 1, promptBytes: 101, knownInputs: 1 });
+  await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
+  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 4, promptBytes: 104, knownInputs: 1 });
+  await eventually(() => starts.length === 1, 'shadow request did not start');
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch + 1, runId: 'run-2', title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
+  }));
+  deferred.release();
+  await eventually(() => store.all<any>('contextAuxiliaryRequest', ctx.threadId).some(record => record.settled), 'late usage was not retained');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const lastRequest = store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest;
+  expect(lastRequest?.relevance?.shadow).toBeUndefined();
+  const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true });
+  expect(records[0].modelRequest.usage).toMatchObject({ inputTokens: 13, outputTokens: 4 });
+});
+
+it('suppresses shadow publication when context.compilerV1 is disabled during await while retaining late usage', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'm04-aux-flag-off-')), store = new Store(directory);
+  const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
+  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts);
+  const service = new Service(store, outerRuntime(outer), {
+    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
+    contextAuxiliaryRuntimeFactory: deferred.factory,
+    contextAuxiliaryAdmission: async () => () => {},
+  });
+  cleanup.push(async () => { deferred.release(); await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  const ctx = { threadId: 'thread', runId: 'run-1', epoch: 2 };
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
+  }));
+  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 1, promptBytes: 101, knownInputs: 1 });
+  await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
+  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 4, promptBytes: 104, knownInputs: 1 });
+  await eventually(() => starts.length === 1, 'shadow request did not start');
+  __setCapabilityFlagForTests('context.compilerV1', false);
+  deferred.release();
+  await eventually(() => store.all<any>('contextAuxiliaryRequest', ctx.threadId).some(record => record.settled), 'late usage was not retained');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const lastRequest = store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest;
+  expect(lastRequest?.relevance?.shadow).toBeUndefined();
+  const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true });
+  expect(records[0].modelRequest.usage).toMatchObject({ inputTokens: 13, outputTokens: 4 });
+});
+
+it('discards a precompute candidate on settlement when disabled during await and retains cost accounting', async () => {
+  let enabled = true;
+  let resolveSummary!: (value: { summaryRef: string; costBytes: number }) => void;
+  const experiment = createPrecomputeExperiment({
+    enabled: () => enabled,
+    maxRetainedTailBytes: 4096,
+    summarize: () => new Promise(resolve => { resolveSummary = resolve; }),
+  });
+  const binding = { generation: 1, modelId: 'test/model', accountId: null, workspaceId: 'workspace', instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64) };
+  expect(experiment.prepare({ binding, prefixDigest: 'd'.repeat(64), sourceText: 'fixed prefix' })).toEqual({ status: 'STARTED' });
+  enabled = false;
+  resolveSummary({ summaryRef: 'context-auxiliary-summary:late', costBytes: 321 });
+  await eventually(() => experiment.accounting().costBytes === 321, 'precompute settlement was not accounted');
+  expect(experiment.accounting()).toEqual({ attempts: 1, failed: 0, discarded: 1, costBytes: 321 });
+  enabled = true;
+  expect(experiment.use({ current: binding, prefixDigest: 'd'.repeat(64), retainedTailBytes: 0 })).toEqual({ status: 'NOT_READY' });
 });

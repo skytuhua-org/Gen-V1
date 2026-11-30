@@ -138,6 +138,7 @@ export function createPrecomputeExperiment(options: {
           inFlight = false;
           if (typeof result.costBytes === 'number' && Number.isSafeInteger(result.costBytes) && result.costBytes >= 0) accounting.costBytes += result.costBytes;
           if (slot?.token !== token) return;
+          if (!options.enabled()) { discard(); return; }
           if (result.summaryRef) slot.summaryRef = result.summaryRef; else discard();
         }, failed);
       } catch (cause) { failed(cause); }
