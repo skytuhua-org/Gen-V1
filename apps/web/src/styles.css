@@ -129,7 +129,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .activity li { padding-left:2px; }
 .activity li+li { margin-top:6px; }
 .activity .markdown { font-size:14px; }
-.composer-dock { flex:0 0 auto; width:calc(100% - 40px); max-width:780px; margin:0 auto; padding:0 0 10px; position:relative; }
+.composer-dock { flex:0 0 auto; width:calc(100% - 44px); max-width:760px; margin:0 auto; padding:0 0 10px; position:relative; }
 .composer { border:1px solid var(--border); border-radius:13px; background:var(--surface); padding:8px 11px 7px; }
 .composer:focus-within { border-color:var(--composer-focus-border); }
 .composer.dragging { border-color:var(--composer-focus-border); background:var(--hover); }
