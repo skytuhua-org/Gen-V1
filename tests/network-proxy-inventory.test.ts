@@ -56,10 +56,12 @@ afterAll(async () => {
   ]);
 });
 
-function probe(env: NodeJS.ProcessEnv, args: string[] = []): Promise<{ code: number | null; out: string }> {
+function probe(env: NodeJS.ProcessEnv, args: string[] = [], startup: 'explicit-off' | 'default' = 'explicit-off'): Promise<{ code: number | null; out: string }> {
   return new Promise(done => {
-    // Own the baseline even when NODE_OPTIONS enables environment proxy support.
-    const child = spawn(process.execPath, ['--no-use-env-proxy', ...args, '--input-type=module', '-e',
+    // Only the explicit baseline disables env-proxy via argv. The default probe
+    // must exercise Node's actual startup default, without either proxy flag.
+    const startupArgs = startup === 'default' ? [] : ['--no-use-env-proxy'];
+    const child = spawn(process.execPath, [...startupArgs, ...args, '--input-type=module', '-e',
       `const r = await fetch(${JSON.stringify(targetUrl)}); const j = await r.json(); console.log(j.via);`],
       { env, timeout: 15000 });
     let out = '';
@@ -69,8 +71,8 @@ function probe(env: NodeJS.ProcessEnv, args: string[] = []): Promise<{ code: num
   });
 }
 
-function fixtureEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+function fixtureEnvironment(overrides: NodeJS.ProcessEnv = {}, inherited: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = { ...inherited };
   // A developer's lowercase proxy or loopback bypass must not choose the route
   // of this owned fixture. Keep the parent environment unchanged.
   for (const key of Object.keys(env)) {
@@ -79,13 +81,44 @@ function fixtureEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEn
   return { ...env, HTTP_PROXY: proxyUrl, ...overrides };
 }
 
+function defaultFetchEnvironment(inherited: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = fixtureEnvironment({}, inherited);
+  // A fresh default-dispatcher process must not inherit startup flags or hooks.
+  // Keep NODE_OPTIONS unchanged for the separate explicit-off/opt-in probes.
+  for (const key of Object.keys(env)) {
+    if (/^node_options$/i.test(key)) delete env[key];
+  }
+  return env;
+}
+
 describe('network proxy inventory — env honored vs copied', () => {
   it('global fetch ignores HTTP_PROXY (undici default dispatcher)', async () => {
     const hitsBefore = proxyHits + connectHits;
-    const res = await fetch(targetUrl);
-    const body = await res.json() as { via: string };
-    expect(body.via).toBe('direct');
+    const r = await probe(defaultFetchEnvironment(), [], 'default');
+    expect(r.code).toBe(0);
+    expect(r.out).toBe('direct');
     expect(proxyHits + connectHits).toBe(hitsBefore);
+  });
+
+  it('default dispatcher probe isolates hostile inherited proxy startup settings', async () => {
+    const inherited = {
+      ...process.env,
+      HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, ALL_PROXY: proxyUrl,
+      http_proxy: proxyUrl, https_proxy: proxyUrl, all_proxy: proxyUrl,
+      NO_PROXY: 'localhost', no_proxy: 'localhost',
+      NODE_USE_ENV_PROXY: '1', NODE_OPTIONS: '--use-env-proxy',
+      node_use_env_proxy: '1', node_options: '--use-env-proxy'
+    };
+    const hitsBefore = proxyHits + connectHits;
+    const r = await probe(defaultFetchEnvironment(inherited), [], 'default');
+    expect(r.code).toBe(0);
+    expect(r.out).toBe('direct');
+    expect(proxyHits + connectHits).toBe(hitsBefore);
+    expect(inherited.NODE_OPTIONS).toBe('--use-env-proxy');
+    expect(inherited.node_options).toBe('--use-env-proxy');
+    expect(inherited.NODE_USE_ENV_PROXY).toBe('1');
+    expect(inherited.HTTP_PROXY).toBe(proxyUrl);
+    expect(inherited.NO_PROXY).toBe('localhost');
   });
 
   it('child with copied proxy env still goes direct (copy != honored)', async () => {

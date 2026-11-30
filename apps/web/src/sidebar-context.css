@@ -542,6 +542,7 @@
   align-items: center;
   gap: 2px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--ui-motion-hover) var(--ui-ease-move);
 }
 
@@ -553,11 +554,13 @@
 .sidebar .sidebar-thread-row:focus-within .sidebar-thread-actions,
 .sidebar .sidebar-thread-actions:has([aria-expanded='true']) {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (hover: none) {
   .sidebar .sidebar-thread-actions {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 

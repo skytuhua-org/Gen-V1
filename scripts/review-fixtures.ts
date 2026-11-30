@@ -48,11 +48,11 @@ export function signingSpec(resourceId: string): SurfaceSpec {
     steps: node('Steps', { stateKey: 'step', steps: [{ key: 'Name', label: 'Contractor' }, { key: 'Email', label: 'Notices' }, { key: 'signature', label: 'Signature' }, { key: 'review', label: 'Review' }] }, ['contractor', 'notices', 'mark', 'review']),
     contractor: node('ChoiceList', { stateKey: 'name', label: 'Who is signing?', options: [{ value: 'Alex Morgan', label: 'Alex Morgan', detail: 'Designer' }, { value: 'Acme Studio LLC', label: 'Acme Studio LLC', detail: 'Company' }] }),
     notices: node('Panel', {}, ['emails']),
-    emails: node('ChoiceList', { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'alex@studio.example', label: 'Work', detail: 'alex@studio.example' }, { value: 'alex@home.example', label: 'Personal', detail: 'alex@home.example' }], custom: { label: 'Something else', placeholder: 'An email address' } }),
+    emails: node('ChoiceList', { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'alex@studio.example', label: 'Work', detail: 'alex@studio.example' }, { value: 'alex@home.example', label: 'Personal', detail: 'alex@home.example' }], custom: { label: 'Something else', placeholder: 'An email address', inputType: 'email' } }),
     mark: node('SignaturePad', { stateKey: 'signature', nameStateKey: 'name', label: 'Add your signature', initialMode: 'generate' }),
     review: node('Form', { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { name: 'name', email: 'email', signature: 'signature', accepted: 'accepted' } }, ['ready', 'accept']),
     ready: node('Text', { text: 'Your details are ready. Review the prepared local export before saving.', size: 'sm' }),
-    accept: node('Toggle', { stateKey: 'accepted', label: 'I have reviewed these details' }),
+    accept: node('Toggle', { stateKey: 'accepted', label: 'I have reviewed these details', required: true }),
   } };
 }
 export { graphSpec, graphData, type PRPhase } from './review-pr.ts';

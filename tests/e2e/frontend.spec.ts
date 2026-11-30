@@ -374,10 +374,12 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
 test('sidebar presentation, ordering and keyboard resize leave runtime status unchanged', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const state = await host(page, populated()); await page.goto('/');
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task'})}).hover();
   await page.getByRole('button', { name: 'Options for First task' }).click();
   await page.getByRole('menuitem', { name: 'Pin thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[0]?.presentation?.pinned).toBe(true);
   expect(state.snapshot.threads[0]!.status).toBe('ready');
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Second task'})}).hover();
   await page.getByRole('button', { name: 'Options for Second task' }).click();
   await page.getByRole('menuitem', { name: 'Settle thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[1]?.presentation?.settled).toBe(true);
@@ -978,6 +980,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Preserve before archive');
   await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to checkpoint' }).click();
@@ -985,6 +988,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.',{exact:true}).count()).toBe(0);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click(); await expect(frame.locator('#receipt')).toHaveText('Saved revision 1'); expect(await unloadIsGuarded(page)).toBe(false);
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Explicitly discarded'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
   await expect(page.getByText('Lease release failed; retain your draft.',{exact:true})).toBeVisible();
@@ -1074,6 +1078,7 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();
   await page.getByRole('dialog', { name: 'Select project', exact: true }).getByRole('option', { name: 'No project', exact: true }).click();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for New thread', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for New thread', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rename thread' }).click();
   await page.getByRole('textbox', { name: 'Thread name' }).fill('My local task');
@@ -1422,3 +1427,22 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
 });
 
+
+test('composer model CTA reflects run state and thread lifecycle', async ({ page }) => {
+  await host(page, snapshot(), false);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeVisible();
+
+  const replied = populated();
+  await host(page, replied, false);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect a model to reply' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeHidden();
+
+  const running = populated();
+  running.threads[0] = { ...running.threads[0]!, status: 'working', runId: 'run-1' };
+  await host(page, running, false);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect a model to reply' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeHidden();
+});

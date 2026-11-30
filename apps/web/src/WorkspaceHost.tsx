@@ -7,6 +7,7 @@ import {isSupportedWorkspacePreset} from '../../../packages/contracts/workspace'
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Toaster} from '../../../packages/ui-shell/Toast';
+import {notifyThreadArchived} from './archive-notification';
 import {TooltipLayer} from '../../../packages/ui-shell/Tooltip';
 import {ResizeHandle} from './WorkspacePanel';
 import {bootstrap, command, getShellSettings} from './api';
@@ -27,10 +28,10 @@ import {useShellNavigation} from './shell-navigation';
 import {useAppearance} from './useAppearance';
 import {useWorkspaceState} from './workspace-api';
 import {WorkspaceControls} from './WorkspaceControls';
-import {usePluginCatalog} from './PluginFrame';
-import {ShellNotice} from './ShellNotice';
+import {usePluginCatalog,usePluginCatalogNotice} from './PluginFrame';
 import type {ThreadHoverPRTarget} from './thread-hover/host';
 import type {ThreadHoverScope} from './thread-hover/facts';
+import type {LeaveGuardChannel} from './Settings';
 import './workspace-host.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 
@@ -80,7 +81,6 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
   // The catalog lives above the preset switch so plug-in tabs stay reachable from
   // every canvas (All Agents included), not only the Workspace conversation owner.
   const pluginCatalog = usePluginCatalog(true);
-  const [dismissedPluginError, setDismissedPluginError] = useState('');
   const [settings, setSettings] = useState<Awaited<ReturnType<typeof getShellSettings>>>(), [error, setError] = useState('');
   const [intent, setIntent] = useState<ConversationHost['intent']>(), intentSequence = useRef(0), selected = useRef<string | undefined>(undefined), pending = useRef(false), alive = useRef(true);
   const [controller] = useState(() => new AgentsWorkspaceController());
@@ -182,7 +182,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
     setWorkspaceRetry(attempt => attempt + 1);
   });
   const pluginErrorMessage = pluginCatalog.error || (pluginCatalog.failed ? 'Plug-ins could not be loaded. Check the host connection, then retry.' : '');
-  const pluginNotice = pluginErrorMessage && pluginErrorMessage !== dismissedPluginError ? <ShellNotice message={pluginErrorMessage} onDismiss={() => setDismissedPluginError(pluginErrorMessage)}/> : null;
+  usePluginCatalogNotice(workspace.envelope && settings && preset && !retiredActive ? pluginErrorMessage : undefined);
   if (!workspace.envelope || !settings || !preset) return <main className="workspace-host-bootstrap" style={{'--sidebar-width': readShellLayout().sidebarWidth + 'px'} as CSSProperties}>
     {!failure && <LoadingState pending hasContent={false} label="Opening workspace…" skeleton={<WorkspaceSkeleton/>} className="view-loading-state"/>}
     {failure && <ErrorState message={failure} retryLabel="Retry workspace" onRetry={retry}/>}
@@ -190,9 +190,9 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
   if (retiredActive) return <main className="workspace-host-bootstrap" style={{'--sidebar-width': readShellLayout().sidebarWidth + 'px'} as CSSProperties}>
     {failure ? <ErrorState message={failure} retryLabel="Retry workspace" onRetry={retry}/> : <LoadingState pending hasContent={false} label="Opening Workspace…" skeleton={<WorkspaceSkeleton/>} className="view-loading-state"/>}
   </main>;
-  if (preset !== 'all-agents' && (retainedCanvasMode || (preset !== 'research' && preset !== 'code-review'))) return <>{conversation({workspace, choosePreset, initialThreadId: selected.current, selectThread: id => {selected.current = id;}, intent, consumeIntent: id => setIntent(current => current?.id === id ? undefined : current), composers, pluginCatalog, openReview})}{pluginNotice}</>;
-  return <><MonitorShell workspace={workspace} settings={settings} controller={controller} composers={composers} choosePreset={choosePreset}
-    refreshSettings={loadSettings} openConversation={openConversation} openReview={openReview} error={error} dismissError={() => setError('')} fail={fail} pluginCatalog={pluginCatalog}/>{pluginNotice}</>;
+  if (preset !== 'all-agents' && (retainedCanvasMode || (preset !== 'research' && preset !== 'code-review'))) return conversation({workspace, choosePreset, initialThreadId: selected.current, selectThread: id => {selected.current = id;}, intent, consumeIntent: id => setIntent(current => current?.id === id ? undefined : current), composers, pluginCatalog, openReview});
+  return <MonitorShell workspace={workspace} settings={settings} controller={controller} composers={composers} choosePreset={choosePreset}
+    refreshSettings={loadSettings} openConversation={openConversation} openReview={openReview} error={error} dismissError={() => setError('')} fail={fail} pluginCatalog={pluginCatalog}/>;
 }
 
 function MonitorShell({workspace, settings, controller, composers, choosePreset, refreshSettings, openConversation, openReview, error, dismissError, fail, pluginCatalog}: {
@@ -232,8 +232,9 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   useLayoutEffect(() => {if (searchFocusRequest) focusSidebarSearch(searchRef.current);}, [searchFocusRequest]);
   const action = (kind: ConversationIntent) => fail(() => openConversation(undefined, kind));
   const settingsInvoker = useRef<HTMLElement | null>(null), settingsHeading = useRef<HTMLHeadingElement | null>(null);
+  const settingsLeaveGuard = useRef<LeaveGuardChannel['current']>(null);
   const openSettings = (target?: string) => fail(async () => {settingsInvoker.current = document.activeElement as HTMLElement | null; setSettingsTarget(target); await prepare(); setSettingsOpen(true);});
-  const toggleShortcuts = () => {if (settingsOpen) {void closeSettings(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
+  const toggleShortcuts = () => {if (settingsOpen) {closeSettingsGuarded(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
 
   const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(agent&&agent.status==='working')void composers.stop(agent);};
   const shortcuts = useRef({action, openSettings, stopFocused, toggleShortcuts, settingsOpen}); shortcuts.current = {action, openSettings, stopFocused, toggleShortcuts, settingsOpen};
@@ -284,6 +285,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     const active = document.activeElement as HTMLElement | null;
     if (!active || active === document.body || !active.isConnected || !active.getClientRects().length || active.closest('[inert], [hidden], [aria-hidden="true"]')) restoreSettingsFocus();
   });
+  const closeSettingsGuarded = () => { const guard = settingsLeaveGuard.current; if (guard?.dirty()) { if (!guard.pending()) guard.confirm(closeSettings); } else closeSettings(); };
   const openBrowser = desktop?.context.surface.kind === 'main' ? async (url: string) => {
     const owner = desktop.context.windowId;
     await prepare();
@@ -310,7 +312,12 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     if (!accepted) {pending.decide(false); return;}
     void mutate(async () => {await command('thread.presentation', pending.patch, pending.row.id); await navigation.refresh();}).then(pending.decide);
   };
-  const archiveRow = (row: ThreadNavigationRow) => mutate(async () => {await command('thread.archive', {}, row.id); await navigation.refresh(); setArchive(undefined);});
+  const archiveRow = (row: ThreadNavigationRow) => mutate(async () => {
+    await command('thread.archive', {}, row.id);
+    setArchive(undefined);
+    notifyThreadArchived(row.id, row.title, navigation.refresh);
+    await navigation.refresh();
+  });
   return <div className="app-shell workspace-host" data-sidebar-collapsed={layout.sidebarCollapsed} data-panel-animations={preferences.panelAnimations} style={{'--sidebar-width': layout.sidebarWidth + 'px'} as CSSProperties} inert={desktop?.closing}>
     {open && <button ref={scrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
     <ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
@@ -336,8 +343,8 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
         onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))}/></div>
     </div>
-    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettings} titleRef={settingsHeading}>
-      {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser}/>}
+    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>
+      {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser} leaveGuard={settingsLeaveGuard}/>}
     </Modal>
     <Modal open={Boolean(rename)} title="Rename thread" initialFocusRef={renameInput} onClose={() => {if (!mutationPending.current) setRename(undefined);}}><form onSubmit={event => {event.preventDefault(); if (rename && title.trim()) mutate(async () => {await command('thread.rename', {title: title.trim()}, rename.id); await navigation.refresh(); setRename(undefined);});}}>
       <label>Thread name<input ref={el => { renameInput.current = el; if (el && !renameSelected.current) { renameSelected.current = true; el.select(); } }} autoFocus disabled={mutationBusy} value={title} maxLength={180} onChange={event => setTitle(event.target.value)}/></label><button disabled={mutationBusy || !title.trim()}>Save name</button>

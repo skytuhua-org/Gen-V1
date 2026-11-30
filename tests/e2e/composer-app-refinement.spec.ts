@@ -179,6 +179,7 @@ test('chat header omits retired controls while sidebar rename and archive remain
  await expect(page.getByRole('button',{name:'Open workspace panel',exact:true})).toBeVisible();
  await expect(header.getByText('Ready',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:/detach (thread|artifact|workspace|plan|navigation|browser)/i})).toHaveCount(0);
+ await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Original chat',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Original chat',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Rename thread',exact:true})).toBeVisible();
  await expect(page.getByRole('menuitem',{name:'Archive thread',exact:true})).toBeVisible();

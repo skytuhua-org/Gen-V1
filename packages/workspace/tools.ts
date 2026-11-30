@@ -1,7 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {hostname} from 'node:os';
 import {lstat,mkdir,readFile,realpath,open,rm} from 'node:fs/promises';
-import {dirname,join,relative,resolve} from 'node:path';
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {Store} from '../storage/store.ts';
 import {HarnessError,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
@@ -10,7 +10,10 @@ import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
 import {gitExecutable} from '../capabilities/process.ts';
-import {readBoundFile,withPathGuard} from '../core/file-access.ts';
+import {readBoundFile,removeOwnedFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
+import {secretPathName} from './checkpoints.ts';
+import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
 import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily,type PrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
@@ -29,6 +32,17 @@ const equal=(a:Identity,b:Identity)=>a.dev===b.dev&&a.ino===b.ino;
 const pathName=z.string().min(1).max(1024).refine(path=>!path.includes('\0')&&!path.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),'Choose a file inside the project.');
 // Git metadata is never project content, whatever its case or nesting depth.
 const gitSegment=(value:string)=>value.split(/[\\/]/).some(part=>part.toLowerCase()==='.git');
+// R04: Gen sentinels, .git segments and secret-named files are view-only for manual editing.
+const protectedPath=(value:string)=>value.split(/[\\/]/).some(part=>part==='.harness-directory-guard')||gitSegment(value)||secretPathName(value);
+const manualEditState=(relativePath:string,data:Buffer,binary:boolean):ManualEditFileStateV1=>{
+ const bom=data.length>=3&&data[0]===0xef&&data[1]===0xbb&&data[2]===0xbf;
+ let crlf=0,lf=0;for(let index=0;index<data.length;index++){if(data[index]===0x0a){if(index>0&&data[index-1]===0x0d)crlf++;else lf++;}}
+ const lineSeparator=crlf>0?lf>0?'mixed':'crlf':'lf';
+ if(binary)return{editable:false,reason:'binary',bom,lineSeparator};
+ try{new TextDecoder('utf-8',{fatal:true}).decode(data);}catch{return{editable:false,reason:'not_utf8',bom,lineSeparator};}
+ if(protectedPath(relativePath))return{editable:false,reason:'protected',bom,lineSeparator};
+ return{editable:true,bom,lineSeparator};
+};
 async function untrackedDigestBytes(path:string,signal:AbortSignal){
  const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
   const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
@@ -191,11 +205,12 @@ export class ProjectTools{
   const remote=origin?{name:'origin' as const,repo:origin}:null;
   let upstream:GitSyncResult['upstream']=null;
   if(current.branch){
-   const remoteName=(await git(['config','--get','branch.'+current.branch+'.remote']).catch(()=>'')).trim(),merge=(await git(['config','--get','branch.'+current.branch+'.merge']).catch(()=>'')).trim();
+   const pairs=(await git(['config','--get-regexp','^branch\\.'+current.branch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\.(remote|merge)$']).catch(()=>'')).trim().split('\n').filter(Boolean),config=Object.fromEntries(pairs.map(line=>{const[key,...rest]=line.split(/\s+/);return[key,rest.join(' ')];}));
    const candidates:string[]=[];
-   if(remoteName==='origin'&&merge.startsWith('refs/heads/'))candidates.push('refs/remotes/origin/'+merge.slice('refs/heads/'.length));
+   if(config['branch.'+current.branch+'.remote']==='origin'&&config['branch.'+current.branch+'.merge']?.startsWith('refs/heads/'))candidates.push('refs/remotes/origin/'+config['branch.'+current.branch+'.merge'].slice('refs/heads/'.length));
    candidates.push('refs/remotes/origin/'+current.branch);
-   for(const ref of candidates){const oid=(await git(['rev-parse','--verify','--quiet',ref]).catch(()=>'')).trim();if(/^[a-f0-9]{40}$/.test(oid)){upstream={ref,short:ref.slice('refs/remotes/'.length),oid};break;}}
+   const remoteRefs=(await git(['for-each-ref','--format=%(refname) %(objectname)','refs/remotes/origin']).catch(()=>'')).split('\n').filter(Boolean),oids=Object.fromEntries(remoteRefs.map(line=>{const[ref,oid]=line.split(' ');return[ref,oid];}));
+   for(const ref of candidates){const oid=oids[ref];if(oid&&/^[a-f0-9]{40}$/.test(oid)){upstream={ref,short:ref.slice('refs/remotes/'.length),oid};break;}}
   }
   let ahead:number|null=null,behind:number|null=null;
   if(upstream){const[left,right]=(await git(['rev-list','--left-right','--count',upstream.oid+'...'+current.head])).trim().split(/\s+/);behind=Number(left);ahead=Number(right);}
@@ -213,7 +228,17 @@ export class ProjectTools{
    const changed=(await git(['-c','diff.renames=false','diff','--name-only','-z',current.head,upstream.oid])).split('\0').filter(Boolean),fold=(p:string)=>process.platform==='win32'?p.toLowerCase():p,remoteChanged=new Set(changed.map(fold)),dirty=new Set(current.files.flatMap(file=>[file.path,...(file.oldPath?[file.oldPath]:[])].map(fold)));
    // Ignored untracked files are absent from status files but a fast-forward still overwrites them.
    for(const ignored of (await git(['ls-files','-z','--others','--ignored','--exclude-standard','--',...changed]).catch(()=>'')).split('\0').filter(Boolean))dirty.add(fold(ignored));
-   if([...dirty].some(dirtyPath=>remoteChanged.has(dirtyPath)))blockers.push('DIRTY_OVERLAP');
+   // Prefix match in both directions: upstream file vs local directory (and the reverse) still collides.
+   // Sorted prefix lookup keeps the overlap scan O((m+n) log n) instead of O(m*n), which would block the server event loop on large upstream diffs.
+   const dirtySorted=[...dirty].sort(),overlaps=(remotePath:string)=>{
+    if(dirty.has(remotePath))return true;
+    // Upstream path below a dirty file: any proper ancestor of remotePath that is itself dirty blocks the fast-forward.
+    for(let i=remotePath.indexOf('/');i>0;i=remotePath.indexOf('/',i+1))if(dirty.has(remotePath.slice(0,i)))return true;
+    // Dirty path below the upstream path: binary-search the first dirty entry at or after remotePath+'/'; siblings like 'a-b' sort before it and must not mask a hit.
+    const bound=remotePath+'/';let lo=0,hi=dirtySorted.length;while(lo<hi){const mid=(lo+hi)>>1;if(dirtySorted[mid]<bound)lo=mid+1;else hi=mid;}
+    const next=dirtySorted[lo];return next!==undefined&&next.startsWith(bound);
+   };
+   if([...remoteChanged].some(overlaps))blockers.push('DIRTY_OVERLAP');
   }
   return{branch:current.branch||null,head:current.head,revision:current.revision,remote,upstream,ahead,behind,state,lastFetchedAt:this.lastFetched.get(bound.workspace?.id??projectId)??null,blockers};
  }
@@ -351,6 +376,32 @@ export class ProjectTools{
   const root=this.store.get<{identity:Identity}>('workspaceProjectRoot',admitted.project.id);
   return hash('gen-files-binding:v1\0'+JSON.stringify(admitted.workspace?['managed',admitted.project.id,admitted.workspace.id,admitted.workspace.identity.dev,admitted.workspace.identity.ino]:['legacy',admitted.project.id,root?.identity.dev??'',root?.identity.ino??'']));
  }
- async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024);return{text:data.includes(0)?null:data.toString('utf8'),binary:data.includes(0),sha256:hash(data),bindingId};});}
+ async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
+ // Manual edit save (issue #1344): SHA-256 precondition + guarded atomic replace.
+ // Mirrors the file.replace write sequence in packages/capabilities/index.ts.
+ async saveFile(projectId:string,threadId:string|undefined,relativePath:string,text:string,expectedSha256:string,preWrite?:(preimage:Buffer,identity:Identity)=>Promise<void>){
+  const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const resolved=await realpath(target),offset=relative(root,resolved);
+  if(offset==='..'||offset.startsWith('..'+sep)||isAbsolute(offset)||gitSegment(offset)||gitSegment(relativePath)||protectedPath(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const data=Buffer.from(text,'utf8');
+  if(data.length>1024*1024)throw new HarnessError('RESOURCE_LIMIT','Manual edits are capped at 1 MiB.');
+  if(data.includes(0))throw new HarnessError('CAPABILITY_DENIED','Text cannot contain NUL characters.');
+  const signal=new AbortController().signal;
+  // Guard the parent for child writes; pinning the destination leaf blocks atomic rename.
+  return withPathGuard([{path:dirname(target),leaf:false,allowChildWrites:true}],signal,async()=>{
+   const current=await readBoundFile(target,1024*1024),diskSha=hash(current);
+   if(diskSha!==expectedSha256)throw new HarnessError('PRECONDITION_FAILED','File changed on disk.',{sha256:diskSha});
+   const info=await lstat(target,{bigint:true});if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Manual edits require an ordinary file.');
+   const temp=join(dirname(target),'.'+basename(target)+'.gen-'+randomUUID().replaceAll('-','').slice(0,8)+'.tmp'),handle=await open(temp,'wx',Number(info.mode)&0o777),tempId=await handle.stat({bigint:true});
+   let moved=false;
+   try{
+    await handle.writeFile(data);await handle.sync();await handle.close();
+    await preWrite?.(current,{dev:String(info.dev),ino:String(info.ino)});
+    await replaceOwnedFile(temp,target,tempId,hash(data),signal,expectedSha256);moved=true;
+   }finally{await handle.close().catch(()=>{});if(!moved)await removeOwnedFile(temp,tempId,new AbortController().signal).catch(()=>{});}
+   return{sha256:hash(data),bytes:data.length};
+  });
+ }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }

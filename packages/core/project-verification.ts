@@ -99,13 +99,12 @@ async function digestSourceFiles(base: string, files: readonly string[], signal?
   const items: { path: string; sha256: string }[] = [];
   let totalBytes = 0;
   const chunk = Buffer.allocUnsafe(DIGEST_CHUNK_BYTES);
-  const readPathInfo = versions ? lstat : stat;
   for (const relative of files.slice().sort()) {
     const declaredPath = join(base, ...relative.split('/'));
     const candidate = await canonical(declaredPath);
     signal?.throwIfAborted();
     if (!inside(base, candidate)) throw new HarnessError('CAPABILITY_DENIED', 'A digest input leaves the workspace root');
-    const pathInfo = await readPathInfo(candidate, { bigint: true });
+    const pathInfo = versions ? await lstat(candidate, { bigint: true }) : await stat(candidate, { bigint: true });
     signal?.throwIfAborted();
     if (!pathInfo.isFile()) throw new HarnessError('INVALID_RESOURCE', 'Digest inputs must be regular files');
     assertDigestSize(pathInfo.size, totalBytes);

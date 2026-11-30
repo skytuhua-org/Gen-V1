@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
 import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
+import {GitHistory} from '../../apps/web/src/GitHistory';
 import {ComposerTaskActions} from '../../apps/web/src/ComposerToolbar';
 import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
 import {taskFixture} from './task-interface-fixture';
@@ -14,7 +15,7 @@ import './file-checkpoints-fixture.css';
 
 const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic example'}}}});
 snapshot.artifacts=[];
-snapshot.data=[{id:'recorded',threadId:'task-thread',revision:1,createdAt:'2026-11-10T18:42:00Z',provenance:'Synthetic recorded executor comparison',value:{title:'src/workspace-layout.ts',before:'const panelWidth = 360;',after:'const panelWidth = 420;'}}];
+snapshot.data=[{id:'recorded',threadId:'task-thread',revision:1,createdAt:'2026-11-10T18:42:00Z',provenance:'Synthetic recorded executor comparison',value:{title:'src/workspace-layout.ts',before:'const panelWidth = 360;',after:new URLSearchParams(location.search).has('long-pair')?'const sample = '+'wideText'.repeat(48):'const panelWidth = 420;'}}];
 if(new URLSearchParams(location.search).get('state')==='empty-recorded')snapshot.data=[];
 const query=new URLSearchParams(location.search),state=query.get('state');
 // T07: controlled display-preference variants for the recorded comparison renderer.
@@ -70,7 +71,8 @@ function Fixture(){
   </section><section className="wo5-checkpoints-tool" aria-label="Changes">
    <FileCheckpoints owner={currentOwner} preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}} initialSource="History" adapter={state==='unavailable'?undefined:adapter}
     current={<div className="panel-empty"><strong>Live working-copy changes</strong><p>Synthetic current Git source · work-one</p></div>}
-    recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={recordedPreferences}/>}/>
+    recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={recordedPreferences}/>}
+    history={<GitHistory base="/api/projects/project-one" query={new URLSearchParams({threadId:'task-thread'})} preferences={recordedPreferences}/>}/>
   </section></div>
  </main>;
 }
