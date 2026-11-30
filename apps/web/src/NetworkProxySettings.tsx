@@ -26,7 +26,9 @@ export function NetworkProxySettings(){
   setBusy(true);setProblem('');setNotice('');
   try{
    const endpoint=credentials?(()=>{const target=new URL(url.trim());const at=credentials.indexOf(':');target.username=encodeURIComponent(at<0?credentials:credentials.slice(0,at));target.password=encodeURIComponent(at<0?'':credentials.slice(at+1));return target.href;})():(url.trim()||null);
-   const result=await settingsOperation(()=>saveNetworkProxy({baseRevision:state.revision,url:endpoint,bypass:bypass.split(',').map(entry=>entry.trim()).filter(Boolean),...(credentials?{}:{clearCredentials:true})}));
+   const unchangedEndpoint=(()=>{if(!state.url||!url.trim())return false;try{const draft=new URL(url.trim()),stored=new URL(state.url);return draft.protocol===stored.protocol&&draft.host===stored.host;}catch{return false;}})();
+   // A blank credentials field means "keep the stored credentials" when the endpoint is unchanged; only a changed or new endpoint clears them.
+   const result=await settingsOperation(()=>saveNetworkProxy({baseRevision:state.revision,url:endpoint,bypass:bypass.split(',').map(entry=>entry.trim()).filter(Boolean),...(credentials||unchangedEndpoint?{}:{clearCredentials:true})}));
    if(!mounted.current)return;setState(result);setEditing(false);setUrl('');setCredentials('');setBypass('');setNotice(result.url?'Proxy saved.':'Proxy cleared.');
   }catch(cause){
    if(!mounted.current)return;
