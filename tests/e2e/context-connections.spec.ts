@@ -30,10 +30,10 @@ test('subscription inventory exposes OAuth, plan keys and official runtimes with
   await page.goto('/'); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   const connections = page.getByRole('region', { name: 'AI subscription connections' });
   for(const provider of SUBSCRIPTION_CONNECTIONS){
-    await connections.getByRole('button',{name:provider.label,exact:true}).click();const detail=connections.locator(`[data-provider="${provider.id}"]`);await expect(connections.locator('[data-provider]')).toHaveCount(1);
+    await connections.getByRole('radio',{name:provider.label,exact:true}).click();const detail=connections.locator(`[data-provider="${provider.id}"]`);await expect(connections.locator('[data-provider]')).toHaveCount(1);
     if(provider.status==='available'){await detail.getByText('Connect from a terminal',{exact:true}).click();await expect(detail.locator('code')).toHaveText(`pnpm agent:login --provider ${provider.id}`);await expect(detail.locator('.connection-auth-summary strong')).toHaveText('Status unknown');}
     else await expect(detail).toContainText('Unavailable.');
-    await detail.getByText('Runtime and setup details',{exact:true}).click();await expect(detail).toContainText(provider.description);
+    await detail.getByText('Runtime and setup details',{exact:true}).click();await expect(detail).toContainText(provider.description);await expect(detail.getByRole('link',{name:`View source: ${provider.sources[0].split('/').pop()}`,exact:true})).toBeVisible();
   }
   await expect(connections).not.toContainText('Ready to connect');
 });
