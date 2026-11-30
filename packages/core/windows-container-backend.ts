@@ -62,7 +62,7 @@ async function defaultRunner(file:string,args:readonly string[],options:{limitBy
     const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false,timedOut=false;
     const timeout=setTimeout(()=>{
       timedOut=true;truncated=true;
-      if(process.platform==='win32'&&child.pid)spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
+      if(process.platform==='win32'&&child.pid)spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'}).on('error',()=>{});
       else child.kill();
     },timeoutMs);
     const append=(chunks:Buffer[],chunk:Buffer,current:number,limitBytes:number):number=>{
