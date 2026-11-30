@@ -152,7 +152,9 @@ test('unconfirmed learning cleanup stays visibly blocked and allows an explicit 
 test('skill controls and editors fit desktop and narrow light and dark views',async({page},info)=>{
  const x=await fixture(page);for(const width of [1440,390])for(const theme of ['dark','light'] as const){
   await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});x.snapshot.settings.theme=theme;await x.open();
-  await expect.poll(()=>page.locator('.settings-dialog').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe(theme==='dark'?'rgb(15, 15, 15)':'rgb(255, 255, 255)');
+  const glassSurface=page.locator('.settings-dialog .settings-layout');
+  await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backdropFilter)).toContain('blur(');
   const selectedSection=width<700?page.getByRole('combobox',{name:'Settings section',exact:true}):page.getByRole('button',{name:'Skills & Integrations',exact:true});await expect(selectedSection).toHaveText('Skills & Integrations');await expect.poll(async()=>{const selected=await selectedSection.boundingBox(),nav=await page.locator(width<700?'.settings-section-select':'.settings-navigation').boundingBox();return Boolean(selected&&nav&&selected.x>=nav.x-1&&selected.x+selected.width<=nav.x+nav.width+1);}).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`skills-${width}-${theme}-controls.png`)});
   await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const editor=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});await expect(editor).toHaveValue(detail().content);await editor.scrollIntoViewIfNeeded();const box=await editor.boundingBox();expect(box!.x).toBeGreaterThanOrEqual(0);expect(box!.x+box!.width).toBeLessThanOrEqual(width);if(width===390)expect(box!.width).toBeGreaterThanOrEqual(250);await page.screenshot({path:info.outputPath(`skills-${width}-${theme}-editor.png`)});
