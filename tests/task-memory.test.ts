@@ -1,4 +1,6 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
+import { build as buildUi } from 'esbuild';
+import { chromium as chromiumUi, expect as expectUi, type Browser as UiBrowser, type Page as UiPage } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -65,4 +67,139 @@ it('counts the normalized note against the total serialized memory budget', asyn
   expect(result.result).toMatchObject({ key: 'last', content: 'short note' });
   await expect(x.command('memory.save', { key: 'overflow', content: 'x'.repeat(250), baseRevision: 0 }, x.threadId))
     .rejects.toMatchObject({ code: 'MEMORY_FULL' });
+});
+
+// Issue #2826: a visible relative age must re-render at minute granularity while
+// the surface is open, and unmounting the note must clear its interval.
+
+const memoryNoteFixture = `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {MemoryNote} from './apps/web/src/TaskMemory';
+const note = {
+  id: 'n1', threadId: 't1', key: 'decision', content: 'Use UTC for exported dates.',
+  revision: 1, author: 'user',
+  updatedAt: new Date(Date.now() - 57000).toISOString(),
+};
+window.__root = createRoot(document.getElementById('root'));
+window.__note = note;
+window.__root.render(<MemoryNote note={note} threadId="t1" />);
+`;
+
+describeUi('MemoryNote age ticking', () => {
+  let browser: UiBrowser, script: string;
+  beforeAllUi(async () => {
+    script = (await buildUi({stdin: {contents: memoryNoteFixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}, banner: {js: 'if(typeof crypto!=="undefined"&&typeof crypto.randomUUID!=="function")crypto.randomUUID=function(){return"uuid-"+Math.random().toString(36).slice(2)};'}})).outputFiles[0]!.text;
+    browser = await chromiumUi.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
+  });
+  afterAllUi(async () => { await browser?.close(); }, 45000);
+  async function open(): Promise<UiPage> {
+    const page = await browser.newPage();
+    await page.setContent('<div id="root"></div>');
+    // setContent is not a navigation, so addInitScript never runs; install the
+    // minute-compressing interval wrapper inline before the bundle evaluates.
+    await page.evaluate(() => {
+      const w = window as unknown as { __ticks: { set: number; cleared: number }; setInterval: typeof setInterval; clearInterval: typeof clearInterval };
+      w.__ticks = { set: 0, cleared: 0 };
+      const originalSet = window.setInterval.bind(window), originalClear = window.clearInterval.bind(window);
+      w.setInterval = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+        w.__ticks.set++;
+        return originalSet(handler, timeout !== undefined && timeout >= 60000 ? 30 : timeout, ...args);
+      }) as typeof setInterval;
+      w.clearInterval = ((id?: number) => { w.__ticks.cleared++; return originalClear(id); }) as typeof clearInterval;
+    });
+    await page.addScriptTag({content: script});
+    return page;
+  }
+  it('flips the visible age from "just now" to "1m ago" at the minute boundary without any other render', async () => {
+    const page = await open();
+    const age = page.locator('.memory-note header small span');
+    await expectUi(age).toHaveText('just now');
+    await expectUi(age).toHaveText('1m ago', {timeout: 8000});
+    await page.close();
+  });
+  it('clears the per-note minute interval when the note unmounts', async () => {
+    const page = await open();
+    await expectUi(page.locator('.memory-note')).toBeVisible();
+    const before = await page.evaluate(() => (window as unknown as { __ticks: { set: number; cleared: number } }).__ticks);
+    expect(before.set).toBeGreaterThanOrEqual(1);
+    await page.evaluate(() => {
+      const w = window as unknown as { __root: { render: (node: unknown) => void } };
+      w.__root.render(null);
+    });
+    await expectUi.poll(async () => (await page.evaluate(() => (window as unknown as { __ticks: { cleared: number } }).__ticks.cleared))).toBeGreaterThan(before.cleared);
+    await page.close();
+  });
+});
+
+// Issue #2825: adding or forgetting a note must announce through a persistent
+// visually-hidden live region in TaskMemory (the fresh form unmounts on save,
+// so it cannot carry the announcement itself).
+const memoryPanelFixture = `
+if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {TaskMemory} from './apps/web/src/TaskMemory';
+const saved = {
+  id: 'n1', threadId: 't1', key: 'qa-note-1', content: 'Existing note.', revision: 1,
+  author: 'user', updatedAt: new Date().toISOString(),
+};
+window.fetch = async (url, init) => {
+  const path = String(url);
+  const json = (body) => new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
+  if (path.startsWith('/api/bootstrap')) return json({csrfToken: 't'});
+  if (path.startsWith('/api/commands')) {
+    const body = JSON.parse(init.body);
+    if (body.type === 'memory.save') return json({commandId: body.id, result: {id: 'n2', threadId: 't1', key: body.payload.key, content: body.payload.content, revision: (body.payload.baseRevision ?? 0) + 1, author: 'user', updatedAt: new Date().toISOString()}, seq: 2});
+    if (body.type === 'memory.delete') return json({commandId: body.id, result: {}, seq: 3});
+    return json({commandId: body.id, result: {}, seq: 4});
+  }
+  return new Response('not found', {status: 404});
+};
+createRoot(document.getElementById('root')).render(<TaskMemory snapshot={{memory: [saved]}} threadId="t1" />);
+`;
+
+describeUi('TaskMemory structural announcements', () => {
+  let browser: UiBrowser, script: string;
+  beforeAllUi(async () => {
+    script = (await buildUi({stdin: {contents: memoryPanelFixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}, banner: {js: 'if(typeof crypto!=="undefined"&&typeof crypto.randomUUID!=="function")crypto.randomUUID=function(){return"uuid-"+Math.random().toString(36).slice(2)};'}})).outputFiles[0]!.text;
+    browser = await chromiumUi.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
+  });
+  afterAllUi(async () => { await browser?.close(); }, 45000);
+  async function open(): Promise<UiPage> {
+    const page = await browser.newPage();
+    // about:blank is an opaque origin without IndexedDB, which would leave draft
+    // recovery permanently blocked; a routed http origin gives a real journal.
+    await page.route('http://memory.fixture/', route => route.fulfill({body: '<div id="root"></div>', contentType: 'text/html'}));
+    await page.goto('http://memory.fixture/');
+    await page.addScriptTag({content: script});
+    return page;
+  }
+  const region = (page: UiPage) => page.locator('.task-memory > span[role="status"]');
+  it('announces "added" through a persistent live region after a fresh note saves', async () => {
+    const page = await open();
+    await expectUi(region(page)).toHaveText('');
+    await page.getByRole('button', {name: 'Add memory note'}).click();
+    await page.getByLabel('Note key').fill('qaadd');
+    await page.getByLabel('New thread note').fill('A fresh note.');
+    await page.getByRole('button', {name: 'Add note'}).click();
+    await expectUi(region(page)).toHaveText('Note “qaadd” added.', {timeout: 5000});
+    await page.close();
+  });
+  it('announces "forgotten" through the same region after a saved note is deleted', async () => {
+    const page = await open();
+    await page.getByRole('button', {name: 'Forget qa-note-1'}).click();
+    await page.getByRole('button', {name: 'Confirm forget qa-note-1'}).click();
+    await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
+    await page.close();
+  });
+  it('clears the announcement when a subsequent add starts', async () => {
+    const page = await open();
+    await page.getByRole('button', {name: 'Forget qa-note-1'}).click();
+    await page.getByRole('button', {name: 'Confirm forget qa-note-1'}).click();
+    await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
+    await page.getByRole('button', {name: 'Add memory note'}).click();
+    await expectUi(region(page)).toHaveText('');
+    await page.close();
+  });
 });

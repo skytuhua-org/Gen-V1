@@ -97,7 +97,7 @@ test('agent work evidence reaches the supported all-agents UI through the real h
   });
   await page.getByRole('button', { name: 'All Agents', exact: true }).click();
   await page.getByRole('button', { name: 'Agent work · 1', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Agent work', exact: true });
+  const panel = page.getByRole('group', { name: 'Agent work', exact: true });
   await expect(panel).toContainText('reported blocked — not verified');
   await expect(panel).toContainText('2/3 refs stale');
   const outputRequest = page.waitForResponse(response => response.url().includes('/api/agent-work/output?') && response.url().includes(`workId=${workId}`) && response.ok());
@@ -228,7 +228,7 @@ test('generated operation button requires native approval; restart restores with
   stage('case-start');
   await openHost(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Projects & Working Copies', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await grantFixtureFile(page, host); stage('grant-ready');
   await sendFixture(page, 'operation', host); stage('operation-prepared');
   const artifact = region(page, 'Evidence document');

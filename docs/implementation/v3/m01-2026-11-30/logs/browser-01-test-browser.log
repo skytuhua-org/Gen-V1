@@ -1,0 +1,223 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js", "test:browser", "--", "--suite", "root"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+
+> gen-v1@0.6.5 test:browser C:\Users\Administrator\repos\Gen-V1-m01-current
+> node --import tsx scripts/test-browser.ts "--" "--suite" "root"
+
+Browser results: C:\Users\Administrator\repos\Gen-V1-m01-current\test-results\browser\run-1796028408859-16e20e64-51f8-4704-a878-fffaa2ecbca4
+
+Browser suite: root (21 spec files)
+
+Running 176 tests using 1 worker
+
+  ok   1 tests\e2e\artifact-acknowledgment.spec.ts:4:1 › an older snapshot cannot replace a newer acknowledged selection (7.0s)
+  ok   2 tests\e2e\clarity-data-work.spec.ts:16:1 › trend gives its actual scale and units without hiding gaps or fabricating a zero baseline (2.5s)
+  ok   3 tests\e2e\clarity-data-work.spec.ts:63:1 › flat and unavailable trends describe only supplied values (3.4s)
+  ok   4 tests\e2e\clarity-data-work.spec.ts:122:5 › trend periods align with their plotted values at 1440px light (2.4s)
+  ok   5 tests\e2e\clarity-data-work.spec.ts:122:5 › trend periods align with their plotted values at 390px light (2.5s)
+  ok   6 tests\e2e\clarity-data-work.spec.ts:122:5 › trend periods align with their plotted values at 1440px dark (2.5s)
+  ok   7 tests\e2e\clarity-data-work.spec.ts:162:40 › light architecture is legible before selecting a node (4.6s)
+  ok   8 tests\e2e\clarity-data-work.spec.ts:162:40 › dark architecture is legible before selecting a node (4.6s)
+  ok   9 tests\e2e\clarity-data-work.spec.ts:190:1 › save feedback reserves its checkmark for acknowledged saves (3.5s)
+  ok  10 tests\e2e\dark-default.spec.ts:3:1 › the document paints dark before the application module starts (163ms)
+  ok  11 tests\e2e\dark-default.spec.ts:20:1 › the mounted shell stays dark while fresh settings are still loading on a light device (2.2s)
+  ok  12 tests\e2e\dark-default.spec.ts:61:42 › an existing light preference still controls the loaded application (2.3s)
+  ok  13 tests\e2e\dark-default.spec.ts:61:42 › an existing system preference still controls the loaded application (2.3s)
+  ok  14 tests\e2e\document-window.spec.ts:5:1 › an expanded artifact keeps its handoff editor interactive and owns Escape separately (4.5s)
+  ok  15 tests\e2e\document-window.spec.ts:64:1 › opens actual editable text, docks beside chat and retains the draft after floating and reload (6.6s)
+  ok  16 tests\e2e\document-window.spec.ts:117:1 › new source never overwrites edited text and the document can explicitly adopt the update (3.9s)
+  ok  17 tests\e2e\document-window.spec.ts:145:1 › granted text clears immediately on revocation and retry rereads the authorized source (3.2s)
+  ok  18 tests\e2e\document-window.spec.ts:213:1 › narrow document window has no page overflow and keyboard undocking retains its editor (2.9s)
+  ok  19 tests\e2e\document-window.spec.ts:251:1 › large edited source fits the real host state limit without duplicating the source text (9.6s)
+  ok  20 tests\e2e\document-window.spec.ts:271:1 › closing and reloading the handoff preserves its reading position (6.2s)
+  ok  21 tests\e2e\document-window.spec.ts:309:1 › oversized UTF-8 edits are rejected without replacing the last durable draft (3.7s)
+  ok  22 tests\e2e\document-window.spec.ts:333:1 › retargeting a document cannot overwrite a draft belonging to its previous source (3.9s)
+  ok  23 tests\e2e\document-window.spec.ts:374:46 › Plan summary and a docked handoff remain reachable together at 1920px (3.7s)
+  ok  24 tests\e2e\document-window.spec.ts:374:46 › Plan summary and a docked handoff remain reachable together at 1440px (3.8s)
+  ok  25 tests\e2e\document-window.spec.ts:374:46 › Plan summary and a docked handoff remain reachable together at 1280px (3.8s)
+  ok  26 tests\e2e\document-window.spec.ts:374:46 › Plan summary and a docked handoff remain reachable together at 390px (3.1s)
+  ok  27 tests\e2e\host-loop.spec.ts:12:1 › trusted catalog rejects broken and oversized updates, then supports a real repaired action, focus, reload and cancellation (3.9s)
+  ok  28 tests\e2e\host-loop.spec.ts:180:1 › agent work evidence reaches the supported all-agents UI through the real host (2.1s)
+  ok  29 tests\e2e\host-loop.spec.ts:304:1 › actual create/send, cookies/CSRF/SSE and structured host autosave survive reload (3.0s)
+  ok  30 tests\e2e\host-loop.spec.ts:398:1 › durable decision validation and acceptance continue the same owning runtime once (3.0s)
+  ok  31 tests\e2e\host-loop.spec.ts:514:1 › host fixture restart releases an unused connection (140ms)
+M01_RESTART_STAGE {"phase":"case-start","elapsedMs":0.44430000000284053,"commands":0}
+M01_RESTART_STAGE {"phase":"navigation-request:/","elapsedMs":6.802700000000186,"commands":0}
+M01_RESTART_STAGE {"phase":"navigation-response:200","elapsedMs":11.544300000008661,"commands":0}
+M01_RESTART_STAGE {"phase":"domcontentloaded","elapsedMs":42.21620000000985,"commands":0}
+M01_RESTART_STAGE {"phase":"load","elapsedMs":57.0398000000132,"commands":0}
+M01_RESTART_STAGE {"phase":"grant-ready","elapsedMs":2181.4550000000017,"commands":2}
+M01_RESTART_STAGE {"phase":"operation-prepared","elapsedMs":7471.140600000013,"commands":3}
+M01_RESTART_STAGE {"phase":"approval-start","elapsedMs":8293.930400000012,"commands":7}
+M01_RESTART_STAGE {"phase":"effect-recorded","elapsedMs":11356.44200000001,"commands":8}
+M01_RESTART_STAGE {"phase":"detach-page-start","elapsedMs":11357.3263,"commands":8}
+M01_RESTART_STAGE {"phase":"domcontentloaded","elapsedMs":11385.152100000007,"commands":8}
+M01_RESTART_STAGE {"phase":"load","elapsedMs":11385.57680000001,"commands":8}
+M01_RESTART_STAGE {"phase":"detach-page-complete","elapsedMs":11387.542000000001,"commands":8}
+M01_RESTART_STAGE {"phase":"host-closing","elapsedMs":11387.646300000008,"commands":8}
+M01_RESTART_STAGE {"phase":"host-starting","elapsedMs":11462.063900000008,"commands":8}
+M01_RESTART_STAGE {"phase":"host-ready","elapsedMs":11506.296000000002,"commands":8}
+M01_RESTART_STAGE {"phase":"restored-navigation-start","elapsedMs":11510.676300000006,"commands":8}
+M01_RESTART_STAGE {"phase":"navigation-request:/","elapsedMs":11515.891200000013,"commands":8}
+M01_RESTART_STAGE {"phase":"navigation-response:200","elapsedMs":11520.94660000001,"commands":8}
+M01_RESTART_STAGE {"phase":"domcontentloaded","elapsedMs":11538.939200000008,"commands":8}
+M01_RESTART_STAGE {"phase":"load","elapsedMs":11550.648700000005,"commands":8}
+M01_RESTART_STAGE {"phase":"restored-navigation-complete","elapsedMs":12012.632700000002,"commands":8}
+M01_RESTART_STAGE {"phase":"recovery-evidence-complete","elapsedMs":12191.707700000014,"commands":8}
+  ok  32 tests\e2e\host-loop.spec.ts:535:1 › generated operation button requires native approval; restart restores without repeating effects (12.4s)
+  ok  33 tests\e2e\host-loop.spec.ts:651:1 › stale structured action shows rejection and retains its local review UI (1.8s)
+  ok  34 tests\e2e\host-loop.spec.ts:680:1 › generated app validates mount tickets, source/channel/current nonce/state; acknowledges checkpoint and preserves same iframe (4.8s)
+  ok  35 tests\e2e\host-loop.spec.ts:931:1 › real widget checkpoint ACK immediately submits the accepted state through Artifact (1.7s)
+  ok  36 tests\e2e\host-loop.spec.ts:984:49 › real widget replacement during lease acquisition preserves the released old lease (1.9s)
+  ok  37 tests\e2e\host-loop.spec.ts:984:49 › real widget replacement during lease acquisition preserves the replacement lease (2.0s)
+  ok  38 tests\e2e\host-loop.spec.ts:1074:1 › cross-site infinite-loop widget leaves Settings, Stop and host navigation responsive (5.8s)
+  ok  39 tests\e2e\host-loop.spec.ts:1184:1 › generated program startup failure preserves host controls and durable artifact state (2.5s)
+  -   40 tests\e2e\host-loop.spec.ts:1239:1 › the real host rejects generated apps while preserving its trusted interface
+  ok  41 tests\e2e\integration-secret-references.spec.ts:130:1 › settings show only the opaque reference and approved destination metadata (3.8s)
+  ok  42 tests\e2e\integration-secret-references.spec.ts:146:1 › disabled reference authority does not misrepresent a configured credential as missing (2.9s)
+  ok  43 tests\e2e\integration-secret-references.spec.ts:162:1 › an unconfigured credential is explicit without a secret entry or reveal control (2.9s)
+  ok  44 tests\e2e\integration-secret-references.spec.ts:177:1 › metadata failure stays unavailable and reload performs only a read (3.1s)
+  ok  45 tests\e2e\integration-secret-references.spec.ts:194:1 › unexpected credential material in a response is rejected without rendering it (2.9s)
+  ok  46 tests\e2e\integration-secret-references.spec.ts:208:1 › reference and executable identities wrap inside narrow settings (3.7s)
+  ok  47 tests\e2e\integration-secret-references.spec.ts:225:1 › existing integration enable controls still work independently of metadata (2.9s)
+  ok  48 tests\e2e\journal-reload.spec.ts:2:1 › a last edit survives reload before IndexedDB opens its write transaction (855ms)
+  ok  49 tests\e2e\journal-reload.spec.ts:44:1 › successful CAS clear stays newer across clock rollback (1.4s)
+  ok  50 tests\e2e\journal-reload.spec.ts:122:1 › repeated CAS replacements advance when the wall clock stays fixed (691ms)
+  ok  51 tests\e2e\journal-reload.spec.ts:147:1 › a later peer edit survives an acknowledgment of the captured generation (1.4s)
+M01_LATENCY_STAGE_REPORT {"fixture":"Host contract fixture (no model inference)","scope":"Warm local Chromium fixture; no inference, cold startup or provider latency included. Event/spec samples include host commit time, SSE snapshot reconciliation and rendering.","hardware":{"platform":"win32","release":"10.0.20348","cpu":"Intel(R) Xeon(R) Processor","logicalCpus":8,"totalMemoryBytes":34355564544},"runtime":{"node":"v24.22.2","browser":"141.0.7390.37","viewport":{"width":1440,"height":1000}},"fixtureSize":{"specBytes":805,"nodes":5},"samples":{"local":[5.7000000001862645,1.1000000005587935,14.5,1,5.599999999627471,1,5.7999999998137355,1.099999999627471,6.099999999627471,0.8999999994412065,5.400000000372529,0.900000000372529,5.5,0.8999999994412065,5.7000000001862645,1,7.1000000005587935,1,5.7999999998137355,1.2000000001862645,5.7999999998137355,1.199999999254942,5.300000000745058,1.599999999627471,5.7999999998137355,0.8999999994412065,5.3999999994412065,1,5.900000000372529,0.8999999994412065,5.599999999627471,1,5.599999999627471,0.900000000372529,5.3999999994412065,1.2000000001862645,7.199999999254942,0.900000000372529,5.400000000372529,0.8000000007450581,6.2000000001862645,0.6999999992549419,5.599999999627471,0.7999999998137355,7.599999999627471,0.7999999998137355,7.599999999627471,0.900000000372529,5.7999999998137355,0.7000000001862645,6,0.900000000372529,9.200000000186265,0.7999999998137355,5.7999999998137355,1.1000000005587935,5.599999999627471,1,5.7000000001862645,0.7999999998137355,5.7999999998137355,0.900000000372529,6.400000000372529,1,7.400000000372529,0.8999999994412065,6,0.8000000007450581,6.8999999994412065,0.8999999994412065,5.400000000372529,1.1000000005587935,7.6000000005587935,1.2000000001862645,6.3999999994412065,0.8999999994412065,6.2999999998137355,0.900000000372529,5.6000000005587935,0.7999999998137355,5.7000000001862645,1.1000000005587935,5.5,1.099999999627471,5.7999999998137355,0.900000000372529,5.599999999627471,1.2999999998137355,6.400000000372529,1.1000000005587935,5.7999999998137355,1.2000000001862645,5.7000000001862645,1.099999999627471,6,0.7999999998137355,5.7000000001862645,1.1000000005587935,5.400000000372529,1],"eventToVisible":[25,21,38,21,25,38,25,34,24,28,24,30,138,26,41,26,44,47,25,43,37,25,60,92,57,29,27,49,29,33],"specToVisible":[51,36,39,133,39,35,37,38,37,35,34,36,35,36,157,36,36,37,32,37,37,38,35,36,38,44,122,44,35,38]},"diagnostics":{"afterLocal":{"pendingRequests":[{"path":"/api/commands","command":"edit.begin","startedAt":1796028605815,"ageMs":0}],"hostCommands":104},"eventStages":[{"sample":0,"messageId":"latency-event-0","hostDurationMs":8.840700000000652,"committed":1796028588235,"hostReturnedAt":1796028588244,"visibleAt":1796028588260,"receivedAt":1796028588245,"eventSequence":13,"receiveToDomMs":15,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":1,"messageId":"latency-event-1","hostDurationMs":6.91459999998915,"committed":1796028588348,"hostReturnedAt":1796028588355,"visibleAt":1796028588369,"receivedAt":1796028588357,"eventSequence":14,"receiveToDomMs":12,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":2,"messageId":"latency-event-2","hostDurationMs":7.00690000000759,"committed":1796028588441,"hostReturnedAt":1796028588448,"visibleAt":1796028588479,"receivedAt":1796028588450,"eventSequence":15,"receiveToDomMs":29,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":3,"messageId":"latency-event-3","hostDurationMs":6.240799999999581,"committed":1796028588553,"hostReturnedAt":1796028588559,"visibleAt":1796028588574,"receivedAt":1796028588560,"eventSequence":16,"receiveToDomMs":14,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":4,"messageId":"latency-event-4","hostDurationMs":9.570800000015879,"committed":1796028588656,"hostReturnedAt":1796028588666,"visibleAt":1796028588681,"receivedAt":1796028588667,"eventSequence":17,"receiveToDomMs":14,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":5,"messageId":"latency-event-5","hostDurationMs":7.331199999985984,"committed":1796028588757,"hostReturnedAt":1796028588764,"visibleAt":1796028588795,"receivedAt":1796028588766,"eventSequence":18,"receiveToDomMs":29,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":6,"messageId":"latency-event-6","hostDurationMs":9.261399999988498,"committed":1796028588858,"hostReturnedAt":1796028588868,"visibleAt":1796028588883,"receivedAt":1796028588869,"eventSequence":19,"receiveToDomMs":14,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":7,"messageId":"latency-event-7","hostDurationMs":9.664099999994505,"committed":1796028588960,"hostReturnedAt":1796028588969,"visibleAt":1796028588994,"receivedAt":1796028588971,"eventSequence":20,"receiveToDomMs":23,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":8,"messageId":"latency-event-8","hostDurationMs":6.470000000001164,"committed":1796028589071,"hostReturnedAt":1796028589077,"visibleAt":1796028589095,"receivedAt":1796028589079,"eventSequence":21,"receiveToDomMs":16,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":9,"messageId":"latency-event-9","hostDurationMs":11.288000000000466,"committed":1796028589174,"hostReturnedAt":1796028589186,"visibleAt":1796028589202,"receivedAt":1796028589187,"eventSequence":22,"receiveToDomMs":15,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":10,"messageId":"latency-event-10","hostDurationMs":7.569699999992736,"committed":1796028589282,"hostReturnedAt":1796028589290,"visibleAt":1796028589306,"receivedAt":1796028589292,"eventSequence":23,"receiveToDomMs":14,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":11,"messageId":"latency-event-11","hostDurationMs":10.793499999999767,"committed":1796028589388,"hostReturnedAt":1796028589399,"visibleAt":1796028589418,"receivedAt":1796028589402,"eventSequence":24,"receiveToDomMs":16,"hostReturnToReceiveMs":3,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":12,"messageId":"latency-event-12","hostDurationMs":119.4152999999933,"committed":1796028589505,"hostReturnedAt":1796028589625,"visibleAt":1796028589643,"receivedAt":1796028589626,"eventSequence":25,"receiveToDomMs":17,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":13,"messageId":"latency-event-13","hostDurationMs":9.29179999997723,"committed":1796028589731,"hostReturnedAt":1796028589740,"visibleAt":1796028589757,"receivedAt":1796028589742,"eventSequence":26,"receiveToDomMs":15,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":14,"messageId":"latency-event-14","hostDurationMs":7.809899999992922,"committed":1796028589837,"hostReturnedAt":1796028589845,"visibleAt":1796028589878,"receivedAt":1796028589848,"eventSequence":27,"receiveToDomMs":30,"hostReturnToReceiveMs":3,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":15,"messageId":"latency-event-15","hostDurationMs":9.393500000005588,"committed":1796028589951,"hostReturnedAt":1796028589960,"visibleAt":1796028589977,"receivedAt":1796028589962,"eventSequence":28,"receiveToDomMs":15,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":16,"messageId":"latency-event-16","hostDurationMs":7.697000000014668,"committed":1796028590072,"hostReturnedAt":1796028590080,"visibleAt":1796028590116,"receivedAt":1796028590087,"eventSequence":29,"receiveToDomMs":29,"hostReturnToReceiveMs":7,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":17,"messageId":"latency-event-17","hostDurationMs":11.876599999988684,"committed":1796028590186,"hostReturnedAt":1796028590197,"visibleAt":1796028590233,"receivedAt":1796028590202,"eventSequence":30,"receiveToDomMs":31,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":18,"messageId":"latency-event-18","hostDurationMs":9.269999999989523,"committed":1796028590314,"hostReturnedAt":1796028590324,"visibleAt":1796028590339,"receivedAt":1796028590325,"eventSequence":31,"receiveToDomMs":14,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":19,"messageId":"latency-event-19","hostDurationMs":8.032400000025518,"committed":1796028590424,"hostReturnedAt":1796028590432,"visibleAt":1796028590467,"receivedAt":1796028590435,"eventSequence":32,"receiveToDomMs":32,"hostReturnToReceiveMs":3,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":20,"messageId":"latency-event-20","hostDurationMs":12.491199999989476,"committed":1796028590540,"hostReturnedAt":1796028590552,"visibleAt":1796028590577,"receivedAt":1796028590554,"eventSequence":33,"receiveToDomMs":23,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":21,"messageId":"latency-event-21","hostDurationMs":7.916999999986729,"committed":1796028590662,"hostReturnedAt":1796028590670,"visibleAt":1796028590687,"receivedAt":1796028590671,"eventSequence":34,"receiveToDomMs":16,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":22,"messageId":"latency-event-22","hostDurationMs":38.11410000000615,"committed":1796028590781,"hostReturnedAt":1796028590819,"visibleAt":1796028590841,"receivedAt":1796028590821,"eventSequence":35,"receiveToDomMs":20,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":23,"messageId":"latency-event-23","hostDurationMs":67.87910000002012,"committed":1796028590940,"hostReturnedAt":1796028591008,"visibleAt":1796028591032,"receivedAt":1796028591010,"eventSequence":36,"receiveToDomMs":22,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":24,"messageId":"latency-event-24","hostDurationMs":10.816400000010617,"committed":1796028591134,"hostReturnedAt":1796028591145,"visibleAt":1796028591191,"receivedAt":1796028591150,"eventSequence":37,"receiveToDomMs":41,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":25,"messageId":"latency-event-25","hostDurationMs":8.54790000000503,"committed":1796028591260,"hostReturnedAt":1796028591269,"visibleAt":1796028591289,"receivedAt":1796028591270,"eventSequence":38,"receiveToDomMs":19,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":26,"messageId":"latency-event-26","hostDurationMs":8.315499999996973,"committed":1796028591381,"hostReturnedAt":1796028591389,"visibleAt":1796028591408,"receivedAt":1796028591390,"eventSequence":39,"receiveToDomMs":18,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":27,"messageId":"latency-event-27","hostDurationMs":7.536200000002282,"committed":1796028591510,"hostReturnedAt":1796028591518,"visibleAt":1796028591559,"receivedAt":1796028591520,"eventSequence":40,"receiveToDomMs":39,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":28,"messageId":"latency-event-28","hostDurationMs":7.716600000014296,"committed":1796028591636,"hostReturnedAt":1796028591644,"visibleAt":1796028591665,"receivedAt":1796028591645,"eventSequence":41,"receiveToDomMs":20,"hostReturnToReceiveMs":1,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":29,"messageId":"latency-event-29","hostDurationMs":7.8171000000147615,"committed":1796028591765,"hostReturnedAt":1796028591773,"visibleAt":1796028591798,"receivedAt":1796028591775,"eventSequence":42,"receiveToDomMs":23,"hostReturnToReceiveMs":2,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2}]},"p95":{"localMs":7.400000000372529,"acceptedEventToVisibleMs":92,"committedSpecToVisibleMs":133},"targets":{"localMs":50,"acceptedEventToVisibleMs":200,"committedSpecToVisibleMs":150},"budgetScale":1}
+  ok  52 tests\e2e\latency.spec.ts:5:1 › records local, committed-event and specification latency independently of inference (19.2s)
+  ok  53 tests\e2e\map-theme.spec.ts:3:40 › map follows the shell until a style is chosen (local) (2.8s)
+  ok  54 tests\e2e\map-theme.spec.ts:3:40 › map follows the shell until a style is chosen (saved) (2.7s)
+  ok  55 tests\e2e\map-theme.spec.ts:53:1 › a carousel that mounts when map data arrives begins observing viewport size (2.4s)
+  ok  56 tests\e2e\map-theme.spec.ts:135:1 › style toggle exposes pressed state, distinct plan palettes, and announces the selection (3.0s)
+  ok  57 tests\e2e\migration-redesign.spec.ts:115:1 › migration leads with workspace relationships, visible value changes and inspectable SQL (3.2s)
+  ok  58 tests\e2e\migration-redesign.spec.ts:165:1 › completed inspection retains table identity, keyboard navigation and chat-only scrolling (3.5s)
+  ok  59 tests\e2e\migration-redesign.spec.ts:204:1 › generic tables keep unchanged values plain and reject untrusted change metadata (2.3s)
+  ok  60 tests\e2e\migration-redesign.spec.ts:271:1 › a simulated dev-server boot miss is recovered with a retry annotation (2.3s)
+  ok  61 tests\e2e\operation-execution-advice.spec.ts:210:1 › historical advice follows the trust decision and cannot enable a declined operation (2.5s)
+  ok  62 tests\e2e\operation-execution-advice.spec.ts:239:1 › Context7 shows its actual host runner, unrestricted policy and blocked isolation stage (2.4s)
+  ok  63 tests\e2e\operation-execution-advice.spec.ts:265:1 › stale provenance remains historical and unavailable advice cannot invent a classifier (2.6s)
+  ok  64 tests\e2e\operation-execution-advice.spec.ts:300:86 › a version mismatch is discarded without exposing the response (2.3s)
+  ok  65 tests\e2e\operation-execution-advice.spec.ts:300:86 › a owner mismatch is discarded without exposing the response (2.3s)
+  ok  66 tests\e2e\operation-execution-advice.spec.ts:300:86 › a state mismatch is discarded without exposing the response (2.3s)
+  ok  67 tests\e2e\operation-execution-advice.spec.ts:300:86 › a rationale mismatch is discarded without exposing the response (2.3s)
+  ok  68 tests\e2e\operation-execution-advice.spec.ts:300:86 › a private-field mismatch is discarded without exposing the response (2.4s)
+  ok  69 tests\e2e\operation-execution-advice.spec.ts:357:1 › failed metadata reads use a generic error and preserve the separate trust gate (2.3s)
+  ok  70 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the epoch changes (2.5s)
+  ok  71 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the run changes (2.5s)
+  ok  72 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the account changes (2.6s)
+  ok  73 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the project changes (2.8s)
+  ok  74 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the workspace changes (2.5s)
+  ok  75 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the model changes (2.6s)
+  ok  76 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the mode changes (2.5s)
+  ok  77 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the kind changes (2.6s)
+  ok  78 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the side parent changes (2.5s)
+  ok  79 tests\e2e\operation-execution-advice.spec.ts:394:43 › a late advice response is fenced after the thread state changes (2.6s)
+  ok  80 tests\e2e\operation-execution-advice.spec.ts:429:6 › a late advice response is fenced after the revision changes (2.6s)
+  ok  81 tests\e2e\operation-execution-advice.spec.ts:429:6 › a late advice response is fenced after the approval changes (2.6s)
+  ok  82 tests\e2e\operation-execution-advice.spec.ts:429:6 › a late advice response is fenced after the operation state changes (2.6s)
+  ok  83 tests\e2e\operation-execution-advice.spec.ts:458:1 › advice and policies wrap at a narrow approval surface (2.5s)
+  ok  84 tests\e2e\operation-execution-advice.spec.ts:485:1 › ordinary file approvals do not request process execution advice (2.3s)
+  ok  85 tests\e2e\operational-motion.spec.ts:5:1 › PR phases retain busy actions and add resolution history before merged checks exit (4.4s)
+  ok  86 tests\e2e\operational-motion.spec.ts:51:1 › vertical row dots and existing SVG endpoints remain attached throughout history insertion (2.9s)
+  ok  87 tests\e2e\operational-motion.spec.ts:99:1 › accepted cell values reveal with the change highlight and sweep follows declared rows without replay (3.1s)
+  ok  88 tests\e2e\operational-motion.spec.ts:176:1 › column geometry arrives continuously while the existing header stays mounted (2.9s)
+  ok  89 tests\e2e\operational-motion.spec.ts:246:1 › context shell keeps header, body and footer bands and compacting shimmers without predicting token totals (3.2s)
+  ok  90 tests\e2e\operational-motion.spec.ts:302:1 › reduced motion skips graph travel and context shimmer while preserving source state (3.7s)
+  ok  91 tests\e2e\operational-motion.spec.ts:345:1 › a token decrease without a host receipt never claims freed tokens and keeps controls responsive (3.2s)
+  ok  92 tests\e2e\overnight-shell.spec.ts:19:1 › sidebar group folding retains its rows, becomes inert immediately and reverses without losing identity (5.4s)
+  ok  93 tests\e2e\overnight-shell.spec.ts:54:51 › sidebar groups settle immediately with reduced shell motion (2.2s)
+  ok  94 tests\e2e\overnight-shell.spec.ts:54:51 › sidebar groups settle immediately with disabled shell motion (2.3s)
+  ok  95 tests\e2e\plan-timeline.spec.ts:12:1 › does not keep a removed owner working after an authoritative snapshot drops its plan and thread (557ms)
+  ok  96 tests\e2e\plan-timeline.spec.ts:26:1 › all details are expanded and assigned branches nest and rejoin before the dependent step (728ms)
+  ok  97 tests\e2e\plan-timeline.spec.ts:46:1 › retains manual collapse, focus and reading position across ordered live updates and rejects stale revisions (874ms)
+  ok  98 tests\e2e\plan-timeline.spec.ts:64:1 › resets the snapshot fence on thread switch and retains the old plan during restart publication (744ms)
+  ok  99 tests\e2e\plan-timeline.spec.ts:90:1 › retains a valid plan when the latest canonical graph is malformed (596ms)
+  ok 100 tests\e2e\plan-timeline.spec.ts:106:1 › host replan preserves assignment, collapse and reading anchor when earlier details grow (2.1s)
+  ok 101 tests\e2e\plan-timeline.spec.ts:149:1 › collapsed step identity survives returning from another thread and stale epochs never regress it (820ms)
+  ok 102 tests\e2e\plan-timeline.spec.ts:171:1 › deep nested agents and long output labels fit a 280px panel without hiding details (1.3s)
+  ok 103 tests\e2e\plan-timeline.spec.ts:201:1 › manual collapse survives reopening the plan with the same exact thread and step identity (855ms)
+  ok 104 tests\e2e\plan-timeline.spec.ts:210:3 › dark narrow/short 100% geometry and reduced motion (653ms)
+  ok 105 tests\e2e\plan-timeline.spec.ts:210:3 › dark narrow/short 125% geometry and reduced motion (698ms)
+  ok 106 tests\e2e\plan-timeline.spec.ts:210:3 › dark narrow/short 150% geometry and reduced motion (690ms)
+  ok 107 tests\e2e\plan-timeline.spec.ts:210:3 › light narrow/short 100% geometry and reduced motion (667ms)
+  ok 108 tests\e2e\plan-timeline.spec.ts:210:3 › light narrow/short 125% geometry and reduced motion (646ms)
+  ok 109 tests\e2e\plan-timeline.spec.ts:210:3 › light narrow/short 150% geometry and reduced motion (656ms)
+  ok 110 tests\e2e\plan-timeline.spec.ts:249:40 › dark desktop parallel branches and join (814ms)
+  ok 111 tests\e2e\plan-timeline.spec.ts:249:40 › light desktop parallel branches and join (842ms)
+  ok 112 tests\e2e\plan-timeline.spec.ts:269:1 › every step, agent and check state renders its label (1.2s)
+  ok 113 tests\e2e\project-trust-review.spec.ts:196:1 › trusting reviewed bytes requires explicit host selection and a separate operation approval (3.2s)
+  ok 114 tests\e2e\project-trust-review.spec.ts:253:1 › declining project trust leaves the operation unapproved (2.8s)
+  ok 115 tests\e2e\project-trust-review.spec.ts:283:1 › a late trust preview cannot replace the current owner review (3.4s)
+  ok 116 tests\e2e\project-trust-review.spec.ts:327:46 › a version-mismatched preview cannot enable approval (2.3s)
+  ok 117 tests\e2e\project-trust-review.spec.ts:327:46 › a owner-mismatched preview cannot enable approval (2.4s)
+  ok 118 tests\e2e\project-trust-review.spec.ts:343:1 › unavailable trust remains blocked and reload performs only a new review read (2.5s)
+  ok 119 tests\e2e\project-trust-review.spec.ts:366:1 › the disabled host capability preserves ordinary per-operation approval (2.3s)
+  ok 120 tests\e2e\project-trust-review.spec.ts:382:1 › changing to plan mode discards previously usable project trust (2.5s)
+  ok 121 tests\e2e\project-trust-review.spec.ts:407:1 › changing the model clears trust readiness before the new review returns (2.6s)
+  ok 122 tests\e2e\project-trust-review.spec.ts:439:1 › a late trust preview cannot replace the review after a model change (3.3s)
+  ok 123 tests\e2e\project-trust-review.spec.ts:483:1 › a model change reloads recorded trust without retaining the old revoke control (2.6s)
+  ok 124 tests\e2e\project-trust-review.spec.ts:522:1 › revoking reviewed trust disables the separate operation approval (2.5s)
+  ok 125 tests\e2e\project-trust-review.spec.ts:554:1 › trust can still be revoked after approval while the operation is queued (3.0s)
+  ok 126 tests\e2e\project-trust-review.spec.ts:601:1 › an expired review cannot submit trust or decline (2.7s)
+  ok 127 tests\e2e\project-trust-review.spec.ts:630:1 › a narrow trust review wraps exact bytes and keeps keyboard decisions reachable (3.4s)
+  ok 128 tests\e2e\review-capture-theme.spec.ts:3:1 › capture theme defaults dark and rejects accidental unrecognized values (3ms)
+  ok 129 tests\e2e\review-capture-theme.spec.ts:8:1 › theme audit catches a transient opposite theme even after it returns (177ms)
+  ok 130 tests\e2e\shell-micro-motion.spec.ts:26:1 › the empty composer is compact, grows for multiline work and keeps its draft (4.2s)
+  ok 131 tests\e2e\shell-micro-motion.spec.ts:48:1 › desktop navigation becomes inert immediately on collapse and restores on reopen (2.6s)
+  ok 132 tests\e2e\shell-micro-motion.spec.ts:72:1 › a published plan flags the collapsed overview once without replaying on snapshot or theme updates (2.9s)
+  ok 133 tests\e2e\shell-micro-motion.spec.ts:141:1 › settings opens with bounded motion and reduced motion removes travel (3.0s)
+  ok 134 tests\e2e\shell-micro-motion.spec.ts:183:1 › navigation shows actual recency without repeating idle status but retains accessible task state (2.1s)
+  ok 135 tests\e2e\shell-micro-motion.spec.ts:199:1 › completed operation receipts are compact, truthful and retain full evidence on inspection (3.1s)
+  ok 136 tests\e2e\shell-micro-motion.spec.ts:257:1 › failed and cancelled receipts do not claim success and prepared approval retains exact authority (3.3s)
+  ok 137 tests\e2e\signing-motion.spec.ts:211:1 › ordinary draft edits do not restart field navigation (6.2s)
+  ok 138 tests\e2e\signing-motion.spec.ts:235:37 › generated signature reveal respects normal motion and never animates direct drawing (4.6s)
+  ok 139 tests\e2e\signing-motion.spec.ts:235:37 › generated signature reveal respects reduced motion and never animates direct drawing (5.0s)
+  ok 140 tests\e2e\signing-motion.spec.ts:301:1 › verified export keeps the same visible canvas while a candidate loads, then commits (4.5s)
+  ok 141 tests\e2e\signing-motion.spec.ts:319:1 › completion holds editing geometry until the verified candidate and receipt can enter together (5.0s)
+  ok 142 tests\e2e\signing-motion.spec.ts:365:119 › failed denied handoff clears retained source pixels (3.5s)
+  ok 143 tests\e2e\signing-motion.spec.ts:365:119 › failed hash handoff clears retained source pixels (3.4s)
+  ok 144 tests\e2e\signing-motion.spec.ts:365:119 › failed cross-thread handoff clears retained source pixels (3.5s)
+  ok 145 tests\e2e\signing-motion.spec.ts:365:119 › failed original-hash handoff clears retained source pixels (3.4s)
+  ok 146 tests\e2e\signing-motion.spec.ts:365:119 › failed original-grant handoff clears retained source pixels (3.4s)
+  ok 147 tests\e2e\signing-motion.spec.ts:365:119 › failed unapproved handoff clears retained source pixels (3.4s)
+  ok 148 tests\e2e\signing-motion.spec.ts:365:119 › failed unknown handoff clears retained source pixels (3.5s)
+  ok 149 tests\e2e\signing-motion.spec.ts:379:1 › revoked grant clears an already committed preview (3.4s)
+  ok 150 tests\e2e\signing-motion.spec.ts:393:1 › cloned export evidence does not refetch or replay a committed handoff (4.4s)
+  ok 151 tests\e2e\signing-motion.spec.ts:412:1 › cancelling the continuity reference clears the predecessor while the destination is loading (4.5s)
+  ok 152 tests\e2e\skills.spec.ts:339:1 › source history retains metadata and disables unavailable views while current instructions stay editable (3.4s)
+  ok 153 tests\e2e\skills.spec.ts:375:1 › a retained source revision can be viewed without replacing current instructions (3.4s)
+  ok 154 tests\e2e\skills.spec.ts:400:1 › retirement during a history read marks only that row and preserves a newer draft generation (6.5s)
+  ok 155 tests\e2e\skills.spec.ts:443:1 › retirement after historical detail rejects restore once and preserves the newer recovery draft (3.8s)
+  ok 156 tests\e2e\skills.spec.ts:490:1 › ordinary history transport failures stay retryable and do not retire source rows (3.6s)
+  ok 157 tests\e2e\skills.spec.ts:525:1 › empty libraries and automatic review controls work with old snapshots (4.3s)
+  ok 158 tests\e2e\skills.spec.ts:575:1 › review interval keeps invalid drafts and saves only settled whole numbers (4.6s)
+  ok 159 tests\e2e\skills.spec.ts:624:1 › pending legacy migration keeps saved instructions and supporting files readable (3.3s)
+  ok 160 tests\e2e\skills.spec.ts:651:1 › inspect, edit, supporting files, flags and recoverable archive use current revisions (4.4s)
+  ok 161 tests\e2e\skills.spec.ts:703:1 › a conflicting skill edit survives refresh and reload until the user chooses a saved version (6.3s)
+  ok 162 tests\e2e\skills.spec.ts:753:1 › pending changes show the proposed text and require an explicit approval or rejection (3.3s)
+  ok 163 tests\e2e\skills.spec.ts:782:1 › version history restores a prior version through a new current revision (3.4s)
+  ok 164 tests\e2e\skills.spec.ts:818:1 › a proposal can create a skill and its supporting file before the skill exists (3.1s)
+  ok 165 tests\e2e\skills.spec.ts:860:1 › rejecting a proposed change preserves the active skill (3.1s)
+  ok 166 tests\e2e\skills.spec.ts:883:1 › unconfirmed learning cleanup stays visibly blocked and allows an explicit stop retry (3.0s)
+  ok 167 tests\e2e\skills.spec.ts:917:1 › skill controls and editors fit desktop and narrow light and dark views (16.8s)
+  ok 168 tests\e2e\tool-effect-details.spec.ts:125:1 › failed evidence reads stay visibly unavailable and a reload performs no action (2.6s)
+  ok 169 tests\e2e\tool-effect-details.spec.ts:142:1 › an absent ledger record retains its host coverage note (2.5s)
+  ok 170 tests\e2e\tool-effect-details.spec.ts:155:1 › the open drawer refreshes when a dispatched action becomes uncertain (2.8s)
+  ok 171 tests\e2e\tool-effect-details.spec.ts:175:1 › a late response cannot replace evidence fetched after a run-owner change (3.0s)
+  ok 172 tests\e2e\tool-effect-details.spec.ts:215:1 › a model change refreshes evidence and discards a pending old-model observation (3.3s)
+  ok 173 tests\e2e\tool-effect-details.spec.ts:254:1 › repository test approval visibly discloses unrestricted host execution (2.5s)
+  ok 174 tests\e2e\tool-effect-details.spec.ts:283:1 › repository test receipts retain the actual unrestricted execution policy (2.5s)
+  ok 175 tests\e2e\tool-effect-details.spec.ts:312:1 › ordinary file operations are not labeled as unrestricted process execution (2.4s)
+  ok 176 tests\e2e\tool-effects-host.spec.ts:12:1 › approved file replacement exposes its durable ledger receipt through the actual host (15.5s)
+
+  1 skipped
+  175 passed (9.5m)
+
+--- stderr ---
+[openApp] boot request failed: http://127.0.0.1:5499/@vite/client net::ERR_CONNECTION_FAILED; reloaded once

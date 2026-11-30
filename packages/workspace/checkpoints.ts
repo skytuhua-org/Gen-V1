@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
@@ -48,7 +49,7 @@ const now = () => new Date().toISOString();
 
 export interface StoredCheckpoint extends CheckpointV1 {
   label: string;
-  provenance: { kind: "guarded_write" | "restore_backup"; operationId: string };
+  provenance: { kind: "guarded_write" | "restore_backup" | "manual_edit"; operationId: string };
   expiresAt: string | null;
 }
 
@@ -68,10 +69,15 @@ export interface StoredRestorePlan extends RestorePlanV1 {
   createdAt: string;
 }
 
+/** Shared secret-name predicate: also used by the manual editor's protected-path check (issue #1344). */
+export const secretPathName = (path: string): boolean => {
+  const name = path.split("/").at(-1) ?? path;
+  return SECRET_NAME.test(name) || SECRET_EXT.test(name);
+};
+
 const isBinary = (data: Buffer) => data.includes(0);
 const exclusionReason = (path: string, data: Buffer | null, statBytes?: number): "secret" | "binary" | "too_large" | "unsupported" | null => {
-  const name = path.split("/").at(-1) ?? path;
-  if (SECRET_NAME.test(name) || SECRET_EXT.test(name)) return "secret";
+  if (secretPathName(path)) return "secret";
   if (!checkpointPathSchema.safeParse(path).success) return "unsupported";
   const size = statBytes ?? data?.length ?? 0;
   if (size > CHECKPOINT_V1_LIMITS.fileBytes) return "too_large";
@@ -83,6 +89,10 @@ const exclusionReason = (path: string, data: Buffer | null, statBytes?: number):
 // adapter's 128 KiB response limit and reports truncation.
 export function unifiedDiff(path: string, before: Buffer | null, after: Buffer | null): { diff: string | null; truncated: boolean } {
   if (before !== null && after !== null && before.equals(after)) return { diff: null, truncated: false };
+  // A lossy decode can map different byte revisions to the same text. Keep
+  // the original checkpoint intact and report that its preview is unavailable.
+  if ((before !== null && !isUtf8(before)) || (after !== null && !isUtf8(after)))
+    return { diff: `Text preview unavailable for non-UTF-8 file ${path}.`, truncated: true };
   // Split without the phantom empty line a trailing newline produces. A last
   // line that lacks one is a different line from the same text that ends with
   // one, so it carries a sentinel: the sentinel is compared, never printed.

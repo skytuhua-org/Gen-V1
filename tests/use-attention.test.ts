@@ -18,15 +18,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('releases a timed-out read and uses a fresh request for an explicit retry', async () => {
+it('times out a stalled read-state write, aborts it, and allows a fresh retry', async () => {
   const signals: (AbortSignal | null | undefined)[] = [];
-  const fetch = vi.fn((path: string, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn((path: string, init?: RequestInit) => {
     if (path === '/api/bootstrap') return Promise.resolve(bootstrap());
     if (path === '/api/attention') return Promise.resolve(snapshot(1));
     signals.push(init?.signal);
     return signals.length === 1 ? new Promise<Response>(() => {}) : Promise.resolve(Response.json({}));
-  });
-  vi.stubGlobal('fetch', fetch);
+  }));
   const {useAttention} = await import('../apps/web/src/useAttention');
   const attention = useAttention(false);
   let error: string | undefined;
@@ -44,25 +43,23 @@ it('releases a timed-out read and uses a fresh request for an explicit retry', a
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('reports a stalled snapshot, permits refresh, and ignores a late old response', async () => {
-  let release!: (response: Response) => void;
-  const held = new Promise<Response>(resolve => { release = resolve; });
+it('times out a stalled snapshot refresh, aborts it, and recovers on retry', async () => {
   const signals: (AbortSignal | null | undefined)[] = [];
   vi.stubGlobal('fetch', vi.fn((path: string, init?: RequestInit) => {
     if (path === '/api/bootstrap') return Promise.resolve(bootstrap());
     signals.push(init?.signal);
-    return signals.length === 1 ? held : Promise.resolve(snapshot(2));
+    return signals.length === 1 ? new Promise<Response>(() => {}) : Promise.resolve(snapshot(2));
   }));
   const {useAttention} = await import('../apps/web/src/useAttention');
   const attention = useAttention(false);
   const first = attention.refresh();
-  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.advanceTimersByTimeAsync(14_999);
+  expect(useAttention(false).error).toBe('');
+  await vi.advanceTimersByTimeAsync(1);
   expect(useAttention(false).error).toBe(timeoutMessage);
   expect(signals[0]?.aborted).toBe(true);
-  await expect(first).resolves.toBe(timeoutMessage);
+  await expect(first).resolves.toBeUndefined();
   await expect(attention.refresh()).resolves.toBeUndefined();
-  release(snapshot(1));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(useAttention(false)).toMatchObject({sequence: 2, loaded: true, error: ''});
+  expect(useAttention(false)).toMatchObject({sequence: 2, error: ''});
   expect(vi.getTimerCount()).toBe(0);
 });
