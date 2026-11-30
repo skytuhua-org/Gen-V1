@@ -1,63 +1,91 @@
 {
   "schemaVersion": 3,
   "bundleId": "M02",
-  "baseSha": "055007ff9ab43fc24cfbc0af76b0b4cea3db473d",
-  "sourceLockDigest": "82c7fb4f0518f37873ab8bc557bbea1acc91e419c91fa5a2657b532e712fde3a",
-  "platform": "linux-x86_64",
-  "nodeVersion": "v24.22.1",
+  "baseSha": "510292e3fb37b6665757958f5ec73d775b03a398",
+  "sourceLockDigest": "b3b99451a3345e67d42ef947f2d53c97625a9746c63f2e5353f201f50c6f5dad",
+  "platform": "win32-x64 local plus GitHub windows-2022 merge-queue",
+  "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
   "phases": [
     {
-      "id": "core.m01-m02-shared-contracts",
+      "id": "core.authority-ledger-recovery",
       "status": "PASS",
       "requiredCases": [
         {
-          "id": "research-baseline",
-          "status": "PASS"
+          "id": "registry-validation",
+          "status": "PASS",
+          "evidence": "tests/tool-authority-v3.test.ts"
         },
         {
-          "id": "regression-selection",
-          "status": "PASS"
+          "id": "exact-approval-and-owner-binding",
+          "status": "PASS",
+          "evidence": "tests/tool-effects-v3.test.ts; tests/tool-effect-authentication-v3.test.mjs"
         },
         {
-          "id": "tool-authority",
-          "status": "PASS"
+          "id": "admission-durability-and-persistence-rollback",
+          "status": "PASS",
+          "evidence": "tests/tool-effects-v3.test.ts real SQLite PRAGMA query_only failure cases"
         },
         {
-          "id": "tool-effects",
-          "status": "PASS"
+          "id": "duplicate-coalescing-and-conflict",
+          "status": "PASS",
+          "evidence": "tests/tool-effects-v3.test.ts"
         },
         {
-          "id": "effect-recovery",
-          "status": "PASS"
+          "id": "authenticated-crash-recovery-target-binding",
+          "status": "PASS",
+          "evidence": "tests/effect-recovery-v3.test.ts; tests/tool-effect-rollback-v3.test.mjs"
+        },
+        {
+          "id": "hard-process-kill-no-uncertain-replay",
+          "status": "PASS",
+          "evidence": "tests/tool-effect-hard-crash-v3.test.mjs"
+        },
+        {
+          "id": "owner-fenced-immutable-read-pages",
+          "status": "PASS",
+          "evidence": "tests/tool-effect-read-owner-v3.test.ts; tests/tool-effect-snapshot-v3.test.ts; tests/tool-effect-public-projection-v3.test.mjs"
         }
       ],
       "commands": [
         {
           "argv": [
-            "node",
-            "node_modules/vitest/vitest.mjs",
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
             "run",
-            "tests/research-baseline.test.ts",
-            "tests/regression-selection.test.ts",
             "tests/tool-authority-v3.test.ts",
             "tests/tool-effects-v3.test.ts",
             "tests/effect-recovery-v3.test.ts",
+            "tests/tool-effect-operation-owner-v3.test.ts",
+            "tests/tool-effect-replay-owner-v3.test.ts",
+            "tests/tool-effect-replay-authority-v3.test.ts",
+            "tests/tool-effect-authentication-v3.test.mjs",
+            "tests/tool-effect-approval-review-v3.test.mjs",
+            "tests/tool-effect-admission-owner-race-v3.test.mjs",
+            "tests/tool-effect-hard-crash-v3.test.mjs",
+            "tests/tool-effect-public-projection-v3.test.mjs",
+            "tests/tool-effect-read-owner-v3.test.ts",
+            "tests/tool-effect-snapshot-v3.test.ts",
+            "tests/tool-effect-late-progress-v3.test.mjs",
+            "tests/tool-effect-rollback-v3.test.mjs",
+            "tests/tool-effect-header-redaction-v3.test.mjs",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M01/M02 reconciliation checkout",
-          "executableIdentity": "Node v24.22.1; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-14T23:52:40Z",
-          "endedAt": "2026-11-14T23:52:46Z",
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
+          "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
+          "startedAt": "2026-11-30T09:15:23.830135Z",
+          "endedAt": "2026-11-30T09:16:19.737736Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m02-reconcile-logs/core.txt",
-          "logDigest": "3af36a9ee9312a05700a1033b5e50285f4ea08387d3fe46372c29dde42395c49"
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/core-focused.log",
+          "logDigest": "89d3b416e34bbbea4c26c3532eeda85a9529785fed2f997aa30c23cc09fc50ef"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/m02-reconcile-logs/core.txt"
+        "docs/implementation/v3/m02-current-logs/core-focused.log"
       ]
     },
     {
@@ -69,48 +97,51 @@
           "status": "PASS"
         },
         {
-          "id": "ui-guard",
+          "id": "ui-guard-and-source-lint",
           "status": "PASS"
         },
         {
           "id": "production-build",
           "status": "PASS"
+        },
+        {
+          "id": "m01-m02-compatibility-and-source-lock-validation",
+          "status": "PASS",
+          "evidence": "tests/m01-m02-compatibility.test.ts validates strict schema, source-lock digest, accepted base/contracts and flags-off"
         }
       ],
       "commands": [
         {
           "argv": [
-            "node",
-            "node_modules/typescript/bin/tsc",
-            "--noEmit"
+            "corepack",
+            "pnpm",
+            "typecheck"
           ],
-          "cwdIdentity": "isolated M01/M02 reconciliation checkout",
-          "executableIdentity": "Node v24.22.1; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-14T23:52:20Z",
-          "endedAt": "2026-11-14T23:52:56Z",
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
+          "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
+          "startedAt": "2026-11-30T09:16:19.738559Z",
+          "endedAt": "2026-11-30T09:16:21.396254Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m02-reconcile-logs/typecheck.txt",
-          "logDigest": "8a0cf2ec20daa46c74e492cadb42b38b2649a96bd30b256de9c16f2e66b5c435"
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/typecheck.log",
+          "logDigest": "c07a3578a151001f10acfb1d417e4409ddd77865688e2e254ecf971860a34229"
         },
         {
           "argv": [
-            "node",
-            "--import",
-            "tsx",
-            "scripts/lint-ui.ts",
-            "--check"
+            "corepack",
+            "pnpm",
+            "lint"
           ],
-          "cwdIdentity": "isolated M01/M02 reconciliation checkout",
-          "executableIdentity": "Node v24.22.1; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-14T23:52:20Z",
-          "endedAt": "2026-11-14T23:52:47Z",
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
+          "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
+          "startedAt": "2026-11-30T09:16:21.396784Z",
+          "endedAt": "2026-11-30T09:16:48.652771Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m02-reconcile-logs/lint.txt",
-          "logDigest": "6270f5c09bfc65361da28b3d3deedbec46ae498db8b8fa3084d209042a28cf3c"
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/lint.log",
+          "logDigest": "3e69a75c6bf4a7d2f4094c91324d9a4dfe659bb1b0fca18fdc576993e76da070"
         },
         {
           "argv": [
@@ -118,68 +149,313 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M01/M02 reconciliation checkout",
-          "executableIdentity": "Node v24.22.1; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-14T23:52:20Z",
-          "endedAt": "2026-11-14T23:52:32Z",
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
+          "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
+          "startedAt": "2026-11-30T09:16:48.653285Z",
+          "endedAt": "2026-11-30T09:16:58.877873Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m02-reconcile-logs/build.txt",
-          "logDigest": "c6a2b8b18de112e9f8e75bbc98be7efb8e4a9f6ae0e3ec09df5ce8bcf6b0e196"
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/build.log",
+          "logDigest": "d962b54b0053b5b2c2890c69b01b7ef437f0bc70fd8434d81a3031b4054160af"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/m01-m02-compatibility.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
+          "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
+          "startedAt": "2026-11-30T09:18:43.499176Z",
+          "endedAt": "2026-11-30T09:18:44.880394Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/compatibility.log",
+          "logDigest": "e6939461fb6bcc7685a05559ba9ac1974260ad49f6877a7c48f541edb8e28771"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/m02-reconcile-logs/typecheck.txt",
-        "docs/implementation/v3/m02-reconcile-logs/lint.txt",
-        "docs/implementation/v3/m02-reconcile-logs/build.txt"
+        "docs/implementation/v3/m02-current-logs/typecheck.log",
+        "docs/implementation/v3/m02-current-logs/lint.log",
+        "docs/implementation/v3/m02-current-logs/build.log",
+        "docs/implementation/v3/m02-current-logs/compatibility.log"
       ]
     },
     {
       "id": "integration.full-runtime",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
-          "id": "combined-full-application-regression",
-          "status": "NOT_RUN"
+          "id": "full-unit-shard-1",
+          "status": "PASS",
+          "evidence": "merge-queue run 46383917704"
+        },
+        {
+          "id": "full-unit-shard-2",
+          "status": "PASS",
+          "evidence": "merge-queue run 46383917704"
+        },
+        {
+          "id": "full-unit-shard-3",
+          "status": "PASS",
+          "evidence": "merge-queue run 46383917704"
+        },
+        {
+          "id": "full-unit-shard-4",
+          "status": "PASS",
+          "evidence": "merge-queue run 46383917704"
+        },
+        {
+          "id": "browser-action-details-and-actual-host-ledger",
+          "status": "PASS",
+          "evidence": "root suite tool-effect-details and tool-effects-host pass"
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=1/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-1.json"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:56Z",
+          "endedAt": "2026-11-30T08:56:56Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-1.log",
+          "logDigest": "2b5a237108263bcb2e0b33edd9a38afac7218313cb3506b9344a5ed3450fd230"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=2/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-2.json"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:57Z",
+          "endedAt": "2026-11-30T08:56:09Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-2.log",
+          "logDigest": "4d3968c55403a0e44575f68dc2677df646c4fd3d32a0bce9eabe2aced6369743"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=3/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-3.json"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:56Z",
+          "endedAt": "2026-11-30T08:55:10Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-3.log",
+          "logDigest": "18d857f966e030c752908d5e10f69fb4930ae180859d0014fb3f2a54587becb6"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=4/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-4.json"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:56Z",
+          "endedAt": "2026-11-30T08:53:57Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-4.log",
+          "logDigest": "0c1088d8da275b97360ced80741d3638fe5456e51c141d9b6bb75f23273f6235"
+        },
+        {
+          "argv": [
+            "pwsh",
+            "-Command",
+            "foreach ($suite in @('project-memory','project-memory-host','usage-context','frontend-refinement','inbox-controls','root')) { pnpm test:browser --suite $suite }"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:56Z",
+          "endedAt": "2026-11-30T09:05:22Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-browser.log",
+          "logDigest": "e89f6d393e570c3878e55cbdca137fe37d2df1f034856ab294db8628347076b8"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m02-current-logs/ci-shard-1.log",
+        "docs/implementation/v3/m02-current-logs/ci-shard-2.log",
+        "docs/implementation/v3/m02-current-logs/ci-shard-3.log",
+        "docs/implementation/v3/m02-current-logs/ci-shard-4.log",
+        "docs/implementation/v3/m02-current-logs/ci-browser.log"
+      ]
     },
     {
       "id": "platform.windows",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
-          "id": "exact-combined-windows-ci",
-          "status": "NOT_RUN"
+          "id": "windows-checks",
+          "status": "PASS",
+          "evidence": "merge-queue Windows checks"
+        },
+        {
+          "id": "installed-desktop-memory-retention",
+          "status": "PASS",
+          "evidence": "merge-queue installed lane"
+        },
+        {
+          "id": "windows-full-test-shards",
+          "status": "PASS",
+          "evidence": "merge-queue windows-2022 shards 1-4"
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "test:ui-guard;",
+            "pnpm",
+            "lint;",
+            "pnpm",
+            "typecheck;",
+            "pnpm",
+            "build;",
+            "pnpm",
+            "desktop:build;",
+            "python",
+            "tests/hermes_source_contract.py",
+            "tests/hermes_atomic_controls.py",
+            "tests/hermes_source_worker.py"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:56Z",
+          "endedAt": "2026-11-30T08:49:28Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-windows.log",
+          "logDigest": "d278194aa3549a55e96863838351d0e220cb19b979577a36951bd4c49337648f"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "desktop:package",
+            "--output-root",
+            ".harness-installed-package",
+            "then",
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m16-installed-identity.ts",
+            "<setup>",
+            "<unpacked>"
+          ],
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
+          "startedAt": "2026-11-30T08:41:56Z",
+          "endedAt": "2026-11-30T09:12:45Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-installed.log",
+          "logDigest": "6357ac4e0389e8702a0ec645a82998faacd6df6918c8ad52287866d045401e8a"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m02-current-logs/ci-windows.log",
+        "docs/implementation/v3/m02-current-logs/ci-installed.log"
+      ]
     }
   ],
   "changedFiles": [
-    "packages/contracts/implementation-evidence.ts",
-    "packages/core/capability-flags.ts",
-    "packages/core/tool-effects.ts",
-    "packages/core/service.ts",
-    "tests/tool-authority-v3.test.ts",
-    "tests/tool-effects-v3.test.ts",
-    "tests/effect-recovery-v3.test.ts",
-    "tests/m01-m02-compatibility.test.ts",
+    "apps/server/effect-service.ts",
+    "apps/web/src/App.tsx",
+    "apps/web/src/app-panels.tsx",
     "docs/implementation/v3/M02-source-lock.json",
     "docs/implementation/v3/M02-verification.json",
-    "docs/implementation/v3/m02-reconcile-logs/core.txt",
-    "docs/implementation/v3/m02-reconcile-logs/typecheck.txt",
-    "docs/implementation/v3/m02-reconcile-logs/lint.txt",
-    "docs/implementation/v3/m02-reconcile-logs/build.txt"
+    "docs/implementation/v3/m02-current-logs/build.log",
+    "docs/implementation/v3/m02-current-logs/ci-browser.log",
+    "docs/implementation/v3/m02-current-logs/ci-installed.log",
+    "docs/implementation/v3/m02-current-logs/ci-shard-1.log",
+    "docs/implementation/v3/m02-current-logs/ci-shard-2.log",
+    "docs/implementation/v3/m02-current-logs/ci-shard-3.log",
+    "docs/implementation/v3/m02-current-logs/ci-shard-4.log",
+    "docs/implementation/v3/m02-current-logs/ci-windows.log",
+    "docs/implementation/v3/m02-current-logs/compatibility.log",
+    "docs/implementation/v3/m02-current-logs/core-focused.log",
+    "docs/implementation/v3/m02-current-logs/lint.log",
+    "docs/implementation/v3/m02-current-logs/typecheck.log",
+    "docs/progress.md",
+    "package.json",
+    "packages/contracts/implementation-evidence.ts",
+    "packages/contracts/tool-effects.ts",
+    "packages/core/capability-flags.ts",
+    "packages/core/effect-admission-policy.ts",
+    "packages/core/effect-recovery.ts",
+    "packages/core/service.ts",
+    "packages/core/tool-authority.ts",
+    "packages/core/tool-effect-read-models.ts",
+    "packages/core/tool-effects.ts",
+    "pnpm-lock.yaml",
+    "tests/e2e/tool-effect-details.spec.ts",
+    "tests/e2e/tool-effects-host.spec.ts",
+    "tests/effect-recovery-v3.test.ts",
+    "tests/m01-m02-compatibility.test.ts",
+    "tests/tool-authority-v3.test.ts",
+    "tests/tool-effect-admission-owner-race-v3.test.mjs",
+    "tests/tool-effect-approval-review-v3.test.mjs",
+    "tests/tool-effect-authentication-v3.test.mjs",
+    "tests/tool-effect-hard-crash-v3.test.mjs",
+    "tests/tool-effect-header-redaction-v3.test.mjs",
+    "tests/tool-effect-late-progress-v3.test.mjs",
+    "tests/tool-effect-operation-owner-v3.test.ts",
+    "tests/tool-effect-public-projection-v3.test.mjs",
+    "tests/tool-effect-read-owner-v3.test.ts",
+    "tests/tool-effect-replay-authority-v3.test.ts",
+    "tests/tool-effect-replay-owner-v3.test.ts",
+    "tests/tool-effect-rollback-v3.test.mjs",
+    "tests/tool-effect-snapshot-v3.test.ts",
+    "tests/tool-effects-v3.test.ts"
   ],
   "dependencyContracts": [
     {
       "name": "M01.ImplementationEvidenceV3",
-      "version": "559b720ccead1d29c9a1bd4db528af52534105c3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
       "testIds": [
         "tests/research-baseline.test.ts",
         "tests/m01-m02-compatibility.test.ts"
@@ -187,7 +463,7 @@
     },
     {
       "name": "M01.CapabilityFlags",
-      "version": "a45226df77eae1e58594609140252c1f93a985f6",
+      "version": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
       "testIds": [
         "tests/tool-authority-v3.test.ts",
         "tests/m01-m02-compatibility.test.ts"
@@ -205,10 +481,11 @@
     }
   ],
   "remainingGates": [
-    "M01 and M02 must be approved on an accepted base; the two reviewed PR inputs are not in main and acceptedDependencyCommits remains empty.",
-    "Run combined full application regression and native Windows CI; neither is proved by the standalone M02 workflow.",
-    "Retained original M02 evidence (including previous failures) at e8968996132413feee704cf0439294559eb16d8d:docs/implementation/v3/M02-verification.json. Hermes native hooks remain unobserved; plugin/integration sub-effects remain partial.",
-    "Do not activate either flag on this evidence."
+    "Production activation remains a separate gate: audit.effectsV1 and security.authorityV1 remain default false and were not enabled by this evidence.",
+    "Hermes native skill internals and plugin internal sub-effects remain declared COVERAGE_GAP entries; they must not use verified-effect claims.",
+    "Direct network and delegated calls classified REQUIRE_APPROVAL without a per-call approval vehicle remain conservatively denied; no positive verified-effect claim is made for those paths.",
+    "M01 is consumed here only as merged core contract dependency evidence (ImplementationEvidenceV3 and CapabilityFlags); this artifact does not claim completion of unrelated M01 platform/live lanes.",
+    "reviewerApproval remains false by contract; maintainer/release acceptance is separate."
   ],
   "reviewerApproval": false
 }
