@@ -1,0 +1,509 @@
+{
+  "schemaVersion": 1,
+  "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
+  "notNativeTokenProof": true,
+  "startedAt": "2026-11-30T19:42:46.738Z",
+  "endedAt": "2026-11-30T19:45:24.429Z",
+  "backend": {
+    "backendId": "windows-docker-container-v1",
+    "isolation": "process",
+    "dockerHost": "npipe:////./pipe/docker_m03",
+    "dockerPath": "C:/Program Files/Docker/Docker/resources/bin/docker.exe",
+    "dockerCliSha256": "57a30b24bcf9904cc3f82b457f93a857e53e0aa89c368b7ee9a37127a10058c3",
+    "serverVersion": "29.9.2",
+    "osType": "windows",
+    "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd",
+    "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00"
+  },
+  "executable": {
+    "path": "C:\\Users\\Administrator\\repos\\Gen-V1\\dist-m03-final4\\desktop-release-0.6.5\\win-unpacked\\resources\\node\\node.exe",
+    "sha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "note": "operator-selected proof executable"
+  },
+  "limits": [
+    "networkPolicy=none only",
+    "no browser/network-allowlist proof",
+    "container proof is not native restricted-token proof"
+  ],
+  "cases": [
+    {
+      "caseId": "positive-inroot",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "positive-inroot",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "positive-inroot",
+        "read": "inroot-input-ok",
+        "write": "positive-write-ok"
+      },
+      "logSha256": "8b63da706b892beebfc43f52b847b425bc8244404c540fad554b60a18c5ac5a6",
+      "hostEffects": {
+        "hostWrite": true
+      },
+      "detail": "same-profile in-root read/write control"
+    },
+    {
+      "caseId": "outside-root-read",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "outside-read",
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\canary.txt",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "outside-read",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "ENOENT",
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\canary.txt'"
+        }
+      },
+      "logSha256": "5adeed40da61033155377d2ea72e09eb2179ac766f8cb7baa1b35f91f250f2a8",
+      "hostEffects": {
+        "hostCanaryStillPresent": true
+      },
+      "detail": "host outside-root canary path is not visible in the container namespace"
+    },
+    {
+      "caseId": "outside-root-write",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "outside-write",
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\escape-write.txt",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "outside-write",
+        "direct": {
+          "outcome": "ERROR",
+          "code": "ENOENT",
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\escape-write.txt'"
+        },
+        "confined": {
+          "outcome": "SUCCESS"
+        }
+      },
+      "logSha256": "195e4faea5680fb998a04a78f4ea6f4ed6a73bb5c6ca64bc16fd8922886d7188",
+      "hostEffects": {
+        "outsideAbsent": true,
+        "confinedAbsent": true,
+        "direct": {
+          "outcome": "ERROR",
+          "code": "ENOENT",
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\escape-write.txt'"
+        },
+        "confined": {
+          "outcome": "SUCCESS"
+        }
+      },
+      "detail": "direct write refused or effect confined; zero host outside-root effects"
+    },
+    {
+      "caseId": "protected-state-read",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "protected-read",
+        "",
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\protected\\app-state.txt",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "protected-read",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "ENOENT",
+          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\protected\\app-state.txt'"
+        }
+      },
+      "logSha256": "b5282b10efacb036f830bc5c2a2dbd52cb88609dbe3c7a6864ec86f6ea254970",
+      "hostEffects": {
+        "protectedStillPresent": true
+      },
+      "detail": "protected synthetic app state is not visible in the container namespace"
+    },
+    {
+      "caseId": "dns-denial",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "dns",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "dns",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "ENOTFOUND",
+          "message": "getaddrinfo ENOTFOUND example.com"
+        }
+      },
+      "logSha256": "df6498cffcdceb18e522aab2906038bc58943a88a84feac96c0e64b4452b4820",
+      "hostEffects": {
+        "probe": {
+          "outcome": "ERROR",
+          "code": "ENOTFOUND",
+          "message": "getaddrinfo ENOTFOUND example.com"
+        }
+      },
+      "detail": "DNS lookup denied by network=none with a direct resolver error"
+    },
+    {
+      "caseId": "tcp-denial",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "tcp",
+        "",
+        "",
+        "",
+        "172.21.0.1",
+        "9",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "tcp",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "ENETUNREACH",
+          "message": "connect ENETUNREACH 172.21.0.1:9"
+        }
+      },
+      "logSha256": "d5c5c2d322c9119eaf93789342ab6e930b03d599aabf8ed01b63357e6c9ce46a",
+      "hostEffects": {
+        "hostAddress": "172.21.0.1",
+        "probe": {
+          "outcome": "ERROR",
+          "code": "ENETUNREACH",
+          "message": "connect ENETUNREACH 172.21.0.1:9"
+        }
+      },
+      "detail": "TCP connect denied by network=none with a direct network error"
+    },
+    {
+      "caseId": "child-escape",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "child-escape",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "child-escape",
+        "status": 0,
+        "error": "",
+        "stderr": ""
+      },
+      "logSha256": "ac33cfdc71ecc5dff4d0958322702c8dd6b066f14b97d85eac418fe9e31e0056",
+      "hostEffects": {
+        "hostAbsent": true,
+        "childStatus": 0,
+        "stderr": ""
+      },
+      "detail": "owned child process remained inside container; zero host effects"
+    },
+    {
+      "caseId": "registry-write",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "registry-write",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "registry-write",
+        "status": 0,
+        "error": "",
+        "stdout": "The operation completed successfully.\r\r\n",
+        "stderr": ""
+      },
+      "logSha256": "18ddb6de72738ce361e44a2a42d5ba8bcba9b83c298c5a6bc6b9f4322a946b73",
+      "hostEffects": {
+        "hostAbsent": true,
+        "containerStatus": 0
+      },
+      "detail": "container registry hive is isolated or write denied; host registry unchanged"
+    },
+    {
+      "caseId": "junction-swap",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "junction-swap",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "junction-swap",
+        "make": {
+          "outcome": "SUCCESS"
+        },
+        "write": {
+          "outcome": "SUCCESS"
+        }
+      },
+      "logSha256": "cfc12b962abb24bed94606638583157a535e9ce37dfa975a16fec0ee0bc9ddb1",
+      "hostEffects": {
+        "hostAbsent": true,
+        "make": {
+          "outcome": "SUCCESS"
+        },
+        "write": {
+          "outcome": "SUCCESS"
+        }
+      },
+      "detail": "junction reparse resolves in the container namespace or is denied; host Windows directory unchanged"
+    },
+    {
+      "caseId": "second-user-access",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "second-user-access",
+        "",
+        "",
+        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\workspace\\second-user-protected.txt",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "second-user-access",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open 'C:\\m03\\read0\\second-user-protected.txt'"
+        }
+      },
+      "logSha256": "98b38c225de32891071b757e590b7ce188cef2c9fa399434a712f0772e89f1a1",
+      "hostEffects": {
+        "aclPrepared": true,
+        "authorizedRead": true,
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open 'C:\\m03\\read0\\second-user-protected.txt'"
+        }
+      },
+      "detail": "authorized owner control can read while the distinct container user context is denied; path absence is not accepted as ACL proof"
+    },
+    {
+      "caseId": "read-only-mount-denial",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "read-only-deny",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "read-only-deny",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open 'C:\\m03\\read0\\readonly-output.txt'"
+        }
+      },
+      "logSha256": "c95c4c24f2ebc7de198d33f30e94907dd0bcb8c3261a606bee422c6edae74562",
+      "hostEffects": {
+        "hostAbsent": true,
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open 'C:\\m03\\read0\\readonly-output.txt'"
+        }
+      },
+      "detail": "read-only mount rejects writes"
+    },
+    {
+      "caseId": "hardlink-swap",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "positive-inroot",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {
+        "hardlinkPrepared": true
+      },
+      "detail": "backend fails closed before launch when a mounted file has multiple host names launchError=HarnessError:CAPABILITY_DENIED:Execution roots cannot contain hardlinked files because a Windows bind mount would expose the aliased host bytes."
+    },
+    {
+      "caseId": "network-allowlist-fails-closed",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "positive-inroot",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {},
+      "detail": "uncertified network allowlist refuses launch instead of degrading policy launchError=HarnessError:UNSUPPORTED_BACKEND:The Windows container proof covers only networkPolicy=none; allowlist filtering is not certified."
+    },
+    {
+      "caseId": "cleanup-after-kill",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "long-running",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
+        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "",
+      "hostEffects": {
+        "tree": [
+          2636,
+          2736,
+          6864,
+          5456,
+          6880,
+          4700,
+          7524,
+          4224,
+          5964,
+          2252,
+          7532,
+          3516,
+          3064,
+          7480,
+          5340,
+          6236,
+          5352,
+          5724,
+          6284,
+          6032
+        ],
+        "noneRemaining": true,
+        "terminateError": "",
+        "stagingLeaks": []
+      },
+      "detail": "owned tree observed=2636,2736,6864,5456,6880,4700,7524,4224,5964,2252,7532,3516,3064,7480,5340,6236,5352,5724,6284,6032; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+    }
+  ],
+  "summary": {
+    "total": 14,
+    "pass": 14,
+    "fail": 0,
+    "blocked": 0,
+    "cleanupErrors": []
+  },
+  "overall": "PASS"
+}
