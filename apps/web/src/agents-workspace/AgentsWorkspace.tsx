@@ -224,14 +224,14 @@ function InlineComposer({agent, composers, controller,onOpenConversation}: {agen
   <div className="agents-composer-actions">
    {!agent.parentId && <div className="agents-composer-tools">
     <button type="button" className="agents-composer-tool" aria-label={`Commands for ${agent.title}`} title="Commands and skills (/)" disabled={held || !state.ready} onClick={openCommands}><Slash size={12}/></button>
-    {agent.threadId && <button type="button" className="agents-composer-pill" title="Choose model" disabled={held} onClick={() => onOpenConversation(agent.threadId!, 'model')}><SlidersHorizontal size={11}/><span>{agent.modelId || 'Model'}</span></button>}
+    {agent.threadId && <button type="button" className="agents-composer-pill" title="Choose model" disabled={held} onClick={() => onOpenConversation(agent.threadId!, 'model')}><SlidersHorizontal size={11}/><span>{state.modelId || agent.modelId || 'Model'}</span></button>}
     {agent.threadId && <button type="button" className="agents-composer-pill" aria-pressed={mode === 'plan'} title={mode === 'plan' ? 'Switch to Build' : 'Switch to Plan'} disabled={held || agent.status === 'working'} onClick={toggleMode}><span>{mode === 'plan' ? 'Plan' : 'Build'}</span></button>}
    </div>}
    <span className="agents-composer-status" role="status">{state.ticket ? `${state.ticket.status.replaceAll('_', ' ')}${state.ticket.error ? ': ' + state.ticket.error : ''}` : state.busy ? 'Sending…' : ''}</span>
    {!agent.parentId && agent.status === 'working' && <button type="button" className="agents-composer-stop" aria-label={`Stop ${agent.title}`} title={state.stopping ? 'Stopping…' : 'Stop'} disabled={held || state.stopping} onClick={() => {if (!currentHeld.current) void composers.stop(agent);}}><Square size={11}/></button>}
    <button type="submit" className="agents-composer-send" aria-label={`${state.retry ? 'Retry send to' : 'Send to'} ${agent.title}`} title={state.retry ? 'Retry send' : 'Send'} disabled={held || !composers.canSend(agent) || !state.retry && !state.draft.trim()}><ArrowUp size={13}/></button>
   </div>
-  {!agent.parentId && !agent.modelId && <p className="agents-readonly">Choose a model in this conversation to send.</p>}
+  {!agent.parentId && !(state.modelId || agent.modelId) && <p className="agents-readonly">Choose a model in this conversation to send.</p>}
   {state.error && <ErrorState className="agents-error" message={state.error} />}
  </ComposerView></div>{detached ? <button type="button" onClick={() => {void desktop?.bridge.focus(detached.id).catch(() => {});}}>Focus existing window</button> : pending && <p role="status">Opening conversation window…</p>}</>;
 }
