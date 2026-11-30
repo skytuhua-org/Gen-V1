@@ -56,6 +56,28 @@ describe('Windows container backend command settlement',()=>{
   const process=await backend.launchObserved(request(f));
   await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED'});
  });
+ it.skipIf(process.platform!=='win32')('fails closed when unknown-ID create-timeout teardown cannot be confirmed',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+  const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='create'){calls.push([...args]);return{exitCode:124,stdout:Buffer.alloc(0),stderr:Buffer.alloc(0),truncated:true,terminationConfirmed:false};}
+    if(args[2]==='inspect'&&args.includes('{{.Id}}')){calls.push([...args]);return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('daemon unavailable'),truncated:false};}
+    if(args[2]==='rm'){calls.push([...args]);return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('remove failed'),truncated:false};}
+    return base(file,args,options);
+  }});
+  await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{launchErrorCode:'VERIFICATION_BACKEND_FAILED'}});
+  expect(calls.some(args=>args[2]==='rm'&&args.some(value=>value.startsWith('gen-m03-')))).toBe(true);
+  expect(calls.some(args=>args[2]==='inspect'&&args.includes('{{.Id}}'))).toBe(true);
+ });
+ it.skipIf(process.platform!=='win32')('propagates cleanup uncertainty after a known-ID launch failure',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+  const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='start')return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('start failed'),truncated:false};
+    if(args[2]==='inspect'&&args.includes('{{.Id}}'))return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('daemon unavailable'),truncated:false};
+    if(args[2]==='rm')return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('remove failed'),truncated:false};
+    return base(file,args,options);
+  }});
+  await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{launchErrorCode:'VERIFICATION_BACKEND_FAILED'}});
+ });
  it.skipIf(process.platform!=='win32')('bounds timeout settlement and reports unconfirmed termination',async()=>{
   let pid=0;
   const result=await runBackendCommand(process.execPath,['-e','setInterval(()=>{},1000)'],{timeoutMs:20,settlementTimeoutMs:20,terminateTree:value=>{pid=value;}});

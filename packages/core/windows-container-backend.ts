@@ -209,7 +209,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     const cleanup=async()=>{
       if(containerId||createAttempted){
         const target=containerId??name,removal=await docker(['rm','--force',target]);
-        if(removal.exitCode!==0&&containerId){
+        if(removal.exitCode!==0){
           const inspect=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
           if(inspect.exitCode===0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
           const inspectOutput=(inspect.stdout.toString('utf8')+inspect.stderr.toString('utf8')).toLowerCase();
@@ -321,7 +321,9 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         },
       };
     }catch(error){
-      await cleanup().catch(()=>{});
+      let cleanupFailed=false;
+      try{await cleanup();}catch{cleanupFailed=true;}
+      if(cleanupFailed)throw new HarnessError('CLEANUP_FAILED','Docker container cleanup could not be confirmed after launch failure.',{launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
       throw error;
     }
   }
