@@ -4426,6 +4426,7 @@
     "tests/workspace-native-transaction.test.ts",
     "tests/workspace-notifications.test.ts",
     "tests/workspace-publish.test.ts",
+    "tests/workspace-surface-names.test.ts",
     "tests/workspace-sync-contract.test.ts",
     "tests/workspace-tabstrip-surface-stub.tsx",
     "tests/workspace-tabstrip.test.ts",
