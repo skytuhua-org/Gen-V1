@@ -449,3 +449,37 @@ test('only the expanded create form shows recovery and its footer stays in place
  await expect(editor(page)).toBeEnabled();
  await expect(saved.getByRole('status')).toHaveCount(0);
 });
+
+test('a deleted note hands keyboard focus to the next, previous or add control', async ({ page }) => {
+  const keyed = (key: string, revision = 3): Note => ({ id: `thread-a:${key}`, threadId: 'thread-a', key, content: `Saved ${key}.`, revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
+  let failNext = false;
+  const commands = await mount(page, { notes: [keyed('alpha'), keyed('beta'), keyed('gamma')] }, async (route, command) => {
+    if (command.type === 'memory.delete' && failNext) { failNext = false; await route.fulfill({ status: 503, json: { error: { code: 'SYNTHETIC_FAILURE', message: 'Synthetic delete failed.' } } }); return; }
+    await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  const publish = (keys: string[]) => page.evaluate(list => window.memoryFixture.publish(list), keys.map(keyed));
+  const active = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  const remove = async (key: string, count: number, keyboard = false) => {
+    const forget = page.getByRole('button', { name: `Forget ${key}`, exact: true });
+    if (keyboard) { await forget.focus(); await forget.press('Enter'); }
+    else await forget.click();
+    const confirm = page.getByRole('button', { name: `Confirm forget ${key}`, exact: true });
+    if (keyboard) await confirm.press('Enter');
+    else await confirm.click();
+    await expect.poll(() => commands.filter(item => item.type === 'memory.delete').length).toBe(count);
+  };
+  failNext = true;
+  await remove('alpha', 1);
+  await expect(page.getByRole('button', { name: 'Forget alpha', exact: true })).toBeVisible();
+  await expect.poll(active).toBe('Forget alpha');
+  await remove('beta', 2, true);
+  await expect.poll(active).toBe('BODY');
+  await publish(['alpha', 'gamma']);
+  await expect.poll(active).toBe('Forget gamma');
+  await remove('gamma', 3);
+  await publish(['alpha']);
+  await expect.poll(active).toBe('Forget alpha');
+  await remove('alpha', 4);
+  await publish([]);
+  await expect.poll(active).toBe('Add memory note');
+});
