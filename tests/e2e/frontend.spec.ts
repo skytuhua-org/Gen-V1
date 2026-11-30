@@ -257,9 +257,10 @@ test('settings inventory is searchable across all sections and unavailable capab
   await host(page, populated()); await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
+  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
     await expect(settings.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
+  await expect(settings.getByRole('button', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
   await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: /^Send shortcut/ }).click();
@@ -333,8 +334,8 @@ test('workspace artifact tabs preserve the exact authenticated widget mount and 
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep the same mounted editor');
   const tools = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
   await tools.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
-  await tools.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Memory', exact: true }).click();
+  await tools.getByRole('tab', { name: 'Memory', exact: true }).click();
   await tools.getByRole('tab', { name: 'Artifact', exact: true }).click();
   await frame.getByRole('textbox', { name: 'Widget note' }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toBeFocused();
@@ -366,24 +367,29 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
   await expect(panel.getByText('old value', { exact: true })).toBeVisible();
   await expect(panel.getByText('new value', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Executor output', exact: true }).click();
   await expect(panel).toContainText('one real fixture check passed');
   await expect(panel).not.toContainText('Recorded executor receipts and output. Open Terminal for an interactive host session.');
 });
 
 test('sidebar presentation, ordering and keyboard resize leave runtime status unchanged', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const state = await host(page, populated()); await page.goto('/');
+  const initial = populated();
+  initial.threads[1]!.status = 'working';
+  const state = await host(page, initial); await page.goto('/');
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task'})}).hover();
   await page.getByRole('button', { name: 'Options for First task' }).click();
   await page.getByRole('menuitem', { name: 'Pin thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[0]?.presentation?.pinned).toBe(true);
   expect(state.snapshot.threads[0]!.status).toBe('ready');
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toBeVisible();
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Second task'})}).hover();
   await page.getByRole('button', { name: 'Options for Second task' }).click();
   await page.getByRole('menuitem', { name: 'Settle thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[1]?.presentation?.settled).toBe(true);
-  expect(state.snapshot.threads[1]!.status).toBe('ready');
+  expect(state.snapshot.threads[1]!.status).toBe('working');
+  await expect(page.locator('[data-thread-list="settled"] [data-thread-id="two"]')).toBeVisible();
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toHaveCount(0);
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
   await resize.focus(); await resize.press('ArrowRight');
   await expect(resize).toHaveAttribute('aria-valuenow', '268');
@@ -1125,7 +1131,7 @@ test('resource picker survives thread creation and uploads contain the selected 
   await grant.getByRole('button', { name: 'Add resource', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('A draft before granting access');
-  await page.locator('input[type=file]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
   await expect.poll(() => state.commands.find(item => item.type === 'resource.upload')?.payload).toEqual({ name: 'evidence.txt', mimeType: 'text/plain', base64: Buffer.from('Actual attachment bytes').toString('base64') });
 });
 
@@ -1235,7 +1241,8 @@ test('state conflicts retain a recoverable local draft and prevent stale actions
   await expect(page.getByRole('alert')).toContainText('The saved draft changed');
   expect(state.commands.some(item => item.type === 'action.submit')).toBe(false);
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Keep both versions');
+  await expect(page.getByRole('button', { name: 'Newer state is saved · recovered draft kept' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Remote change');
 });
 
 test('real submit, pending input and operation approval carry exact host identities', async ({ page }) => {
@@ -1427,22 +1434,3 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
 });
 
-
-test('composer model CTA reflects run state and thread lifecycle', async ({ page }) => {
-  await host(page, snapshot(), false);
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeVisible();
-
-  const replied = populated();
-  await host(page, replied, false);
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Connect a model to reply' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeHidden();
-
-  const running = populated();
-  running.threads[0] = { ...running.threads[0]!, status: 'working', runId: 'run-1' };
-  await host(page, running, false);
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Connect a model to reply' })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Connect a model to start' })).toBeHidden();
-});

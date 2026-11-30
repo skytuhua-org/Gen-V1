@@ -44,5 +44,5 @@ export function commandPaletteHeight(layout: CommandPaletteLayout) {
     + (layout.skillStatus ? m.status : 0);
   const sources = layout.unavailableSources ? Math.min(m.sourcesCap, layout.unavailableSources * m.sourceRow + m.sourcesBase) : 0;
   const chrome = m.hint + status + sources + (layout.nextCursor ? m.more : 0) + m.padding;
-  return Math.min(m.cap, Math.max(m.minimum, layout.options * m.row + chrome));
+  return Math.min(m.cap, Math.max(m.minimum, sources + status + m.hint + m.padding + m.row, layout.options * m.row + chrome));
 }
