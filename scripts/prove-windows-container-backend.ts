@@ -235,8 +235,9 @@ async function main(){
     if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,entry])=>[key,scrub(entry)]));
     return value;
   };
-  await writeFile(outputRoot,JSON.stringify(scrub(artifact),null,2));
-  console.log(JSON.stringify({output:'<PROOF_OUTPUT>',overall:artifact.overall,summary:artifact.summary},null,2));
+  const publicArtifact=scrub(artifact) as typeof artifact;
+  await writeFile(outputRoot,JSON.stringify(publicArtifact,null,2));
+  console.log(JSON.stringify({output:'<PROOF_OUTPUT>',overall:artifact.overall,summary:publicArtifact.summary},null,2));
   if(artifact.overall!=='PASS')process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
