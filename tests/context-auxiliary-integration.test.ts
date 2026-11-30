@@ -48,7 +48,7 @@ it('runs one approved shadow observer through the Service context.request path w
   const directory = mkdtempSync(join(tmpdir(), 'm04-aux-service-')), store = new Store(directory);
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
   const service = new Service(store, outerRuntime(outer), {
-    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
+    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 2 } : null,
     contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":17}', starts, toolCalls),
     contextAuxiliaryAdmission: async () => () => {},
   });
