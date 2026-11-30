@@ -140,6 +140,9 @@ importers:
       tsx:
         specifier: 4.20.6
         version: 4.20.6
+      undici:
+        specifier: 8.12.2
+        version: 8.12.2
       yaml:
         specifier: 2.9.0
         version: 2.9.0
