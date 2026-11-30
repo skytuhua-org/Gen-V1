@@ -285,6 +285,7 @@ function ProjectFilesReader({
 			{editorUi?.dirty && (
 				<span className="files-edit-dirty">
 					<i className="files-dirty-dot" aria-hidden="true" />
+					{" "}
 					Edited
 				</span>
 			)}
