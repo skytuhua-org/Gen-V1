@@ -13,7 +13,7 @@ function storage(){try{return localStorage;}catch{return undefined;}}
 const motionAllowed=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches&&!['off','reduced'].includes(document.documentElement.dataset.motion??'');
 
 /** Keeps saved conversation-window geometry while preserving one live subtree. */
-export function ChatView({header,headerLabel,actions,children,enabled=true}:{header:ReactNode;headerLabel?:string;actions?:ReactNode;children:ReactNode;enabled?:boolean}){
+export function ChatView({header,headerLabel,actions,children,enabled=true,active=true}:{header:ReactNode;headerLabel?:string;actions?:ReactNode;children:ReactNode;enabled?:boolean;active?:boolean}){
  const [layout,setLayout]=useState<ChatLayout>(()=>enabled?readChatLayout(storage()):{mode:'full',detached:false});
  const current=useRef(layout),slot=useRef<HTMLDivElement>(null),panel=useRef<HTMLElement>(null),animation=useRef<Animation|null>(null);
  const pending=useRef<ChatRect|null>(null),instant=useRef(false),stop=useRef<((cancel?:boolean)=>void)|null>(null);
@@ -117,7 +117,7 @@ export function ChatView({header,headerLabel,actions,children,enabled=true}:{hea
  };
  const bounds=chatBounds(viewport());
  return <div ref={slot} className="workspace chat-view-slot">
-  <main ref={panel} className="workspace chat-view-surface" aria-label="Chat" data-chat-mode={layout.mode} data-detached={layout.detached} data-tracking={tracking}
+  <main ref={panel} className="workspace chat-view-surface" aria-label={active?'Chat':undefined} inert={!active} aria-hidden={!active||undefined} data-chat-mode={layout.mode} data-detached={layout.detached} data-tracking={tracking}
    onFocusCapture={event=>{const target=event.target as HTMLElement;if(panel.current?.contains(target)&&!target.closest('.chat-layout-actions,.chat-resize-handle,.chat-move-handle'))rememberedFocus.current=target;}}>
    <ChatBackdrop/>
    <header className="workspace-header chat-view-header" role={headerLabel?'region':undefined} aria-label={headerLabel} onPointerDown={event=>begin(event)}>

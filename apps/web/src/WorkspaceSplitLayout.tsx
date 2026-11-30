@@ -55,7 +55,7 @@ function keepFloatVisible(rect:ChatRect,viewport:ChatViewport):ChatRect{
 
 /** View bodies keep one stable DOM parent; layout changes only reposition their slots. */
 export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsChange,title=defaultTitle,onDropThread,editorOptions=[],onSelectEditor,prepare,toolDock=false,className='',floating,onReturnFloat,onDetachView,onMoveFloat,onDockFloat,emptyMainPaneId}:WorkspaceSplitLayoutProps){
- const root=useRef<HTMLDivElement>(null),slots=useRef(new Map<string,HTMLDivElement>()),splitEls=useRef(new Map<string,HTMLDivElement>()),resize=useRef<ResizeGesture|null>(null),corner=useRef<CornerGesture|null>(null),pending=useRef(false),draggingView=useRef<SurfaceRef|null>(null);
+ const root=useRef<HTMLDivElement>(null),slots=useRef(new Map<string,HTMLDivElement>()),splitEls=useRef(new Map<string,HTMLDivElement>()),resize=useRef<ResizeGesture|null>(null),corner=useRef<CornerGesture|null>(null),pending=useRef(false),draggingView=useRef<SurfaceRef|null>(null),lastFocus=useRef<HTMLElement|null>(null);
  const splitHeaderAnimation=useRef<Animation|null>(null),cancelHeaderMotion=useRef<(()=>void)|null>(null);
  useEffect(()=>()=>{cancelHeaderMotion.current?.();splitHeaderAnimation.current?.cancel();},[]);
  const keyPreview=useRef<{splitId:string;ratio:number}|null>(null),keyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -258,6 +258,18 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   return{view,paneId,floatRect,active,style};
  });
  const activeViewKey=JSON.stringify(viewPlacements.filter(placement=>placement.active).map(placement=>placement.view.id).sort());
+ // When a focused view backgrounds, the browser can drop focus to body before layout effects run.
+ useLayoutEffect(()=>{
+  const previous=lastFocus.current;
+  if(!previous?.isConnected)return;
+  const surface=previous.closest<HTMLElement>('[data-split-view]');
+  if(!surface||!surface.hasAttribute('inert'))return;
+  const current=document.activeElement;
+  if(current!==document.body&&!surface.contains(current))return;
+  const viewId=surface.dataset.splitView??'',pane=Object.values(layout.panes).find(item=>item.viewIds.includes(viewId));
+  const tab=pane?root.current?.querySelector<HTMLElement>(`[data-split-pane="${CSS.escape(pane.id)}"] [role="tab"][aria-selected="true"]`):null;
+  tab?.focus({preventScroll:true});
+ },[activeViewKey,layout.panes]);
  useLayoutEffect(()=>{
   if(!onActiveViewsChange)return;
   onActiveViewsChange(layout.id,JSON.parse(activeViewKey));
@@ -272,7 +284,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   if(drop.edge==='bottom')return{left:base.left,top:base.top+base.height/2,width:base.width,height:base.height/2};
   return base;
  })():undefined;
- return <div ref={root} className={`split-workspace${narrow?' is-narrow':''} ${className}`} data-workspace-id={layout.id} data-dragging={dragging||undefined} aria-busy={busy} onPointerDownCapture={event=>{const paneId=(event.target as HTMLElement).closest<HTMLElement>('[data-split-view]')?.dataset.paneId;if(paneId&&paneId!==layout.focusedPaneId&&!busy)void send('pane.focus',{paneId},false);}} onDragOver={dragOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDrop(null);}} onDrop={dropView}>
+ return <div ref={root} className={`split-workspace${narrow?' is-narrow':''} ${className}`} data-workspace-id={layout.id} data-dragging={dragging||undefined} aria-busy={busy} onPointerDownCapture={event=>{const paneId=(event.target as HTMLElement).closest<HTMLElement>('[data-split-view]')?.dataset.paneId;if(paneId&&paneId!==layout.focusedPaneId&&!busy)void send('pane.focus',{paneId},false);}} onFocusCapture={event=>{lastFocus.current=event.target as HTMLElement;}} onDragOver={dragOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDrop(null);}} onDrop={dropView}>
   {narrow&&<div className="split-workspace-tools"><label>Area<Select aria-label="Active workspace area" value={layout.focusedPaneId} disabled={busy} onValueChange={paneId=>{void send('pane.focus',{paneId},false);}} options={splitPaneIds(layout.root).map(paneId=>{const viewId=layout.panes[paneId]!.activeViewId;return{value:paneId,label:viewId?title(layout.views[viewId]!):'Empty area'};})}/></label></div>}
   {error&&<p role="alert" className="split-layout-error">{error}<button onClick={()=>setError('')}>Dismiss</button></p>}
   <div className="split-tree">{narrow?renderPane(layout.focusedPaneId):renderNode(layout.root)}</div>
