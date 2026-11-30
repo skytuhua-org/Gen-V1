@@ -141,6 +141,35 @@ it('records failed, invalid and tool-attempting shadow calls as settled cost obs
   expect(byInput.get('shadow:cut-c')).toMatchObject({ status: 'COMPLETED', settled: true });
 });
 
+it('rejects protected, retained-tail and wrongly summed shadow candidates while retaining call accounting', async () => {
+  const source = {
+    ...cut('cut-eligibility'),
+    segments: [
+      { id: 'host-result:eligible', inputSequence: 1, bytes: 900, kind: 'tool-result', completed: true, protected: false },
+      { id: 'host-result:protected', inputSequence: 2, bytes: 400, kind: 'tool-result', completed: true, protected: true },
+      { id: 'host-result:tail', inputSequence: 5, bytes: 100, kind: 'tool-result', completed: true, protected: false },
+    ],
+  };
+  const outputs = [
+    '{"candidateIds":["host-result:protected"],"estimatedSavingsBytes":400}',
+    '{"candidateIds":["host-result:tail"],"estimatedSavingsBytes":100}',
+    '{"candidateIds":["host-result:eligible"],"estimatedSavingsBytes":1}',
+    '{"candidateIds":["host-result:eligible"],"estimatedSavingsBytes":900}',
+  ];
+  const h = harness((input, callbacks) => settle(input, callbacks, outputs[h.starts.length - 1]), shadowApproval(6));
+  for (const cutId of ['eligible-a', 'eligible-b', 'eligible-c']) {
+    const attempt = {...source, cutId};
+    await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: attempt })).resolves.toMatchObject({ status: 'FAILED', observation: null });
+  }
+  await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: {...source, cutId: 'eligible-d'} })).resolves.toMatchObject({
+    status: 'COMPLETED', observation: { candidateIds: ['host-result:eligible'], estimatedSavingsBytes: 900 },
+  });
+  expect(h.starts).toHaveLength(4);
+  expect(records(h.store).map(record => [record.status, record.settled])).toEqual([['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true]]);
+  expect(h.starts[0].prompt).toContain('inputSequence is less than retainedTailStart');
+  expect(h.starts[0].prompt).toContain('exact arithmetic sum');
+});
+
 it('stops dispatch once the shared host call budget is spent', async () => {
   const h = harness((input, callbacks) => settle(input, callbacks, '{"candidateIds":[],"estimatedSavingsBytes":0}'), shadowApproval(1));
   await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: cut('cut-1') })).resolves.toMatchObject({ status: 'COMPLETED' });

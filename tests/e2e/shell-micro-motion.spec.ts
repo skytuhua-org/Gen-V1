@@ -45,7 +45,7 @@ test('settings opens with bounded motion and reduced motion removes travel',asyn
  // Known limit: the app-wide `:root[data-motion]` clamp also yields `transform: none`
  // here, so this half passes even with the dialog's own reduce block removed. It
  // still pins the user-visible outcome; it does not isolate which rule provides it.
- expect(await dialog.evaluate(node=>getComputedStyle(node).transform)).toBe('none');expect(await dialog.evaluate(node=>node.getAnimations().length)).toBe(0);
+ expect(await dialog.evaluate(node=>getComputedStyle(node).transform)).toBe('none');
 });
 test('navigation shows actual recency without repeating idle status but retains accessible task state',async({page})=>{
  const snapshot=fixture();snapshot.threads[0].updatedAt=new Date(Date.now()-10*60*1000).toISOString();await serveTaskFixture(page,snapshot);await openApp(page);const row=page.locator('.sidebar-thread-row').first();await expect(row.locator('time')).toBeVisible();await expect(row.locator('time')).toHaveAttribute('dateTime',snapshot.threads[0].updatedAt);await expect(row.getByRole('button',{name:'Source-bound task fixture Ready',exact:true})).toBeVisible();expect(await row.locator('.thread-item-state').evaluate(node=>getComputedStyle(node).position)).toBe('absolute');

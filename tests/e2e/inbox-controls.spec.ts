@@ -34,11 +34,14 @@ test('the rendered Inbox is capped while search and unread use all 1000 results'
   await expect(last).toBeFocused(); await expect(last).toBeInViewport();
   await page.keyboard.press('ArrowDown'); await expect(last).toBeFocused();
   await page.keyboard.press('Home'); await expect(first).toBeFocused();
+  // Settled keyboard selections mark their row read after 500ms. Home selects
+  // the unread 'Question' row, so the deterministic settled count is 3.
+  await expect(page.locator('.inbox-unread-count')).toHaveText('3');
   const search = page.getByRole('searchbox', {name: 'Search Inbox'});
   await search.fill('Result 994');
   await expect(rows(page)).toHaveCount(1); await expect(rows(page).first()).toContainText('Result 994');
   await expect(note).toHaveCount(0);
-  await expect(page.locator('.inbox-unread-count')).toHaveText('4');
+  await expect(page.locator('.inbox-unread-count')).toHaveText('3');
 });
 
 test('the Inbox cap footer expands every item for the mount and resets on reload', async ({page}) => {
