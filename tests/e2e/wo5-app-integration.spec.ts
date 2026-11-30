@@ -166,7 +166,9 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await expect(header).toHaveText(title);
  expect(await header.textContent()).toBe(title);
  await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
- await page.getByRole('button',{name:'Options for '+title,exact:true}).click();
+ const options=page.getByRole('button',{name:'Options for '+title,exact:true});
+ await page.locator('.sidebar-thread-row',{has:options}).hover();
+ await options.click();
  await page.getByRole('menuitem',{name:'Rename thread',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Rename thread'}).getByRole('textbox')).toHaveValue(title);
 });
