@@ -99,6 +99,7 @@ import {useAppearance} from './useAppearance';
 import {EnvironmentSettings} from './EnvironmentSettings';
 import {PlanStatus} from './PlanStatus';
 import './workspace-integration.css';
+import './liquid-glass.css';
 import {AgentInbox} from './AgentInbox';
 import {BackgroundWork} from './BackgroundWork';
 import {ConversationFind} from './ConversationFind';
