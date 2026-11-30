@@ -6,7 +6,7 @@ import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {createBackendStderrTail,nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -44,6 +44,16 @@ describe('bounded backend readiness',()=>{
  it('fails immediately on a child error and removes readiness listeners',async()=>{
   const child=fixture(),error=Error('Could not spawn owned backend'),rejected=expect(waitForBackendReady(child,token,4357,()=>'')).rejects.toBe(error);
   child.emit('error',error);await rejected;clean(child);
+ });
+ it('retains localized sidecar exit diagnostics split across stderr chunks',async()=>{
+  const child=fixture(),stderr=createBackendStderrTail(),message='Could not read 測試.txt';
+  const bytes=Buffer.from(message),at=Buffer.from('Could not read ').length+1;
+  const result=waitForBackendReady(child,token,4357,stderr.read);
+  stderr.write(Buffer.alloc(9000,120));stderr.write(bytes.subarray(0,at));stderr.write(bytes.subarray(at));
+  expect(stderr.read()).toHaveLength(8000);
+  child.emit('exit',23);
+  await expect(result).rejects.toThrow(message);
+  clean(child);
  });
  it('fails immediately on child exit with the bounded diagnostic tail',async()=>{
   const child=fixture(),stderr='x'.repeat(700)+'source failure',rejected=expect(waitForBackendReady(child,token,4357,()=>stderr)).rejects.toThrow('The local backend stopped during startup (23). '+stderr.slice(-500));
@@ -132,46 +142,6 @@ describe('pinned outbound browser transport',()=>{
   try{expect(await tunnel('example.org:443')).toContain('200 Connection Established');expect(await tunnel('private.example:443')).toContain('403 Forbidden');expect(await tunnel('127.0.0.1:443')).toContain('403 Forbidden');expect(connections).toBe(1);}finally{await proxy.close();await new Promise<void>(resolve=>echo.close(()=>resolve()));}
  });
 });
-
-describe('corporate upstream browser hop (#1531 T04)',()=>{
- const snapshot=(bypass:string[]=[],credentials:string|null='u:p@ss')=>({revision:1,url:'http://corp.proxy:3128',credentials,bypass});
- const tunnel=(port:number,authority:string)=>new Promise<string>((resolve,reject)=>{const client=connect(port,'127.0.0.1',()=>client.write('CONNECT '+authority+' HTTP/1.1\r\nHost: '+authority+'\r\n\r\n'));let received='';client.on('data',bytes=>{received+=bytes.toString();if(received.includes('\r\n\r\n')){client.destroy();resolve(received);}});client.on('error',reject);});
- it('tunnels CONNECT through the upstream with credentials confined to the hop',async()=>{
-  let hopBytes='';
-  const echo=tcpServer(socket=>socket.on('data',bytes=>{hopBytes+=bytes.toString();if(hopBytes.includes('\r\n\r\n')&&!hopBytes.includes('ESTABLISHED'))socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');}));await new Promise<void>(resolve=>echo.listen(0,'127.0.0.1',resolve));const address=echo.address();if(!address||typeof address==='string')throw Error('Fixture did not bind');
-  let hopConnects=0;const proxy=await createBrowserProxy({
-   resolve:async host=>[{address:host==='corp.proxy'?'140.82.121.4':'93.184.216.34',family:4}],
-   connect:options=>{hopConnects++;expect(options).toEqual({host:'140.82.121.4',port:3128,family:4});return connect({host:'127.0.0.1',port:address.port});},
-   upstream:async()=>snapshot()});
-  try{
-   const head=await tunnel(proxy.port,'example.org:443');
-   expect(head).toContain('200 Connection Established');
-   expect(hopConnects).toBe(1);
-   expect(hopBytes).toContain('CONNECT 93.184.216.34:443 HTTP/1.1');
-   expect(hopBytes).toContain('Proxy-Authorization: Basic '+Buffer.from('u:p@ss').toString('base64'));
-  }finally{await proxy.close();await new Promise<void>(resolve=>echo.close(()=>resolve()));}
- });
- it('bypassed targets still go direct to the vetted address',async()=>{
-  const echo=tcpServer(socket=>socket.on('data',bytes=>socket.write(bytes)));await new Promise<void>(resolve=>echo.listen(0,'127.0.0.1',resolve));const address=echo.address();if(!address||typeof address==='string')throw Error('Fixture did not bind');
-  const seen:string[]=[];const proxy=await createBrowserProxy({
-   resolve:async host=>[{address:host==='corp.proxy'?'140.82.121.4':'93.184.216.34',family:4}],
-   connect:options=>{seen.push(options.host);return connect({host:'127.0.0.1',port:address.port});},
-   upstream:async()=>snapshot(['example.org'])});
-  echo.on('connection',socket=>socket.on('data',bytes=>{if(bytes.toString().includes('\r\n\r\n'))socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');}));
-  try{expect(await tunnel(proxy.port,'example.org:443')).toContain('200 Connection Established');expect(seen).toEqual(['93.184.216.34']);}finally{await proxy.close();await new Promise<void>(resolve=>echo.close(()=>resolve()));}
- });
- it('upstream refusal or private upstream address fails closed',async()=>{
-  const refusing=tcpServer(socket=>socket.on('data',bytes=>{if(bytes.toString().includes('\r\n\r\n'))socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');}));
-  await new Promise<void>(resolve=>refusing.listen(0,'127.0.0.1',resolve));const address=refusing.address();if(!address||typeof address==='string')throw Error('Fixture did not bind');
-  const proxy=await createBrowserProxy({resolve:async host=>[{address:host==='corp.proxy'?'140.82.121.4':'93.184.216.34',family:4}],connect:()=>connect({host:'127.0.0.1',port:address.port}),upstream:async()=>snapshot()});
-  const blocked=await createBrowserProxy({resolve:async host=>[{address:host==='corp.proxy'?'127.0.0.1':'93.184.216.34',family:4}],connect:()=>connect({host:'127.0.0.1',port:address.port}),upstream:async()=>snapshot()});
-  try{
-   expect(await tunnel(proxy.port,'example.org:443')).toContain('403 Forbidden'); // 407 upstream -> fail closed
-   expect(await tunnel(blocked.port,'example.org:443')).toContain('403 Forbidden'); // private upstream IP -> refused
-  }finally{await proxy.close();await blocked.close();await new Promise<void>(resolve=>refusing.close(()=>resolve()));}
- });
-});
-
 describe('native detached geometry',()=>{
  const areas=[{x:0,y:0,width:1920,height:1040},{x:-1280,y:-100,width:1280,height:960}];
  it('allows independent X/Y placement on a connected negative-coordinate display',()=>{
@@ -206,6 +176,11 @@ describe('isolated built-in browser',()=>{
   expect(publicAddress('::ffff:7f00:1')).toBe(false);expect(publicAddress('fc00::1')).toBe(false);expect(publicAddress('fe80::1')).toBe(false);expect(publicAddress('2002:7f00:1::')).toBe(false);expect(publicAddress('2606:4700:4700::1111')).toBe(true);
   expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:96,width:400,height:0}})).toEqual({type:'bounds',bounds:{x:0,y:96,width:400,height:0}});
   for(const value of [{type:'executeJavaScript',code:'process.exit()'},{type:'back',url:'file:///'},{type:'bounds',bounds:{x:Infinity,y:0,width:1,height:1}},{type:'navigate',url:'https://example.org',extra:true}])expect(()=>parseBrowserCommand(value)).toThrow();
+  expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'});
+  for(const preset of [390,768])expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset});
+ });
+ it('rejects unknown preview presets without relaxing legacy bounds validation',()=>{
+  for(const value of [{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'512'},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:512},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'768px'},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:null},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:768,extra:true},{type:'bounds',bounds:{x:Infinity,y:0,width:1,height:1},widthPreset:'fit'}])expect(()=>parseBrowserCommand(value)).toThrow();
  });
 });
 

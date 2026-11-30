@@ -1,5 +1,5 @@
-import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import { SUBSCRIPTION_PLAN_PROVIDER_IDS, type SubscriptionPlanProviderId } from '../contracts/connections.ts';
 import type { PiSdk } from './sdk.ts';
 import type { SubscriptionRuntime } from './models.ts';
