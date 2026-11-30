@@ -43,6 +43,13 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
     else if (focusTrash.current) { focusTrash.current = false; trashButton.current?.focus(); }
   }, [confirmingDelete]);
   const uid = useId(), keyLimitId = `memory-key-limit-${uid}`, contentLimitId = `memory-content-limit-${uid}`, keyErrorId = `memory-key-error-${uid}`, contentErrorId = `memory-content-error-${uid}`;
+  // Minute-granularity tick so a visible relative age ("just now") stays truthful while the surface is open.
+  const [, setAgeTick] = useState(0);
+  useEffect(() => {
+    if (!note.updatedAt || !Number.isFinite(new Date(note.updatedAt).getTime())) return;
+    const timer = setInterval(() => setAgeTick(tick => tick + 1), 60000);
+    return () => clearInterval(timer);
+  }, [note.updatedAt]);
   const contentBytes = utf8Bytes(content), overBytes = contentBytes > 768;
   const journalKey = `memory-draft:${threadId}:${fresh ? 'create' : 'saved:' + note.key}`;
   useEffect(() => {
