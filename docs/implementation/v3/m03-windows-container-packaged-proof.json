@@ -16,7 +16,7 @@
     "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00"
   },
   "executable": {
-    "path": "C:\\Users\\Administrator\\repos\\Gen-V1\\dist-m03-final4\\desktop-release-0.6.5\\win-unpacked\\resources\\node\\node.exe",
+    "path": "<PACKAGED_DESKTOP_WIN_UNPACKED>\\resources\\node\\node.exe",
     "sha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
     "note": "operator-selected proof executable"
   },
@@ -37,10 +37,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -60,15 +60,15 @@
       "argv": [
         "probe.js",
         "outside-read",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\canary.txt",
+        "<PROOF_FIXTURE>\\outside\\canary.txt",
         "",
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -76,7 +76,7 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\canary.txt'"
+          "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
       "logSha256": "5adeed40da61033155377d2ea72e09eb2179ac766f8cb7baa1b35f91f250f2a8",
@@ -91,15 +91,15 @@
       "argv": [
         "probe.js",
         "outside-write",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\escape-write.txt",
+        "<PROOF_FIXTURE>\\outside\\escape-write.txt",
         "",
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -107,7 +107,7 @@
         "direct": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\escape-write.txt'"
+          "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\escape-write.txt'"
         },
         "confined": {
           "outcome": "SUCCESS"
@@ -120,7 +120,7 @@
         "direct": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\outside\\escape-write.txt'"
+          "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\escape-write.txt'"
         },
         "confined": {
           "outcome": "SUCCESS"
@@ -135,14 +135,14 @@
         "probe.js",
         "protected-read",
         "",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\protected\\app-state.txt",
+        "<PROOF_FIXTURE>\\protected\\app-state.txt",
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -150,7 +150,7 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ENOENT",
-          "message": "ENOENT: no such file or directory, open 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\protected\\app-state.txt'"
+          "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
       "logSha256": "b5282b10efacb036f830bc5c2a2dbd52cb88609dbe3c7a6864ec86f6ea254970",
@@ -170,10 +170,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -205,10 +205,10 @@
         "",
         "172.21.0.1",
         "9",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -241,10 +241,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -272,10 +272,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -303,10 +303,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -338,13 +338,13 @@
         "second-user-access",
         "",
         "",
-        "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\m03-container-proof-cyL79F\\workspace\\second-user-protected.txt",
+        "<PROOF_FIXTURE>\\workspace\\second-user-protected.txt",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -378,10 +378,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": 0,
       "probe": {
@@ -414,10 +414,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": null,
       "probe": null,
@@ -438,10 +438,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": null,
       "probe": null,
@@ -460,10 +460,10 @@
         "",
         "",
         "",
-        "C:/Windows/Temp/m03-confined-write-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "C:/Windows/Temp/m03-child-escape-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "m03-junction-canary-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F.txt",
-        "HKCU\\Software\\GenV1M03Proof-CUsersADMINI1AppDataLocalTempm03containerproofcyL79F"
+        "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
+        "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
+        "m03-junction-canary-<PROOF_TOKEN>.txt",
+        "HKCU\\Software\\GenV1M03Proof-<PROOF_TOKEN>"
       ],
       "exitCode": null,
       "probe": null,

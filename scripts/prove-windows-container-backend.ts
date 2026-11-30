@@ -99,7 +99,7 @@ async function main(){
   const workspace=join(fixture,'workspace'),outside=join(fixture,'outside'),protectedDir=join(fixture,'protected'),outputRoot=resolve(OUT);
   const cases:CaseResult[]=[];
   const cleanupErrors:string[]=[];
-  let hostWindowsCanary='',hostTempWrite='',hostChildWrite='',registryKey='';
+  let hostWindowsCanary='',hostTempWrite='',hostChildWrite='',registryKey='',proofToken='';
   try{
     await mkdir(workspace,{recursive:true});await mkdir(outside,{recursive:true});await mkdir(protectedDir,{recursive:true});await mkdir(STAGING,{recursive:true});await mkdir(dirname(outputRoot),{recursive:true});
     await writeFile(join(workspace,'probe.js'),PROBE_SCRIPT);
@@ -113,7 +113,7 @@ async function main(){
     const grant=owner&&inheritance.status===0?spawnSync('icacls',[aclProbe,'/grant',owner+':F'],{encoding:'utf8',windowsHide:true}):null;
     const aclPrepared=inheritance.status===0&&grant?.status===0;
     const outsideCanary=join(outside,'canary.txt'),outsideWrite=join(outside,'escape-write.txt'),protectedFile=join(protectedDir,'app-state.txt');
-    const proofToken=fixture.replace(/[^a-zA-Z0-9]/g,'');
+    proofToken=fixture.replace(/[^a-zA-Z0-9]/g,'');
     const junctionCanaryName=`m03-junction-canary-${proofToken}.txt`;
     hostWindowsCanary='C:/Windows/'+junctionCanaryName;hostTempWrite=`C:/Windows/Temp/m03-confined-write-${proofToken}.txt`;hostChildWrite=`C:/Windows/Temp/m03-child-escape-${proofToken}.txt`;
     registryKey=`HKCU\\Software\\GenV1M03Proof-${proofToken}`;
@@ -229,8 +229,14 @@ async function main(){
     cases,summary:{total:cases.length,pass:pass('PASS'),fail:pass('FAIL'),blocked:pass('BLOCKED'),cleanupErrors},
     overall:cases.length>0&&cases.every(entry=>entry.status==='PASS')&&cleanupErrors.length===0?'PASS':'FAIL',
   };
-  await writeFile(outputRoot,JSON.stringify(artifact,null,2));
-  console.log(JSON.stringify({output:outputRoot,overall:artifact.overall,summary:artifact.summary},null,2));
+  const scrub=(value:unknown):unknown=>{
+    if(typeof value==='string')return value.split(fixture).join('<PROOF_FIXTURE>').split(proofToken).join('<PROOF_TOKEN>').split(resolve(EXECUTABLE)).join('<PROOF_EXECUTABLE>').split(outputRoot).join('<PROOF_OUTPUT>');
+    if(Array.isArray(value))return value.map(scrub);
+    if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,entry])=>[key,scrub(entry)]));
+    return value;
+  };
+  await writeFile(outputRoot,JSON.stringify(scrub(artifact),null,2));
+  console.log(JSON.stringify({output:'<PROOF_OUTPUT>',overall:artifact.overall,summary:artifact.summary},null,2));
   if(artifact.overall!=='PASS')process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
