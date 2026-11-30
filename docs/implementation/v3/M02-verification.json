@@ -328,7 +328,7 @@
     },
     {
       "id": "platform.windows",
-      "status": "PASS",
+      "status": "BLOCKED",
       "requiredCases": [
         {
           "id": "windows-checks",
@@ -337,13 +337,18 @@
         },
         {
           "id": "installed-desktop-memory-retention",
-          "status": "PASS",
-          "evidence": "merge-queue installed lane: merge-queue run 46394104305"
+          "status": "NOT_RUN",
+          "evidence": "Merge-queue run 46394104305, installed job 141763602915: Verify installed default-off retention and separate enabled opt-in was skipped; the successful job and identity command do not establish retention or opt-in."
         },
         {
           "id": "windows-full-test-shards",
           "status": "PASS",
           "evidence": "merge-queue windows-2022 shards 1-4: merge-queue run 46394104305"
+        },
+        {
+          "id": "installed-desktop-default-off-identity",
+          "status": "PASS",
+          "evidence": "Merge-queue run 46394104305, installed job 141763602915: package and Verify installed default-off identity and direct module load succeeded."
         }
       ],
       "commands": [
@@ -614,6 +619,7 @@
     }
   ],
   "remainingGates": [
+    "INSTALLED RETENTION AND ENABLED OPT-IN NOT_RUN: merge-queue run 46394104305 job 141763602915 skipped the explicit retention/opt-in step. Installed packaging and default-off identity/direct module load passed separately. The later run 46405545248 job 141802801669 also skipped that step; it does not discharge this gate.",
     "Production activation remains a separate gate: audit.effectsV1 and security.authorityV1 remain default false and were not enabled by this evidence.",
     "Hermes native skill internals and plugin internal sub-effects remain declared COVERAGE_GAP entries; they must not use verified-effect claims.",
     "Direct network and delegated calls classified REQUIRE_APPROVAL without a per-call approval vehicle remain conservatively denied; no positive verified-effect claim is made for those paths.",
