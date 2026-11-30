@@ -43,7 +43,7 @@ const remove = (id: number) => publish(entries.filter(entry => entry.id !== id))
 const icons = { info: Info, success: CheckCircle2, error: AlertCircle };
 
 function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
-  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : VISIBLE_MS));
+  const element = useRef<HTMLDivElement>(null), remaining = useRef(entry.durationMs ?? (entry.tone === 'error' ? Infinity : entry.action ? 10000 : VISIBLE_MS));
   useEffect(() => {
     if (paused || entry.leaving || remaining.current === Infinity) return;
     const started = Date.now(), timer = setTimeout(() => dismissToast(entry.id), remaining.current);
@@ -81,7 +81,28 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     return () => container.remove();
   }, []);
   const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
-  const stack = useRef<HTMLDivElement>(null);
+  const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<Element | null>(null);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (!(event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'n') || event.isComposing || event.keyCode === 229) return;
+      const root = stack.current;
+      if (!root) return;
+      const toasts = root.querySelectorAll<HTMLElement>('.ui-toast[data-state="open"]');
+      const newest = toasts[toasts.length - 1];
+      if (!newest) return;
+      returnFocus.current = root.ownerDocument.activeElement;
+      (newest.querySelector<HTMLElement>('.ui-toast-action') ?? newest.querySelector<HTMLElement>('.ui-toast-close'))?.focus({ preventScroll: true });
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  useLayoutEffect(() => {
+    if (list.length || !returnFocus.current) return;
+    const target = returnFocus.current as HTMLElement;
+    returnFocus.current = null;
+    if (target.isConnected) target.focus({ preventScroll: true });
+  }, [list]);
   useLayoutEffect(() => {
     if (!portal) return;
     const host = modal ?? portal.ownerDocument.body;
@@ -125,7 +146,7 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
       }
     }
   }, [list, modal]);
-  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" aria-keyshortcuts="Alt+N" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
     onFocus={() => { setFocused(true); if (stack.current) stack.current.dataset.prevHadFocus = 'true'; }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); event.currentTarget.dataset.prevHadFocus = 'false'; } }}
     onKeyDown={event => {

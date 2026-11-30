@@ -51,6 +51,8 @@ export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'files.edit', label: 'Edit the selected file', scope: 'Workspace', chords: ['E'], handlers: [module('files/ProjectFiles.tsx')]},
   {id: 'files.save', label: 'Save file edits', scope: 'Workspace', chords: ['Ctrl+S'], handlers: [module('files/ProjectFileEditor.tsx')]},
   {id: 'files.doneEditing', label: 'Finish editing the file', scope: 'Workspace', chords: ['Escape'], handlers: [module('files/ProjectFileEditor.tsx')]},
+  {id: 'focus-notifications', label: 'Focus the newest notification', scope: 'Global', chords: ['Alt+N'], handlers: ['packages/ui-shell/Toast.tsx']},
+  {id: 'dismiss-notification', label: 'Dismiss the focused notification', scope: 'Global', chords: ['Escape'], handlers: ['packages/ui-shell/Toast.tsx']},
 ];
 
 /** The rebindable subset, in registry order; Settings turns these into shortcut rows. */
