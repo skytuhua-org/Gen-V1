@@ -22,6 +22,41 @@ async function choose(page: Page, label: string) {
   await expect(filter(page)).toBeFocused(); await expect(filter(page)).toHaveText(label);
 }
 
+test('the rendered Inbox is capped while search and unread use all 1000 results', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?long=1000');
+  await expect(rows(page)).toHaveCount(200);
+  const note = page.getByRole('button', {name: 'Show all 1000 items', exact: true});
+  await expect(note).toBeAttached();
+  await expect(page.locator('.inbox-unread-count')).toHaveText('4');
+  const first = rows(page).first(), last = rows(page).last();
+  await first.focus(); await page.keyboard.press('End');
+  await expect(last).toBeFocused(); await expect(last).toBeInViewport();
+  await page.keyboard.press('ArrowDown'); await expect(last).toBeFocused();
+  await page.keyboard.press('Home'); await expect(first).toBeFocused();
+  // Settled keyboard selections mark their row read after 500ms. Home selects
+  // the unread 'Question' row, so the deterministic settled count is 3.
+  await expect(page.locator('.inbox-unread-count')).toHaveText('3');
+  const search = page.getByRole('searchbox', {name: 'Search Inbox'});
+  await search.fill('Result 994');
+  await expect(rows(page)).toHaveCount(1); await expect(rows(page).first()).toContainText('Result 994');
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('.inbox-unread-count')).toHaveText('3');
+});
+
+test('the Inbox cap footer expands every item for the mount and resets on reload', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?long=1000');
+  const note = page.getByRole('button', {name: 'Show all 1000 items', exact: true});
+  await expect(note).toBeAttached();
+  await note.click();
+  await expect(rows(page)).toHaveCount(1000);
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(200);
+  await expect(page.getByRole('button', {name: 'Show all 1000 items', exact: true})).toBeAttached();
+});
+
 test('filter keyboard owns its listbox without selecting or reading Inbox rows', async ({page}) => {
   const {requests, errors} = await fixture(page);
   await filter(page).focus(); await page.keyboard.press('Home'); await page.keyboard.press('End');

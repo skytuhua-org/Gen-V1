@@ -89,7 +89,7 @@ export function Select({ value, onValueChange, options, 'aria-label': label, 'ar
       {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
     </select>
     {showInvalid && <span id={errorId}>Choose an option.</span>}
-    <Popover anchor={anchor} contentRef={content} open={open && !effectivelyDisabled} width={popupWidth} height={Math.min(420, options.length * 36 + 26)} preferredSide="below" align="start"
+    <Popover anchor={anchor} contentRef={content} open={open && !effectivelyDisabled} width={popupWidth} height={Math.min(420, options.length * 36 + 26)} contentSized preferredSide="below" align="start"
       id={listId} role="listbox" aria-label={label} tabIndex={-1} className="ui-control-popup"
       onDismiss={() => setOpen(false)} onKeyDown={navigation.onKeyDown} onReady={() => {
         content.current?.focus();

@@ -64,7 +64,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await panel(page,'Files');await page.getByRole('button',{name:'capture.txt',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
  await page.getByRole('button',{name:'Inspect changes',exact:true}).click();await expect(page.locator('.live-diff')).toContainText('Live same-owner diff');
  await page.getByRole('tab',{name:'Recorded',exact:true}).click();await expect(page.locator('.workspace-diffs')).toContainText('Recorded comparison');
- await page.getByRole('tab',{name:'History',exact:true}).click();await expect(page.getByRole('tabpanel').last()).toContainText('Checkpoint history unavailable.');
+ await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
  await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
  await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
@@ -72,6 +72,42 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});await page.screenshot({path:`${out}/notes-${width}.png`,fullPage:true});
 });
+test('Changes waits for checkpoint support and skips unavailable History',async({page})=>{
+ await host(page);
+ let finishProbe!:()=>void;
+ const probe=new Promise<void>(resolve=>{finishProbe=resolve;});
+ await page.route('**/checkpoints/capability?*',async route=>{
+  await probe;
+  await route.fulfill({json:{available:false,restore:false}});
+ });
+ await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ const source=page.getByRole('tablist',{name:'Changes source'});
+ const current=source.getByRole('tab',{name:'Current',exact:true});
+ const recorded=source.getByRole('tab',{name:'Recorded',exact:true});
+ const history=source.getByRole('tab',{name:'History',exact:true});
+ const gitHistory=source.getByRole('tab',{name:'Git history',exact:true});
+ await expect(history).toBeEnabled();
+ await history.click();
+ await expect(page.getByRole('tabpanel',{name:'History',exact:true})).toHaveText('Checking checkpoint support…');
+ const historyPanelId=await history.getAttribute('aria-controls');
+ finishProbe();
+ await expect(history).toBeDisabled();
+ await expect(history).toHaveAttribute('title','Checkpoint history is unavailable: no checkpoint service is connected');
+ await expect(history).toHaveAttribute('aria-disabled','true');
+ await expect(history).not.toHaveAttribute('aria-controls');
+ await expect(page.locator(`[id="${historyPanelId}"]`)).toHaveCount(0);
+ await expect(recorded).toHaveAttribute('aria-selected','true');
+ await expect(recorded).toBeFocused();
+ await page.keyboard.press('ArrowRight');
+ await expect(gitHistory).toBeFocused();
+ await page.keyboard.press('ArrowLeft');
+ await expect(recorded).toBeFocused();
+ await page.keyboard.press('Home');
+ await expect(current).toBeFocused();
+ await page.keyboard.press('End');
+ await expect(gitHistory).toBeFocused();
+});
+
 test('actual terminal selection reaches the same unsent composer and is serialized once by normal Send',async({page})=>{
  const h=await host(page);await panel(page,'Terminal');await expect(page.locator('.xterm-screen')).toBeVisible();
  await page.locator('.xterm-helper-textarea').focus();await page.keyboard.press('Control+Shift+a');
@@ -166,12 +202,14 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await expect(header).toHaveText(title);
  expect(await header.textContent()).toBe(title);
  await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
- await page.getByRole('button',{name:'Options for '+title,exact:true}).click();
+ const options=page.getByRole('button',{name:'Options for '+title,exact:true});
+ await page.locator('.sidebar-thread-row',{has:options}).hover();
+ await options.click();
  await page.getByRole('menuitem',{name:'Rename thread',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Rename thread'}).getByRole('textbox')).toHaveValue(title);
 });
 
-test('wide viewport keeps the chat title readable at actual split pane widths',async({page})=>{
+test('project breadcrumb stays visible at actual embedded split pane widths',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  await page.emulateMedia({reducedMotion:'reduce'});
  const title='Conversation title with enough words to exceed the available pane width';
@@ -179,21 +217,20 @@ test('wide viewport keeps the chat title readable at actual split pane widths',a
  const surface=page.locator('.chat-view-surface:visible').first();
  const header=surface.locator('.chat-view-header');
  const breadcrumb=header.locator('.breadcrumb');
- const name=breadcrumb.locator('strong');
- const project=breadcrumb.getByText('Audit project',{exact:true});
+ const project=breadcrumb.locator('.breadcrumb-project');
  const meta=header.locator('.conversation-metadata');
- for(const [width,showProject,showMeta] of [[700,true,true],[520,true,true],[500,false,true],[440,false,true],[400,false,false],[360,false,false],[345,false,false]] as const){
+ await expect(breadcrumb.locator('strong')).toHaveCount(0);
+ for(const [width,showMeta] of [[700,true],[520,true],[500,true],[440,true],[400,false],[360,false],[345,false]] as const){
   await surface.evaluate((element,width)=>{(element as HTMLElement).style.width=width+'px';},width);
   await expect.poll(()=>surface.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
-  await expect(name).toBeVisible();
-  if(showProject)await expect(project).toBeVisible();else await expect(project).toBeHidden();
+  await expect(project).toBeVisible();
+  await expect(project).toContainText('Audit project');
   if(showMeta)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
-  const bounds=await name.boundingBox();
-  expect(bounds!.width).toBeGreaterThanOrEqual(width>=360?96:1);
-  expect(await name.evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
-  if(width===345)expect(await name.evaluate(element=>element.scrollWidth>element.clientWidth)).toBe(true);
+  const bounds=await project.boundingBox();
+  expect(bounds!.width).toBeGreaterThan(0);
+  expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
   await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
-  await expect(name).toHaveAttribute('title',title);
+  await expect(project).toHaveAttribute('title','Audit project');
  }
  await expect(page.getByRole('region',{name:'Audit project / '+title,exact:true})).toBeVisible();
  await expect(header.getByRole('button',{name:'Find in conversation'})).toBeEnabled();
