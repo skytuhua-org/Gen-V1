@@ -134,6 +134,11 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const first=page.locator('[data-split-view="thread:thread-a"]'),second=page.locator('[data-split-view="thread:thread-b"]'),firstChat=first.locator('main.chat-view-surface'),secondChat=second.locator('main.chat-view-surface');
    await firstChat.waitFor({state:'visible'});await secondChat.waitFor({state:'attached'});
    await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');expect(await page.locator('main[aria-label="Chat"]').count()).toBe(1);
+   const accessibility=await page.context().newCDPSession(page);
+   try{
+    const tree=await accessibility.send('Accessibility.getFullAXTree') as {nodes:{ignored?:boolean;role?:{value?:string};name?:{value?:string}}[]};
+    expect(tree.nodes.filter(node=>!node.ignored&&node.role?.value==='main'&&node.name?.value==='Chat')).toHaveLength(1);
+   }finally{await accessibility.detach();}
    expect(await second.locator('textarea[aria-label="Message"]').evaluate(element=>{element.focus();return document.activeElement===element;})).toBe(false);
    await page.evaluate(()=>(document.activeElement as HTMLElement|null)?.blur());
    for(let step=0;step<60;step++){
