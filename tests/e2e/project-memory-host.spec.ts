@@ -56,14 +56,8 @@ async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await connection.getByRole('textbox', { name: 'Local folder', exact: true }).fill(memoryHost.projectPath);
   await connection.getByRole('button', { name: 'Connect project', exact: true }).click();
   await expect(connection).toHaveCount(0);
-  const picker = page.getByRole('dialog', { name: 'Select project', exact: true });
-  const option = picker.getByRole('option', { name: projectName, exact: true });
-  const selectedProject = page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })
-    .getByText(projectName, { exact: true });
-  await expect(option.or(selectedProject).first()).toBeVisible();
-  if (await option.isVisible()) await option.click();
-  await expect(picker).toHaveCount(0);
-  await expect(selectedProject).toBeVisible();
+  await expect(page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })).toHaveText(projectName);
+  await expect(page.getByRole('dialog', { name: 'Select project', exact: true })).toHaveCount(0);
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(1);
   const thread = memoryHost.store.snapshot().threads[0]!;
   expect(thread).toMatchObject({ projectId: expect.any(String), projectName });

@@ -19,6 +19,7 @@ import {
   SquarePen,
   X,
 } from 'lucide-react';
+import {displayThreadTitle} from './thread-title';
 import {threadNavigationRevision,type ThreadNavigationRow as Thread} from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
@@ -56,7 +57,7 @@ export const threadStatus = (thread: Thread) =>
         : thread.status.charAt(0).toUpperCase() + thread.status.slice(1);
 
 export const threadRowLabel = (thread: Thread) =>
-  `${thread.title} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}`;
+  `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}`;
 
 export type SidebarGroups = { pinned: Thread[]; working: Thread[]; settled: Thread[]; remaining: Thread[] };
 
@@ -71,10 +72,10 @@ export const sidebarThreadGroups = (
       (filter === 'working' && (Boolean(item.runId) || item.status === 'working')) ||
       (filter === 'waiting' && item.status === 'awaiting_input'),
   );
-  const pinned = matching.filter(item => item.presentation?.pinned);
+  const pinned = matching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
   const working = showWorkingSection
     ? visibleMatching.filter(
-        item => !item.presentation?.pinned && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
+        item => !pinned.includes(item) && !item.presentation?.settled && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
       )
     : [];
   const settled = visibleMatching.filter(item => !pinned.includes(item) && !working.includes(item) && item.presentation?.settled);
@@ -185,6 +186,7 @@ export function ShellSidebar({
   const workspace = useWorkspace();
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
@@ -208,6 +210,18 @@ export function ShellSidebar({
   useEffect(() => {
     if ((mobile && !open) || (!mobile && layout.sidebarCollapsed)) setMenuId(null);
   }, [mobile, open, layout.sidebarCollapsed]);
+
+  useEffect(() => {
+    if (!menuId) { menuFocusInside.current = false; return; }
+    const document = elementRef.current?.ownerDocument ?? window.document;
+    const update = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest('.ui-control-popup[role="menu"]')) menuFocusInside.current = true;
+    };
+    update();
+    document.addEventListener('focusin', update);
+    return () => document.removeEventListener('focusin', update);
+  }, [menuId, elementRef]);
 
   const { pinned, working, settled, remaining } = sidebarThreadGroups(matching, filter, preferences.showWorkingSection);
 
@@ -259,9 +273,25 @@ export function ShellSidebar({
     },
   });
 
+  const restoreMovedRowFocus = (item: Thread, settledNext: boolean) => {
+    const document = elementRef.current?.ownerDocument ?? window.document;
+    const root = elementRef.current ?? document;
+    const target = () => settledNext && settledFolded
+      ? root.querySelector<HTMLElement>('.thread-group-settled h2 button')
+      : root.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`);
+    const focus = () => {
+      const element = target();
+      if (!element?.isConnected) return false;
+      element.focus();
+      return document.activeElement === element;
+    };
+    const win = document.defaultView;
+    win?.requestAnimationFrame(() => { if (!focus()) win.requestAnimationFrame(focus); });
+  };
+
   const renderMenu = (item: Thread) => (
     <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
-      <ActionMenu label={`Options for ${item.title}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
+      <ActionMenu label={`Options for ${displayThreadTitle(item)}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
         open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)}
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
@@ -272,7 +302,7 @@ export function ShellSidebar({
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={12} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled; try { if (await presentation(item, {settled: next})) toast(next ? `"${item.title}" settled — find it under Settled` : `"${item.title}" returned to your threads`); } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled — find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
@@ -295,7 +325,7 @@ export function ShellSidebar({
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
       >
-        <ThreadHoverCard facts={{scope,title:item.title,project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:matching.find(parent=>parent.id===item.parentThreadId)?.title}:undefined}}
+        <ThreadHoverCard facts={{scope,title:displayThreadTitle(item),project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:displayThreadTitle(matching.find(parent=>parent.id===item.parentThreadId), '')||undefined}:undefined}}
           cache={hoverCache} loadFacts={copy&&scope.projectId?loadPersonalThreadHover:undefined} projectColors={preferences.projectColors} onOpenPR={onOpenThreadPR} preferredSide="right"
           blocked={hoverBlocked||Boolean(menuId)||Boolean(reorder.dragging)||(!mobile&&layout.sidebarCollapsed)||(mobile&&!open)}>{trigger=><button {...trigger}
           type="button"
@@ -333,7 +363,7 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                {item.title}
+                {displayThreadTitle(item)}
               </span>
               <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
                 {isWorking && <span className="thread-run-badge" aria-hidden="true" />}
@@ -344,7 +374,7 @@ export function ShellSidebar({
             <>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                {item.title}
+                {displayThreadTitle(item)}
               </span>
               <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
                 {showStatus && (
@@ -375,7 +405,7 @@ export function ShellSidebar({
           <span className="sr-only thread-item-state">{threadStatus(item)}</span>
         </button>}</ThreadHoverCard>
         <span className="sidebar-thread-actions">
-          <button type="button" className="sidebar-row-action" aria-label={`Archive ${item.title}`}
+          <button type="button" className="sidebar-row-action" aria-label={`Archive ${displayThreadTitle(item)}`}
             title={item.runId ? 'Stop the task before archiving.' : 'Archive'}
             disabled={Boolean(item.runId)}
             onClick={() => archive(item.id)}>

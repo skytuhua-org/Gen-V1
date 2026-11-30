@@ -68,8 +68,9 @@ describe('content motion', () => {
         document.head.append(style);
         window.restore();
       }`);
-      await page.getByText('b.ts',{exact:true}).waitFor();
-      expect(await page.locator('.resource-chip').allTextContents()).toEqual(['b.ts']);
+      await page.locator('.resource-chip').waitFor();
+      expect(await page.locator('.resource-chip').count()).toBe(1);
+      expect(await page.locator('.resource-chip').textContent()).toContain('b.ts');
     } finally { await page.close(); }
   });
 

@@ -445,6 +445,43 @@ test('single-column: a filtered-out open item does not linger when the pane narr
   await expect(page.getByRole('region', {name: 'Review', exact: true})).toHaveCount(0);
   await expect(rows(page)).toHaveCount(2);
 });
+
+test('search and filter reset controls restore results and focus', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 760});
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await fixture(page);
+  const search = page.getByRole('searchbox', {name: 'Search Inbox'});
+  const clear = page.getByRole('button', {name: 'Clear search', exact: true});
+  const reset = page.getByRole('button', {name: 'Clear search and filter'});
+  await choose(page, 'Unread');
+  await search.fill('no matching inbox item');
+  await expect(page.getByRole('heading', {name: 'Nothing matches'})).toBeVisible();
+  await search.press('Tab');
+  await expect(clear).toBeFocused();
+  await clear.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(filter(page)).toHaveText('Unread');
+  await expect(rows(page)).toHaveCount(3);
+  await search.fill('no matching inbox item');
+  await test.info().attach('Filtered Inbox at 320 px with synthetic items', {body: await page.screenshot(), contentType: 'image/png'});
+  await reset.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(filter(page)).toHaveText('All');
+  await expect(rows(page)).toHaveCount(5);
+  await expect(clear).toHaveCount(0);
+  await expect(reset).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
+});
+
+test('a genuinely empty Inbox offers search clear without a filter reset', async ({page}) => {
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?empty');
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).fill('no matching inbox item');
+  await expect(page.getByRole('heading', {name: 'You are all caught up'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Clear search', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Clear search and filter'})).toHaveCount(0);
+});
 test('a successful refresh confirms Updated HH:MM then reverts to the unread count', async ({page}) => {
   await fixture(page);
   const count = page.locator('.inbox-unread-count');
@@ -463,3 +500,85 @@ test('a source-failed refresh reports Refresh failed briefly', async ({page}) =>
   await expect(count).toHaveText('3', {timeout: 6000});
 });
 
+test('ArrowRight routes into the reader, Escape and ArrowLeft return to the row without clearing it', async ({page}) => {
+  await fixture(page);
+  const first = rows(page).filter({hasText: 'Question'}).first();
+  await first.click();
+  const reader = page.locator('.inbox-view-items');
+  await expect(reader).toBeVisible();
+  // Two-column route in: ArrowRight from the selected row focuses the reader pane.
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(reader).toBeFocused();
+  // The reader actions are reachable by Tab from here.
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.inbox-item-toolbar').getByRole('button', {name: /Mark as (un)?read/})).toBeFocused();
+  // Escape returns focus to the row and keeps the item open.
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(reader).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Question, Needs your input', exact: true})).toBeVisible();
+  // ArrowLeft from inside the reader also returns to the row.
+  await page.keyboard.press('l');
+  await expect(reader).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(first).toBeFocused();
+  await expect(reader).toBeVisible();
+});
+
+test('ArrowRight is a no-op in single-column layouts and inside the search input', async ({page}) => {
+  await page.setViewportSize({width: 700, height: 760});
+  await fixture(page);
+  // Single-column list mode, no selection: ArrowRight/l on a focused row do nothing.
+  const first = rows(page).first();
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('l');
+  await expect(first).toBeFocused();
+  // Single-column item mode: Escape keeps the existing back-out behavior.
+  await first.click();
+  const reader = page.locator('.inbox-view-items');
+  await expect(reader).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(page.getByRole('heading', {name: 'Inbox', exact: true})).toBeVisible();
+  // Search input owns the keys: no reader focus jump, characters still type.
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).fill('');
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).focus();
+  await page.keyboard.press('l');
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toBeFocused();
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toHaveValue('l');
+});
+
+test('list and reader scrollers expose a thin scrollbar instead of hiding it', async ({page}) => {
+  await page.setViewportSize({width: 900, height: 320});
+  await fixture(page);
+  const probe = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('.inbox-tasks-scroll');
+    if (!scroller) return null;
+    const bar = getComputedStyle(scroller, '::-webkit-scrollbar');
+    const thumb = getComputedStyle(scroller, '::-webkit-scrollbar-thumb');
+    const track = getComputedStyle(scroller, '::-webkit-scrollbar-track');
+    const overflowed = scroller.scrollHeight > scroller.clientHeight;
+    return {
+      overflowed,
+      consumed: scroller.offsetWidth - scroller.clientWidth,
+      width: bar.width, display: bar.display,
+      thumbRadius: thumb.borderTopLeftRadius, thumbColor: thumb.backgroundColor,
+      trackColor: track.backgroundColor,
+      gutter: getComputedStyle(scroller).scrollbarGutter,
+    };
+  });
+  expect(probe, 'fixture must mount .inbox-tasks-scroll').not.toBeNull();
+  expect(probe!.display).not.toBe('none');
+  expect(probe!.width).toBe('6px');
+  expect(probe!.thumbRadius).toBe('3px');
+  expect(probe!.trackColor).toBe('rgba(0, 0, 0, 0)');
+  expect(probe!.gutter).toBe('auto');
+  expect(probe!.overflowed, 'short viewport must overflow the list').toBe(true);
+  // Overlay scrollbars (headless CI) consume no layout width; classic scrollbars
+  // consume exactly the thin 6 px. Anything wider would shift content, which the
+  // issue forbids.
+  expect([0, 6]).toContain(probe!.consumed);
+});

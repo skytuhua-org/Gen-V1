@@ -55,6 +55,11 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
   const edited = useRef(new Set<string>());
   const current = useRef({ preferences: acceptedPreferences, theme: accepted.theme }); current.current = { preferences: acceptedPreferences, theme: accepted.theme };
   const acceptedProps = useRef<{ key: string; theme: Theme } | null>(null);
+  // Keys a successful save persisted that the props have not caught up with yet.
+  // Until the post-save refresh reflects them, the locally saved values stay
+  // authoritative — a stale or partial refresh must not regress them (#2853).
+  const unacknowledged = useRef<Partial<UiPreferences>>({});
+  const unacknowledgedTheme = useRef<Theme | null>(null);
   useEffect(() => () => { applyAppearance(current.current.preferences); applyTheme(current.current.theme); }, []);
   // Rebase untouched fields only when acknowledged appearance content actually changes;
   // getPreferences creates a fresh object each parent render, while a just-accepted save
@@ -64,9 +69,20 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
     const unchanged = acceptedProps.current?.key === key && acceptedProps.current.theme === theme;
     acceptedProps.current = { key, theme };
     if (unchanged) return;
-    setAccepted({ preferences: appearancePatch(preferences), theme });
-    setDraft(value => rebaseAppearanceDraft(value, preferences, edited.current));
-    if (!edited.current.has('theme')) setDraftTheme(theme);
+    const unack = { ...unacknowledged.current };
+    for (const name of Object.keys(unack) as (keyof UiPreferences)[]) {
+      if (JSON.stringify(preferences[name]) === JSON.stringify(unack[name])) delete unack[name];
+    }
+    unacknowledged.current = unack;
+    let latestTheme = theme;
+    if (unacknowledgedTheme.current !== null) {
+      if (theme === unacknowledgedTheme.current) unacknowledgedTheme.current = null;
+      else latestTheme = unacknowledgedTheme.current;
+    }
+    const latest = { ...preferences, ...unack } as UiPreferences;
+    setAccepted({ preferences: appearancePatch(latest), theme: latestTheme });
+    setDraft(value => rebaseAppearanceDraft(value, latest, edited.current));
+    if (!edited.current.has('theme')) setDraftTheme(latestTheme);
   }, [preferences, theme]);
   const dirty = JSON.stringify(appearancePatch(draft)) !== JSON.stringify(accepted.preferences) || draftTheme !== accepted.theme;
   const invalidSize = Object.values(numberErrors).some(Boolean);
@@ -74,11 +90,19 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
   const change = (patch: Partial<UiPreferences>) => { for (const key of Object.keys(patch)) edited.current.add(key); const next = { ...draft, ...patch }; setDraft(next); setError(''); if (preview && (!next.customAccent || projectColorSchema.safeParse(next.customAccent).success && Math.min(accentContrast(next.customAccent, '#0F0F0F'), accentContrast(next.customAccent, '#FFFFFF')) >= 3)) applyAppearance(next); };
   const clearNumberValidation = () => { setNumberDrafts({}); setNumberErrors({}); };
   const restore = () => { edited.current.clear(); clearNumberValidation(); setDraft(acceptedPreferences); setDraftTheme(accepted.theme); setPreview(false); setError(''); setProjectError(''); applyAppearance(acceptedPreferences); applyTheme(accepted.theme); };
-  const markSaved = () => { edited.current.clear(); setAccepted({ preferences: appearancePatch(draft), theme: draftTheme }); setPreview(false); };
+  // Accept only what was actually persisted: copying the whole draft would ack
+  // unedited keys the server never saw, and they could never converge again (#2853).
+  const markSaved = (patch: Partial<UiPreferences>, themeArg?: Theme) => {
+    edited.current.clear();
+    unacknowledged.current = { ...unacknowledged.current, ...patch };
+    if (themeArg !== undefined) unacknowledgedTheme.current = themeArg;
+    setAccepted(currentAccepted => ({ preferences: { ...currentAccepted.preferences, ...patch }, theme: themeArg ?? currentAccepted.theme }));
+    setPreview(false);
+  };
   const applyChanges = async () => {
     const patch = editedAppearancePatch(draft, edited.current), themeArg = edited.current.has('theme') ? draftTheme : undefined;
-    const ok = await save(patch, themeArg, markSaved);
-    if (ok) markSaved(); else setError('Appearance could not be saved. Your changes are ready to retry.');
+    const ok = await save(patch, themeArg, () => markSaved(patch, themeArg));
+    if (ok) markSaved(patch, themeArg); else setError('Appearance could not be saved. Your changes are ready to retry.');
     return ok;
   };
   const actionsRef = useRef({ dirty, applyChanges, restore }); actionsRef.current = { dirty, applyChanges, restore };
@@ -142,9 +166,10 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
 export function NotificationSettings({ preferences, busy, update, desktop = true }: { preferences: UiPreferences; busy: boolean; update: (patch: Partial<UiPreferences>) => Promise<void>; desktop?: boolean }) {
   const hours = preferences.notificationQuietHours;
   const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
-  return <fieldset className="settings-card" disabled={!desktop||busy}><legend id="notification-options-heading">Notification preferences</legend>
+  return <fieldset className="settings-card"><legend id="notification-options-heading">Notification preferences</legend>
     {!desktop && <p className="panel-note">Desktop notifications and sounds only work in the Windows app.</p>}
-    <AppearanceRow label="Sound volume" value={<output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output>}><label className="settings-range"><input id="notification-volume" type="range" aria-label="Notification volume" min="0" max="1" step=".05" disabled={busy} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" disabled={busy} onClick={() => void previewSound()}>Preview sound</button></AppearanceRow>
+    <AppearanceRow label="Sound volume" value={<output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output>}><label className="settings-range"><input id="notification-volume" type="range" aria-label="Notification volume" min="0" max="1" step=".05" disabled={busy||!desktop} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" disabled={busy||!desktop} onClick={() => void previewSound()}>Preview sound</button></AppearanceRow>
+    {!desktop && <small className="settings-note">Volume applies to sounds in the Windows app.</small>}
     <AppearanceRow label="Preview privacy"><Select aria-label="Notification preview privacy" disabled={busy} value={preferences.notificationPreview} options={[{ value: 'full', label: 'Message preview' }, { value: 'title', label: 'Title only' }, { value: 'private', label: 'Private · no content' }]} onValueChange={value => void update({ notificationPreview: value as UiPreferences['notificationPreview'] })}/></AppearanceRow>
     <AppearanceRow label="Quiet hours" description="Keep items in Inbox without popups or sound."><button type="button" role="switch" className="settings-switch" aria-label="Quiet hours" aria-checked={hours.enabled} disabled={busy} onClick={() => void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } })}><span/></button></AppearanceRow>
     {hours.enabled && <div className="settings-card-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label><small>Device time</small></div>}

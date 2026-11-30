@@ -1,5 +1,5 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type CSSProperties} from 'react';
-import {ArrowLeft,ArrowUpRight,Bell,Bot,Check,Circle,Inbox,RefreshCw,Search,TriangleAlert} from 'lucide-react';
+import {ArrowLeft,ArrowUpRight,Bell,Bot,Check,Circle,Inbox,RefreshCw,Search,TriangleAlert,X} from 'lucide-react';
 import type {AttentionItem} from '../../../packages/contracts/attention.ts';
 import {Select} from '../../../packages/ui-shell/Select';
 import {shownColumns,oneColumn} from '../../../third-party/vespin/inbox-columns.ts';
@@ -21,6 +21,8 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  const [filter,setFilter]=useState<Filter>('all'),[query,setQuery]=useState(''),[chosen,setChosen]=useState<string>(),[explicitDismissed,setExplicitDismissed]=useState(false),[single,setSingle]=useState(false),[actionError,setActionError]=useState(''),root=useRef<HTMLElement>(null),reader=useRef<HTMLElement>(null),rows=useRef(new Map<string,HTMLButtonElement>()),heading=useId(),actionVersion=useRef(0),markTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  type FocusRequest={instance:number;intent:number;interaction:number;kind:'return'|'reader';requestedId:string;source:'back'|'escape'|'choose';priorVisibleIds:string[];priorIndex:number;expectedNode?:HTMLElement};
  const chosenRef=useRef<string|undefined>(undefined),instanceGeneration=useRef(0),intentGeneration=useRef(0),interactionGeneration=useRef(0),focusFrame=useRef<number|undefined>(undefined),focusRequest=useRef<FocusRequest|undefined>(undefined),committedVisibleIds=useRef<string[]>([]),committedListSignature=useRef<string|undefined>(undefined);
+ const searchInput=useRef<HTMLInputElement>(null);
+ const clearSearch=()=>{setQuery('');searchInput.current?.focus();};
  useEffect(()=>()=>{clearTimeout(markTimer.current);actionVersion.current++;instanceGeneration.current++;interactionGeneration.current++;if(focusFrame.current!==undefined)cancelAnimationFrame(focusFrame.current);focusFrame.current=undefined;focusRequest.current=undefined;},[]);
  const [,setTick]=useState(0);
  useEffect(()=>{const id=setInterval(()=>setTick(t=>t+1),30_000);return()=>clearInterval(id);},[]);
@@ -81,12 +83,27 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  const choose=(item:AttentionItem,focusReader=false)=>{const version=++actionVersion.current;chosenRef.current=item.id;setChosen(item.id);setExplicitDismissed(false);setActionError('');clearTimeout(markTimer.current);if(!item.read)markTimer.current=setTimeout(()=>recordRead(item.id,version),500);if(focusReader&&single)requestFocus('reader',item.id,'choose');};
  const back=(source:'back'|'escape'='back')=>{const id=chosenRef.current;actionVersion.current++;chosenRef.current=undefined;clearTimeout(markTimer.current);setChosen(undefined);setExplicitDismissed(true);setActionError('');if(id)requestFocus('return',id,source);};
  const keyboard=(event:KeyboardEvent<HTMLElement>)=>{const native=event.nativeEvent;if(event.defaultPrevented||native.isComposing||native.keyCode===229||(event.target as HTMLElement).closest('input,textarea,select,[role=combobox],[role=listbox],[contenteditable=true]'))return;
-  if(event.key==='Escape'){if(chosenRef.current){event.preventDefault();event.stopPropagation();back('escape');}return;}
+  const inReader=Boolean((event.target as HTMLElement).closest('.inbox-view-items'));
+  const focusSelectedRow=()=>{const row=chosenRef.current?rows.current.get(chosenRef.current):undefined;row?.focus();row?.scrollIntoView({block:'nearest'});};
+  if(event.key==='Escape'){
+   // Two-column mode keeps the item open: Escape inside the reader only returns
+   // focus to its row. Single-column item mode keeps the existing back() behavior.
+   if(inReader&&columns!=='item'){if(chosenRef.current){event.preventDefault();event.stopPropagation();focusSelectedRow();}return;}
+   if(chosenRef.current){event.preventDefault();event.stopPropagation();back('escape');}return;}
+  if(inReader&&event.key==='ArrowLeft'){if(chosenRef.current){event.preventDefault();focusSelectedRow();}return;}
+  if((event.key==='ArrowRight'||event.key==='l')&&!inReader){
+   // Direct route into the reader: only from the already-selected row in two-column
+   // mode. In single-column layouts the key is a deliberate no-op.
+   if(columns==='both'){
+    const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;
+    if(focusedId&&focusedId===chosenRef.current){event.preventDefault();reader.current?.focus();}}
+   return;}
   const direction=event.key==='ArrowDown'||event.key==='j'?1:event.key==='ArrowUp'||event.key==='k'?-1:0;if(!direction&&event.key!=='Home'&&event.key!=='End')return;event.preventDefault();
   const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;
   const index=visible.findIndex(item=>item.id===(focusedId??chosenRef.current)),next=event.key==='Home'?0:event.key==='End'?visible.length-1:Math.max(0,Math.min(visible.length-1,index<0?direction>0?0:visible.length-1:index+direction)),item=visible[next];if(item){choose(item);const row=rows.current.get(item.id);if(columns!=='item'){row?.focus();row?.scrollIntoView({block:'nearest'});}}};
  const sourceLabels:Record<AttentionItem['kind'],string>={request:'Question',operation:'Change review','thread-completed':'Task result','thread-failed':'Task needs attention'};
- const empty=<div className="agent-inbox-empty"><Inbox size={27}/><h3>{attention.items.length?'Nothing matches':emptyTitle??'You are all caught up'}</h3><p>{attention.items.length?'Try another view or search.':emptyMessage??'Questions, reviews and task results will appear here.'}</p></div>;
+ const hasItems=attention.items.length>0;
+ const empty=<div className="agent-inbox-empty"><Inbox size={27}/><h3>{hasItems?'Nothing matches':emptyTitle??'You are all caught up'}</h3><p>{hasItems?'Try another view or search.':emptyMessage??'Questions, reviews and task results will appear here.'}</p>{hasItems&&<button type="button" className="quiet inbox-filter-reset" onClick={()=>{setFilter('all');clearSearch();}}>Clear search and filter</button>}</div>;
  const [markingAll,setMarkingAll]=useState(false);
  const [refreshing,setRefreshing]=useState(false),[refreshedAt,setRefreshedAt]=useState<number|null>(null);
  const errorRef=useRef(attention.error);errorRef.current=attention.error;
@@ -125,7 +142,7 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
   }).finally(()=>setMarkingAll(false));
  };
  const head=<header className="ui-toolbar inbox-list-head" data-place="inbox" tabIndex={-1}><h2 id={heading}>Inbox</h2>{(attention.unread>0||refreshFeedback)&&<span className="inbox-unread-count" aria-live="polite" aria-label={refreshFeedback?undefined:attention.unread+' unread'}>{refreshFeedback??attention.unread}</span>}<div className="inbox-view-controls"><Select aria-label="Inbox filter" value={filter} options={filters} onValueChange={value=>setFilter(value as Filter)}/>{attention.unread>0&&<button type="button" className="quiet" aria-label="Mark all as read" disabled={markingAll} onClick={markAllRead}>{markingAll?"Marking…":"Mark all read"}</button>}<button type="button" className="icon-button" aria-label="Refresh inbox" title={refreshing?'Refreshing\u2026':'Refresh inbox'} disabled={refreshing} aria-busy={refreshing||undefined} onClick={onRefresh} ref={refreshButton}><RefreshCw size={14} aria-hidden="true" className={refreshing?'spinning':undefined}/></button></div></header>;
- const search=<search className="inbox-search"><label><Search size={14}/><input type="search" placeholder="Search inbox" aria-label="Search Inbox" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&query&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.preventDefault();event.stopPropagation();setQuery('');}}}/></label></search>;
+ const search=<search className="inbox-search"><div className="inbox-search-field"><Search size={14} aria-hidden="true"/><input ref={searchInput} type="search" placeholder="Search inbox" aria-label="Search Inbox" value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&query&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.preventDefault();event.stopPropagation();clearSearch();}}}/>{query&&<button type="button" className="inbox-search-clear" aria-label="Clear search" title="Clear search" onClick={clearSearch}><X size={11} aria-hidden="true"/></button>}</div></search>;
  const toolbar=selected?<header className="ui-toolbar inbox-item-toolbar" data-place="inbox-item">{single&&<button type="button" className="quiet" onClick={()=>back()}><ArrowLeft size={14}/>Inbox</button>}<span className="inbox-item-crumb"><Bot size={13}/>{sourceLabels[selected.kind]}</span><span className="inbox-item-toolbar-actions">{(()=>{const updating=activeReads.current.has(selected.id)||unreadWrites.current.has(selected.id);return selected.read?<button type="button" className="quiet" aria-label="Mark as unread" disabled={updating} aria-disabled={updating||undefined} title={updating?'Updating read state':undefined} onClick={()=>void markUnread(selected.id)}><Circle size={12}/>Mark unread</button>:<button type="button" className="quiet" aria-label="Mark as read" disabled={updating} aria-disabled={updating||undefined} title={updating?'Updating read state':undefined} onClick={()=>markReadNow(selected.id)}><Check size={12}/>Mark read</button>;})()}</span></header>:null;
  const footer=selected?<div className="agent-inbox-answer"><button type="button" className="primary" onClick={()=>{void act(()=>onOpenThread(selected.destination.threadId));}}>Open conversation<ArrowUpRight size={14}/></button><small>{inboxFooterHint(selected)}</small></div>:null;
  return <section className="agent-inbox inbox-view" aria-label="Agent inbox" ref={root} data-columns={columns} onKeyDown={keyboard}>

@@ -39,15 +39,18 @@ export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'thread-reorder-down', label: 'Move a focused thread down', scope: 'Sidebar', chords: ['Alt+ArrowDown'], handlers: [module('sidebar-reorder.ts')]},
   {id: 'sidebar-search-clear', label: 'Clear the thread search or leave the empty search field', scope: 'Sidebar', chords: ['Escape'], handlers: [module('ShellSidebar.tsx')]},
   {id: 'thread-drag-cancel', label: 'Cancel a sidebar drag', scope: 'Sidebar', chords: ['Escape'], handlers: [module('sidebar-reorder.ts')]},
-  {id: 'settings-next-section', label: 'Next settings section', scope: 'Settings', chords: ['ArrowDown'], handlers: [module('Settings.tsx')]},
-  {id: 'settings-previous-section', label: 'Previous settings section', scope: 'Settings', chords: ['ArrowUp'], handlers: [module('Settings.tsx')]},
-  {id: 'settings-first-section', label: 'First settings section', scope: 'Settings', chords: ['Home'], handlers: [module('Settings.tsx')]},
-  {id: 'settings-last-section', label: 'Last settings section', scope: 'Settings', chords: ['End'], handlers: [module('Settings.tsx')]},
+  {id: 'settings-next-section', label: 'Select next section', scope: 'Settings', chords: ['ArrowDown'], handlers: [module('Settings.tsx')]},
+  {id: 'settings-previous-section', label: 'Select previous section', scope: 'Settings', chords: ['ArrowUp'], handlers: [module('Settings.tsx')]},
+  {id: 'settings-first-section', label: 'Select first section', scope: 'Settings', chords: ['Home'], handlers: [module('Settings.tsx')]},
+  {id: 'settings-last-section', label: 'Select last section', scope: 'Settings', chords: ['End'], handlers: [module('Settings.tsx')]},
   {id: 'settings-clear-search', label: 'Clear the settings search', scope: 'Settings', chords: ['Escape'], handlers: [module('Settings.tsx')]},
   {id: 'show-shortcuts', label: 'Show keyboard shortcuts', scope: 'Global', chords: ['Shift+?'], handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
   {id: 'window-move', label: 'Move the focused window', scope: 'Workspace', chords: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], hint: 'Hold Shift to resize it, or Alt for 2 px steps', handlers: [module('FloatingWindow.tsx')]},
   {id: 'window-restore', label: 'Return the focused window to its edge position', scope: 'Workspace', chords: ['Home'], handlers: [module('FloatingWindow.tsx')]},
   {id: 'window-close', label: 'Close or collapse the focused window', scope: 'Workspace', chords: ['Escape'], handlers: [module('FloatingWindow.tsx')]},
+  {id: 'files.edit', label: 'Edit the selected file', scope: 'Workspace', chords: ['E'], handlers: [module('files/ProjectFiles.tsx')]},
+  {id: 'files.save', label: 'Save file edits', scope: 'Workspace', chords: ['Ctrl+S'], handlers: [module('files/ProjectFileEditor.tsx')]},
+  {id: 'files.doneEditing', label: 'Finish editing the file', scope: 'Workspace', chords: ['Escape'], handlers: [module('files/ProjectFileEditor.tsx')]},
 ];
 
 /** The rebindable subset, in registry order; Settings turns these into shortcut rows. */

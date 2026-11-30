@@ -44,6 +44,13 @@
 :root[data-theme="dark"] .settings-switch[aria-checked=true] { background:var(--accent);border-color:var(--accent); }
 :root[data-theme="dark"] .settings-switch[aria-checked=true]>span { background:var(--canvas); }
 .settings-empty,.settings-version { font-size:13px;line-height:1.5;color:var(--muted);padding:16px 0; }
+.settings-empty-card { margin-top:8px;padding:24px 16px;border:1px dashed var(--border);border-radius:8px;text-align:center; }
+.settings-empty-card>p { margin:0;font-size:13px;line-height:1.5;color:var(--muted); }
+.settings-row-group>.settings-records { margin-bottom:8px; }
+
+.settings-note { display:block;margin-top:4px;font-size:11px;color:var(--muted); }
+.settings-dialog :is(.settings-switch,.ui-select-trigger,input,button)[disabled] { opacity:.45;cursor:not-allowed; }
+
 .settings-card { min-width:0;margin:0 0 16px;padding:0;border:0;background:transparent; }
 .settings-card>h2,.settings-card>legend { padding:12px 0 8px;font-size:16px;font-weight:600;color:var(--text); }
 .settings-card-intro { padding:0 0 8px;font-size:13px;line-height:1.5;color:var(--muted); }
@@ -61,6 +68,7 @@
 .quiet-hours-times label { display:flex;align-items:center;gap:8px;font-size:12px; }
 .settings-records>div { display:flex;flex-direction:column;gap:4px;padding:12px 0;border-bottom:1px solid var(--border);font-size:12px; }
 .settings-records :is(span,code) { color:var(--muted);overflow-wrap:anywhere; }
+.settings-records>.settings-empty-card { margin-top:8px;padding:24px 16px;border:1px dashed var(--border);border-radius:8px;text-align:center;color:var(--muted);font-size:13px;line-height:1.5; }
 .grant-row { position:relative;transition:opacity 150ms var(--ui-ease-enter),transform 150ms var(--ui-ease-enter); }
 .grant-row .grant-main { display:flex;flex-direction:column;gap:4px;flex:1;min-width:0; }
 .grant-row .grant-count { font-size:10px;color:var(--muted);margin-left:6px;font-weight:400; }

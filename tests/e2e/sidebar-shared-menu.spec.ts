@@ -66,7 +66,9 @@ for (const [label, value] of [['Pin thread', {pinned: true}], ['Mark as unread',
   test(`${label} preserves the exact thread owner and presentation payload`, async ({page}) => {
     await openOptions(page); await menu(page).getByRole('menuitem', {name: label, exact: true}).click();
     expect(await calls(page)).toEqual([{presentation: expect.objectContaining({id: 'thread-1', projectId: 'project-1', workspaceId: 'copy-1', runId: 'run-other'}), value}]);
-    await expect(menu(page)).toHaveCount(0); await expect(options(page)).toBeFocused();
+    await expect(menu(page)).toHaveCount(0);
+    if(label==='Settle thread')await expect(page.getByRole('button',{name:'Other conversation Working',exact:true})).toBeFocused();
+    else await expect(options(page)).toBeFocused();
   });
 }
 
@@ -178,10 +180,12 @@ for(const settled of [false,true])for(const outcome of ['accepted','rejected'] a
    await expect(page.getByRole('alert')).toHaveText('Presentation was rejected.');
    await expect(page.locator('.ui-toast[data-tone="info"]')).toHaveCount(0);
    await expect(settledRow).toHaveCount(settled?1:0);
+   await expect(options(page,'Selected conversation')).toBeFocused();
   }else{
    await page.evaluate(()=>window.sidebarPresentation.accept!());
    await expect(page.getByRole('status').filter({hasText:settled?'returned to your threads':'settled'})).toHaveCount(1);
    await expect(settledRow).toHaveCount(settled?0:1);
+   await expect(page.getByRole('button',{name:'Selected conversation Ready',exact:true})).toBeFocused();
   }
  });
 }
