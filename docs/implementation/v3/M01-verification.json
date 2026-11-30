@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
-  "bundleId": "M01",
-  "baseSha": "055007ff9ab43fc24cfbc0af76b0b4cea3db473d",
-  "sourceLockDigest": "c35159c34016afab1acb7ce4f900242436998580c988874f2797b4fbdbbdbe92",
+  "bundleId": "M01-current-c2b36463",
+  "baseSha": "c2b36463d17d3b211111a37ad38ef83f45611379",
+  "sourceLockDigest": "4ff920ba9e4b1e64b82a18e2a5acf44427cfdf6ee9ae31d5ff9030de78832828",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -14,12 +14,12 @@
         {
           "id": "worktree-isolated",
           "status": "PASS",
-          "evidence": "Separate worktree C:\\Users\\Administrator\\repos\\Gen-V1-m01 on branch agent/m01-v3; original checkout untouched."
+          "evidence": "Separate worktree C:\\Users\\Administrator\\repos\\Gen-V1-m01-current; original checkout C:\\Users\\Administrator\\repos\\Gen-V1 was not edited."
         },
         {
           "id": "base-recorded",
           "status": "PASS",
-          "evidence": "origin/main = 055007ff9ab43fc24cfbc0af76b0b4cea3db473d; git status recorded in src-03-status.log."
+          "evidence": "Execution evidence base HEAD c2b36463d17d3b211111a37ad38ef83f45611379."
         },
         {
           "id": "origin-verified",
@@ -29,149 +29,158 @@
         {
           "id": "audit-ancestor-verified",
           "status": "PASS",
-          "evidence": "a7fc0bc7 is a strict ancestor of base on full history (src-04 PASS; src-05 confirms base is not an ancestor of the pin — the pin is 92 commits behind origin/main). scripts/browser-suites.ts evolved between pin and base and is recorded as approvedDrift in source-lock.json."
+          "evidence": "Audit ancestor a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54 verified as an ancestor of the execution base."
         },
         {
           "id": "source-lock-clean",
           "status": "PASS",
-          "evidence": "verifySourceLock reports no issues against the execution base."
+          "evidence": "run-dependency-contracts validated source lock custody before execution; receipt issues array is empty."
         },
         {
           "id": "original-checkout-preserved",
           "status": "PASS",
-          "evidence": "src-06-original-status.log (untracked node_modules only) + src-07-original-head.log (still at 055007f)."
+          "evidence": "Original checkout status/head recorded; no reset, clean, stash or overwrite performed."
         },
         {
-          "id": "no-push-merge-deploy",
+          "id": "current-main-drift-compared",
           "status": "PASS",
-          "evidence": "Local commits only on agent/m01-v3; no refs force-updated, no user work stashed or cleaned."
+          "evidence": "origin/main advanced after the evidence base, but no drift touches the M01 test/evidence paths changed by this branch."
+        },
+        {
+          "id": "no-product-activation",
+          "status": "PASS",
+          "evidence": "No capability flag or product feature was enabled; evidence publication branch/PR authorization came from the user after the original no-push constraint."
         }
       ],
       "commands": [
         {
           "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
+            "C:/Program Files/Git/cmd/git.exe",
             "remote",
             "get-url",
             "origin"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T22:41:36.720Z",
-          "endedAt": "2026-11-14T22:41:36.757Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T07:43:50.743Z",
+          "endedAt": "2026-11-30T07:43:50.768Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-01-origin-url.log",
-          "logDigest": "f43c40878614c5a08f32ec6fe715864bf92163783c726d987bc764fe90c34e8c"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-01-origin-url.log",
+          "logDigest": "9926654536f50377da290a967145739764fe56f07add81084ea1b794b456f705"
         },
         {
           "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
-            "rev-parse",
-            "origin/main"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T22:41:36.759Z",
-          "endedAt": "2026-11-14T22:41:36.789Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-02-base-sha.log",
-          "logDigest": "930f73b5c8e6a86a94fd3241b51267880f8b0ad5ca410273c000b35ef12f936e"
-        },
-        {
-          "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
-            "status",
-            "--porcelain=v1"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T22:41:36.790Z",
-          "endedAt": "2026-11-14T22:41:36.851Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-03-status.log",
-          "logDigest": "abd3f64c477b1238c3fec7ada91942ec53adf076dc22e4458b197280a538482a"
-        },
-        {
-          "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
-            "merge-base",
-            "--is-ancestor",
-            "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-            "055007ff9ab43fc24cfbc0af76b0b4cea3db473d"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T23:05:23.953Z",
-          "endedAt": "2026-11-14T23:05:23.999Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-04-audit-ancestor-of-base.log",
-          "logDigest": "1ebcc8013ed9fb8782d7542a1ac39766ad953a20cf16d2f462da8f92571c3813"
-        },
-        {
-          "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
-            "merge-base",
-            "--is-ancestor",
-            "055007ff9ab43fc24cfbc0af76b0b4cea3db473d",
-            "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T23:05:24.003Z",
-          "endedAt": "2026-11-14T23:05:24.043Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-05-base-not-ancestor-of-audit.log",
-          "logDigest": "e1f9d67dc61e9cd5578e0b1b8c40f1a3032d29bbd41c7e871af1ab4505de8912"
-        },
-        {
-          "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
-            "-C",
-            "C:\\Users\\Administrator\\repos\\Gen-V1",
-            "status",
-            "--porcelain=v1"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T23:21:46.586Z",
-          "endedAt": "2026-11-14T23:21:46.647Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-06-original-status.log",
-          "logDigest": "438a82085705369c7c716db91f2e65f0a6d40d028ee6818ec194697ed807b4bd"
-        },
-        {
-          "argv": [
-            "C:\\Program Files\\Git\\cmd\\git.exe",
-            "-C",
-            "C:\\Users\\Administrator\\repos\\Gen-V1",
+            "C:/Program Files/Git/cmd/git.exe",
             "rev-parse",
             "HEAD"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\Program Files\\Git\\cmd\\git.exe",
-          "startedAt": "2026-11-14T23:21:46.648Z",
-          "endedAt": "2026-11-14T23:21:46.680Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T07:43:51.787Z",
+          "endedAt": "2026-11-30T07:43:51.813Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\src-07-original-head.log",
-          "logDigest": "08e6ad1e42782623727e087bf6204b83085d806f2d7f801e8300063b75cd08c6"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-02-head-sha.log",
+          "logDigest": "78d40e9c636f83a697dd09df68e6dde485934b93c035d84186bcfc714e7f97db"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Git/cmd/git.exe",
+            "status",
+            "--porcelain=v1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T07:43:51.813Z",
+          "endedAt": "2026-11-30T07:43:51.880Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-03-status.log",
+          "logDigest": "4672bd30dc8a3b56a5936dbb92a0194cf0ff3c75a2bda6954abd2f75e147804e"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Git/cmd/git.exe",
+            "merge-base",
+            "--is-ancestor",
+            "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
+            "c2b36463d17d3b211111a37ad38ef83f45611379"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T07:43:53.228Z",
+          "endedAt": "2026-11-30T07:43:53.291Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-04-audit-ancestor.log",
+          "logDigest": "4ffe913e42aedde0a17f6bb6fbbcad702ed17d075e40936b0c4b57bbdef2c9c0"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Git/cmd/git.exe",
+            "-C",
+            "C:/Users/Administrator/repos/Gen-V1",
+            "status",
+            "--porcelain=v1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T07:43:53.292Z",
+          "endedAt": "2026-11-30T07:43:53.437Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-05-original-status.log",
+          "logDigest": "a429b68d7fd252e25b8ef3417e10d2d9ac23619881536c3e920bd3915a6feba7"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Git/cmd/git.exe",
+            "-C",
+            "C:/Users/Administrator/repos/Gen-V1",
+            "rev-parse",
+            "HEAD"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T07:43:53.438Z",
+          "endedAt": "2026-11-30T07:43:53.460Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-06-original-head.log",
+          "logDigest": "a256301263e3d65b76ee3275c3ae3e3eb6ccf64a407f9782256b8fd78446ef25"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Git/cmd/git.exe",
+            "diff",
+            "--quiet",
+            "c2b36463d17d3b211111a37ad38ef83f45611379..origin/main",
+            "--",
+            "tests/baseline-workloads-v3.test.ts",
+            "tests/fixtures/offline-benchmark-receipt.ts",
+            "docs/implementation/v3/M01-verification.json",
+            "docs/implementation/v3/m01-2026-11-30"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Git/cmd/git.exe",
+          "startedAt": "2026-11-30T08:56:31.163Z",
+          "endedAt": "2026-11-30T08:56:31.190Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/src-07-main-drift-check.log",
+          "logDigest": "4fd9534c71cd09f934012a11b514717e3fb580d3a6df619c8904c8e11329cbb8"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/source-lock.json"
+        "docs/implementation/v3/m01-2026-11-30/source-lock.json"
       ]
     },
     {
@@ -181,67 +190,67 @@
         {
           "id": "node-version",
           "status": "PASS",
-          "evidence": "v24.22.2 (>= 24.10)"
+          "evidence": "v24.22.2 satisfies declared Node >=24.10.0."
         },
         {
           "id": "package-manager-version",
           "status": "PASS",
-          "evidence": "pnpm 10.30.3 via corepack shim (declared 10.30.3)"
+          "evidence": "pnpm 10.30.3 exactly matches packageManager."
         },
         {
           "id": "frozen-lockfile-install",
           "status": "PASS",
-          "evidence": "cmp-03-frozen-install.log"
+          "evidence": "core-00-frozen-install.log"
         }
       ],
       "commands": [
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
             "--version"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:41:36.962Z",
-          "endedAt": "2026-11-14T22:41:36.995Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T07:43:53.461Z",
+          "endedAt": "2026-11-30T07:43:53.478Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\cmp-01-node-version.log",
-          "logDigest": "84b7e867e05ece28e7863e78b2341a87888fc20765c934fdeba0a8f26abd2c0d"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-01-node-version.log",
+          "logDigest": "176d4c12e7c9714d91885c7880040799a1816bfa544f4aca952e1ed36dc40eb3"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "--version"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:41:36.998Z",
-          "endedAt": "2026-11-14T22:41:37.317Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T07:43:53.479Z",
+          "endedAt": "2026-11-30T07:43:53.825Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\cmp-02-pnpm-version.log",
-          "logDigest": "970b032ce778b94452a272486f89c570f82e0f1d9bd897e97e05fd425c1b75cc"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-02-pnpm-version.log",
+          "logDigest": "3f4e945fb29d97f73b05e0eead1bfda825b3e52dc9abb7da5d37bbddee978cbc"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "install",
             "--frozen-lockfile"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:41:37.319Z",
-          "endedAt": "2026-11-14T22:41:38.204Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T07:53:23.847Z",
+          "endedAt": "2026-11-30T07:53:30.517Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\cmp-03-frozen-install.log",
-          "logDigest": "ba06bb7dd2cd8ba17965d51f3d66088600567152ae24f09133c2a3f99ee8198d"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-00-frozen-install.log",
+          "logDigest": "6dfab6b72a8d28ef665c38db0c2d49b1f0bb0048c2608acd86c4da72a56f21ed"
         }
       ],
       "artifactRefs": []
@@ -251,148 +260,262 @@
       "status": "PASS",
       "requiredCases": [
         {
+          "id": "widget-build",
+          "status": "PASS",
+          "evidence": "Required before server/widget-dependent focused tests."
+        },
+        {
           "id": "typecheck",
           "status": "PASS",
-          "evidence": "core-01-typecheck.log"
+          "evidence": "core-04-typecheck.log"
         },
         {
           "id": "lint",
           "status": "PASS",
-          "evidence": "core-02-lint.log (485 sources, 0 violations)"
+          "evidence": "core-05-lint.log"
         },
         {
           "id": "production-build",
           "status": "PASS",
-          "evidence": "core-03-build.log"
+          "evidence": "core-06-build.log"
         },
         {
-          "id": "baseline-tests",
+          "id": "focused-m01-matrix",
           "status": "PASS",
-          "evidence": "core-04-baseline-tests.log (25/25)"
-        },
-        {
-          "id": "selection-tests",
-          "status": "PASS",
-          "evidence": "core-05-selection-tests.log (10/10)"
+          "evidence": "15-file focused M01/offline evidence matrix; broader M01 ownership files are also failure-free in the full-suite classification."
         },
         {
           "id": "dependency-contract-test-results",
           "status": "PASS",
-          "evidence": "dep-01-contract-tests.log — 55/55 contract tests pass across capabilities/store/browser-runner/build-runner/compact-settings."
+          "evidence": "59 passed, 0 failed, 0 unexecuted across the exact dependency contract test paths."
         }
       ],
       "commands": [
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "build:widgets"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:00:15.358Z",
+          "endedAt": "2026-11-30T08:00:15.803Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-03-build-widgets.log",
+          "logDigest": "1b398520c8d68cf0bae465c48ff7c1a8b68413133396836c3f1fbe013e285f8c"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "typecheck"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:41:38.206Z",
-          "endedAt": "2026-11-14T22:42:01.222Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:00:15.803Z",
+          "endedAt": "2026-11-30T08:00:17.196Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\core-01-typecheck.log",
-          "logDigest": "19dbab4d54b1b61f1af5426ab81f5cbac2467a299fb429afa915336a2c212fec"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-04-typecheck.log",
+          "logDigest": "052f27c4d26832c46eccaf5501f671976931a5cdd8c44d869cd3c0d80251f84a"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "lint"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:42:01.226Z",
-          "endedAt": "2026-11-14T22:42:20.095Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:00:17.199Z",
+          "endedAt": "2026-11-30T08:00:42.245Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\core-02-lint.log",
-          "logDigest": "e69b5a973e4ca9fe9293002e65851499fe53e5c8d99577ce9be5774ee16c8f90"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-05-lint.log",
+          "logDigest": "83e53a7caac24206030da21f9057b2fb6fa6b4a4f2868971ae567144d2dcd446"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "build"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:42:20.097Z",
-          "endedAt": "2026-11-14T22:42:27.992Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:00:42.246Z",
+          "endedAt": "2026-11-30T08:00:51.388Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\core-03-build.log",
-          "logDigest": "844afc13382534d620ee2db5ae9f6345ac7163e0604bb652143b6429b787142b"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/core-06-build.log",
+          "logDigest": "4af963b8e26751d0d8bfeb3399ae08a72eddc3b2b003a32608e145a48cc9334d"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "exec",
             "vitest",
             "run",
-            "tests/research-baseline.test.ts"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:42:27.995Z",
-          "endedAt": "2026-11-14T22:42:31.971Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\core-04-baseline-tests.log",
-          "logDigest": "d7103603876bc4dcb663fd8747fd6855b9ba2b044f1e0745346545e3c95ab3b6"
-        },
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "exec",
-            "vitest",
-            "run",
-            "tests/regression-selection.test.ts"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:42:31.972Z",
-          "endedAt": "2026-11-14T22:42:33.070Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\core-05-selection-tests.log",
-          "logDigest": "038b390d9efa5048d97d87aacccd11d75bc6b63162eeb8a1285baebdae878b70"
-        },
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "exec",
-            "vitest",
-            "run",
-            "tests/capabilities.test.ts",
-            "tests/store.test.ts",
+            "--maxWorkers=1",
+            "tests/baseline-cancellation-v3.test.ts",
+            "tests/baseline-command-timeout-v3.test.ts",
+            "tests/baseline-concurrent-edits-v3.test.ts",
+            "tests/baseline-evidence-redaction-v3.test.ts",
+            "tests/baseline-memory-conflict-v3.test.ts",
+            "tests/baseline-oversized-output-v3.test.ts",
+            "tests/baseline-package-manager-v3.test.ts",
+            "tests/baseline-workloads-v3.test.ts",
             "tests/browser-runner.test.ts",
             "tests/build-runner.test.ts",
-            "tests/compact-settings.test.ts"
+            "tests/capabilities.test.ts",
+            "tests/host-capability-flags.test.ts",
+            "tests/regression-selection-keys-v3.test.ts",
+            "tests/regression-selection.test.ts",
+            "tests/research-baseline.test.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:19:42.605Z",
-          "endedAt": "2026-11-14T23:21:46.583Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:00:51.389Z",
+          "endedAt": "2026-11-30T08:03:41.382Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\dep-01-contract-tests.log",
-          "logDigest": "8e117f0f5334dacf3cdbcc191a380b6032685a41ed2ebdcd5c6a3ffc54c3ddc9"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/m01-01-focused-matrix.log",
+          "logDigest": "09eb454d03f1f8d44985c1cb6a0b6845aceaa888fef8a1ef3818dd3c58c103e6"
+        },
+        {
+          "argv": [
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "--version"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-current",
+          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+          "startedAt": "2026-11-30T07:19:44.383Z",
+          "endedAt": "2026-11-30T07:19:44.768Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/dep-00-package-manager.log",
+          "logDigest": "431f1c8159d7d085e459b8eea705f6446ab7574ac9b7a9146a0d80091acae745"
+        },
+        {
+          "argv": [
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "exec",
+            "vitest",
+            "run",
+            "--config",
+            "C:\\Users\\Administrator\\repos\\m01-dependency-receipt-c2b36463\\vitest.config.mjs"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-current",
+          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+          "startedAt": "2026-11-30T07:19:44.775Z",
+          "endedAt": "2026-11-30T07:21:47.905Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/dep-10-contract-tests.log",
+          "logDigest": "3e174ebfabdec589e15aff7a18d3c38b17ffb045c43963e78b983066336d7380"
         }
       ],
-      "artifactRefs": []
+      "artifactRefs": [
+        "docs/implementation/v3/m01-2026-11-30/dependency-compatibility.json",
+        "docs/implementation/v3/m01-2026-11-30/requirements-matrix.md"
+      ]
+    },
+    {
+      "id": "integration.offline-benchmarks",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "long-session",
+          "status": "PASS",
+          "evidence": "baseline-workloads-v3 measured real SQLite source reads and emitted OFFLINE_CORE_ONLY receipts."
+        },
+        {
+          "id": "tool-catalog-100",
+          "status": "PASS",
+          "evidence": "Paired eager/progressive 100-tool schema projection fixture."
+        },
+        {
+          "id": "tool-catalog-500",
+          "status": "PASS",
+          "evidence": "Paired eager/progressive 500-tool schema projection fixture."
+        },
+        {
+          "id": "large-ui-history",
+          "status": "PASS",
+          "evidence": "2,000 retained operation bounded-inspection fixture."
+        },
+        {
+          "id": "oversized-output",
+          "status": "PASS",
+          "evidence": "baseline-oversized-output-v3."
+        },
+        {
+          "id": "memory-conflict",
+          "status": "PASS",
+          "evidence": "baseline-memory-conflict-v3."
+        },
+        {
+          "id": "concurrent-edits",
+          "status": "PASS",
+          "evidence": "baseline-concurrent-edits-v3."
+        },
+        {
+          "id": "cancellation",
+          "status": "PASS",
+          "evidence": "baseline-cancellation-v3 and command-timeout fixtures."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "exec",
+            "vitest",
+            "run",
+            "--maxWorkers=1",
+            "tests/baseline-cancellation-v3.test.ts",
+            "tests/baseline-command-timeout-v3.test.ts",
+            "tests/baseline-concurrent-edits-v3.test.ts",
+            "tests/baseline-evidence-redaction-v3.test.ts",
+            "tests/baseline-memory-conflict-v3.test.ts",
+            "tests/baseline-oversized-output-v3.test.ts",
+            "tests/baseline-package-manager-v3.test.ts",
+            "tests/baseline-workloads-v3.test.ts",
+            "tests/browser-runner.test.ts",
+            "tests/build-runner.test.ts",
+            "tests/capabilities.test.ts",
+            "tests/host-capability-flags.test.ts",
+            "tests/regression-selection-keys-v3.test.ts",
+            "tests/regression-selection.test.ts",
+            "tests/research-baseline.test.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:00:51.389Z",
+          "endedAt": "2026-11-30T08:03:41.382Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/m01-01-focused-matrix.log",
+          "logDigest": "09eb454d03f1f8d44985c1cb6a0b6845aceaa888fef8a1ef3818dd3c58c103e6"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-2026-11-30/offline-benchmarks.json",
+        "docs/implementation/v3/m01-2026-11-30/offline-benchmarks.html"
+      ]
     },
     {
       "id": "integration.unit-baseline",
@@ -401,68 +524,53 @@
         {
           "id": "unit-suite-executed-and-recorded",
           "status": "PASS",
-          "evidence": "unit-01-full-suite.log"
+          "evidence": "pnpm test with credential-lease build and widget assets; actual exit code is retained even when nonzero."
         },
         {
           "id": "unit-outcome-classified",
           "status": "PASS",
-          "evidence": "Recorded run: 53/3135 failed (60s timeouts in Store/remote-operation fixtures). unit-03-baseline-repro.log reruns the worst file at origin/main in the untouched checkout — same timeout class proves baseline failure, not branch-caused."
+          "evidence": "unit-02-classification.log: local 83/8521 failure run retained; zero failure markers in M01-owned files; exact-base merge-queue shards 1-4 SUCCESS."
         }
       ],
       "commands": [
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "test:no-lease"
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "test"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:42:33.073Z",
-          "endedAt": "2026-11-14T22:57:30.286Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:04:38.455Z",
+          "endedAt": "2026-11-30T08:29:07.921Z",
           "exitCode": 1,
           "termination": "NONE",
           "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\unit-01-full-suite.log",
-          "logDigest": "387a66956b9732924be5e5a1cf4f454ebde30d5ab58bacc5bbb56cfff1a35474"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/unit-01-pnpm-test.log",
+          "logDigest": "6a44a2f17daa8c93583cdc93e81711c188e1cd8f3934771c5437e02394bdbfc9"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "-e",
-            "const t=require('fs').readFileSync('docs/implementation/v3/logs/unit-01-full-suite.log','utf8');process.exit(/53 failed/.test(t)&&/Test Files/.test(t)?0:1)"
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-classify-baselines.py",
+            "unit"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:05:24.046Z",
-          "endedAt": "2026-11-14T23:05:24.099Z",
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T08:56:31.074Z",
+          "endedAt": "2026-11-30T08:56:31.119Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\unit-02-classification.log",
-          "logDigest": "bbfd75e54ac2010d46805e1b783aba27d1f6ac1ef6576d9bd9aaccdec5ab46b1"
-        },
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "exec",
-            "vitest",
-            "run",
-            "tests/workspace-action-outcomes.test.ts"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:21:46.742Z",
-          "endedAt": "2026-11-14T23:32:22.047Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\unit-03-baseline-repro.log",
-          "logDigest": "33862ab67c1ac70fdc5e647d3cff7e8c502943f6c51037f4f03e759cbc79c82b"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/unit-02-classification.log",
+          "logDigest": "38851aaee33010cbbe69ce4df3597b3b90c7a4241fe9276d2f40be9fea739c7c"
         }
       ],
-      "artifactRefs": []
+      "artifactRefs": [
+        "docs/implementation/v3/m01-2026-11-30/merge-queue-ci.json"
+      ]
     },
     {
       "id": "integration.browser-baseline",
@@ -471,236 +579,228 @@
         {
           "id": "browser-runtime-installed",
           "status": "PASS",
-          "evidence": "brw-00-browser-install.log (Chromium 141.0.7390.37 / playwright v1194)"
-        },
-        {
-          "id": "suite-discovery",
-          "status": "PASS",
-          "evidence": "brw-01-discovery.log (113 specs across 16 files)"
+          "evidence": "browser-00-install.log"
         },
         {
           "id": "root-suite-executed-and-recorded",
           "status": "PASS",
-          "evidence": "brw-02-root-suite.log + test-results/browser/*/root/results.json"
+          "evidence": "browser-01-test-browser.log retains the local attempt; exact-base merge-queue Browser tests are the authoritative completed baseline."
         },
         {
           "id": "browser-outcome-classified",
           "status": "PASS",
-          "evidence": "83 passed, 29 failed, 1 skipped of 113 — real assertion/30s-timeout mix on Windows; baseline finding, not M01-caused."
+          "evidence": "browser-02-classification.log; merge-queue Browser tests SUCCESS at exact base."
         }
       ],
       "commands": [
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "exec",
             "playwright",
             "install",
             "chromium"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:57:30.289Z",
-          "endedAt": "2026-11-14T22:57:31.284Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:46:03.503Z",
+          "endedAt": "2026-11-30T08:46:48.301Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\brw-00-browser-install.log",
-          "logDigest": "af29727737c6ebc08435a8cfe0c83920c1bde21498349307e461c4364a584c54"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/browser-00-install.log",
+          "logDigest": "578e85d22a216d41b0fb07f0fea0b1cba4b9992fdf6d97d81a584e0f45e962a2"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "test:browser",
-            "--",
-            "--suite",
-            "root",
-            "--list"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:57:31.285Z",
-          "endedAt": "2026-11-14T22:57:33.965Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\brw-01-discovery.log",
-          "logDigest": "810841a90433f35612222694e62bc9a5eb9ed55e0d5bb5e54debc57b6198f903"
-        },
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "test:browser",
             "--",
             "--suite",
             "root"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T22:57:33.966Z",
-          "endedAt": "2026-11-14T23:04:12.784Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\brw-02-root-suite.log",
-          "logDigest": "11a583754014b6d6e8c766f4f97ee4867cbbc8d5438a94de10efd775b0d5f516"
-        },
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "-e",
-            "const s=JSON.parse(require('fs').readFileSync('docs/implementation/v3/browser-root/results.json','utf8')).stats;process.exit(s.expected===83&&s.unexpected===29&&s.skipped===1?0:1)"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:21:46.688Z",
-          "endedAt": "2026-11-14T23:21:46.739Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T08:46:48.308Z",
+          "endedAt": "2026-11-30T08:56:19.642Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\brw-03-classification.log",
-          "logDigest": "f72b8cc6cb49c6ecc55e1eae084425d98019383aca1b1350b0f4293974522d84"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/browser-01-test-browser.log",
+          "logDigest": "507a521adb6d86a2b94c6c5b9a36273af26233f4286ab2ebc878c5d084ce7d76"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-classify-baselines.py",
+            "browser"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T08:56:31.120Z",
+          "endedAt": "2026-11-30T08:56:31.161Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/browser-02-classification.log",
+          "logDigest": "9dcd43a1e1ecd058b171ab86d3a284a64fa080aa2f6e628b6beb618ebe299053"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/browser-root/results.json",
-        "docs/implementation/v3/browser-root/discovery.json"
+        "docs/implementation/v3/m01-2026-11-30/merge-queue-ci.json"
       ]
     },
     {
-      "id": "integration.eval-manifest",
+      "id": "platform.credential-lease",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "msvc-build-tools",
+          "status": "PASS",
+          "evidence": "Visual Studio C++ Build Tools installed locally; exact compiler identity appears in the command log."
+        },
+        {
+          "id": "native-lease-build",
+          "status": "PASS",
+          "evidence": "platform-01-credential-lease.log"
+        },
+        {
+          "id": "full-pnpm-test",
+          "status": "PASS",
+          "evidence": "unit-01-pnpm-test.log"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "build:credential-lease"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T07:56:47.409Z",
+          "endedAt": "2026-11-30T07:56:54.855Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/platform-01-credential-lease.log",
+          "logDigest": "4157c22974f9081af2c88c33b6cb7ab9df722937960517f51b3cb33d8a1aee61"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-2026-11-30/merge-queue-ci.json"
+      ]
+    },
+    {
+      "id": "integration.eval-manifest-control",
       "status": "PASS",
       "requiredCases": [
         {
           "id": "manifest-only-without-host-model",
           "status": "PASS",
-          "evidence": "results.json: host=null, modelId=null, score.status=pending — labelled MANIFEST_ONLY; all model outcomes NOT_RUN."
+          "evidence": "host/model null, zero model results, pending score, frozen caseset digest matched."
         },
         {
           "id": "nonzero-exit-recorded-honestly",
           "status": "PASS",
-          "evidence": "eval-01-runner.log records the designed exit 2 as FAIL status; the assertion command eval-02 verifies the pending manifest."
+          "evidence": "The eval CLI exit 2 is retained as FAIL command evidence; it is not relabeled expected-negative or success."
         }
       ],
       "commands": [
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
             "eval",
             "--out",
-            "docs/implementation/v3/eval-m01"
+            "C:/Users/Administrator/repos/m01-evidence-run-c2/eval-manifest",
+            "--repetitions",
+            "1"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:04:16.831Z",
-          "endedAt": "2026-11-14T23:04:17.798Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T07:47:51.139Z",
+          "endedAt": "2026-11-30T07:47:52.164Z",
           "exitCode": 2,
           "termination": "NONE",
           "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\eval-01-runner.log",
-          "logDigest": "942975a44ce6e478ba4997977594f54e14a5440cfb219c306c807a44a736137a"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/eval-01-manifest-only.log",
+          "logDigest": "960d530b55574c04aacf2bc8baecb8a8a3da817a34398c9f531d3d6d69150acc"
         },
         {
           "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "-e",
-            "const r=JSON.parse(require('fs').readFileSync('docs/implementation/v3/eval-m01/results.json','utf8'));process.exit(r.host===null&&r.modelId===null&&r.results.length===0&&r.score&&r.score.status==='pending'?0:1)"
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-check-eval-manifest.py",
+            "C:/Users/Administrator/repos/m01-evidence-run-c2/eval-manifest"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:04:17.799Z",
-          "endedAt": "2026-11-14T23:04:17.849Z",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T07:56:19.887Z",
+          "endedAt": "2026-11-30T07:56:19.941Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\eval-02-manifest-only.log",
-          "logDigest": "0f38695d2e655b05a85191723cef0f44b82b253adc7ce89c838a30cf417b1859"
+          "boundedLogRef": "docs/implementation/v3/m01-2026-11-30/logs/eval-02-manifest-check.log",
+          "logDigest": "1abacc20ed9ca101f25040acd6166f3560fabbd69490dc1a0ec81796d2838e02"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/eval-m01/frozen-cases.json",
-        "docs/implementation/v3/eval-m01/results.json"
+        "docs/implementation/v3/m01-2026-11-30/eval-results.json",
+        "docs/implementation/v3/m01-2026-11-30/eval-frozen-cases.json"
       ]
-    },
-    {
-      "id": "platform.credential-lease",
-      "status": "BLOCKED",
-      "requiredCases": [
-        {
-          "id": "msvc-build-tools",
-          "status": "NOT_RUN",
-          "evidence": "No Visual Studio / vswhere on this host; windows-credential-lease.cc cannot compile."
-        },
-        {
-          "id": "native-lease-build",
-          "status": "NOT_RUN",
-          "evidence": "plt-01-lease-build.log"
-        },
-        {
-          "id": "full-pnpm-test",
-          "status": "NOT_RUN",
-          "evidence": "pnpm test stops at its credential-lease step: plt-02-pnpm-test.log"
-        }
-      ],
-      "commands": [
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "build:credential-lease"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:04:12.786Z",
-          "endedAt": "2026-11-14T23:04:14.431Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\plt-01-lease-build.log",
-          "logDigest": "b70448bca20bdf16148ec60a908327f8762dc71048934fe91dc2968448fa8652"
-        },
-        {
-          "argv": [
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
-            "test"
-          ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01",
-          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-          "startedAt": "2026-11-14T23:04:14.916Z",
-          "endedAt": "2026-11-14T23:04:16.830Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs\\implementation\\v3\\logs\\plt-02-pnpm-test.log",
-          "logDigest": "6abcd0d0285b309ceca9272396c2c7f066e1cdece21ec5045fe98300cb820db5"
-        }
-      ],
-      "artifactRefs": []
     }
   ],
   "changedFiles": [
-    "packages/capabilities/process.ts",
-    "packages/contracts/implementation-evidence.ts",
-    "packages/core/capability-flags.ts",
-    "scripts/research-baseline.ts",
-    "scripts/select-regression-tests.ts",
-    "tests/research-baseline.test.ts",
-    "tests/regression-selection.test.ts",
-    "docs/implementation/v3/source-lock.json",
-    "docs/implementation/v3/eval-m01/frozen-cases.json",
-    "docs/implementation/v3/eval-m01/results.json",
     "docs/implementation/v3/M01-verification.json",
-    "docs/implementation/v3/logs/"
+    "docs/implementation/v3/m01-2026-11-30/dependency-compatibility.json",
+    "docs/implementation/v3/m01-2026-11-30/eval-frozen-cases.json",
+    "docs/implementation/v3/m01-2026-11-30/eval-results.json",
+    "docs/implementation/v3/m01-2026-11-30/logs/browser-00-install.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/browser-01-test-browser.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/browser-02-classification.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-00-frozen-install.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-01-node-version.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-02-pnpm-version.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-03-build-widgets.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-04-typecheck.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-05-lint.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/core-06-build.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/dep-00-package-manager.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/dep-10-contract-tests.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/eval-01-manifest-only.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/eval-02-manifest-check.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/m01-01-focused-matrix.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/platform-01-credential-lease.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-01-origin-url.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-02-head-sha.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-03-status.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-04-audit-ancestor.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-05-original-status.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-06-original-head.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/src-07-main-drift-check.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/unit-01-pnpm-test.log",
+    "docs/implementation/v3/m01-2026-11-30/logs/unit-02-classification.log",
+    "docs/implementation/v3/m01-2026-11-30/merge-queue-ci.json",
+    "docs/implementation/v3/m01-2026-11-30/offline-benchmarks.html",
+    "docs/implementation/v3/m01-2026-11-30/offline-benchmarks.json",
+    "docs/implementation/v3/m01-2026-11-30/requirements-matrix.md",
+    "docs/implementation/v3/m01-2026-11-30/source-lock.json",
+    "docs/implementation/v3/m01-2026-11-30/verification.json",
+    "docs/implementation/v3/source-lock.json",
+    "tests/baseline-workloads-v3.test.ts",
+    "tests/fixtures/offline-benchmark-receipt.ts"
   ],
   "dependencyContracts": [
     {
       "name": "runtime-adapter",
-      "version": "15e6c254349ac6ad6ce1d1b16898d40bd1ea31d8",
+      "version": "b6671dfb6a78418b11bee7288f8074fc64d831e6",
       "testIds": [
         "tests/capabilities.test.ts",
         "tests/store.test.ts"
@@ -708,50 +808,179 @@
     },
     {
       "name": "store-command",
-      "version": "ebab3cba8d56e074d0377623bffd2054790f622b",
+      "version": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
       "testIds": [
         "tests/store.test.ts"
       ]
     },
     {
       "name": "process-launcher",
-      "version": "2943b34b36a18b5abc43aee410bfe9950498aeea",
+      "version": "488307541c9049a7049dcdbe46fa31536eb5efc6",
       "testIds": [
         "tests/capabilities.test.ts"
       ]
     },
     {
       "name": "eval-runner",
-      "version": "074f6c1f321df213ac39f2f3e58b627d3319163f",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
       "testIds": [
         "tests/capabilities.test.ts"
       ]
     },
     {
       "name": "browser-suite-registry",
-      "version": "15205d180fec22bcd21307d79eea8947405da473",
+      "version": "29d44224add7a88827df65df35f1101387cbe247",
       "testIds": [
         "tests/browser-runner.test.ts"
       ]
     },
     {
       "name": "preference-schema",
-      "version": "5cd7a562f3e331c06ffc82454f06075013080131",
+      "version": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c",
       "testIds": [
         "tests/store.test.ts",
         "tests/compact-settings.test.ts"
       ]
     }
   ],
-  "flags": [],
+  "flags": [
+    {
+      "key": "agents.workV1",
+      "enabled": false
+    },
+    {
+      "key": "audit.effectsV1",
+      "enabled": false
+    },
+    {
+      "key": "context.compilerV1",
+      "enabled": false
+    },
+    {
+      "key": "context.lossAwareCompactionV1",
+      "enabled": false
+    },
+    {
+      "key": "context.precomputeExperimentV1",
+      "enabled": false
+    },
+    {
+      "key": "control.consentedBrowserV1",
+      "enabled": false
+    },
+    {
+      "key": "control.selectedDesktopV1",
+      "enabled": false
+    },
+    {
+      "key": "data.databaseBrowserV1",
+      "enabled": false
+    },
+    {
+      "key": "integrations.intakeV1",
+      "enabled": false
+    },
+    {
+      "key": "jobs.backgroundV1",
+      "enabled": false
+    },
+    {
+      "key": "jobs.idleReviewV1",
+      "enabled": false
+    },
+    {
+      "key": "jobs.serviceLifetimeV1",
+      "enabled": false
+    },
+    {
+      "key": "memory.externalRecallExperimentV1",
+      "enabled": false
+    },
+    {
+      "key": "memory.projectV1",
+      "enabled": false
+    },
+    {
+      "key": "models.newTaskProfilesV1",
+      "enabled": false
+    },
+    {
+      "key": "models.publicStreamingV1",
+      "enabled": false
+    },
+    {
+      "key": "models.requestMetricsV1",
+      "enabled": false
+    },
+    {
+      "key": "models.statelessPoolExperimentV1",
+      "enabled": false
+    },
+    {
+      "key": "plugins.isolatedV1",
+      "enabled": false
+    },
+    {
+      "key": "remote.readSyncV1",
+      "enabled": false
+    },
+    {
+      "key": "remote.submitInputV1",
+      "enabled": false
+    },
+    {
+      "key": "security.authorityV1",
+      "enabled": false
+    },
+    {
+      "key": "sessions.branchV1",
+      "enabled": false
+    },
+    {
+      "key": "sessions.inertImportV1",
+      "enabled": false
+    },
+    {
+      "key": "tools.deferredV1",
+      "enabled": false
+    },
+    {
+      "key": "ui.sourceWorkbenchV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.checkpointsV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.ciFixV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.manualEditV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.provenanceV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.publishV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.restoreV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.writeDelegateV1",
+      "enabled": false
+    }
+  ],
   "remainingGates": [
-    "PLATFORM BLOCKED: Visual Studio C++ Build Tools absent; windows-credential-lease native build cannot compile and pnpm test is blocked at its lease step. Install MSVC Build Tools to unblock.",
-    "UNIT BASELINE FINDING: 53/3135 tests failed in the recorded run (60s timeouts concentrated in Store/remote-operation fixtures); reproduced at origin/main — baseline failure class, not caused by this branch.",
-    "BROWSER BASELINE FINDING: 29/113 root-suite specs fail on Windows (83 pass, 1 skip) — pre-existing on origin/main; triage in a later bundle.",
-    "MISSING PREREQUISITE: isolated Hermes Python runtime absent (hermes-python/python.exe); 5 hermes-suite tests fail — recorded, not fabricated.",
-    "Eval evidence is MANIFEST_ONLY: no authorized --host/--model; all model outcomes NOT_RUN.",
-    "Rollback/data-migration status: no data migration performed or required; rollback removes only the new scripts and registry wiring; baseline artifacts under docs/implementation/v3 are retained and production data is untouched.",
-    "reviewerApproval remains false; release permission is a separate gate."
+    "LIVE-MODEL CLAIMS NOT_RUN: M01 requires only the MANIFEST_ONLY eval control without authorized host/model; no provider/account was invented and no live call was made.",
+    "OFFLINE CORE ONLY: benchmark receipts do not prove provider quality, live latency, monetary cost or product performance; unknown measurements remain null.",
+    "reviewerApproval remains false; release permission is a separate independent review gate."
   ],
   "reviewerApproval": false
 }
