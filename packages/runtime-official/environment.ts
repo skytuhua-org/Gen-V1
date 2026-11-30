@@ -12,6 +12,7 @@ const require = createRequire(import.meta.url);
 export function officialRuntimeCommand(provider: OfficialProvider): { file: string; args: string[] } {
   if (provider === 'gemini-cli') return { file: process.execPath, args: [join(dirname(require.resolve('@google/gemini-cli/package.json')), 'bundle', 'gemini.js')] };
   if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
+  if (provider === 'local-openai') return { file: process.execPath, args: [] };
   if (provider === 'claude-code') {
     const sdkRequire = createRequire(require.resolve('@anthropic-ai/claude-agent-sdk'));
     const platform = `${process.platform}-${process.arch}`;
@@ -36,6 +37,7 @@ export function officialRuntimeEnvironment(dataDir: string, provider: OfficialPr
   Object.assign(env, { HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), TMP: join(home, 'tmp'), TEMP: join(home, 'tmp'), TMPDIR: join(home, 'tmp'), XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local', 'share'), XDG_STATE_HOME: join(home, '.local', 'state'), XDG_CACHE_HOME: join(home, '.cache'), NO_COLOR: '1' });
   if (provider === 'claude-code') Object.assign(env, { CLAUDE_CONFIG_DIR: home, CLAUDE_AGENT_SDK_CLIENT_APP: 'generative-harness/0.4.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
   else if (provider === 'gemini-cli') Object.assign(env, { GEMINI_CLI_HOME: home, GEMINI_CLI_NO_RELAUNCH: '1', GEMINI_TELEMETRY_ENABLED: 'false' });
+  else if (provider === 'local-openai') Object.assign(env, { GEN_LOCAL_OPENAI_BASE_URL: process.env.GEN_LOCAL_OPENAI_BASE_URL ?? 'http://127.0.0.1:8080/v1' });
   else if (provider === 'cursor-sdk') {
     // SDK initialization probes Git even with MCP-only model tools. Keep those
     // probes in its private workspace, never an unrelated ancestor checkout.

@@ -145,7 +145,7 @@ describe('subscription connection boundaries', () => {
     expect(SUBSCRIPTION_CONNECTIONS.find(row => row.id === 'cursor-sdk')).toMatchObject({ status: 'available', method: 'official-runtime' });
     expect(isOfficialRuntimeProviderId('cursor-sdk')).toBe(true);
     expect(isConnectionProviderId('cursor-sdk')).toBe(true);
-    expect(SUBSCRIPTION_CONNECTIONS.filter(row=>isConnectionProviderId(row.id)).map(row=>row.id)).toEqual([...enabled,'claude-code','gemini-cli','cursor-sdk','kimi-coding','opencode-go']);
+    expect(SUBSCRIPTION_CONNECTIONS.filter(row=>isConnectionProviderId(row.id)).map(row=>row.id)).toEqual([...enabled,'claude-code','gemini-cli','cursor-sdk','local-openai','kimi-coding','opencode-go']);
     expect(SUBSCRIPTION_CONNECTIONS.find(row => row.id === 'opencode-go')).toMatchObject({ status: 'available', method: 'plan-key' });
     expect(SUBSCRIPTION_CONNECTIONS.every(row => row.description && row.sources.length)).toBe(true);
     expect(isSubscriptionProviderId('xai')).toBe(true);

@@ -157,6 +157,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       return openGemini(ctx, dependencies.spawn ?? spawn, modelId,maintenance);
     }
     if (authority.provider === 'cursor-sdk') return (await import('./cursor.ts')).openCursor(ctx, dependencies.spawn ?? spawn, modelId, maintenance);
+    if (authority.provider === 'local-openai') return (await import('./local-openai.ts')).openLocalOpenAi(ctx, modelId);
     throw new HarnessError('OFFICIAL_PROVIDER_UNAVAILABLE', 'The official runtime provider is unknown.');
   }
   async function deliver(authority: Authority, input: StartRun): Promise<void> {
@@ -169,11 +170,13 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     const ids = [...new Set(input.inputIds ?? [input.inputId])];
     authority.manifest!.value.inputs[uuid] = { inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false };
     await saveManifest(authority.manifest!); assert(authority);
-    await authority.driver!.submit({ uuid, text, inputIds: ids }); assert(authority);
+    await authority.driver!.submit({ uuid, text, inputIds: ids, ...(input.memory !== undefined ? { memory: input.memory } : {}) }); assert(authority);
   }
   function queue(input: StartRun, compact: boolean): Promise<void> {
-    if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
-    try{if(requiresMemoryCheckpoint(input.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
+    let admissionProvider: OfficialProvider | undefined;
+    try { admissionProvider = providerModel(input.modelId).provider; } catch { /* The normal model validation below returns the same refusal. */ }
+    if(purpose==='memory-extraction'&&admissionProvider!=='local-openai')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
+    try{if(requiresMemoryCheckpoint(input.memoryCheckpoint)&&admissionProvider!=='local-openai')throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
     if (disposed) return Promise.reject(new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.'));
     if (!callbacks) return Promise.reject(new HarnessError('OFFICIAL_NOT_CONFIGURED', 'Configure runtime callbacks before starting work.'));
     if(modelOnly){try{assertModelOnlyInput(input,purpose);}catch(error){return Promise.reject(error);}}
@@ -215,6 +218,9 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         for (let index = 0; index < providers.length; index += 2) {
           if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');
           values.push(...await Promise.allSettled(providers.slice(index, index + 2).map(provider => auxiliary(provider, async authority => {
+            if (provider === 'local-openai') {
+              try { return (await import('./local-openai.ts')).discoverLocalOpenAiModels(); } catch { return []; }
+            }
             if (provider === 'cursor-sdk') {
               // An empty private profile must not import the SDK or start a worker.
               try { if (!(await stat(join(officialRuntimeHome(storage, provider), 'sdk-browser-login.json'))).isFile()) return []; }
@@ -247,7 +253,6 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     start(input) { return queue(input, false); },
     followUp(input) {
       if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));
-      try{if(requiresMemoryCheckpoint(input.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
       if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));
       return serial(input.threadId, async () => {
         const authority = runs.get(input.threadId);
