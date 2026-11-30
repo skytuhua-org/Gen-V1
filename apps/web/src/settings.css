@@ -36,7 +36,7 @@
 .settings-result:focus-visible { outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px; }
 .settings-result strong { font-size:13px;font-weight:550;color:var(--text); }
 .settings-switch { display:inline-flex;align-items:center;justify-content:flex-start;width:36px;min-height:24px;padding:3px;background:var(--hover);border:1px solid var(--control-border);border-radius:20px; }
-.settings-switch>span { width:16px;height:16px;flex:none;border-radius:50%;background:var(--muted);transition:transform var(--ui-motion-hover) var(--ui-ease-enter); }
+.settings-switch>span { width:16px;height:16px;flex:none;border-radius:50%;background:var(--muted);transition:transform var(--ui-motion-spring) var(--ui-ease-spring); }
 .settings-switch[aria-checked=true] { background:var(--accent-solid,var(--accent));border-color:var(--accent-solid,var(--accent)); }
 .settings-switch[aria-checked=true]>span { background:var(--accent-ink,#fff);transform:translateX(12px); }
 /* The dark-shell accent solid is a deep ink that sits under 3:1 on the settings surface;
