@@ -20,7 +20,7 @@ interface Harness{
 async function harness():Promise<Harness>{
  const root=await mkdtemp(join(tmpdir(),'gen-gh-ci-'));cleanup.push(()=>rm(root,{recursive:true,force:true,maxRetries:5}));
  let rollup:unknown[]=[];
- const projects={store:{dataDir:root},binding:async()=>({path:root}),git:vi.fn(async()=>'https://github.com/example/fixture.git'),gitStatus:vi.fn(async()=>({head:'a'.repeat(40),branch:'gen/work',revision:'c'.repeat(64),files:[],gitWrite:true}))} as unknown as ProjectTools;
+ const projects={store:{dataDir:root,get:()=>undefined,put:vi.fn(),internal:(_name:string,_thread:string|null,write:()=>void)=>write()},binding:async()=>({path:root}),git:vi.fn(async()=>'https://github.com/example/fixture.git'),gitStatus:vi.fn(async()=>({head:'a'.repeat(40),branch:'gen/work',revision:'c'.repeat(64),files:[],gitWrite:true}))} as unknown as ProjectTools;
  const github=new GitHubTools(projects,{} as TerminalHost);
  vi.spyOn(github.auth,'token').mockResolvedValue(TOKEN);
  const run=vi.fn(async(_path:string,args:string[])=>{
