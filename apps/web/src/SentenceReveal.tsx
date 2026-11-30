@@ -5,7 +5,7 @@ export interface SentenceRevealProps {text:string;children:ReactNode;animate?:bo
 interface TextRun {node:Text;start:number;end:number}
 interface TextMap {text:string;runs:TextRun[]}
 interface Reveal {start:number;end:number;created:number;duration:number;boundaries:number[];progress:number;covers:HTMLElement[];edge:HTMLElement|null;timer:ReturnType<typeof setTimeout>|null}
-const MAX_TEXT=100_000,MAX_NODES=1024,MAX_COVERS=64,DECODE_TICK_MS=38;
+const MAX_TEXT=100_000,MAX_NODES=1024,MAX_COVERS=64,DECODE_TICK_MS=45;
 const DECODE_GLYPHS='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/\\+=~*#·▪░';
 const graphemeSegmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 function decodeGlyphs(width:number,fontSize:number,tick:number,seed:number):string {
@@ -139,11 +139,11 @@ export function SentenceReveal({text,children,animate=false,initialReveal=false,
     if(pending&&start<=pending.end){
      // Streaming appends extend one advancing edge without resetting its age.
      pending.boundaries.push(...boundaries.filter(boundary=>boundary>pending.boundaries.at(-1)!));pending.end=end;
-     pending.duration=Math.min(450,Math.max(pending.duration,now-pending.created+Math.max(120,boundaries.length*9)));
+     pending.duration=Math.max(pending.duration,now-pending.created+Math.min(900,Math.max(360,boundaries.length*18)));
      if(pending.timer!==null)clearTimeout(pending.timer);
      pending.timer=setTimeout(()=>retire(pending),Math.max(0,pending.duration-(now-pending.created)));
     }else{
-     const reveal:Reveal={start,end,created:now,duration:Math.min(450,Math.max(120,boundaries.length*9)),boundaries,progress:start,covers:[],edge:null,timer:null};
+     const reveal:Reveal={start,end,created:now,duration:Math.min(1100,Math.max(420,boundaries.length*18)),boundaries,progress:start,covers:[],edge:null,timer:null};
      if(reveals.current.length>=12)retire(reveals.current[0]!);
      reveal.timer=setTimeout(()=>retire(reveal),reveal.duration);reveals.current.push(reveal);
     }
