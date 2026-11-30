@@ -525,8 +525,13 @@ for (const kind of ['structured', 'widget'] as const) test(`work activity groups
   await expect(activity.getByRole('listitem').first()).not.toBeVisible();
   expect(await summary.evaluate(element => getComputedStyle(element).fontSize)).toBe('14px');
   expect((await summary.boundingBox())!.height).toBeLessThan(32);
-  const gap = await page.evaluate(() => document.querySelector('.artifact')!.getBoundingClientRect().top - document.querySelector('details.activity')!.getBoundingClientRect().bottom);
-  expect(gap).toBeLessThanOrEqual(24);
+  // Visible message metadata intentionally separates the activity and artifact messages; keep the artifact compact beneath its own meta row.
+  const artifactSpacing = await page.evaluate(() => {
+    const artifact = document.querySelector('.artifact'), meta = artifact?.closest('.message')?.querySelector('.message-meta');
+    return artifact && meta ? artifact.getBoundingClientRect().top - meta.getBoundingClientRect().bottom : null;
+  });
+  expect(artifactSpacing).toBeLessThanOrEqual(24);
+  expect(await page.evaluate(() => document.querySelector('.message-assistant')?.contains(document.querySelector('.artifact')) ?? false)).toBe(true);
   await page.evaluate(() => Object.assign(window, { __activityMount: document.querySelector('.artifact input, .artifact iframe'), __artifactMessage: document.querySelector('.message-assistant'), __activityDisclosure: document.querySelector('details.activity') }));
   const append = async (content: string) => {
     state.snapshot.messages.splice(-1, 0, { id: `progress-${state.snapshot.seq}`, threadId: 'one', role: 'activity', content, createdAt: timestamp, runId: 'live-run' });
