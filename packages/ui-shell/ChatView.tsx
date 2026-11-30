@@ -12,8 +12,8 @@ function storage(){try{return localStorage;}catch{return undefined;}}
 const motionAllowed=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches&&!['off','reduced'].includes(document.documentElement.dataset.motion??'');
 
 /** Keeps saved conversation-window geometry while preserving one live subtree. */
-export function ChatView({header,headerLabel,actions,children,enabled=true}:{header:ReactNode;headerLabel?:string;actions?:ReactNode;children:ReactNode;enabled?:boolean}){
- const [layout,setLayout]=useState<ChatLayout>(()=>enabled?readChatLayout(storage()):{mode:'full',detached:false});
+export function ChatView({header,headerLabel,actions,children,enabled=true,canDetach=true}:{header:ReactNode;headerLabel?:string;actions?:ReactNode;children:ReactNode;enabled?:boolean;canDetach?:boolean}){
+ const [layout,setLayout]=useState<ChatLayout>(()=>enabled&&canDetach?readChatLayout(storage()):{mode:'full',detached:false});
  const current=useRef(layout),slot=useRef<HTMLDivElement>(null),panel=useRef<HTMLElement>(null),animation=useRef<Animation|null>(null);
  const pending=useRef<ChatRect|null>(null),instant=useRef(false),stop=useRef<((cancel?:boolean)=>void)|null>(null);
  const [tracking,setTracking]=useState(false),[dockTarget,setDockTarget]=useState(false),[announcement,setAnnouncement]=useState('');
@@ -37,7 +37,11 @@ export function ChatView({header,headerLabel,actions,children,enabled=true}:{hea
   const saved=current.current,area=chatBounds(viewport()),rect=chatPanelRect({...saved,mode:'drawer'},viewport());
   commit({...saved,mode:'drawer',detached:false,drawer:{...rect,x:area.right-rect.width,y:area.top}},immediate);setAnnouncement('Chat docked to the right');
  };
+ useEffect(()=>{
+  if(!canDetach)commit({mode:'full',detached:false},true,false);
+ },[canDetach]);
  const detach=(immediate=false)=>{
+  if(!canDetach)return;
   const next={...current.current,mode:'popup' as const,detached:true};
   // The compact remembered pop-up is reachable from either docked layout.
   commit(next,immediate);setAnnouncement('Chat detached. Drag its header or use the arrow keys to move it.');
@@ -75,7 +79,7 @@ export function ChatView({header,headerLabel,actions,children,enabled=true}:{hea
   commit({...saved,mode,detached,[mode]:rect},true,false);
  };
  const begin=(event:PointerEvent<HTMLElement>,edge?:ChatEdge)=>{
-  if(!enabled||event.button!==0||!event.isPrimary||stop.current||!panel.current||current.current.mode==='full')return;
+  if(!enabled||!canDetach||event.button!==0||!event.isPrimary||stop.current||!panel.current||current.current.mode==='full')return;
   if(!edge&&event.currentTarget.tagName==='HEADER'&&(event.target as HTMLElement).closest('button,input,textarea,a,[role="menu"]'))return;
   event.preventDefault();const element=panel.current,target=event.currentTarget,start=rectOf(element),saved=current.current;
   animation.current?.cancel();animation.current=null;apply(start,true);
@@ -109,7 +113,7 @@ export function ChatView({header,headerLabel,actions,children,enabled=true}:{hea
   stop.current=finish;window.addEventListener('pointermove',move);window.addEventListener('pointerup',end);window.addEventListener('pointercancel',cancelled);target.addEventListener('lostpointercapture',cancelled);window.addEventListener('keydown',escape,true);window.addEventListener('blur',blur);
  };
  const adjust=(event:KeyboardEvent<HTMLElement>,edge?:ChatEdge)=>{
-  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.ctrlKey||event.metaKey||event.nativeEvent.isComposing||!panel.current)return;
+  if(!canDetach||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||event.altKey||event.ctrlKey||event.metaKey||event.nativeEvent.isComposing||!panel.current)return;
   event.preventDefault();const step=event.shiftKey?32:8,dx=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0,dy=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
   const start=chatPanelRect(current.current,viewport()),next=edge?resizeChatRect(start,edge,dx,dy,viewport()):clampChatRect({...start,x:start.x+dx,y:start.y+dy},viewport());
   saveRect(next,edge?current.current.detached:true);setAnnouncement(`${Math.round(next.width)} by ${Math.round(next.height)} pixels`);
@@ -121,7 +125,7 @@ export function ChatView({header,headerLabel,actions,children,enabled=true}:{hea
    <header className="workspace-header chat-view-header" role={headerLabel?'region':undefined} aria-label={headerLabel} onPointerDown={event=>begin(event)}>
     {header}<div className="header-actions">{actions}{enabled&&<div className="chat-layout-actions">
      {floating&&<button type="button" className="icon-button chat-move-handle" aria-label="Move chat panel" title="Move chat panel (arrow keys; Shift for larger steps)" onPointerDown={event=>{event.stopPropagation();begin(event);}} onKeyDown={event=>adjust(event)}><GripVertical size={15}/></button>}
-     {layout.mode==='full'||layout.mode==='drawer'&&!layout.detached?<button type="button" className="icon-button" aria-label="Detach chat" title="Detach chat" onClick={event=>detach(event.detail===0)}><Unplug size={15}/></button>:<button type="button" className="icon-button" aria-label="Dock chat to side drawer" title="Expand to side drawer" onClick={event=>dock(event.detail===0)}><Maximize2 size={15}/></button>}
+     {!canDetach?<button type="button" className="icon-button" aria-label="Detach chat" aria-disabled="true" title="Send a message first to detach this conversation." disabled><Unplug size={15}/></button>:layout.mode==='full'||layout.mode==='drawer'&&!layout.detached?<button type="button" className="icon-button" aria-label="Detach chat" title="Detach chat" onClick={event=>detach(event.detail===0)}><Unplug size={15}/></button>:<button type="button" className="icon-button" aria-label="Dock chat to side drawer" title="Expand to side drawer" onClick={event=>dock(event.detail===0)}><Maximize2 size={15}/></button>}
     </div>}</div>
    </header>
    {children}
