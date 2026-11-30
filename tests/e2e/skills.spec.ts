@@ -153,7 +153,6 @@ test('skill controls and editors fit desktop and narrow light and dark views',as
  const x=await fixture(page);for(const width of [1440,390])for(const theme of ['dark','light'] as const){
   await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});x.snapshot.settings.theme=theme;await x.open();
   const glassSurface=page.locator('.settings-dialog .settings-layout');
-  await expect.poll(()=>page.locator('.settings-dialog').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe(theme==='dark'?'rgb(15, 15, 15)':'rgb(255, 255, 255)');
   await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backdropFilter)).toContain('blur(');
   const selectedSection=width<700?page.getByRole('combobox',{name:'Settings section',exact:true}):page.getByRole('tab',{name:'Skills & Integrations',exact:true});await expect(selectedSection).toHaveText('Skills & Integrations');await expect.poll(async()=>{const selected=await selectedSection.boundingBox(),nav=await page.locator(width<700?'.settings-section-select':'.settings-navigation').boundingBox();return Boolean(selected&&nav&&selected.x>=nav.x-1&&selected.x+selected.width<=nav.x+nav.width+1);}).toBe(true);

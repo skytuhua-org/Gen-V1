@@ -395,19 +395,6 @@ export function ShellSidebar({
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
                 <DecodeText text={displayThreadTitle(item)}/>
               </span>
-              <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
-                {showStatus && (
-                  <span className="thread-item-status">
-                    {isWorking ? (
-                      <span className="thread-run-badge" aria-hidden="true" />
-                    ) : item.status === 'awaiting_input' ? (
-                      <span className="pending-dot" />
-                    ) : null}
-                    <span>{item.runId ? 'Working' : threadStatus(item)}</span>
-                  </span>
-                )}
-                <time dateTime={item.updatedAt}>{threadAge(item.updatedAt)}</time>
-              </span>
               {(branch || item.kind === 'delegate') && (
                 <span className="thread-item-submeta">
                   {branch && (
