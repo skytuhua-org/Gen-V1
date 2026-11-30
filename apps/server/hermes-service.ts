@@ -1,4 +1,5 @@
 import {Service,type ServiceOptions} from '../../packages/core/service.ts';
+import { networkProxyFetch } from '../../packages/core/network-proxy-transport.ts';
 import {accountResolver} from '../../packages/core/accounts.ts';
 import type {Store} from '../../packages/storage/store.ts';
 import {HarnessError,type Message,type RuntimeAdapter,type Thread} from '../../packages/contracts/index.ts';
@@ -14,7 +15,7 @@ import {GitHubAuth} from '../../packages/workspace/github-auth.ts';
 import {createIntegrationHost} from './integration-host.ts';
 import {ProjectTools} from '../../packages/workspace/tools.ts';
 import {TerminalHost} from '../../packages/workspace/terminal.ts';
-import {registerWorkspaceHost} from './workspace-host.ts';
+import {registerWorkspaceHost,workspaceHost,githubFor} from './workspace-host.ts';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
@@ -33,7 +34,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const library=new HermesSourceLibrary({store,source:{request:(method,params)=>runtime.sourceRequest(method,params)}});
  const packagedPython=fileURLToPath(new URL('../../hermes-python/python.exe',import.meta.url));
  integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path});
- const backgroundAuth=new GitHubAuth(store.dataDir);
+ const backgroundAuth=new GitHubAuth(store.dataDir,networkProxyFetch);
  service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,background:{gate:hermesModelCapacity,
   // M03: the policy decides; without an operator-approved profile, trust and
   // installed backend the command stays HOLD_EXECUTION_PROFILE. No fallback.
@@ -56,7 +57,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
         if(!thread?.modelId)throw new HarnessError('MODEL_REQUIRED','The child thread has no bound model');
         const run={...ctx,prompt:input.text,modelId:thread.modelId,thinkingLevel:thread.thinkingLevel,sessionPath:thread.sessionPath??null,accountId:thread.accountId??null,inputId:input.inputId,inputIds:[input.inputId],resources:spec.grants};
         if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);},
-      cancel:async()=>{await adapter.cancel(spec.ctx());},dispose:async()=>{await adapter.dispose();}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:integrations.operationExecutors,sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'})});
+      cancel:async()=>{await adapter.cancel(spec.ctx());},dispose:async()=>{await adapter.dispose();}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:integrations.operationExecutors,sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
  const terminals=new TerminalHost(projects);registerWorkspaceHost(service,{projects,terminals,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
  const dispose=service.dispose.bind(service);let closing:Promise<void>|undefined;
  service.dispose=()=>closing??=(async()=>{const results=await Promise.allSettled([dispose(),integrations!.close(),terminals.dispose(),projects.dispose()]);const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Workspace shutdown could not be confirmed.');})();
