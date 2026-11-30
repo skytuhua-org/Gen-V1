@@ -88,3 +88,29 @@ test('an open dialog at mount suppresses composer autofocus',async({page})=>{
  await expect(textarea).toBeEnabled();
  expect(await page.evaluate(()=>document.activeElement?.tagName)).not.toBe('TEXTAREA');
 });
+
+test('disabled composer controls expose their reasons through aria-describedby',async({page})=>{
+ const snapshot=taskFixture(spec);
+ await serveTaskFixture(page,snapshot);
+ await page.route('**/api/models*',route=>route.fulfill({json:{models:[]}}));
+ await page.goto('/');
+ // Unavailable model state: the model picker exposes its reason in its accessible name; the send button through aria-describedby.
+ const model=page.getByRole('combobox',{name:'No model connected'});
+ await expect(model).toBeDisabled({timeout:15000});
+ const send=page.getByRole('button',{name:'Send message',exact:true});
+ await expect(send).toBeDisabled();
+ const sendDesc=await send.getAttribute('aria-describedby');
+ expect(sendDesc).toBeTruthy();
+ await expect(page.locator('[id="'+sendDesc+'"]')).toHaveText('Connect an available model in Settings to send.');
+});
+test('the disabled new-conversation saved-drafts trigger exposes its reason through aria-describedby',async({page})=>{
+ const snapshot=taskFixture(spec);snapshot.threads=[];snapshot.activeThreadId=null;snapshot.messages=[];
+ await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const drafts=page.getByRole('button',{name:'Saved drafts',exact:true});
+ await expect(drafts).toBeDisabled({timeout:15000});
+ expect(await drafts.getAttribute('title')).toBe('Start a conversation to save named drafts.');
+ const draftsDesc=await drafts.getAttribute('aria-describedby');
+ expect(draftsDesc).toBeTruthy();
+ await expect(page.locator('[id="'+draftsDesc+'"]')).toHaveText('Start a conversation to save named drafts.');
+});
