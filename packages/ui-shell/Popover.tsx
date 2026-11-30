@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { placePopover, type OverlayAnchor, type OverlaySide, type PopoverPlacement } from './overlay-position';
 import { retainFocus } from './focus-retention';
@@ -147,7 +147,7 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   const { side, ...geometry } = placement;
   return createPortal(<div {...attributes} ref={content} className={`ui-popover ${className}`} data-side={side} data-escape-scope
     data-state={open ? 'open' : 'closed'} aria-hidden={!open} inert={!open}
-    style={{ ...style, ...geometry, position: 'fixed' }} onKeyDown={event => {
+    style={{ ...style, ...geometry, position: 'fixed', '--popover-max-height': `${geometry.height}px` } as CSSProperties} onKeyDown={event => {
       onKeyDown?.(event);
       if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault(); event.stopPropagation(); dismiss.current(); anchor.current?.focus();
