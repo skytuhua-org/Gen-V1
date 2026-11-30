@@ -1,0 +1,162 @@
+/* Apple-inspired Liquid Glass surfaces: translucent refraction, directional specular rim highlights, and accessible fallbacks. */
+
+.composer {
+  background: var(--glass-bg-elevated);
+  background-image: linear-gradient(135deg, var(--glass-sheen-top) 0%, transparent 48%, var(--glass-sheen-bottom) 100%);
+  border-color: var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+  transition: border-color var(--ui-motion-hover) var(--ui-ease-move), box-shadow var(--ui-motion-hover) var(--ui-ease-move), background-color var(--ui-motion-hover) var(--ui-ease-move);
+}
+
+.composer:focus-within {
+  border-color: var(--glass-border-focus);
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight-strong), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.workspace-switcher,
+.split-pane-header,
+.chat-view-surface > .workspace-header {
+  background: var(--glass-bg-subtle);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(165%);
+  box-shadow: inset 0 -1px 0 var(--glass-hairline);
+}
+
+.message-user > .message-content {
+  background: var(--glass-bg);
+  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 60%);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.artifact {
+  background: var(--glass-bg);
+  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 40%);
+  border-color: var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(165%);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+
+.ui-popover,
+.ui-menu,
+.ui-select-menu,
+.project-overview-popover,
+.docked-summary {
+  background: var(--glass-bg-elevated);
+  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 45%, var(--glass-sheen-bottom) 100%);
+  border-color: var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(190%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(190%) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.ui-modal,
+dialog.ui-modal {
+  background: var(--glass-bg-elevated);
+  background-image: linear-gradient(145deg, var(--glass-sheen-top) 0%, transparent 42%);
+  border-color: var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(185%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(185%) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.split-surface-float,
+.chat-view-surface:not([data-chat-mode=full]) {
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight);
+}
+
+.split-float-header {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(170%);
+  border-bottom-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.composer .pill,
+.composer .attach-button {
+  background: var(--glass-pill-bg);
+  border: 1px solid var(--glass-hairline);
+  box-shadow: inset 0 1px 0 var(--glass-highlight-soft);
+}
+
+.composer .pill:hover:not(:disabled),
+.composer .attach-button:hover:not(:disabled) {
+  background: var(--glass-pill-hover);
+  border-color: var(--glass-border);
+}
+
+/* Reduced transparency & high contrast: crisp opaque fallbacks preserving WCAG legibility. */
+@media (prefers-reduced-transparency: reduce) {
+  .composer,
+  .workspace-switcher,
+  .split-pane-header,
+  .chat-view-surface > .workspace-header,
+  .message-user > .message-content,
+  .artifact,
+  .ui-popover,
+  .ui-menu,
+  .ui-select-menu,
+  .project-overview-popover,
+  .docked-summary,
+  .ui-modal,
+  dialog.ui-modal,
+  .split-float-header {
+    background: var(--surface);
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: var(--border);
+  }
+}
+
+:root[data-contrast="more"] .composer,
+:root[data-contrast="more"] .workspace-switcher,
+:root[data-contrast="more"] .split-pane-header,
+:root[data-contrast="more"] .chat-view-surface > .workspace-header,
+:root[data-contrast="more"] .message-user > .message-content,
+:root[data-contrast="more"] .artifact,
+:root[data-contrast="more"] .ui-popover,
+:root[data-contrast="more"] .ui-menu,
+:root[data-contrast="more"] .ui-select-menu,
+:root[data-contrast="more"] .project-overview-popover,
+:root[data-contrast="more"] .docked-summary,
+:root[data-contrast="more"] .ui-modal,
+:root[data-contrast="more"] dialog.ui-modal,
+:root[data-contrast="more"] .split-float-header {
+  background: var(--surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--border);
+}
+
+@media (forced-colors: active) {
+  .composer,
+  .workspace-switcher,
+  .split-pane-header,
+  .chat-view-surface > .workspace-header,
+  .message-user > .message-content,
+  .artifact,
+  .ui-popover,
+  .ui-menu,
+  .ui-select-menu,
+  .project-overview-popover,
+  .docked-summary,
+  .ui-modal,
+  dialog.ui-modal,
+  .split-float-header {
+    background: Canvas;
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border-color: ButtonBorder;
+  }
+}

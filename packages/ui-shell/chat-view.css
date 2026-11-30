@@ -42,3 +42,49 @@
 .chat-dock-target[data-visible=true]{opacity:.7;transform:none}
 .chat-dock-target[data-active=true]{opacity:1}
 @media(prefers-reduced-motion:reduce){.chat-layout-actions button,.chat-dock-target{transition:none}}
+
+/* Interactive halftone / dithered diagonal aurora backdrop for chat surfaces. */
+.chat-view-surface{position:relative}
+.chat-view-surface>:not(.chat-halftone-bg):not(.chat-resize-handle){position:relative;z-index:1}
+.chat-halftone-bg{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;contain:strict;--bg-px:0px;--bg-py:0px}
+.chat-halftone-aurora,
+.chat-halftone-accent{position:absolute;inset:-28px;will-change:transform;pointer-events:none}
+.chat-halftone-aurora{
+  transform:translate3d(var(--bg-px),var(--bg-py),0);
+  background:
+    radial-gradient(62% 48% at 72% 24%, rgb(56 189 248 / .22) 0%, rgb(99 102 241 / .14) 36%, transparent 72%),
+    radial-gradient(56% 52% at 28% 76%, rgb(99 102 241 / .16) 0%, rgb(56 189 248 / .09) 42%, transparent 74%),
+    linear-gradient(128deg, transparent 16%, rgb(96 165 250 / .11) 44%, rgb(129 140 248 / .10) 58%, transparent 82%);
+  -webkit-mask-image:radial-gradient(circle, #000 1.15px, transparent 1.4px);
+  mask-image:radial-gradient(circle, #000 1.15px, transparent 1.4px);
+  -webkit-mask-size:5px 5px;
+  mask-size:5px 5px;
+}
+.chat-halftone-accent{
+  transform:translate3d(calc(var(--bg-px) * -0.55),calc(var(--bg-py) * -0.55),0);
+  background:
+    radial-gradient(38% 34% at 62% 44%, rgb(251 191 36 / .09) 0%, rgb(244 114 182 / .06) 38%, transparent 72%),
+    radial-gradient(44% 38% at 38% 58%, rgb(45 212 191 / .11) 0%, transparent 70%);
+  -webkit-mask-image:radial-gradient(circle, #000 1px, transparent 1.3px);
+  mask-image:radial-gradient(circle, #000 1px, transparent 1.3px);
+  -webkit-mask-size:6px 6px;
+  mask-size:6px 6px;
+}
+.chat-halftone-vignette{
+  position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(92% 84% at 50% 48%, transparent 38%, color-mix(in srgb, var(--canvas) 82%, transparent) 100%);
+}
+:root[data-theme="dark"] .chat-halftone-aurora{
+  background:
+    radial-gradient(66% 52% at 70% 26%, rgb(56 189 248 / .34) 0%, rgb(99 102 241 / .22) 38%, transparent 74%),
+    radial-gradient(58% 54% at 26% 74%, rgb(99 102 241 / .24) 0%, rgb(45 212 191 / .14) 44%, transparent 76%),
+    linear-gradient(128deg, transparent 14%, rgb(56 189 248 / .18) 44%, rgb(129 140 248 / .16) 58%, transparent 84%);
+}
+:root[data-theme="dark"] .chat-halftone-accent{
+  background:
+    radial-gradient(42% 36% at 60% 46%, rgb(245 158 11 / .15) 0%, rgb(251 113 133 / .10) 40%, transparent 74%),
+    radial-gradient(46% 40% at 36% 58%, rgb(56 189 248 / .16) 0%, transparent 72%);
+}
+:root[data-contrast="more"] .chat-halftone-bg{display:none}
+@media(prefers-reduced-transparency:reduce){.chat-halftone-aurora,.chat-halftone-accent{opacity:.45}}
+@media(forced-colors:active){.chat-halftone-bg{display:none}}
