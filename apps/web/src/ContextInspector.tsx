@@ -82,7 +82,7 @@ export function ContextInspector(props: ContextInspectorProps) {
   if (compactionHistory?.candidates.some(entry => candidateOwners.current.has(entry.metadata.candidateId) && candidateOwners.current.get(entry.metadata.candidateId) !== owner)) compactionHistory = undefined;
   for (const entry of compactionHistory?.candidates ?? []) candidateOwners.current.set(entry.metadata.candidateId, owner);
   if (props.open === false) return null;
-  const identity = JSON.stringify([owner, props.thread?.epoch, props.memoryRecall?.requestId, props.memoryRecall?.contextGeneration]);
+  const identity = JSON.stringify([owner, props.thread?.epoch]);
   return <><span hidden ref={node => { fallback.current = node?.parentElement?.querySelector('button') ?? null; }} />
     <ContextSession key={identity} {...props} compactionHistory={compactionHistory} anchor={props.anchor ?? fallback} />
   </>;
@@ -165,7 +165,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       {memoryPreparation?.pending && <p role="status">Preparing project memory…</p>}
       {memoryPreparation?.error && <ErrorState message={memoryPreparation.error}/>}
       {memoryPreparation && (recalled || memoryPreparation.error) && <button type="button" disabled={memoryPreparation.pending || memoryPreparation.disabled} onClick={memoryPreparation.refresh}>Refresh prepared context</button>}
-      {recalled && <MemoryRecallDetails value={recalled}/>}
+      {recalled && <MemoryRecallDetails key={JSON.stringify([recalled.requestId, recalled.contextGeneration])} value={recalled}/>}
     </div>
     <footer><span role="status" aria-live="polite" className={playingReceipt ? 'context-receipt-pulse' : undefined}>{activity}</span>
       <button ref={action} type="button" disabled={!thread?.sessionPath || Boolean(thread.runId) || compacting || Boolean(unavailable) || !contextData}
