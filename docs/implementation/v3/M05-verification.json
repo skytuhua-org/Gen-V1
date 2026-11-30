@@ -11135,11 +11135,79 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m05-logs/windows-ci-43789647166-a1-j133044988939-s4-build-web.log",
           "logDigest": "d583cb6660160ec3be2bc07ee435a315894d658903e3f3f31439cf746601ea01"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T20:13:14.547624Z",
+          "endedAt": "2026-11-30T20:13:15.947839Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r2-typecheck.log",
+          "logDigest": "46edfc384336e365922cf5eb0b19270852479f46768a1e863ee6085f7687ce93"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T20:13:15.948355Z",
+          "endedAt": "2026-11-30T20:13:40.462613Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r2-lint.log",
+          "logDigest": "dd8477240c718a28f6d0a622f78474105506889765d77622e0b83bc500775659"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "build:widgets"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T20:13:40.463048Z",
+          "endedAt": "2026-11-30T20:13:40.904216Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r2-widgets.log",
+          "logDigest": "5ceaedbc9b14069bdd0bc5955ef42022cdb9cedcb1f31e7401a35a966611ce74"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T20:13:40.904574Z",
+          "endedAt": "2026-11-30T20:13:51.400341Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r2-build.log",
+          "logDigest": "3d4b069dfeae18092e0d3c44a937bee8a42884b1dd737d88971908e7f1d3dca2"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/M05-provenance.json",
-        "docs/implementation/v3/M05-windows-ci-43789647166.json"
+        "docs/implementation/v3/M05-windows-ci-43789647166.json",
+        "docs/implementation/v3/m05-logs/session-r2-typecheck.log",
+        "docs/implementation/v3/m05-logs/session-r2-lint.log",
+        "docs/implementation/v3/m05-logs/session-r2-widgets.log",
+        "docs/implementation/v3/m05-logs/session-r2-build.log"
       ]
     },
     {
@@ -11155,6 +11223,11 @@
           "id": "current-Windows-full-regression",
           "status": "PASS",
           "evidence": "docs/implementation/v3/M05-windows-ci-43789647166.json; all four exact-cut application shards passed. Actual counts: 3968 passed, 47 skipped, zero failed tests or suites. Historical failures are preserved."
+        },
+        {
+          "id": "session-r2-rejected-proposal-study-ledger-and-repetition-regression",
+          "status": "PASS",
+          "evidence": "docs/implementation/v3/m05-logs/session-r2-memory-study.log and docs/implementation/v3/m05-logs/session-r2-focused-memory.log; focused browser evidence passed locally and in PR #2948 Browser tests. Covers truthful rejected-proposal presentation, digest-linked offline corpus ledger, bounded repetitions, and host/service memory regression. No live-provider claim."
         }
       ],
       "commands": [
@@ -13189,11 +13262,61 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m05-logs/windows-ci-43789647166-a1-j133044988939-s5-application-regression.log",
           "logDigest": "e8758f9bb52af3a80e9e5503483f949cd98773bbf058cb196129a3c3d7d91055"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/memory-study-v3.test.ts",
+            "tests/installed-desktop-verification.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T20:13:51.400852Z",
+          "endedAt": "2026-11-30T20:13:55.160236Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r2-memory-study.log",
+          "logDigest": "dbe3c8567d9af691ee877f37a8682d7e34f81b24af0d2eab4a25c08e82d44613"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/project-memory-v3.test.ts",
+            "tests/memory-forget-v3.test.ts",
+            "tests/project-memory-maintenance-host.test.ts",
+            "tests/project-memory-service-v3.test.ts",
+            "tests/project-memory-http-v3.test.ts",
+            "tests/memory-native-checkpoint-v3.test.ts",
+            "tests/memory-consolidation-v3.test.ts",
+            "tests/memory-retrieval-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-11-30T20:13:55.160702Z",
+          "endedAt": "2026-11-30T20:14:16.616046Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-r2-focused-memory.log",
+          "logDigest": "ba78a88d99268db067989e782278748204afcbfe1934b6f13c96ecfa61a213e1"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/M05-windows-ci-43748168614.json",
-        "docs/implementation/v3/M05-windows-ci-43789647166.json"
+        "docs/implementation/v3/M05-windows-ci-43789647166.json",
+        "docs/implementation/v3/m05-logs/session-r2-memory-study.log",
+        "docs/implementation/v3/m05-logs/session-r2-focused-memory.log"
       ]
     },
     {
@@ -17620,6 +17743,11 @@
           "id": "thread-note-control-versus-project-memory-quality-and-complete-auxiliary-cost",
           "status": "NOT_RUN",
           "evidence": "docs/implementation/v3/m05-logs/continuation-study-manifest-final.log; actual current MANIFEST_ONLY result, exit code 2 retained as FAIL command. No host/model, no provider calls, all six summary metrics null. Live assertions NOT_RUN."
+        },
+        {
+          "id": "offline-corpus-ledger-and-bounded-repetition-runner",
+          "status": "PASS",
+          "evidence": "docs/implementation/v3/m05-logs/session-r2-memory-study.log; the runner now freezes the digest-linked ten-case offline corpus ledger and supports bounded fresh-thread repetitions. This is offline/protocol evidence only and does not remove HOLD_LIVE_MEMORY_STUDY."
         }
       ],
       "commands": [
@@ -20171,7 +20299,16 @@
     "tests/startup-feedback.test.ts",
     "tests/table-overflow.test.ts",
     "tests/task-interface-fixture.test.ts",
-    "vite.config.ts"
+    "vite.config.ts",
+    "apps/web/src/WorkspaceSplitLayout.tsx",
+    "tests/e2e/frontend.spec.ts",
+    "tests/e2e/project-memory-host.spec.ts",
+    "docs/implementation/v3/m05-logs/session-r2-typecheck.log",
+    "docs/implementation/v3/m05-logs/session-r2-lint.log",
+    "docs/implementation/v3/m05-logs/session-r2-widgets.log",
+    "docs/implementation/v3/m05-logs/session-r2-build.log",
+    "docs/implementation/v3/m05-logs/session-r2-memory-study.log",
+    "docs/implementation/v3/m05-logs/session-r2-focused-memory.log"
   ],
   "dependencyContracts": [
     {
@@ -20316,7 +20453,10 @@
     "Live repeated-task evaluation is MANIFEST_ONLY: no actual authorized host/model was supplied; all six unmeasured summary metrics remain null.",
     "Production activation remains default off and independently gated. reviewerApproval is false even when publication and merge are separately authorized.",
     "External embeddings/recall, user-wide sharing and auto-acceptance remain disabled. No external-provider deletion guarantee is claimed.",
-    "Deletion durability relies on the retained sibling fence. Whole-parent/system rollback is outside this application boundary; ledger exhaustion fails closed."
+    "Deletion durability relies on the retained sibling fence. Whole-parent/system rollback is outside this application boundary; ledger exhaustion fails closed.",
+    "Operator-approved live host, real model/account, provider credentials, corpus authorization and repetition budget are absent; live repeated-task study remains HOLD_LIVE_MEMORY_STUDY.",
+    "Visual Studio C++ Build Tools are absent on the current local Windows VM, so local pnpm test cannot build windows-credential-lease.node.",
+    "Installed elapsed-retention and provider-backed extraction/checkpoint evidence remain unproven."
   ],
   "reviewerApproval": false
 }
