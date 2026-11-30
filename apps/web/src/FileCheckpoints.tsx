@@ -1,5 +1,5 @@
-import {useEffect,useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
-import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Clock3,Info,RotateCw} from 'lucide-react';
+import {useEffect,useId,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
+import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Clock3,History,Info,RotateCw} from 'lucide-react';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {displayFilePath} from './files/FilesView';
@@ -17,32 +17,21 @@ export interface FileCheckpointsProps {
 }
 export function FileCheckpoints({owner,preferences,current,recorded,adapter=disabledCheckpointAdapter,initialSource='Current',history,historyState,checkpointSupport='available'}:FileCheckpointsProps){
   const [source,setSource]=useState<Source>(initialSource),id=useId();
-  const recordedTab=useRef<HTMLButtonElement>(null),historyFocused=useRef(false);
-  const historyUnavailable=checkpointSupport==='unavailable',selected=source==='History'&&historyUnavailable?'Recorded':source;
-  const enabledSources=sources.filter(name=>name!=='History'||!historyUnavailable);
+  const historyUnavailable=checkpointSupport==='unavailable',selected=source;
+  const enabledSources=sources;
   const panelId=(name:Source)=>`${id}-panel-${sourceId(name)}`,tabId=(name:Source)=>`${id}-tab-${sourceId(name)}`;
-  useLayoutEffect(()=>{
-    if(source===selected)return;
-    setSource(selected);
-    if(historyFocused.current)recordedTab.current?.focus();
-    historyFocused.current=false;
-  },[source,selected]);
-  const historyFallback=checkpointSupport==='loading'?<p role="status" className="file-checkpoints-note">Checking checkpoint support…</p>:historyState==='loading'?<p role="status" className="file-checkpoints-note">Loading checkpoint history…</p>:historyState==='unavailable'?<div className="file-checkpoints-history-empty"><strong>Checkpoint history unavailable</strong><p>The checkpoint history could not be loaded. Try reopening this surface.</p></div>:<div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>;
+  const historyFallback=checkpointSupport==='loading'?<p role="status" className="file-checkpoints-note">Checking checkpoint support…</p>:historyUnavailable?<div className="file-checkpoints-history-empty"><History size={20} aria-hidden="true"/><strong>Checkpoint history unavailable</strong><p>No checkpoint service is connected, so earlier versions can't be listed here.</p></div>:historyState==='loading'?<p role="status" className="file-checkpoints-note">Loading checkpoint history…</p>:historyState==='unavailable'?<div className="file-checkpoints-history-empty"><strong>Checkpoint history unavailable</strong><p>The checkpoint history could not be loaded. Try reopening this surface.</p></div>:<div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>;
   const panels:Record<Source,ReactNode>={
     Current:current,
     Recorded:recorded,
-    History:selected==='History'&&(owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:historyFallback),
+    History:selected==='History'&&(historyUnavailable?historyFallback:owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:historyFallback),
     'Git history':selected==='Git history'&&(history??<p className="file-checkpoints-note">Git history unavailable.</p>),
   };
-  return <div className="file-checkpoints" onFocusCapture={event=>{
-    historyFocused.current=event.target instanceof Element&&(event.target.id===tabId('History')||Boolean(event.target.closest(`[id="${panelId('History')}"]`)));
-  }} onBlurCapture={event=>{
-    if(event.relatedTarget instanceof Node&&!event.currentTarget.contains(event.relatedTarget))historyFocused.current=false;
-  }}>
+  return <div className="file-checkpoints">
     <div className="file-checkpoints-toolbar"><strong>Changes</strong>
       <div role="tablist" aria-label="Changes source">{sources.map(name=>{
         const disabled=name==='History'&&historyUnavailable,index=enabledSources.indexOf(name);
-        return <button key={name} type="button" role="tab" id={tabId(name)} ref={name==='Recorded'?recordedTab:undefined} aria-controls={disabled?undefined:panelId(name)} aria-selected={selected===name} tabIndex={selected===name?0:-1} disabled={disabled} aria-disabled={disabled||undefined} title={disabled?'Checkpoint history is unavailable: no checkpoint service is connected':undefined} onClick={()=>setSource(name)} onKeyDown={event=>{
+        return <button key={name} type="button" role="tab" id={tabId(name)} aria-controls={panelId(name)} aria-selected={selected===name} tabIndex={selected===name?0:-1} aria-disabled={disabled||undefined} title={disabled?'Checkpoint history is unavailable: no checkpoint service is connected':undefined} onClick={()=>setSource(name)} onKeyDown={event=>{
           if(isComposing(event))return;
           const last=enabledSources.length-1,next=event.key==='ArrowRight'?(index+1)%(last+1):event.key==='ArrowLeft'?(index+last)%(last+1):event.key==='Home'?0:event.key==='End'?last:null;
           if(next===null)return;event.preventDefault();setSource(enabledSources[next]);event.currentTarget.ownerDocument.getElementById(tabId(enabledSources[next]))?.focus();
