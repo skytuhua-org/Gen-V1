@@ -2426,5 +2426,26 @@
     "safetyOutcome": "PASS: foreground bytes unchanged, protected shadow row never selected, stale precompute uses discarded in 15/15 checks, all 20 calls accounted, spend 0, no activation or apply.",
     "derivedMetricsCorrectedAt": "2026-11-30T10:03:18.708620Z",
     "derivationCorrection": "Initial evaluator lookup treated the opaque summaryRef as a store key; derived summary fields were regenerated from the immutable raw summaryArtifacts without repeating model calls."
+  },
+  "usageCorrection": {
+    "correctedAt": "2026-11-30T11:30:00Z",
+    "correctedBy": "devin-cloud-m04-92a0b0",
+    "finding": "All 20 rawCalls report LiteRT-LM usageMetadata {promptTokenCount:0,candidatesTokenCount:1,totalTokenCount:1} although outputs were 47-181 bytes, so the local server's token counters are not a measurement.",
+    "affectedFields": "auxiliaryRequestRecords[*].modelRequest.usage.outputTokens=1 and the pilot's derived token values; inputTokens were already null.",
+    "correctedInterpretation": "Treat provider input/output tokens for this pilot as UNKNOWN (null). Byte counts (promptBytes, outputBytes, costBytes) and latency remain host-measured. Spend remains 0 (local process).",
+    "rawRecordsUnchanged": true,
+    "harnessFix": "scripts/m04-local-live-eval.ts liteRtUsage() now maps zero/implausible LiteRT-LM counters to null for future runs; no model calls were repeated."
+  },
+  "gemmaPilotDiagnosis": {
+    "attempt": "Earlier bounded free local LiteRT-LM gemma3-1b pilot recorded in https://github.com/skytuhua-org/Gen-V1/issues/2050#issuecomment-7274056251: 6/6 auxiliary calls failed or timed out.",
+    "rawEvidence": "UNRECOVERABLE: the raw gemma3-1b call records were kept only in a private session artifact and were never committed; no gemma3-1b quality or latency claim is made.",
+    "verifiedFacts": [
+      "The shadow observer timeout is fixed at SHADOW_OBSERVER_TIMEOUT_MS=6000 (packages/core/context-relevance.ts).",
+      "On the same local LiteRT-LM server, qwen2.5-1.5b shadow calls took 4830-5439 ms (all under 6000 ms by at most 1170 ms) and precompute calls took 12629-18456 ms.",
+      "LiteRT-LM's local server returns no usable token counters (see usageCorrection)."
+    ],
+    "hypothesis": "UNVERIFIED: gemma3-1b shadow calls exceeded the fixed 6000 ms timeout on this CPU-only host, and/or its small-model output was not a bare JSON object (CONTEXT_AUXILIARY_OUTPUT_INVALID). Confirming requires rerunning with M04_LIVE_EVAL_MODEL=gemma3-1b against a local LiteRT-LM server.",
+    "rerun": "BLOCKED in session devin-cloud-m04-92a0b0: no LiteRT-LM runtime or model weights on the VM, and PyPI/Hugging Face egress was requested but not granted.",
+    "timeoutChanged": false
   }
 }
