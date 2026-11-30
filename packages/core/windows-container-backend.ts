@@ -236,12 +236,22 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       createAttempted=true;
-      const create=await requireDocker(await docker(args),'container create');
-      containerId=text(create.stdout);
+      const create=await docker(args,MAX_COMMAND_BYTES,5_000);
+      if(create.exitCode===0)containerId=text(create.stdout);
+      else if(create.exitCode===124){
+        const created=await docker(['inspect','--format','{{.Id}}',name]);
+        if(created.exitCode===0)containerId=text(created.stdout);
+      }
+      if(containerId===null)backendError('VERIFICATION_BACKEND_FAILED','Docker container create failed.');
       if(!/^[a-f0-9]{64}$/.test(containerId))backendError('INVALID_PROCESS_EVIDENCE','Docker did not return a container identity.');
       const id=containerId;
       request.assertCurrent();
-      await requireDocker(await docker(['start',id]),'container start');
+      const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
+      if(started.exitCode!==0){
+        const state=await docker(['inspect','--format','{{.State.Status}}',id]);
+        const status=text(state.stdout);
+        if(started.exitCode!==124||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
+      }
       const inspect=await requireDocker(await docker(['inspect','--format','{{.State.Pid}}',id]),'container inspect');
       const pid=Number.parseInt(text(inspect.stdout),10);
       if(!Number.isSafeInteger(pid)||pid<=0)backendError('INVALID_PROCESS_EVIDENCE','Docker did not expose a positive host process identity.');
