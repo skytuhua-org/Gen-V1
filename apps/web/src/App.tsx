@@ -56,6 +56,7 @@ import {ComposerToolbar,ComposerTaskActions,ComposerModelNotice} from './Compose
 import {ComposerView} from './ComposerView';
 import {LoadingState} from './LoadingState';
 import {RunProgressCard,RunStrip,reconcileRunProgress,threadWorking} from './run-progress';
+import {DecodeText} from './DecodeText';
 import {SurfaceBoundary} from './SurfaceBoundary';
 import {ComposerSkeleton, ConversationSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
 import {ComposerAttachments} from './ComposerAttachments';
@@ -102,6 +103,7 @@ import {useAppearance} from './useAppearance';
 import {EnvironmentSettings} from './EnvironmentSettings';
 import {PlanStatus} from './PlanStatus';
 import './workspace-integration.css';
+import './liquid-glass.css';
 import {AgentInbox} from './AgentInbox';
 import {BackgroundWork} from './BackgroundWork';
 import {ConversationFind} from './ConversationFind';
@@ -1476,7 +1478,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         const messageRows = groupWorkActivity(allMessages, artifactMessageIds).filter(({ message, updates }) => artifactMessageIds.has(message.id) || (updates ?? [message]).some(update => visibleMessageIds.has(update.id)));
         return <div key={thread?.id ?? 'new'} hidden={thread?.id !== (mainDetached?undefined:resolvedMainId)}><div className={`conversation ${!allMessages.length && !artifacts.length ? 'conversation-empty' : ''}`}>
         {!loaded && !error && <LoadingState pending hasContent={false} label="Opening workspace…" skeleton={<ConversationSkeleton/>}/>}
-        {loaded && !allMessages.length && !artifacts.length && (thread && threadWorking(thread) ? <RunProgressCard thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} /> : <div className="empty-state" key={thread?.id??'empty'}><div className="empty-symbol"><MessageSquare size={25} strokeWidth={1.25} /></div><h1>What are we working on?</h1><p>Start with a question, file, or project.</p>{!models.length && <button className="setup-inline" onClick={() => { setSettingsSection('providers'); setSettingsOpen(true); }}><CircleHelp size={15} /><span>Connect a model to get started</span><ChevronRight size={14} /></button>}</div>)}
+        {loaded && !allMessages.length && !artifacts.length && (thread && threadWorking(thread) ? <RunProgressCard thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} /> : <div className="empty-state" key={thread?.id??'empty'}><div className="empty-symbol"><MessageSquare size={25} strokeWidth={1.25} /></div><h1><DecodeText text="What are we working on?" animateOnMount/></h1><p>Start with a question, file, or project.</p>{!models.length && <button className="setup-inline" onClick={() => { setSettingsSection('providers'); setSettingsOpen(true); }}><CircleHelp size={15} /><span>Connect a model to get started</span><ChevronRight size={14} /></button>}</div>)}
         {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={() => { if (historyStart > 0) { captureHistoryAnchor(historyId); historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); setOlderPageTick(value => value + 1); }).catch(cause => reportError(messageOf(cause))); } }}>Load earlier messages</button>}
         {messageRows.map(({ message, updates }) => {
           const roleLabel = messageRoleLabel(message.role), time = formatMessageTime(message.createdAt, Date.now());

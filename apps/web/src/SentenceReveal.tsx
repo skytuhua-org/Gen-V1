@@ -6,7 +6,7 @@ interface TextRun {node:Text;start:number;end:number}
 interface TextMap {text:string;runs:TextRun[]}
 interface Reveal {start:number;end:number;created:number;duration:number;boundaries:number[];progress:number;covers:HTMLElement[];edge:HTMLElement|null;timer:ReturnType<typeof setTimeout>|null}
 const MAX_TEXT=100_000,MAX_NODES=1024,MAX_COVERS=64,DECODE_TICK_MS=45;
-const DECODE_GLYPHS='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/\\+=~*#·▪░';
+export const DECODE_GLYPHS='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/\\+=~*#·▪░';
 const graphemeSegmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 function decodeGlyphs(width:number,fontSize:number,tick:number,seed:number):string {
  const count=Math.max(1,Math.min(72,Math.ceil(width/Math.max(6,fontSize*.62))));
