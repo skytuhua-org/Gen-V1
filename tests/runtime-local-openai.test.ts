@@ -18,6 +18,7 @@ it('accepts only unauthenticated loopback HTTP endpoints',async()=>{
  expect(localOpenAiBaseUrl({GEN_LOCAL_OPENAI_BASE_URL:'http://localhost:8080/v1/'})).toBe('http://localhost:8080/v1');
  for(const url of ['https://127.0.0.1:8080/v1','http://example.com/v1','http://user@127.0.0.1:8080/v1','http://127.0.0.1:8080/v1?key=x','not a url'])expect(()=>localOpenAiBaseUrl({GEN_LOCAL_OPENAI_BASE_URL:url})).toThrow(expect.objectContaining({code:'LOCAL_OPENAI_URL_INVALID'}));
  await expect(discoverLocalOpenAiModels({GEN_LOCAL_OPENAI_BASE_URL:'http://127.0.0.1:1/v1'})).resolves.toEqual([]);
+ await expect(discoverLocalOpenAiModels({})).resolves.toEqual([]);
 });
 
 it('discovers loopback models and completes with wire memory and zero monetary cost',async()=>{

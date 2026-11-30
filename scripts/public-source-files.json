@@ -5743,6 +5743,7 @@
     "packages/runtime-official/history.ts",
     "packages/runtime-official/index.ts",
     "packages/runtime-official/internal.ts",
+    "packages/runtime-official/local-openai.ts",
     "packages/runtime-official/manifest.ts",
     "packages/runtime-official/mcp.ts",
     "packages/runtime-official/receipts.ts",

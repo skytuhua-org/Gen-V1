@@ -68,6 +68,7 @@ async function readJson(url: string, init: RequestInit, timeoutMs: number): Prom
 }
 
 export async function discoverLocalOpenAiModels(env: NodeJS.ProcessEnv = process.env): Promise<ModelInfo[]> {
+  if (env.GEN_LOCAL_OPENAI_BASE_URL === undefined) return [];
   let base: string;
   try { base = localOpenAiBaseUrl(env); } catch { return []; }
   let value: unknown;
