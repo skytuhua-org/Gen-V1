@@ -32,10 +32,11 @@ export const browserSuites:BrowserSuite[] = [
   suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('ui-shell-overlays'),
   suite('file-checkpoints'),
-  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts']),
+  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts']),
   suite('files-reading', undefined, {project:'files-reading'}),
   suite('file-policy-mentions'),
 	suite('settings-file-policy'),
+  suite('files-editing'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
   suite('graph-popovers'),
   suite('inbox-controls'),
@@ -97,6 +98,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('shared-panels'),
   suite('shell', ['frontend.spec.ts']),
   suite('short-tool-overflow'),
+  suite('workspace-panel-focus'),
   suite('side-chat'),
   suite('chat-view-modes', ['chat-view-modes.spec.ts','chat-view-escape.spec.ts','chat-view-layer.spec.ts']),
   suite('smooth-operational', ['operational-smoothness.spec.ts']),
@@ -111,6 +113,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('ui-shell-controls'),
   suite('usage-context'),
   suite('wo8'),
+  suite('network-proxy-settings'),
 ];
 
 export function validateBrowserSuites(specs:string[], suites=browserSuites):void {

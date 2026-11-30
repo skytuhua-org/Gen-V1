@@ -182,7 +182,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       {Boolean(unavailableSources.length) && <div role="status" aria-label="Unavailable skill sources" className="composer-command-unavailable">{unavailableSources.map(source => <div key={source.id}><span>{source.label}</span><span>{source.availability.status === 'unavailable' ? availabilityLabel[source.availability.reason] : ''}</span></div>)}</div>}
       {page?.nextCursor && <button type="button" className="composer-command-more" disabled={!canLoadMore} onPointerDown={event => event.preventDefault()} onClick={() => void loadMore()}>Load more skills</button>}
       <div className="composer-command-hint" aria-hidden="true">
-        {error ? <span>Enter Retry · Esc Close</span> : selected ? <span>↑↓ PgUp PgDn Navigate · Enter Tab Select · {canLoadMore && 'End Load more · '}Esc Close</span> : <>{canLoadMore && 'End Load more · '}<span>Enter or Esc Dismiss</span></>}
+        {error ? <span>Enter Retry · Esc Close</span> : options.length ? <span>↑↓ PgUp PgDn Navigate · Enter Tab Select · {canLoadMore && 'End Load more · '}Esc Close</span> : <span>Esc Close</span>}
       </div>
     </Popover>
     {!open && error && <div role="status" className="composer-command-error">{error}<button type="button" aria-label="Dismiss command error" onClick={() => setError('')}><X size={13}/></button></div>}

@@ -132,11 +132,11 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
   page.on('request', observeCommand);
   try {
     await page.getByRole('button', {name: fixture.threadTitle + ' Completed', exact: true}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    const overviewTrigger = page.locator('.workspace-overview-trigger');
+    if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
+    await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
     const overview = page.getByRole('region', {name: 'Project overview window', exact: true});
     await expect(overview).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
-    await expect(overview).toHaveAttribute('data-collapsed', /^(true|false)$/);
-    if (await overview.getAttribute('data-collapsed') === 'true') await overview.getByRole('button', {name: 'Expand Project overview', exact: true}).click();
-    await expect(overview).toHaveAttribute('data-collapsed', 'false');
     const memoryButton = overview.getByRole('button', {name: 'Project memory', exact: true});
     await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});

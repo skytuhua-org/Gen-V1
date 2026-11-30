@@ -34,7 +34,7 @@ async function setup(page: Page) {
   const confirm = page.getByRole('dialog', {name: 'Discard appearance changes?', exact: true});
   const nav = settings.getByRole('navigation', {name: 'Settings sections'});
   const makeDirty = async () => {
-    await nav.getByRole('button', {name: 'Appearance', exact: true}).click();
+    await nav.getByRole('tab', {name: 'Appearance', exact: true}).click();
     await settings.getByRole('switch', {name: 'Code line wrap', exact: true}).click();
     await expect(settings.getByText('Unsaved changes', {exact: false})).toBeVisible();
   };
@@ -44,7 +44,7 @@ async function setup(page: Page) {
 test.describe('appearance leave guard (#1728)', () => {
   test('section switch with unsaved edits asks instead of discarding; Keep editing stays', async ({page}) => {
     const host = await setup(page); await host.makeDirty();
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await expect(host.confirm).toBeVisible();
     await expect(host.settings.getByRole('heading', {level: 1, name: 'Appearance', exact: true})).toBeVisible();
     await expect(host.confirm.getByRole('button', {name: 'Keep editing', exact: true})).toBeFocused();
@@ -59,17 +59,17 @@ test.describe('appearance leave guard (#1728)', () => {
   });
   test('Discard changes leaves the section and clears the draft', async ({page}) => {
     const host = await setup(page); await host.makeDirty();
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await host.confirm.getByRole('button', {name: 'Discard changes', exact: true}).click();
     await expect(host.confirm).toBeHidden();
     await expect(host.settings.getByRole('heading', {level: 1, name: 'General', exact: true})).toBeVisible();
     expect(host.commands.some(command => command.type === 'settings.update')).toBe(false);
-    await host.nav.getByRole('button', {name: 'Appearance', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'Appearance', exact: true}).click();
     await expect(host.settings.getByText('Unsaved changes', {exact: false})).toBeHidden();
   });
   test('Apply changes saves then navigates', async ({page}) => {
     const host = await setup(page); await host.makeDirty();
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await host.confirm.getByRole('button', {name: 'Apply changes', exact: true}).click();
     await expect(host.confirm).toBeHidden();
     await expect.poll(() => host.commands.some(command => command.type === 'settings.update' && (command.payload.preferences as {wordWrap?: boolean} | undefined)?.wordWrap === false)).toBe(true);
@@ -88,7 +88,7 @@ test.describe('appearance leave guard (#1728)', () => {
   test('failed Apply from the confirm dialog keeps editing and shows the save error', async ({page}) => {
     const host = await setup(page); await host.makeDirty();
     host.control.failSaves = true;
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await host.confirm.getByRole('button', {name: 'Apply changes', exact: true}).click();
     await expect(host.confirm).toBeHidden();
     await expect(host.settings.getByRole('heading', {level: 1, name: 'Appearance', exact: true})).toBeVisible();
@@ -105,12 +105,12 @@ test.describe('appearance leave guard (#1728)', () => {
   });
   test('Escape and backdrop on the confirm dialog keep editing', async ({page}) => {
     const host = await setup(page); await host.makeDirty();
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await expect(host.confirm).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(host.confirm).toBeHidden();
     await expect(host.settings.getByRole('heading', {level: 1, name: 'Appearance', exact: true})).toBeVisible();
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await expect(host.confirm).toBeVisible();
     await page.mouse.click(20, 20);
     await expect(host.confirm).toBeHidden();
@@ -147,7 +147,7 @@ test.describe('appearance leave guard (#1728)', () => {
     await expect(host.confirm).toBeVisible();
     await host.confirm.getByRole('button', {name: 'Keep editing', exact: true}).click();
     await expect(host.confirm).toBeHidden();
-    const appearance = host.nav.getByRole('button', {name: 'Appearance', exact: true});
+    const appearance = host.nav.getByRole('tab', {name: 'Appearance', exact: true});
     await appearance.focus();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -156,8 +156,8 @@ test.describe('appearance leave guard (#1728)', () => {
   });
   test('clean Appearance navigates and closes without asking', async ({page}) => {
     const host = await setup(page);
-    await host.nav.getByRole('button', {name: 'Appearance', exact: true}).click();
-    await host.nav.getByRole('button', {name: 'General', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'Appearance', exact: true}).click();
+    await host.nav.getByRole('tab', {name: 'General', exact: true}).click();
     await expect(host.confirm).toBeHidden();
     await expect(host.settings.getByRole('heading', {level: 1, name: 'General', exact: true})).toBeVisible();
     await page.keyboard.press('Escape');

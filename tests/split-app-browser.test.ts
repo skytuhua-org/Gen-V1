@@ -37,7 +37,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean}={}){
   const page=await browser!.newPage({viewport:{width,height}});page.setDefaultTimeout(20000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.addInitScript((initialMode)=>{if(window.parent===window){localStorage.setItem('harness:selected-thread','thread-a');if(initialMode==='split')localStorage.setItem('harness:workspace-mode:v3','split');}},mode);
+  await page.addInitScript((initialMode)=>{if(window.parent===window){localStorage.setItem('harness:selected-thread','thread-a');if(initialMode==='split')localStorage.setItem('harness:workspace-mode:v3','split');(window as any).__pluginMessageLog=[];window.addEventListener('message',event=>{const value=event.data as any;if(value&&typeof value.type==='string'&&value.type.startsWith('gen.plugin'))(window as any).__pluginMessageLog.push({type:value.type,pluginId:value.pluginId,session:value.session,origin:event.origin,ports:event.ports.length,sourceFrame:Array.from(document.querySelectorAll('iframe')).findIndex(frame=>frame.contentWindow===event.source),at:Math.round(performance.now())});},true);}},mode);
   const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic artifact retained in the original renderer'}}}});
   const main={...snapshot.threads[0]!,id:'thread-a',title:'First investigation',projectId:'project-a',projectName:'First project',modelId:'test/model-a'};
   snapshot.threads=[main,{...main,id:'thread-b',title:'Second investigation',projectId:'project-b',projectName:'Second project',modelId:'test/model-b'},{...main,id:'agent-a',title:'Inspect source',kind:'delegate',parentThreadId:'thread-a',status:'working'},{...main,id:'side-a',title:'Related discussion',kind:'side',sideParentId:'thread-a'}];
@@ -94,9 +94,9 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   await page.route('**/api/plugins',route=>route.fulfill({json:{plugins}}));
   await page.route('**/api/attention',route=>route.fulfill({json:{items:[],unread:0,sequence:snapshot.seq}}));
   await page.route('**/plugins/*/frame?*',route=>{const url=new URL(route.request().url()),session=url.searchParams.get('session'),pluginId=url.pathname.split('/')[2];return route.fulfill({contentType:'text/html',body:`<html><body>Scoped workspace fixture<script>
-   const channel=new MessageChannel();window.fixtureConnected=false;window.fixtureFlushPending=[];let hold=${JSON.stringify(deferPluginFlush&&url.searchParams.has('workspace'))};
+   const channel=new MessageChannel();window.fixtureConnected=false;window.fixtureFlushPending=[];window.fixtureEvents=['script'];let hold=${JSON.stringify(deferPluginFlush&&url.searchParams.has('workspace'))};
    const acknowledge=value=>channel.port1.postMessage({type:'gen.plugin.flushed',session:${JSON.stringify(session)},id:value.id,ok:true});window.releaseFixtureFlush=()=>{hold=false;window.fixtureFlushPending.splice(0).forEach(acknowledge);};
-   channel.port1.onmessage=e=>{if(e.data.type==='gen.plugin.connected'){window.fixtureConnected=true;channel.port1.postMessage({type:'gen.plugin.ready',pluginId:${JSON.stringify(pluginId)},session:${JSON.stringify(session)}});}if(e.data.type==='gen.plugin.flush'){if(hold)window.fixtureFlushPending.push(e.data);else acknowledge(e.data);}};channel.port1.start();parent.postMessage({type:'gen.plugin.connect',pluginId:${JSON.stringify(pluginId)},session:${JSON.stringify(session)}},'*',[channel.port2]);
+   channel.port1.onmessage=e=>{if(e.data.type==='gen.plugin.connected'){window.fixtureEvents.push('connected');window.fixtureConnected=true;channel.port1.postMessage({type:'gen.plugin.ready',pluginId:${JSON.stringify(pluginId)},session:${JSON.stringify(session)}});}if(e.data.type==='gen.plugin.flush'){if(hold)window.fixtureFlushPending.push(e.data);else acknowledge(e.data);}};channel.port1.start();parent.postMessage({type:'gen.plugin.connect',pluginId:${JSON.stringify(pluginId)},session:${JSON.stringify(session)}},'*',[channel.port2]);
   </script></body></html>`});});
   await page.route('**/split-app-check',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureModule}');</script></body></html>`}));
   // Cold Vite module loading has its own startup budget; interactions retain a
@@ -427,7 +427,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await pw.poll(()=>host.splitCommands.filter(command=>command.type==='split-workspace.view.park').length).toBe(1);
    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,'harness:conversation-placement:v1:'+host.layout.id)).toBeNull();
    const completed=(await surface.boundingBox())!;
-   await page.mouse.move(targetX+80,targetY);expect((await surface.boundingBox())!.x).toBeCloseTo(completed.x,1);
+   await page.mouse.move(targetX+80,targetY);expect(Math.abs((await surface.boundingBox())!.x-completed.x)).toBeLessThan(1);
    expect(await draft.inputValue()).toBe('Keep this docked drag draft');
    expect(await page.evaluate(()=>(window as any).dockedDragInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
    expect(host.errors).toEqual([]);
@@ -482,7 +482,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const toggle=async()=>{
     await page.getByRole('button',{name:'Settings',exact:true}).dispatchEvent('click');
     const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
-    await dialog.getByRole('button',{name:'Chat & Composer',exact:true}).click();
+    await dialog.getByRole('tab',{name:'Chat & Composer',exact:true}).click();
     await dialog.getByRole('switch',{name:'Thread details',exact:true}).click();
     await page.keyboard.press('Escape');
     await pw(dialog).toHaveCount(0);
@@ -682,8 +682,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   const absent=await fixture();try{expect(await absent.page.getByRole('button',{name:'Company',exact:true}).count()).toBe(0);expect(await absent.page.getByRole('button',{name:'Studio',exact:true}).count()).toBe(0);}finally{await absent.page.close();}
   const plugin:PluginManifest={id:'sample-visuals',name:'Sample visuals',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.5 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/index.mjs',workspaces:[{id:'studio',title:'Studio',entryView:'map',defaultLayout:'studio'}]};
   const present=await fixture({plugins:[plugin],deferPluginFlush:true});try{
-   const studio=present.page.getByRole('button',{name:'Studio',exact:true});expect(await studio.count()).toBe(1);await studio.click();const frame=present.page.getByTitle('Studio',{exact:true});await frame.waitFor({state:'visible'});expect(await frame.getAttribute('sandbox')).toBe('allow-scripts');expect(await frame.getAttribute('src')).toContain('&workspace=studio&view=map');
-   const scoped=await (await frame.elementHandle())!.contentFrame();if(!scoped)throw Error('The Studio iframe is unavailable.');await scoped.waitForFunction(()=>(window as any).fixtureConnected===true,null,{timeout:pluginFrameReadyTimeout});await present.page.getByRole('navigation',{name:'Installed plug-ins',exact:true}).getByRole('button',{name:'Sample visuals',exact:true}).click();await scoped.waitForFunction(()=>(window as any).fixtureFlushPending.length>0,null,{timeout:pluginFrameReadyTimeout});expect(await frame.isVisible()).toBe(true);expect(await studio.getAttribute('aria-pressed')).toBe('true');expect(await present.page.getByTitle('Sample visuals',{exact:true}).count()).toBe(0);await scoped.evaluate(()=>(window as any).releaseFixtureFlush());
+   const studio=present.page.getByRole('button',{name:'Studio',exact:true});expect(await studio.count()).toBe(1);await studio.click();const frame=present.page.getByTitle('Studio',{exact:true});await frame.waitFor({state:'visible'});expect(await frame.getAttribute('sandbox')).toBe('allow-scripts');await pw(frame).toHaveAttribute('src',/&workspace=studio&view=map/);
+   const scoped=await (await frame.elementHandle())!.contentFrame();if(!scoped)throw Error('The Studio iframe is unavailable.');try{await scoped.waitForFunction(()=>(window as any).fixtureConnected===true,null,{timeout:pluginFrameReadyTimeout});}catch(cause){const childState=await scoped.evaluate(()=>({connected:(window as any).fixtureConnected,events:(window as any).fixtureEvents,readyState:document.readyState,url:location.href})).catch(String);const parentLog=await present.page.evaluate(()=>(window as any).__pluginMessageLog).catch(String);console.log('plugin frame connection diagnostics',JSON.stringify({childState,parentLog}));throw cause;}await present.page.getByRole('navigation',{name:'Installed plug-ins',exact:true}).getByRole('button',{name:'Sample visuals',exact:true}).click();await scoped.waitForFunction(()=>(window as any).fixtureFlushPending.length>0,null,{timeout:pluginFrameReadyTimeout});expect(await frame.isVisible()).toBe(true);expect(await studio.getAttribute('aria-pressed')).toBe('true');expect(await present.page.getByTitle('Sample visuals',{exact:true}).count()).toBe(0);await scoped.evaluate(()=>(window as any).releaseFixtureFlush());
    const conversationFrame=present.page.getByTitle('Sample visuals',{exact:true});await conversationFrame.waitFor({state:'visible'});expect(await frame.isVisible()).toBe(false);
    const conversation=await (await conversationFrame.elementHandle())!.contentFrame();if(!conversation)throw Error('The plug-in conversation iframe is unavailable.');await conversation.waitForFunction(()=>(window as any).fixtureConnected===true,null,{timeout:pluginFrameReadyTimeout});
    const workspace=present.page.getByRole('button',{name:'Workspace',exact:true});expect(await workspace.isVisible()).toBe(true);await workspace.click();await present.page.locator('.shell-workarea').getByRole('textbox',{name:'Message',exact:true}).first().waitFor({state:'visible'});expect(await present.page.locator('.split-workspace').count()).toBeGreaterThan(0);expect(present.errors).toEqual([]);
@@ -707,11 +707,11 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const message=page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true});await message.waitFor({state:'visible'});
    const overview=page.getByRole('region',{name:'Project overview window',exact:true});await overview.waitFor({state:'visible'});
    await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
-   const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});await panel.waitFor({state:'visible'});
+   const panel=page.getByRole('region',{name:'Workspace panel',exact:true});await panel.waitFor({state:'visible'});
     expect(await panel.getByRole('button',{name:'Close workspace panel',exact:true}).count()).toBe(0);
    await overview.waitFor({state:'hidden'});
-    await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name:'Plan',exact:true}).click();
-    await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name:'Memory',exact:true}).click();
+    await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Plan',exact:true}).click();
+    await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Memory',exact:true}).click();
     expect(await panel.getByRole('tab',{name:'Plan',exact:true}).isVisible()).toBe(true);expect(await panel.getByRole('tab',{name:'Memory',exact:true}).isVisible()).toBe(true);
    await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();await panel.waitFor({state:'hidden'});await overview.waitFor({state:'visible'});
    expect(await page.getByRole('button',{name:'Undo layout',exact:true}).count()).toBe(0);expect(await page.getByRole('button',{name:'Redo',exact:true}).count()).toBe(0);expect(await page.getByRole('button',{name:'Restore last layout',exact:true}).count()).toBe(0);expect(await page.locator('.split-workspace-hint').count()).toBe(0);

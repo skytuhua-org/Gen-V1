@@ -42,7 +42,8 @@ export function childEnvironment(extra:Record<string,string>={}):NodeJS.ProcessE
 
 const SECRET_PATTERNS:Array<[RegExp,string]>=[
   [/(bearer\s+)[A-Za-z0-9._\-\/+=]+/gi,'$1[REDACTED]'],
-  [/((?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?)[^\s"',;]+/gi,'$1[REDACTED]'],
+  // A named credential can contain spaces or quotes; hide its entire field line.
+  [/((?:aws[_-]?(?:secret[_-]?access[_-]?key|access[_-]?key[_-]?id)|gcp[_-]?service[_-]?account[_-]?key|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password|passwd|authorization)["']?[ \t]*[:=][ \t]*)[^\r\n]*/gi,'$1[REDACTED]'],
   [/((?:postgres|postgresql|mysql|mongodb|redis|amqp|https?):\/\/[^:\s\/]+:)[^@\s]+@/gi,'$1[REDACTED]@'],
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,'[REDACTED PRIVATE KEY]'],
 ];
@@ -52,17 +53,186 @@ export function redactSecrets(text:string):string{
   return redacted;
 }
 
-// Line-buffered so a secret split across stream chunks is still redacted whole.
+// Buffer each child pipe separately: stderr cannot terminate a key begun on stdout.
+// The sink also bounds raw captured input and persisted artifact bytes. A saturated
+// log is failed evidence, never a successful partial artifact.
+const MAX_READINESS_LOG_BYTES=1_048_576;
 function redactedLogSink(stream:ReturnType<typeof createWriteStream>){
-  let carry='';
+  type Source='stdout'|'stderr';
+  const carry:Record<Source,string>={stdout:'',stderr:''};
+  const taintedCarry:Record<Source,boolean>={stdout:false,stderr:false};
+  const privateKeyEnd:Record<Source,string|null>={stdout:null,stderr:null};
+  // Any unfinished line can later complete a PEM opener or credential label.
+  // Defer opposite-pipe bytes until that line is classified; release only
+  // ordinary output, and fail closed on unresolved/oversized fragments.
+  const tentativeSensitiveLine:Record<Source,boolean>={stdout:false,stderr:false};
+  const MAX_TENTATIVE_PIPE_BYTES=16*1024;
+  let pendingOtherPipe:Array<{source:Source;chunk:string}>=[];
+  let pendingOtherPipeBytes=0;
+  let capturedBytes=0,writtenBytes=0,artifactOverflow=false,eofFlush=false;
+  const begin=/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----/;
+  // Recognized SGR color codes are presentation only. An unrecognized terminal
+  // control can conceal a credential start marker; suppress all subsequent
+  // child output rather than risk emitting its following unclassified lines.
+  let unsafeControlOutput=false;
+  // A dangling known credential label may introduce a multiline value on
+  // either child pipe. Quoted JSON keys and nested punctuation are still labels;
+  // without a provable value boundary, discard later output.
+  const danglingCredentialLabel=/(?:^|[^A-Za-z0-9_-])["']?(?:aws[_-]?(?:secret[_-]?access[_-]?key|access[_-]?key[_-]?id)|gcp[_-]?service[_-]?account[_-]?key|api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?\s*$|(?:^|[^A-Za-z0-9_-])bearer\s*$/i;
+  const emit=(text:string):boolean=>{
+    if(artifactOverflow)return false;
+    const bytes=Buffer.from(text,'utf8');
+    if(bytes.length>MAX_READINESS_LOG_BYTES-writtenBytes){
+      artifactOverflow=true;
+      return false;
+    }
+    writtenBytes+=bytes.length;
+    stream.write(bytes);
+    return true;
+  };
+  const normalizeTerminalLine=(line:string):string=>{
+    if(unsafeControlOutput)return '';
+    const uncolored=line.replace(/\x1b\[(?:[0-9]{1,3}(?:;[0-9]{1,3})*)?m/g,'');
+    if(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(uncolored)){
+      unsafeControlOutput=true;
+      return '[REDACTED UNSAFE CONTROL OUTPUT]';
+    }
+    return uncolored;
+  };
+  const scrubLine=(source:Source,line:string):string=>{
+    const normalized=normalizeTerminalLine(line);
+    if(unsafeControlOutput)return normalized;
+    if(danglingCredentialLabel.test(normalized)){
+      unsafeControlOutput=true;
+      return '[REDACTED MULTILINE CREDENTIAL]';
+    }
+    let remaining=normalized,visible='';
+    while(remaining){
+      if(privateKeyEnd[source]!==null){
+        const endAt=remaining.indexOf(privateKeyEnd[source]);
+        if(endAt<0)break;
+        remaining=remaining.slice(endAt+privateKeyEnd[source].length);
+        privateKeyEnd[source]=null;
+      }else{
+        const match=begin.exec(remaining);
+        if(!match){visible+=remaining;break;}
+        visible+=remaining.slice(0,match.index)+'[REDACTED PRIVATE KEY]';
+        privateKeyEnd[source]='-----END '+match[1]+'-----';
+        remaining=remaining.slice(match.index+match[0].length);
+      }
+    }
+    return redactSecrets(visible);
+  };
+  const ordinaryAtEOF=(line:string):boolean=>{
+    const uncolored=line.replace(/\x1b\[(?:[0-9]{1,3}(?:;[0-9]{1,3})*)?m/g,'');
+    if(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(uncolored))return false;
+    if(danglingCredentialLabel.test(uncolored)||begin.test(uncolored))return false;
+    return redactSecrets(uncolored)===uncolored;
+  };
+  const writeChunk=(source:Source,chunk:string):boolean=>{
+      const other:Source=source==='stdout'?'stderr':'stdout';
+      if(privateKeyEnd[other]!==null){
+        // Bytes received during an opposite-pipe PEM are untrusted key body.
+        // Discard them instead of buffering a tentative line that could stall
+        // the owning pipe's END marker and hide subsequent ordinary output.
+        carry[source]='';
+        tentativeSensitiveLine[source]=false;
+        taintedCarry[source]=true;
+        return !artifactOverflow;
+      }
+      if(!eofFlush&&!unsafeControlOutput&&tentativeSensitiveLine[other]){
+        const size=Buffer.byteLength(chunk,'utf8');
+        if(pendingOtherPipeBytes+size>MAX_TENTATIVE_PIPE_BYTES){
+          // A fragment can remain ambiguous indefinitely. Never spill raw bytes
+          // to disk or allow an unbounded in-memory credential queue.
+          pendingOtherPipe=[];pendingOtherPipeBytes=0;
+          unsafeControlOutput=true;
+          emit('[REDACTED UNCLASSIFIED CHILD OUTPUT]\n');
+        }else{
+          pendingOtherPipe.push({source,chunk});pendingOtherPipeBytes+=size;
+        }
+        return !artifactOverflow;
+      }
+      const wasTentative=tentativeSensitiveLine[source];
+      const completedLine=(carry[source]+chunk).replace(/\x1b\[(?:[0-9]{1,3}(?:;[0-9]{1,3})*)?m/g,'');
+      const completedPemOpener=wasTentative&&begin.test(completedLine);
+      // A redacted inline credential line cannot certify held other-pipe bytes.
+      const completedRedactedField=wasTentative&&redactSecrets(completedLine)!==completedLine;
+      const suppressOther=privateKeyEnd[other]!==null||tentativeSensitiveLine[other];
+      const lines=(carry[source]+chunk).split('\n');carry[source]=lines.pop()!;
+      const carryWasTainted=taintedCarry[source];
+      for(let i=0;i<lines.length;i++){
+        // Suppress other-pipe content while a key is open, even across partial lines.
+        const suppress=suppressOther||(i===0&&carryWasTainted);
+        const safe=scrubLine(source,lines[i]!);
+        if(!suppress&&(safe||(!unsafeControlOutput&&privateKeyEnd[source]===null)))emit(safe+'\n');
+      }
+      // A credential label or PEM header can be split anywhere in a line.
+      // Keep opposite-pipe bytes deferred until that line closes, then
+      // replay only if classification proved it ordinary output.
+      tentativeSensitiveLine[source]=false;
+      if(!unsafeControlOutput&&carry[source]){
+        const checked=normalizeTerminalLine(carry[source]);
+        if(unsafeControlOutput)emit(checked+'\n');
+        else if(begin.test(checked)){
+          // A complete key header without a newline is already secret-bearing.
+          // Suppress other-pipe output before the header's line can finish.
+          unsafeControlOutput=true;
+          emit('[REDACTED PRIVATE KEY]\n');
+        }else if(danglingCredentialLabel.test(checked)){
+          // The label may not have a newline yet; block the other pipe now.
+          unsafeControlOutput=true;
+          emit('[REDACTED MULTILINE CREDENTIAL]\n');
+        }else tentativeSensitiveLine[source]=Boolean(checked);
+      }
+      taintedCarry[source]=suppressOther||(lines.length===0&&carryWasTainted);
+      if(wasTentative&&!tentativeSensitiveLine[source]){
+        const queued=pendingOtherPipe;
+        pendingOtherPipe=[];pendingOtherPipeBytes=0;
+        if(!unsafeControlOutput&&!completedPemOpener&&!completedRedactedField){
+          // The opener was ordinary text. Re-process every held chunk through
+          // the same sanitizer, preserving per-pipe carry and source ordering.
+          for(const item of queued)writeChunk(item.source,item.chunk);
+        }
+      }
+      return !artifactOverflow;
+  };
   return {
-    write(chunk:Buffer|string){
-      carry+=String(chunk);
-      const lines=carry.split('\n');carry=lines.pop()!;
-      for(const line of lines)stream.write(redactSecrets(line)+'\n');
+    write(source:Source,chunk:string):boolean{
+      if(artifactOverflow)return false;
+      const bytes=Buffer.byteLength(chunk,'utf8');
+      if(bytes>MAX_READINESS_LOG_BYTES-capturedBytes){
+        artifactOverflow=true;
+        return false;
+      }
+      capturedBytes+=bytes;
+      writeChunk(source,chunk);
+      return !artifactOverflow;
     },
-    // Flushes only: the caller owns the stream so independent per-stream sinks can share it.
-    end(){if(carry)stream.write(redactSecrets(carry)+'\n');},
+    // Flushes only: the caller owns the stream. At process exit an unfinished
+    // line can be classified as final; if every active carry is ordinary, replay
+    // deferred cross-pipe bytes through the same sanitizer so benign pipe tails
+    // are not lost. Sensitive or still-ambiguous carries never release them.
+    end():boolean{
+      if((!carry.stdout||ordinaryAtEOF(carry.stdout))&&(!carry.stderr||ordinaryAtEOF(carry.stderr))){
+        tentativeSensitiveLine.stdout=false;tentativeSensitiveLine.stderr=false;eofFlush=true;
+        const queued=pendingOtherPipe;
+        pendingOtherPipe=[];pendingOtherPipeBytes=0;
+        for(const item of queued)writeChunk(item.source,item.chunk);
+      }else{
+        pendingOtherPipe=[];pendingOtherPipeBytes=0;
+      }
+      pendingOtherPipe=[];pendingOtherPipeBytes=0;
+      for(const source of ['stdout','stderr'] as const){
+        if(carry[source]){
+          const other:Source=source==='stdout'?'stderr':'stdout';
+          const suppress=taintedCarry[source]||privateKeyEnd[other]!==null;
+          const safe=scrubLine(source,carry[source]);
+          if(!suppress&&safe)emit(safe+'\n');
+        }
+      }
+      return !artifactOverflow;
+    },
   };
 }
 
@@ -92,8 +262,9 @@ export async function runCheck(spec:CheckSpec):Promise<CheckResult>{
   try{mkdirSync(dirname(spec.logPath),{recursive:true});}catch{return finish({status:'FAIL',errorKind:'log-error'});}
   const logStream=createWriteStream(spec.logPath);
   try{await once(logStream,'open');}catch{return finish({status:'FAIL',errorKind:'log-error'});}
-  // Independent per-stream partial lines: a complete stderr line between two stdout fragments stays its own record.
-  const stdoutSink=redactedLogSink(logStream),stderrSink=redactedLogSink(logStream);
+  // One coordinated sink keeps per-pipe partial lines independent while still
+  // fail-closing cross-pipe output during ambiguous credential fragments.
+  const sink=redactedLogSink(logStream);
   let child:ChildProcess;
   try{
     child=spawn(spec.command,spec.args,{shell:false,cwd:spec.cwd,env:childEnvironment(spec.env),
@@ -101,38 +272,48 @@ export async function runCheck(spec:CheckSpec):Promise<CheckResult>{
   }catch{
     // Argument validation can throw before a child exists or emits 'error'.
     const drained=finished(logStream,{cleanup:true});
-    stdoutSink.end();stderrSink.end();logStream.end();
+    sink.end();logStream.end();
     try{await drained;}catch{return finish({status:'FAIL',errorKind:'log-error'});}
     return finish({status:'FAIL',errorKind:'spawn-error'});
   }
   return await new Promise<CheckResult>(resolvePromise=>{
-    let settled=false,timedOut=false;
+    let settled=false,timedOut=false,outputOverflow=false;
     let killTimer:ReturnType<typeof setTimeout>|undefined;
     const settle=(partial:{status:ReadinessStatus;errorKind:string|null;exitCode?:number|null;signal?:string|null})=>{
       if(settled)return;settled=true;
       clearTimeout(timeoutTimer);if(killTimer!==undefined)clearTimeout(killTimer);
-      logStream.once('finish',()=>resolvePromise(finish(partial)));
-      stdoutSink.end();stderrSink.end();logStream.end();
+      let finalStatus=partial;
+      logStream.once('finish',()=>resolvePromise(finish(finalStatus)));
+      if(!sink.end())finalStatus={status:'FAIL',errorKind:'output-limit'};
+      logStream.end();
     };
     const timeoutTimer=setTimeout(()=>{
+      if(outputOverflow)return;
       timedOut=true;killProcessTree(child);
       // Bounded even if the child ignores the kill: never hang the baseline.
       killTimer=setTimeout(()=>settle({status:'FAIL',errorKind:'timeout'}),5_000);
     },spec.timeoutMs);
+    const failOnOverflow=()=>{
+      if(settled||outputOverflow)return;
+      outputOverflow=true;killProcessTree(child);
+      // Keep a bound even if a killed child never emits close.
+      killTimer=setTimeout(()=>settle({status:'FAIL',errorKind:'output-limit'}),5_000);
+    };
     logStream.once('error',()=>{
       if(!settled){settled=true;clearTimeout(timeoutTimer);if(killTimer!==undefined)clearTimeout(killTimer);killProcessTree(child);}
       resolvePromise(finish({status:'FAIL',errorKind:'log-error'}));
     });
     // Decode each byte stream incrementally before merging and redacting lines.
-    child.stdout?.setEncoding('utf8').on('data',chunk=>{if(!settled)stdoutSink.write(chunk);});
-    child.stderr?.setEncoding('utf8').on('data',chunk=>{if(!settled)stderrSink.write(chunk);});
+    child.stdout?.setEncoding('utf8').on('data',chunk=>{if(!settled&&!timedOut&&!outputOverflow&&!sink.write('stdout',chunk))failOnOverflow();});
+    child.stderr?.setEncoding('utf8').on('data',chunk=>{if(!settled&&!timedOut&&!outputOverflow&&!sink.write('stderr',chunk))failOnOverflow();});
     child.once('error',(error:NodeJS.ErrnoException)=>{
       settle(error.code==='ENOENT'
         ?{status:'BLOCKED',errorKind:'missing-binary'}
         :{status:'FAIL',errorKind:'spawn-error'});
     });
     child.once('close',(code,signal)=>{
-      if(timedOut)settle({status:'FAIL',errorKind:'timeout',exitCode:code,signal});
+      if(outputOverflow)settle({status:'FAIL',errorKind:'output-limit',exitCode:code,signal});
+      else if(timedOut)settle({status:'FAIL',errorKind:'timeout',exitCode:code,signal});
       else if(code===0)settle({status:'PASS',errorKind:null,exitCode:code,signal});
       else if(code!==null)settle({status:'FAIL',errorKind:'nonzero-exit',exitCode:code,signal});
       else settle({status:'FAIL',errorKind:'signal',exitCode:null,signal});

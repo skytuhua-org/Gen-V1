@@ -22,6 +22,38 @@ async function choose(page: Page, label: string) {
   await expect(filter(page)).toBeFocused(); await expect(filter(page)).toHaveText(label);
 }
 
+test('the rendered Inbox is capped while search and unread use all 1000 results', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?long=1000');
+  await expect(rows(page)).toHaveCount(200);
+  const note = page.getByRole('button', {name: 'Show all 1000 items', exact: true});
+  await expect(note).toBeAttached();
+  await expect(page.locator('.inbox-unread-count')).toHaveText('4');
+  const first = rows(page).first(), last = rows(page).last();
+  await first.focus(); await page.keyboard.press('End');
+  await expect(last).toBeFocused(); await expect(last).toBeInViewport();
+  await page.keyboard.press('ArrowDown'); await expect(last).toBeFocused();
+  await page.keyboard.press('Home'); await expect(first).toBeFocused();
+  const search = page.getByRole('searchbox', {name: 'Search Inbox'});
+  await search.fill('Result 994');
+  await expect(rows(page)).toHaveCount(1); await expect(rows(page).first()).toContainText('Result 994');
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('.inbox-unread-count')).toHaveText('4');
+});
+
+test('the Inbox cap footer expands every item for the mount and resets on reload', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?long=1000');
+  const note = page.getByRole('button', {name: 'Show all 1000 items', exact: true});
+  await expect(note).toBeAttached();
+  await note.click();
+  await expect(rows(page)).toHaveCount(1000);
+  await expect(note).toHaveCount(0);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(200);
+  await expect(page.getByRole('button', {name: 'Show all 1000 items', exact: true})).toBeAttached();
+});
+
 test('filter keyboard owns its listbox without selecting or reading Inbox rows', async ({page}) => {
   const {requests, errors} = await fixture(page);
   await filter(page).focus(); await page.keyboard.press('Home'); await page.keyboard.press('End');
@@ -498,4 +530,87 @@ test('a source-failed refresh reports Refresh failed briefly', async ({page}) =>
   await page.getByRole('button', {name: 'Refresh inbox', exact: true}).click();
   await expect(count).toHaveText('Refresh failed');
   await expect(count).toHaveText('3', {timeout: 6000});
+});
+
+test('ArrowRight routes into the reader, Escape and ArrowLeft return to the row without clearing it', async ({page}) => {
+  await fixture(page);
+  const first = rows(page).filter({hasText: 'Question'}).first();
+  await first.click();
+  const reader = page.locator('.inbox-view-items');
+  await expect(reader).toBeVisible();
+  // Two-column route in: ArrowRight from the selected row focuses the reader pane.
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(reader).toBeFocused();
+  // The reader actions are reachable by Tab from here.
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.inbox-item-toolbar').getByRole('button', {name: /Mark as (un)?read/})).toBeFocused();
+  // Escape returns focus to the row and keeps the item open.
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(reader).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Question, Needs your input', exact: true})).toBeVisible();
+  // ArrowLeft from inside the reader also returns to the row.
+  await page.keyboard.press('l');
+  await expect(reader).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(first).toBeFocused();
+  await expect(reader).toBeVisible();
+});
+
+test('ArrowRight is a no-op in single-column layouts and inside the search input', async ({page}) => {
+  await page.setViewportSize({width: 700, height: 760});
+  await fixture(page);
+  // Single-column list mode, no selection: ArrowRight/l on a focused row do nothing.
+  const first = rows(page).first();
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('l');
+  await expect(first).toBeFocused();
+  // Single-column item mode: Escape keeps the existing back-out behavior.
+  await first.click();
+  const reader = page.locator('.inbox-view-items');
+  await expect(reader).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(page.getByRole('heading', {name: 'Inbox', exact: true})).toBeVisible();
+  // Search input owns the keys: no reader focus jump, characters still type.
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).fill('');
+  await page.getByRole('searchbox', {name: 'Search Inbox'}).focus();
+  await page.keyboard.press('l');
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toBeFocused();
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toHaveValue('l');
+});
+
+test('list and reader scrollers expose a thin scrollbar instead of hiding it', async ({page}) => {
+  await page.setViewportSize({width: 900, height: 320});
+  await fixture(page);
+  const probe = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('.inbox-tasks-scroll');
+    if (!scroller) return null;
+    const bar = getComputedStyle(scroller, '::-webkit-scrollbar');
+    const thumb = getComputedStyle(scroller, '::-webkit-scrollbar-thumb');
+    const track = getComputedStyle(scroller, '::-webkit-scrollbar-track');
+    const overflowed = scroller.scrollHeight > scroller.clientHeight;
+    return {
+      overflowed,
+      consumed: scroller.offsetWidth - scroller.clientWidth,
+      width: bar.width, display: bar.display,
+      thumbRadius: thumb.borderTopLeftRadius, thumbColor: thumb.backgroundColor,
+      trackColor: track.backgroundColor,
+      gutter: getComputedStyle(scroller).scrollbarGutter,
+    };
+  });
+  expect(probe, 'fixture must mount .inbox-tasks-scroll').not.toBeNull();
+  expect(probe!.display).not.toBe('none');
+  expect(probe!.width).toBe('6px');
+  expect(probe!.thumbRadius).toBe('3px');
+  expect(probe!.trackColor).toBe('rgba(0, 0, 0, 0)');
+  expect(probe!.gutter).toBe('auto');
+  expect(probe!.overflowed, 'short viewport must overflow the list').toBe(true);
+  // Overlay scrollbars (headless CI) consume no layout width; classic scrollbars
+  // consume exactly the thin 6 px. Anything wider would shift content, which the
+  // issue forbids.
+  expect([0, 6]).toContain(probe!.consumed);
 });

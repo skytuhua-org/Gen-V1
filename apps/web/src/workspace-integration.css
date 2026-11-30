@@ -6,7 +6,7 @@
 .embedded-thread-app>.workspace-layout-workarea{display:flex;flex:1;min-height:0;min-width:0}.embedded-thread-app .personal-workarea,.embedded-thread-app .shell-workarea{height:100%;min-height:0;min-width:0;width:100%}
 /* Keep the retained docked renderer positioned against the viewport, outside its conversation pane. */
 .split-surface:has(.artifact-in-workspace){contain:style}
-.embedded-thread-app .workspace{min-height:0;min-width:0;width:100%}.embedded-thread-app .workspace-header{min-height:40px;padding:8px 14px}.embedded-thread-app .composer-dock{padding:8px 0 14px}.embedded-thread-app .composer-dock:after{display:none}
+.embedded-thread-app .workspace{min-height:0;min-width:0;width:100%}.embedded-thread-app .workspace-header{height:34px;flex:0 0 34px;min-height:32px;padding:4px 12px}.embedded-thread-app .composer-dock{padding:4px 0 10px}.embedded-thread-app .composer-dock:after{display:none}
 .embedded-thread-app .mobile-menu,.embedded-thread-app .desktop-sidebar-toggle{display:none}.split-root-workarea>.floating-rail{position:absolute;top:42px;right:10px;bottom:10px;left:auto;width:min(300px,calc(100% - 20px));flex:none}
 .environment-settings{max-width:760px}.environment-settings form{display:grid;gap:12px;padding:16px;border:1px solid var(--border);border-radius:10px;margin-top:16px}.environment-settings .settings-row small{display:block;margin-top:4px;color:var(--muted)}
 .workspace-layout-workarea>.plugin-workspace{flex:1;min-height:0}.workspace-layout-workarea>.plugin-workspace iframe{min-height:0}

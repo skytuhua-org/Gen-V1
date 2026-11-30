@@ -56,14 +56,8 @@ async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await connection.getByRole('textbox', { name: 'Local folder', exact: true }).fill(memoryHost.projectPath);
   await connection.getByRole('button', { name: 'Connect project', exact: true }).click();
   await expect(connection).toHaveCount(0);
-  const picker = page.getByRole('dialog', { name: 'Select project', exact: true });
-  const option = picker.getByRole('option', { name: projectName, exact: true });
-  const selectedProject = page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })
-    .getByText(projectName, { exact: true });
-  await expect(option.or(selectedProject).first()).toBeVisible();
-  if (await option.isVisible()) await option.click();
-  await expect(picker).toHaveCount(0);
-  await expect(selectedProject).toBeVisible();
+  await expect(page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })).toHaveText(projectName);
+  await expect(page.getByRole('dialog', { name: 'Select project', exact: true })).toHaveCount(0);
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(1);
   const thread = memoryHost.store.snapshot().threads[0]!;
   expect(thread).toMatchObject({ projectId: expect.any(String), projectName });
@@ -101,10 +95,15 @@ test('keeps the project defaults catalog across same-thread snapshot updates', a
   const thread = await connectMemoryProject(page, memoryHost);
   const scopedModelPath = `/api/models?threadId=${encodeURIComponent(thread.id)}`;
   const hostReads = () => memoryHost.requests.filter(request => request.method === 'GET' && request.url === scopedModelPath).length;
-  const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
-  if (await expand.isVisible()) await expand.click();
-  await page.getByRole('button', {name: /^New thread defaults/}).click();
-  const model = page.getByRole('combobox', {name: 'Project default model', exact: true});
+  const overviewTrigger = page.locator('.workspace-overview-trigger');
+  const overview = page.getByRole('region', {name: 'Project overview window', exact: true});
+  if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
+  await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+  const defaults = overview.getByRole('button', {name: /^New thread defaults/});
+  if (await defaults.getAttribute('aria-expanded') !== 'true') await defaults.click();
+  await expect(defaults).toHaveAttribute('aria-expanded', 'true');
+  await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+  const model = overview.getByRole('combobox', {name: 'Project default model', exact: true});
   await model.click();
   await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
   await page.keyboard.press('Escape');
@@ -117,17 +116,17 @@ test('keeps the project defaults catalog across same-thread snapshot updates', a
     if (request.method() === 'GET' && url.pathname === '/api/models' && url.searchParams.get('threadId') === thread.id)
       pageReads.push(url.search);
   });
-  let title = thread.title;
   for (const nextTitle of ['Draft notes', 'Review notes', 'Final notes']) {
-    const options = page.getByRole('button', {name: `Options for ${title}`, exact: true});
-    await page.locator('.sidebar-thread-row', {has: options}).hover();
-    await options.click();
-    await page.getByRole('menuitem', {name: 'Rename thread', exact: true}).click();
-    await page.getByRole('textbox', {name: 'Thread name', exact: true}).fill(nextTitle);
-    await page.getByRole('button', {name: 'Save name', exact: true}).click();
+    await memoryHost.service.command({
+      id: `project-memory-${thread.id}-${nextTitle}`,
+      type: 'thread.rename',
+      threadId: thread.id,
+      payload: {title: nextTitle},
+    });
     await expect(page.getByRole('button', {name: `Options for ${nextTitle}`, exact: true})).toHaveCount(1);
-    title = nextTitle;
+    await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
   }
+  await expect(defaults).toHaveAttribute('aria-expanded', 'true');
   await model.click();
   await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
   expect(pageReads).toHaveLength(0);
@@ -218,7 +217,9 @@ test.describe('compaction cancellation through the real App and host', () => {
     const opener = page.getByRole('button', {name: 'Inspect context usage', exact: true});
     await opener.click();
     const compact = inspector(page).getByRole('button', {name: 'Compact now', exact: true});
-    await compact.focus(); await expect(compact).toBeFocused();
+    await expect(compact).toBeEnabled();
+    await compact.focus();
+    await expect(compact).toBeFocused();
     let release!: () => void;
     memoryHost.holdCompaction = new Promise(resolve => {
       const timeout = setTimeout(resolve, 10_000);

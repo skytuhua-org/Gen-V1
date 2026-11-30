@@ -5,8 +5,18 @@ export interface SentenceRevealProps {text:string;children:ReactNode;animate?:bo
 interface TextRun {node:Text;start:number;end:number}
 interface TextMap {text:string;runs:TextRun[]}
 interface Reveal {start:number;end:number;created:number;duration:number;boundaries:number[];progress:number;covers:HTMLElement[];edge:HTMLElement|null;timer:ReturnType<typeof setTimeout>|null}
-const MAX_TEXT=100_000,MAX_NODES=1024,MAX_COVERS=64;
+const MAX_TEXT=100_000,MAX_NODES=1024,MAX_COVERS=64,DECODE_TICK_MS=45;
+export const DECODE_GLYPHS='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/\\+=~*#·▪░';
 const graphemeSegmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+function decodeGlyphs(width:number,fontSize:number,tick:number,seed:number):string {
+ const count=Math.max(1,Math.min(72,Math.ceil(width/Math.max(6,fontSize*.62))));
+ let out='';
+ for(let i=0;i<count;i++){
+  const phase=(i*17+tick*(i<6?13:5)+seed*31)>>>0;
+  out+=DECODE_GLYPHS[phase%DECODE_GLYPHS.length];
+ }
+ return out;
+}
 function textMap(root:HTMLElement,proseOnly:boolean):TextMap|null {
  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),runs:TextRun[]=[];let text='';
  for(let node=walker.nextNode();node;node=walker.nextNode()){
@@ -83,10 +93,12 @@ export function SentenceReveal({text,children,animate=false,initialReveal=false,
   const reduced=readMotionPolicy()!=='full';
   const position=()=>{
    const current=textMap(element,true);if(!current)return clear();
-   const bounds=element.getBoundingClientRect(),color=background(element);let count=0;
+   const bounds=element.getBoundingClientRect(),color=background(element),fontSize=Number.parseFloat(getComputedStyle(element).fontSize)||13;let count=0;
+   container.style.fontSize=`${Math.max(10,fontSize*.9)}px`;
    for(const reveal of [...reveals.current]){
     const elapsed=performance.now()-reveal.created;
     if(elapsed>=reveal.duration){retire(reveal);continue;}
+    const tick=Math.floor(elapsed/DECODE_TICK_MS);
     const progress=Math.min(reveal.boundaries.length-1,Math.floor(elapsed/reveal.duration*reveal.boundaries.length));
     reveal.progress=Math.max(reveal.progress,reveal.boundaries[progress]??reveal.start);
     const rects=proseRects(current,reveal.progress,reveal.end,MAX_COVERS-count);
@@ -99,6 +111,7 @@ export function SentenceReveal({text,children,animate=false,initialReveal=false,
       cover.animate([{opacity:1},{opacity:1}],{duration:Math.max(1,reveal.duration-elapsed),fill:'both'});
      }
      cover.dataset.revealProgress=String(reveal.progress);
+     cover.dataset.glyphs=decodeGlyphs(rect.width,fontSize,tick,reveal.start+index*7);
      Object.assign(cover.style,{left:`${rect.left-bounds.left+element.scrollLeft}px`,top:`${rect.top-bounds.top+element.scrollTop}px`,width:`${rect.width}px`,height:`${rect.height}px`,backgroundColor:color});
     });count+=rects.length;
     const head=rects[0];
@@ -126,11 +139,11 @@ export function SentenceReveal({text,children,animate=false,initialReveal=false,
     if(pending&&start<=pending.end){
      // Streaming appends extend one advancing edge without resetting its age.
      pending.boundaries.push(...boundaries.filter(boundary=>boundary>pending.boundaries.at(-1)!));pending.end=end;
-     pending.duration=Math.min(450,Math.max(pending.duration,now-pending.created+Math.max(120,boundaries.length*9)));
+     pending.duration=Math.max(pending.duration,now-pending.created+Math.min(900,Math.max(360,boundaries.length*18)));
      if(pending.timer!==null)clearTimeout(pending.timer);
      pending.timer=setTimeout(()=>retire(pending),Math.max(0,pending.duration-(now-pending.created)));
     }else{
-     const reveal:Reveal={start,end,created:now,duration:Math.min(450,Math.max(120,boundaries.length*9)),boundaries,progress:start,covers:[],edge:null,timer:null};
+     const reveal:Reveal={start,end,created:now,duration:Math.min(1100,Math.max(420,boundaries.length*18)),boundaries,progress:start,covers:[],edge:null,timer:null};
      if(reveals.current.length>=12)retire(reveals.current[0]!);
      reveal.timer=setTimeout(()=>retire(reveal),reveal.duration);reveals.current.push(reveal);
     }

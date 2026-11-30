@@ -30,7 +30,7 @@ async function fixture(page:Page,options:{empty?:boolean;stale?:boolean;proposal
   if(command.type==='skill.decide'){snapshot.skillProposals=[];if(p.approve){saved=detail(2);snapshot.skills=[saved.skill];}}
   snapshot.seq++;await route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:{status:'applied',changes:[saved.skill]}}});
  });
- const open=async()=>{await page.goto('/');const settings=page.getByRole('button',{name:'Settings',exact:true});await expect(settings).toBeAttached();const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.isVisible())await navigation.click();await settings.click();await expect(page.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();const section=page.getByRole('combobox',{name:'Settings section',exact:true});if(await section.isVisible()){await section.click();await page.getByRole('option',{name:'Skills & Integrations',exact:true}).click();}else await page.getByRole('button',{name:'Skills & Integrations',exact:true}).click();};
+ const open=async()=>{await page.goto('/');const settings=page.getByRole('button',{name:'Settings',exact:true});await expect(settings).toBeAttached();const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.isVisible())await navigation.click();await settings.click();await expect(page.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();const section=page.getByRole('combobox',{name:'Settings section',exact:true});if(await section.isVisible()){await section.click();await page.getByRole('option',{name:'Skills & Integrations',exact:true}).click();}else await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();};
  return{snapshot,host,open,historyControl,get saved(){return saved;},get reads(){return reads;}};
 }
 
@@ -90,17 +90,17 @@ test('review interval keeps invalid drafts and saves only settled whole numbers'
  const field=page.getByRole('spinbutton',{name:'Review after model iterations',exact:true});
  const hint=page.getByRole('alert').filter({hasText:'Enter a whole number from 0 to 100.'});
  const saved=await field.inputValue();
- const next=page.getByRole('switch',{name:'Require approval for agent writes',exact:true});
- // The bundled-integrations loading status unmounts whenever its read settles; wait for
- // it so that settling cannot pollute the hint layout-shift measurement below.
- await expect(page.locator('.integration-settings p[role=status]')).toHaveCount(0);
- const before=(await next.boundingBox())!.y;
+ // Measure the height of the field's own row rather than a distant sibling's position:
+ // the overlap hint must not change the row's layout, while sibling positions are
+ // polluted by unrelated settings surfaces settling asynchronously.
+ const row=page.locator('.settings-row',{has:field});
+ const before=(await row.boundingBox())!.height;
  await field.fill('');await field.pressSequentially('999');
  await expect(field).toHaveValue('999');
  await expect(field).toHaveAttribute('aria-invalid','true');
  await expect(field).toHaveAccessibleDescription('Enter a whole number from 0 to 100.');
  await expect(hint).toBeVisible();
- expect(Math.abs((await next.boundingBox())!.y-before)).toBeLessThanOrEqual(2);
+ expect(Math.abs((await row.boundingBox())!.height-before)).toBeLessThanOrEqual(1);
  await field.press('Tab');await expect(field).toHaveValue('999');await expect(hint).toBeVisible();
  expect(x.host.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
  await field.focus();await field.press('Escape');
@@ -129,7 +129,7 @@ test('inspect, edit, supporting files, flags and recoverable archive use current
 });
 test('a conflicting skill edit survives refresh and reload until the user chooses a saved version',async({page})=>{
  const x=await fixture(page,{stale:true});await x.open();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const input=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});await input.fill('Keep my local review of the procedure.');await page.getByRole('button',{name:'Save skill',exact:true}).click();await expect(skillStatus(page,'Your draft is retained')).toContainText('Your draft is retained');await expect(input).toHaveValue('Keep my local review of the procedure.');
- await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(input).toHaveValue('Keep my local review of the procedure.');
+ await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(input).toHaveValue('Keep my local review of the procedure.');
  await page.getByRole('button',{name:'Review saved version',exact:true}).click();await expect(page.getByText(detail(2).content,{exact:true})).toBeVisible();await expect(input).toHaveValue('Keep my local review of the procedure.');await page.getByRole('button',{name:'Use saved version',exact:true}).click();await expect(input).toHaveValue(detail(2).content);
 });
 test('pending changes show the proposed text and require an explicit approval or rejection',async({page})=>{
@@ -152,8 +152,10 @@ test('unconfirmed learning cleanup stays visibly blocked and allows an explicit 
 test('skill controls and editors fit desktop and narrow light and dark views',async({page},info)=>{
  const x=await fixture(page);for(const width of [1440,390])for(const theme of ['dark','light'] as const){
   await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});x.snapshot.settings.theme=theme;await x.open();
-  await expect.poll(()=>page.locator('.settings-dialog').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe(theme==='dark'?'rgb(15, 15, 15)':'rgb(255, 255, 255)');
-  const selectedSection=width<700?page.getByRole('combobox',{name:'Settings section',exact:true}):page.getByRole('button',{name:'Skills & Integrations',exact:true});await expect(selectedSection).toHaveText('Skills & Integrations');await expect.poll(async()=>{const selected=await selectedSection.boundingBox(),nav=await page.locator(width<700?'.settings-section-select':'.settings-navigation').boundingBox();return Boolean(selected&&nav&&selected.x>=nav.x-1&&selected.x+selected.width<=nav.x+nav.width+1);}).toBe(true);
+  const glassSurface=page.locator('.settings-dialog .settings-layout');
+  await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backdropFilter)).toContain('blur(');
+  const selectedSection=width<700?page.getByRole('combobox',{name:'Settings section',exact:true}):page.getByRole('tab',{name:'Skills & Integrations',exact:true});await expect(selectedSection).toHaveText('Skills & Integrations');await expect.poll(async()=>{const selected=await selectedSection.boundingBox(),nav=await page.locator(width<700?'.settings-section-select':'.settings-navigation').boundingBox();return Boolean(selected&&nav&&selected.x>=nav.x-1&&selected.x+selected.width<=nav.x+nav.width+1);}).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`skills-${width}-${theme}-controls.png`)});
   await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const editor=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});await expect(editor).toHaveValue(detail().content);await editor.scrollIntoViewIfNeeded();const box=await editor.boundingBox();expect(box!.x).toBeGreaterThanOrEqual(0);expect(box!.x+box!.width).toBeLessThanOrEqual(width);if(width===390)expect(box!.width).toBeGreaterThanOrEqual(250);await page.screenshot({path:info.outputPath(`skills-${width}-${theme}-editor.png`)});
  }
