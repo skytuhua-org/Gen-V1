@@ -14,7 +14,7 @@ import {canonical,inside} from './security.ts';
  * self-approves: installed/approved/proof are operator/source-lock inputs, and
  * network allowlists fail closed until a separately proven filter exists. */
 
-export interface BackendCommandResult{exitCode:number;stdout:Buffer;stderr:Buffer;truncated:boolean}
+export interface BackendCommandResult{exitCode:number;stdout:Buffer;stderr:Buffer;truncated:boolean;terminationConfirmed?:boolean}
 export type BackendCommandRunner=(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>Promise<BackendCommandResult>;
 export interface WindowsContainerBackendOptions{
   backendId:string;
@@ -55,15 +55,34 @@ function quoteSafeName(value:string):string{
   return value;
 }
 
-async function defaultRunner(file:string,args:readonly string[],options:{limitBytes?:number;timeoutMs?:number}={}):Promise<BackendCommandResult>{
-  const limit=options.limitBytes??MAX_COMMAND_BYTES,timeoutMs=options.timeoutMs??30_000;
+export async function runBackendCommand(file:string,args:readonly string[],options:{limitBytes?:number;timeoutMs?:number;settlementTimeoutMs?:number;terminateTree?:(pid:number)=>void}={}):Promise<BackendCommandResult>{
+  const limit=options.limitBytes??MAX_COMMAND_BYTES,timeoutMs=options.timeoutMs??30_000,settlementTimeoutMs=options.settlementTimeoutMs??5_000;
   return await new Promise((accept,reject)=>{
     const child=spawn(file,[...args],{windowsHide:true,stdio:['ignore','pipe','pipe']});
-    const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false,timedOut=false;
+    const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false,timedOut=false,settled=false;
+    let settlementTimeout:NodeJS.Timeout|null=null,killer:ReturnType<typeof spawn>|null=null;
+    const finish=(exitCode:number|null,terminationConfirmed:boolean)=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timeout);
+      if(settlementTimeout)clearTimeout(settlementTimeout);
+      accept({exitCode:timedOut?124:(exitCode??1),stdout:Buffer.concat(stdout),stderr:Buffer.concat(stderr),truncated,terminationConfirmed});
+    };
     const timeout=setTimeout(()=>{
       timedOut=true;truncated=true;
-      if(process.platform==='win32'&&child.pid)spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'}).on('error',()=>{});
-      else child.kill();
+      if(process.platform==='win32'&&child.pid){
+        if(options.terminateTree){
+          try{options.terminateTree(child.pid);}catch{child.kill();}
+        }else{
+          killer=spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
+          killer.on('error',()=>{child.kill();});
+          killer.on('close',()=>{child.kill();});
+        }
+      }else child.kill();
+      settlementTimeout=setTimeout(()=>{
+        killer?.kill();
+        finish(124,false);
+      },settlementTimeoutMs);
     },timeoutMs);
     const append=(chunks:Buffer[],chunk:Buffer,current:number,limitBytes:number):number=>{
       const remaining=limitBytes-current;
@@ -72,8 +91,14 @@ async function defaultRunner(file:string,args:readonly string[],options:{limitBy
     };
     child.stdout.on('data',(chunk:Buffer)=>{stdoutBytes=append(stdout,chunk,stdoutBytes,limit);});
     child.stderr.on('data',(chunk:Buffer)=>{stderrBytes=append(stderr,chunk,stderrBytes,limit);});
-    child.on('error',error=>{clearTimeout(timeout);reject(error);});
-    child.on('close',exitCode=>{clearTimeout(timeout);accept({exitCode:timedOut?124:(exitCode??1),stdout:Buffer.concat(stdout),stderr:Buffer.concat(stderr),truncated});});
+    child.on('error',error=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timeout);
+      if(settlementTimeout)clearTimeout(settlementTimeout);
+      reject(error);
+    });
+    child.on('close',exitCode=>{finish(exitCode,true);});
   });
 }
 
@@ -115,7 +140,7 @@ async function assertSingleLinkMountTree(root:string):Promise<void>{
 }
 
 export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;dockerCliSha256:string}>{
-  const runner=options.runner??defaultRunner;
+  const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   const dockerCliSha256=digestBytes(await readFile(options.dockerPath));
   const version=await runner(options.dockerPath,['-H',dockerHost,'version','--format','{{json .Server}}'],{limitBytes:MAX_COMMAND_BYTES});
@@ -127,7 +152,7 @@ export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBac
 }
 
 export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend{
-  const runner=options.runner??defaultRunner;
+  const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   if(options.backendId!=='windows-docker-container-v1')backendError('INVALID_INPUT','The backend id must exactly name the Windows Docker container backend.');
   if(!resolve(options.stagingRoot))backendError('INVALID_INPUT','The container staging root is invalid.');
@@ -183,7 +208,10 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     const cleanup=async()=>{
       if(containerId||createAttempted){
         const target=containerId??name,removal=await docker(['rm','--force',target]);
-        if(removal.exitCode!==0&&containerId)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+        if(removal.exitCode!==0&&containerId){
+          const stillPresent=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
+          if(stillPresent.exitCode===0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+        }
         containerId=null;
       }
       if(stagingOwned)await rm(staging,{recursive:true,force:true});
@@ -238,7 +266,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       createAttempted=true;
       const create=await docker(args,MAX_COMMAND_BYTES,5_000);
       if(create.exitCode===0)containerId=text(create.stdout);
-      else if(create.exitCode===124){
+      else if(create.exitCode===124&&create.terminationConfirmed!==false){
         const created=await docker(['inspect','--format','{{.Id}}',name]);
         if(created.exitCode===0)containerId=text(created.stdout);
       }
@@ -250,7 +278,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       if(started.exitCode!==0){
         const state=await docker(['inspect','--format','{{.State.Status}}',id]);
         const status=text(state.stdout);
-        if(started.exitCode!==124||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
+        if(started.exitCode!==124||started.terminationConfirmed===false||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
       }
       const inspect=await requireDocker(await docker(['inspect','--format','{{.State.Pid}}',id]),'container inspect');
       const pid=Number.parseInt(text(inspect.stdout),10);
