@@ -217,7 +217,9 @@ test.describe('compaction cancellation through the real App and host', () => {
     const opener = page.getByRole('button', {name: 'Inspect context usage', exact: true});
     await opener.click();
     const compact = inspector(page).getByRole('button', {name: 'Compact now', exact: true});
-    await compact.focus(); await expect(compact).toBeFocused();
+    await expect(compact).toBeEnabled();
+    await compact.focus();
+    await expect(compact).toBeFocused();
     let release!: () => void;
     memoryHost.holdCompaction = new Promise(resolve => {
       const timeout = setTimeout(resolve, 10_000);
