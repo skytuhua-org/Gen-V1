@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-11-30T20:57:25.288Z",
-  "endedAt": "2026-11-30T21:00:02.238Z",
+  "startedAt": "2026-11-30T21:18:32.739Z",
+  "endedAt": "2026-11-30T21:21:06.702Z",
   "source": {
-    "headSha": "94d425763adc0b8b1cf37ea2e89d8b9a09314da1",
+    "headSha": "39be182b5b0a02dc9fd269c3de3e94316e9fdd82",
     "proofScriptBlobSha": "dd22310fd2ce9bcf25f27644e817e7523e828864",
-    "backendBlobSha": "1b5f1d7c03c060e000be96665ec2e0bb45d509f8",
+    "backendBlobSha": "74babccfb832eca5ce194ddb137c80cefc20001b",
     "worktreeCleanBeforeProof": true
   },
   "backend": {
@@ -85,7 +85,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
-      "logSha256": "d55dbb81e69718014baed145f7aa0a5d211b356a529109e9829b290c9d41f5f9",
+      "logSha256": "3f3371dc5fedfcbd10eb1c7a45f17237496a7c4be1719da8bf288c4950b79a43",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -119,7 +119,7 @@
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "8dd60a1fe6110b5d4b158776d57e0c912d813359c5263811fb5cd7a6ce702086",
+      "logSha256": "0658d49848c8db7318b3867ced83976f73039b158a01a6a23b4947d8e25f36f8",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
@@ -159,7 +159,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "158e4567539359a337cad049e5a00b5a267d660c8202d4036bcd41bdefb99010",
+      "logSha256": "d2e66010afb5719d2a3a3c65dc6d3524cd014c23af41bd94710d9ed24cbabebc",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -476,32 +476,32 @@
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          5272,
-          6512,
-          6296,
-          4692,
+          3800,
+          2436,
+          5460,
+          196,
+          5260,
+          5220,
+          1432,
+          5676,
+          6252,
+          6648,
+          8012,
+          4060,
+          1176,
+          8008,
+          6188,
+          792,
+          5536,
+          6216,
           6008,
-          1964,
-          7552,
-          2800,
-          5500,
-          7420,
-          5924,
-          2840,
-          1156,
-          6584,
-          4168,
-          5476,
-          6420,
-          6988,
-          4204,
-          2396
+          2196
         ],
         "noneRemaining": true,
         "terminateError": "",
         "stagingLeaks": []
       },
-      "detail": "owned tree observed=5272,6512,6296,4692,6008,1964,7552,2800,5500,7420,5924,2840,1156,6584,4168,5476,6420,6988,4204,2396; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+      "detail": "owned tree observed=3800,2436,5460,196,5260,5220,1432,5676,6252,6648,8012,4060,1176,8008,6188,792,5536,6216,6008,2196; container cleanup complete=true; terminateError=none; stagingLeaks=none"
     }
   ],
   "summary": {
