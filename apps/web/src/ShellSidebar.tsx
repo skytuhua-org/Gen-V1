@@ -71,7 +71,7 @@ export const sidebarThreadGroups = (
       (filter === 'working' && (Boolean(item.runId) || item.status === 'working')) ||
       (filter === 'waiting' && item.status === 'awaiting_input'),
   );
-  const pinned = visibleMatching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
+  const pinned = matching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
   const working = showWorkingSection
     ? visibleMatching.filter(
         item => !pinned.includes(item) && !item.presentation?.settled && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
