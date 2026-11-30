@@ -270,7 +270,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await page.mouse.move(x+60,y+30);await pw(surface).toHaveAttribute('data-floating','true');
    expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(0);
    if(interruption==='pointercancel')await held.dispatchEvent('pointercancel',{pointerId,isPrimary:true});
-   else if(interruption==='capture-loss')await held.evaluate((node,id)=>node.releasePointerCapture(id),pointerId);
+   // Playwright-driven release can clear capture without delivering the loss notification under test.
+   else if(interruption==='capture-loss')await held.evaluate((node,id)=>{node.releasePointerCapture(id);node.dispatchEvent(new PointerEvent('lostpointercapture',{pointerId:id,bubbles:true}));},pointerId);
    else if(interruption==='Escape')await page.keyboard.press('Escape');else await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
    await pw(surface).not.toHaveAttribute('data-floating','true');await page.mouse.up();await page.mouse.move(x+100,y+80);
    const after=(await surface.boundingBox())!;expect(after.x).toBeCloseTo(before.x,1);expect(after.width).toBeCloseTo(before.width,1);
