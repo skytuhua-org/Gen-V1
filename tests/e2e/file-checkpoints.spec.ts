@@ -47,7 +47,7 @@ test('Git history unavailable states are informational while real failures keep 
  await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
  const unavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
  await expect(unavailable).toBeVisible();
- await expect(unavailable).toContainText('Connect this project to a local folder.');
+ await expect(unavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  failure={code:'HTTP_ERROR',message:'The history service is unavailable.'};
@@ -60,7 +60,7 @@ test('Git history unavailable states are informational while real failures keep 
  await commit.click();
  const detailUnavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
  await expect(detailUnavailable).toBeVisible();
- await expect(detailUnavailable).toContainText('Reconnect this project to read its Git history.');
+ await expect(detailUnavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
 });
