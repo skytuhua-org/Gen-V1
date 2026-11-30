@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Snapshot, Thread } from '../../../packages/contracts';
+import {DecodeText} from './DecodeText';
 
 export const RUN_ACTIVITY_LABELS: Record<string, string> = {
   queued: 'Queued for account…',
@@ -102,7 +103,7 @@ export function RunStrip({ thread, snapshot, onStop }: { thread: Thread | undefi
   return (
     <div className="working-status run-strip" role="status">
       <RunSpinner size={12} />
-      <span className="run-strip-label">Agent is working — {progress.statusText('Working…')}</span>
+      <span className="run-strip-label"><DecodeText text={`Agent is working — ${progress.statusText('Working…')}`}/></span>
       <span className="run-strip-right">
         <span className="run-strip-elapsed">{formatElapsed(progress.elapsed)}</span>
         <button type="button" className="quiet run-strip-stop" onClick={onStop}>Stop</button>

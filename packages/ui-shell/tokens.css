@@ -15,7 +15,7 @@
   --ui-row-touch: 44px;
   --ui-popup-gap: 8px;
   --ui-popup-gutter: 8px;
-  --ui-modal-blur: 6px;
+  --ui-modal-blur: 4px;
   --ui-modal-scrim: rgb(0 0 0 / .4);
   --ui-ease-enter: cubic-bezier(.16, 1, .3, 1);
   --ui-ease-move: cubic-bezier(.4, 0, .2, 1);
@@ -26,6 +26,9 @@
   --ui-motion-panel-exit: 180ms;
   --ui-motion-tab: 140ms;
   --ui-motion-insert: 180ms;
+  --ui-motion-menu-stagger: 18ms;
+  --ui-motion-agents-stagger: 40ms;
+  --ui-motion-agent-pulse: 900ms;
   --ui-motion-remove: 140ms;
   --ui-motion-stagger: 30ms;
   --ui-motion-status: 160ms;

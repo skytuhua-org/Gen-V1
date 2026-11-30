@@ -85,7 +85,7 @@ it('retains live run clocks across views and releases completed identities from 
         flushSync(()=>root.render(visible&&threadWorking(current)?React.createElement(strip?RunStrip:RunProgressCard,{thread:current,snapshot,onStop:()=>{}}):null));
         return {entries:window.runProgressTest.entries(),elapsed:document.querySelector('.run-progress-elapsed,.run-strip-elapsed')?.textContent??null};
       };
-    `}, bundle:true, write:false, format:'iife', platform:'browser', jsx:'automatic',
+    `}, bundle:true, write:false, format:'iife', platform:'browser', jsx:'automatic', loader:{'.css':'empty'},
     plugins:[{name:'observe-run-clock-lifetime',setup(builder){builder.onLoad({filter:/run-progress\.tsx$/},async args=>({loader:'tsx',resolveDir:dirname(args.path),contents:await readFile(args.path,'utf8')+`
       Object.assign(globalThis,{runProgressTest:{entries:()=>[...firstSeen],reconcile:typeof reconcileRunProgress==='function'?reconcileRunProgress:undefined}});
     `}));}}],
