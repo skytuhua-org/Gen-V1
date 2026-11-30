@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {formatAbsoluteTime, formatMessageTime} from '../apps/web/src/conversation-workspace/ConversationPane';
+import {formatAbsoluteTime, formatMessageTime} from '../apps/web/src/message-meta';
 const iso = (msAgo: number, base = 1700000000000) => new Date(base - msAgo).toISOString();
 const now = 1700000000000;
 it('formats boundaries', () => {

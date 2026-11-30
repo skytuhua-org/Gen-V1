@@ -11,6 +11,7 @@ const usage = (page: Page) => page.getByRole('dialog', { name: 'Usage', exact: t
 const verification = (page: Page) => page.getByRole('region', {name: 'Verification', exact: true});
 const verificationResult = (requirement: string, freshness = 'CURRENT') => ({verification: {
   label: 'VERIFIED', staleBanner: false,
+  findings: {rows: [], omitted: 0},
   summary: {verified: 1, failed: 0, unverified: 0, blocked: 0, missing: []},
   rows: [{requirement, checkId: 'check-one', check: 'node verify.js', phase: 'TEST', sourceRevision: 'abc123', outcome: 'PASS', freshness, verifier: 'execution-one', evidence: [], missing: []}],
 }});
@@ -417,7 +418,7 @@ test('reported categories reveal token/share/subitems on focus after dwell; IME 
 test('unknown and invalid category measurements never retain stale values', async ({ page }) => {
   await page.goto('/usage-context'); await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   await expect(context(page)).toContainText('System'); await update(page, 'unknown');
-  await expect(context(page)).toContainText('Usage is not reported until the first response completes.'); await expect(context(page)).not.toContainText('System'); await expect(context(page)).not.toContainText('6K');
+  await expect(context(page)).toContainText("Context use isn't reported for this session yet."); await expect(context(page)).not.toContainText('System'); await expect(context(page)).not.toContainText('6K');
 });
 test('scope/provider filters remain in the owning modal and refresh preserves tab and selection', async ({ page }) => {
   await page.goto('/usage-context'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();

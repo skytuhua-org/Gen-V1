@@ -16,10 +16,20 @@ vi.mock('react', () => ({
   useLayoutEffect(effect: () => void) { effect(); },
   useEffect(effect: () => void) { fixture.effect = effect; },
 }));
-vi.mock('../apps/web/src/api.ts', () => ({
-  authenticated: (send: () => Promise<Response>) => send(),
-  read: (response: Response) => response.json(),
-}));
+vi.mock('../apps/web/src/api.ts', () => {
+  class ApiError extends Error {
+    constructor(public code: string, message: string) { super(message); }
+  }
+  return {
+    ApiError,
+    authenticated: (send: () => Promise<Response>) => send(),
+    read: async (response: Response) => {
+      if (response.ok) return response.json();
+      const body = await response.json() as { error?: { code?: string; message?: string } };
+      throw new ApiError(body.error?.code ?? 'HTTP_ERROR', body.error?.message ?? `Request failed (${response.status})`);
+    },
+  };
+});
 
 import { useProjectContext } from '../apps/web/src/project-api';
 
@@ -62,4 +72,25 @@ it('keeps a well-formed context with typed counts and boolean capabilities', asy
   render('project', 'first'); fixture.effect!();
   await vi.waitFor(() => expect(render('project', 'first').context).toEqual(context));
   expect(render('project', 'first').error).toBe('');
+});
+
+it('retries a revision-changed context read once and uses the fresh response', async () => {
+  const context = { project: { id: 'project', name: 'Demo' }, threadId: 'first', machineName: 'runner', editor: { available: true, label: 'Code' }, branch: 'main', head: 'abc', changes: { added: 0, removed: 0, files: 0 }, lineage: [], scripts: [], capabilities: { git: true, terminal: true, pullRequests: false } };
+  const failure = () => Response.json({ error: { code: 'REVISION_CHANGED', message: 'Conversation metadata changed. Retry the current thread.' } }, { status: 400 });
+  const request = vi.fn().mockResolvedValueOnce(failure()).mockResolvedValueOnce(Response.json(context));
+  vi.stubGlobal('fetch', request);
+  render('project', 'first'); fixture.effect!();
+  await vi.waitFor(() => expect(render('project', 'first').context).toEqual(context));
+  expect(render('project', 'first').error).toBe('');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('does not keep retrying a persistent revision conflict', async () => {
+  const failure = () => Response.json({ error: { code: 'REVISION_CHANGED', message: 'Conversation metadata changed. Retry the current thread.' } }, { status: 400 });
+  const request = vi.fn(async () => failure());
+  vi.stubGlobal('fetch', request);
+  render('project', 'first'); fixture.effect!();
+  await vi.waitFor(() => expect(render('project', 'first').error).toBe('Conversation metadata changed. Retry the current thread.'));
+  expect(render('project', 'first').context).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
 });
