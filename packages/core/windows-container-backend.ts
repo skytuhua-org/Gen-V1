@@ -209,16 +209,17 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     const cleanup=async()=>{
       if(containerId||createAttempted){
         const target=containerId??name,removal=await docker(['rm','--force',target]);
+        const failure=(message:string)=>new HarnessError('CLEANUP_FAILED',message,{containerName:name,containerId});
         if(removal.exitCode!==0){
           const inspect=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
-          if(inspect.exitCode===0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+          if(inspect.exitCode===0)throw failure('Docker container teardown failed.');
           const inspectOutput=(inspect.stdout.toString('utf8')+inspect.stderr.toString('utf8')).toLowerCase();
-          if(inspect.exitCode===124||inspect.truncated||inspect.terminationConfirmed===false||!/no such (container|object)/.test(inspectOutput))throw new HarnessError('CLEANUP_FAILED','Docker container teardown could not be confirmed.');
+          if(inspect.exitCode===124||inspect.truncated||inspect.terminationConfirmed===false||!/no such (container|object)/.test(inspectOutput))throw failure('Docker container teardown could not be confirmed.');
         }
         containerId=null;
       }
       if(stagingOwned){
-        try{await rm(staging,{recursive:true,force:true});}catch{throw new HarnessError('CLEANUP_FAILED','Docker container staging cleanup failed.');}
+        try{await rm(staging,{recursive:true,force:true});}catch{throw new HarnessError('CLEANUP_FAILED','Docker container staging cleanup failed.',{containerName:name,containerId});}
       }
       stagingOwned=false;
     };
@@ -323,9 +324,12 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         },
       };
     }catch(error){
-      let cleanupFailed=false;
-      try{await cleanup();}catch{cleanupFailed=true;}
-      if(cleanupFailed)throw new HarnessError('CLEANUP_FAILED','Docker container cleanup could not be confirmed after launch failure.',{launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
+      let cleanupFailure:unknown=null;
+      try{await cleanup();}catch(failure){cleanupFailure=failure;}
+      if(cleanupFailure){
+        const cleanupDetails=cleanupFailure instanceof HarnessError&&cleanupFailure.details&&typeof cleanupFailure.details==='object'?cleanupFailure.details:{};
+        throw new HarnessError('CLEANUP_FAILED','Docker container cleanup could not be confirmed after launch failure.',{...cleanupDetails,launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
+      }
       throw error;
     }
   }
@@ -352,7 +356,9 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       pid:prepared.pid,
       tree:prepared.listPids,
       wait:()=>wait,
-      terminate:()=>terminated??=(async()=>{await prepared.cleanup();})(),
+      terminate:()=>terminated??=(async()=>{
+        try{await prepared.cleanup();}catch(error){terminated=undefined;throw error;}
+      })(),
       log:prepared.readLog,
     };
   }
