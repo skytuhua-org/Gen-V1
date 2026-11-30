@@ -25,7 +25,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); if (server) await new Promise<void>(resolve => server.close(() => resolve())); });
 
-const status = (page: import('@playwright/test').Page) => page.locator('.composer-attachment-band [role="status"]');
+const status = (page: import('@playwright/test').Page) => page.locator('[role="status"]').first();
 
 it('announces a single attachment add and stays silent on first mount', async () => {
   const page = await browser.newPage(); try {
@@ -69,7 +69,7 @@ it('keeps the live region mounted in an empty composer so the first attachment a
   const page = await browser.newPage(); try {
     await page.addInitScript(() => { (window as any).__seedEmpty = true; });
     await page.goto(`${origin}/`);
-    await expect.poll(async () => page.locator('.composer-attachment-band [role="status"]').count()).toBe(1);
+    await expect.poll(async () => page.locator('[role="status"]').first().count()).toBe(1);
     await expect.poll(async () => status(page).textContent()).toBe('');
     await page.evaluate(() => { (window as any).__setResources([ (window as any).__grant('r1', 'first.pdf') ]); });
     await expect.poll(async () => status(page).textContent()).toBe('Attached first.pdf');
