@@ -119,7 +119,7 @@
 .agents-empty-state h2 { font-size:20px; line-height:1.25; font-weight:600; letter-spacing:-.02em; margin:0; }
 .agents-empty-state p { font-size:13px; color:var(--muted); margin:8px 0 0; }
 .agents-empty-actions { margin-top:20px; }
-.agents-empty-actions button { min-height:36px; padding:8px 14px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); font-size:12.5px; transition:background-color var(--ui-motion-hover) var(--ui-ease-enter),transform var(--ui-motion-press) var(--ui-ease-enter); }
+.agents-empty-actions button { min-height:36px; padding:8px 14px; border:1px solid var(--control-border); border-radius:10px; background:var(--surface); color:var(--text); font-size:12.5px; transition:background-color var(--ui-motion-hover) var(--ui-ease-enter),transform var(--ui-motion-press) var(--ui-ease-enter); }
 .agents-empty-actions button:hover { background:var(--hover); }
 .agents-empty-actions button:active { transform:scale(.97); }
 .agents-empty-state :is(button):focus-visible,.agents-empty-clear:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:3px; }
