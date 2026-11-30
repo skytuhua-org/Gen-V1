@@ -23,7 +23,7 @@ export function ComposerAttachments({resources,excerpts=[],disabled=false,onEdit
   const previous=new Set(cache.current.keys());
   const now=new Set(attachments.map(resource=>resource.id));
   for(const resource of attachments)cache.current.set(resource.id,resource);
-  if(!firstRun.current){const arrived=attachments.filter(resource=>!previous.has(resource.id));if(arrived.length)setAdded(announceAdded(arrived));}
+  if(!firstRun.current){const arrived=attachments.filter(resource=>!previous.has(resource.id));if(arrived.length){const text=announceAdded(arrived);setAdded('');setRemoved('');setTimeout(()=>setAdded(text),0);}}
   firstRun.current=false;
   // Exit animations cannot finish when the motion policy or panel animations disable them.
   const animated=!reducedMotion()&&document.querySelector('.app-shell')?.getAttribute('data-panel-animations')!=='false';
@@ -35,14 +35,13 @@ export function ComposerAttachments({resources,excerpts=[],disabled=false,onEdit
  const [removed,setRemoved]=useState(''),[added,setAdded]=useState('');
  const remove=(resource:ResourceGrant)=>{
   if(!onRemoveResource||removeBlocked)return;
-  void onRemoveResource(resource).then(()=>setRemoved(`Removed ${resource.label}`)).catch(()=>{});
+  void onRemoveResource(resource).then(()=>{const text=`Removed ${resource.label}`;setAdded('');setRemoved('');setTimeout(()=>setRemoved(text),0);}).catch(()=>{});
  };
- if(!attachments.length&&!excerpts.length&&!leaving.size)return null;
+ const empty=!attachments.length&&!excerpts.length&&!leaving.size;
  const removeTitle=removeBlocked==='read-only'?'Removal unavailable — thread is read-only':removeBlocked==='archived'?'Removal unavailable — thread is archived':'Remove resource';
- return <div className="composer-attachment-band" data-state="open" role="group" aria-label="Attachments"><div className="composer-attachment-clip"><div className="resource-strip">
+ return <div className="composer-attachment-band" data-state="open" role="group" aria-label="Attachments"><div className="composer-attachment-clip"><span role="status" className="sr-only">{[removed,added].filter(Boolean).join(' ')}</span>{empty?null:<div className="resource-strip">
   {attachments.map(resource=><span key={resource.id} className="resource-chip" title={`${resource.path} · ${resource.writable?'Approved writes allowed':'Read only — the agent can view this file but cannot change it'}`}><File size={12}/>{resource.label}<span className="sr-only">{`${resource.path} · ${resource.writable?'Approved writes allowed':'Read only — the agent can view this file but cannot change it'}`}</span>{!resource.writable&&<Lock size={10} aria-label="Read only" className="resource-chip-readonly"/>}{onRemoveResource&&<button type="button" className="resource-chip-remove" aria-label={`Remove resource ${resource.label}`} title={removeTitle} disabled={Boolean(removeBlocked)} aria-disabled={Boolean(removeBlocked)||undefined} onClick={()=>remove(resource)}><X size={10}/></button>}</span>)}
-  <span role="status" className="sr-only">{[removed,added].filter(Boolean).join(' ')}</span>
   {[...leaving].map(id=>{const resource=cache.current.get(id);return resource?<span key={id} className="resource-chip" data-leaving aria-hidden="true" onAnimationEnd={()=>{cache.current.delete(id);setLeaving(previous=>{const next=new Set(previous);next.delete(id);return next;});}}><File size={12}/>{resource.label}</span>:null;})}
   {excerpts.map(excerpt=><TerminalExcerpt key={excerpt.id} excerpt={excerpt} disabled={disabled||!onEditExcerpt||!onRemoveExcerpt} onEdit={text=>onEditExcerpt!(excerpt.id,text)} onRemove={()=>onRemoveExcerpt!(excerpt.id)} timeFormat={timeFormat}/>)}
- </div></div></div>;
+ </div>}</div></div>;
 }

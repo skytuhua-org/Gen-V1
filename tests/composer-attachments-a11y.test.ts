@@ -13,7 +13,7 @@ beforeAll(async () => {
     import {ComposerAttachments} from './apps/web/src/ComposerAttachments';
     const grant=(id,label,writable=true)=>({id,threadId:'t1',path:'/tmp/'+label,label,kind:'file',writable,createdAt:'',identity:{dev:'0',ino:'0'}});
     function Host(){
-      const [resources,setResources]=useState([grant('r1','first.pdf')]);
+      const [resources,setResources]=useState((window as any).__seedEmpty?[]:[grant('r1','first.pdf')]);
       (window as any).__setResources=setResources;(window as any).__grant=grant;
       return <ComposerAttachments resources={resources} onRemoveResource={async r=>setResources(list=>list.filter(x=>x.id!==r.id))}/>;
     }
@@ -62,5 +62,16 @@ it('still announces removals after the change', async () => {
     await expect.poll(async () => page.locator('.resource-chip-remove').first().isVisible()).toBe(true);
     await page.locator('.resource-chip-remove').first().click();
     await expect.poll(async () => { const text = await status(page).textContent(); return text?.includes('Removed first.pdf') ?? false; }).toBe(true);
+  } finally { await page.close(); }
+});
+
+it('keeps the live region mounted in an empty composer so the first attachment announces', async () => {
+  const page = await browser.newPage(); try {
+    await page.addInitScript(() => { (window as any).__seedEmpty = true; });
+    await page.goto(`${origin}/`);
+    await expect.poll(async () => page.locator('.composer-attachment-band [role="status"]').count()).toBe(1);
+    await expect.poll(async () => status(page).textContent()).toBe('');
+    await page.evaluate(() => { (window as any).__setResources([ (window as any).__grant('r1', 'first.pdf') ]); });
+    await expect.poll(async () => status(page).textContent()).toBe('Attached first.pdf');
   } finally { await page.close(); }
 });
