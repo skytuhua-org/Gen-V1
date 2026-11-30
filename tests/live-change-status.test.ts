@@ -1,5 +1,7 @@
 import {describe,expect,it} from 'vitest';
-import {porcelainStatus} from '../apps/web/src/WorkspaceSurfaceBody';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {FileAccessGuidance,fileAccessGuidance,porcelainStatus} from '../apps/web/src/WorkspaceSurfaceBody';
 
 describe('porcelainStatus',()=>{
  const cases:[string,string,string][]=[
@@ -28,5 +30,10 @@ describe('porcelainStatus',()=>{
  it('keeps each differing pair to a single word',()=>{
   expect(porcelainStatus('R','M')).not.toContain('Modified');
   expect(porcelainStatus('U','A')).toBe('Unmerged');
+ });
+ it('renders the file-access recovery caption as a panel note',()=>{
+  const html=renderToStaticMarkup(createElement(FileAccessGuidance));
+  expect(html.replaceAll('&#x27;',"'")).toContain(fileAccessGuidance);
+  expect(html).toContain('panel-note file-access-guidance');
  });
 });
