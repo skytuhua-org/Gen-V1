@@ -194,7 +194,7 @@ test('compact Settings reserves sections while metadata loads and retains its se
     await expect(dialog.locator('.loading-state-skeleton .settings-navigation')).toBeVisible();
     release();
     const search = dialog.getByRole('searchbox', {name: 'Search all settings', exact: true});
-    await dialog.getByRole('navigation', {name: 'Settings sections'}).getByRole('button', {name: 'Data & Recovery', exact: true}).click();
+    await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab', {name: 'Data & Recovery', exact: true}).click();
     const original = await search.elementHandle();
     gate = new Promise<void>(resolve => {release = resolve;});
     await dialog.getByRole('button', {name: 'Refresh settings', exact: true}).click();
@@ -229,8 +229,8 @@ test('Settings opens over the monitor with compact metadata and preserves the ow
   await expect(page.getByRole('region', {name: 'Agent workspace', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
-  await expect(dialog.getByRole('navigation', {name: 'Settings sections'})).toBeVisible();
-  await dialog.getByRole('button', {name: 'Appearance', exact: true}).click();
+  await expect(dialog.getByRole('tablist', {name: 'Settings sections'})).toBeVisible();
+  await dialog.getByRole('tab', {name: 'Appearance', exact: true}).click();
   await expect(dialog.getByRole('heading', {name: 'Appearance', exact: true})).toBeVisible();
   expect(h.requests.filter(path => path === '/api/snapshot')).toEqual([]);
   expect(h.commands.filter(item => item.type === 'workspace.canvas.select')).toEqual([]);
@@ -284,7 +284,7 @@ test('compact Settings Add resource opens the existing resource grant flow', asy
   await fixture(page);
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   const settings = page.getByRole('dialog', {name: 'Settings', exact: true});
-  await settings.getByRole('button', {name: 'Projects & Working Copies', exact: true}).click();
+  await settings.getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
   await settings.getByRole('button', {name: 'Add resource', exact: true}).click();
   await expect(page.getByRole('dialog', {name: 'Add a resource', exact: true})).toBeVisible();
 });
@@ -292,7 +292,7 @@ test('compact Settings Add resource opens the existing resource grant flow', asy
 for(const [kind,label] of [['file','File'],['database','SQLite database'],['export','Export folder']])test(`resource kind ${kind} uses the modal-owned shared selector and preserves exact grant`,async({page})=>{
  const h=await fixture(page,{working:false});await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
  await page.getByRole('button',{name:'Settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Settings',exact:true});
- await settings.getByRole('button',{name:'Projects & Working Copies',exact:true}).click();await settings.getByRole('button',{name:'Add resource',exact:true}).click();
+ await settings.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();await settings.getByRole('button',{name:'Add resource',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true}),type=dialog.getByRole('combobox',{name:'Resource type',exact:true});
  await type.click();await expect(dialog.getByRole('listbox',{name:'Resource type',exact:true})).toBeVisible();
  await dialog.getByRole('option',{name:label,exact:true}).click();await expect(type).toContainText(label);
@@ -316,7 +316,7 @@ test('a finished resource grant does not close a reopened picker', async ({page}
  const openPicker=async()=>{
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   const settings=page.getByRole('dialog',{name:'Settings',exact:true});
-  await settings.getByRole('button',{name:'Projects & Working Copies',exact:true}).click();
+  await settings.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
   await settings.getByRole('button',{name:'Add resource',exact:true}).click();
  };
  await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
@@ -468,7 +468,7 @@ test('Settings close waits for an accepted preference save before applying monit
   const h = await fixture(page, {working: false, archiveConfirmation: false});
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
-  await dialog.getByRole('button', {name: 'General', exact: true}).click();
+  await dialog.getByRole('tab', {name: 'General', exact: true}).click();
   let release!: () => void, started = false;
   const gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/commands', async route => {if (route.request().postDataJSON().type === 'settings.update') {started = true; await gate;} await route.fallback();});
@@ -601,7 +601,7 @@ test('review: restored archived conversation becomes available in monitor naviga
  await page.route('**/api/commands',async route=>{if(route.request().postDataJSON().type==='thread.restore'){restored=true;h.snapshot.threads.push({...h.snapshot.threads[0],...row,projectId:undefined});}await route.fallback();});
  await page.getByRole('button',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
- await dialog.getByRole('button',{name:'Data & Recovery',exact:true}).click();
+ await dialog.getByRole('tab',{name:'Data & Recovery',exact:true}).click();
  await dialog.getByRole('button',{name:'Restore thread',exact:true}).click();
  await expect.poll(()=>restored).toBe(true);
  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
@@ -1007,7 +1007,7 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
   await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Ctrl\+K/);
   await page.keyboard.press('Control+,');
   await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('button', { name: 'Keyboard Shortcuts' }).click();
+  await page.getByRole('tab', { name: 'Keyboard Shortcuts' }).click();
   const input = page.getByRole('textbox', { name: 'Search threads shortcut' });
   const original = await input.inputValue();
   const writes = () => h.commands.filter(command => command.type === 'settings.update');

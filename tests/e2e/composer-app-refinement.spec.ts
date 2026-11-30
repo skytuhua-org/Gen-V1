@@ -94,7 +94,7 @@ test('tier-2 composer controls collapse into the overflow menu below 560px and k
 for(const dismissal of ['Cancel','Add resource'] as const)test(`resource picker ${dismissal} preserves a newly focused composer before its deferred frame`,async({page})=>{
  const host=await fixture(page),settings=page.getByRole('button',{name:'Settings',exact:true});
  await settings.click();
- await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Projects & Working Copies',exact:true}).click();
+ await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
  await page.getByRole('button',{name:'Add resource',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true});await expect(dialog).toBeVisible();
  if(dismissal==='Add resource')await dialog.getByRole('textbox',{name:'Absolute local path',exact:true}).fill('C:/fixture/first');
@@ -116,7 +116,7 @@ for(const dismissal of ['Cancel','Add resource'] as const)test(`resource picker 
 
 test('resource picker keyboard dismissal restores its opener when focus was not moved',async({page})=>{
  await fixture(page);const settings=page.getByRole('button',{name:'Settings',exact:true});await settings.click();
- await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Projects & Working Copies',exact:true}).click();
+ await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
  await page.getByRole('button',{name:'Add resource',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true});await expect(dialog).toBeVisible();
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(settings).toBeFocused();

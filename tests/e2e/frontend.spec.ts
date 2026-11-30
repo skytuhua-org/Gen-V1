@@ -153,7 +153,7 @@ test('the accepted Settings model reaches a new task composer and its next sent 
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('First');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Models & Accounts', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Default model', exact: true }).click();
   await page.getByRole('option', { name: 'Second', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.modelId).toBe('test/second');
@@ -248,7 +248,7 @@ const readJournal = (page: Page, key: string) => page.evaluate(async key => { co
 const grantResourceDialog = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Projects & Working Copies', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await settings.getByRole('button', { name: 'Add resource', exact: true }).click();
   return page.getByRole('dialog', { name: 'Add a resource', exact: true });
 };
@@ -276,12 +276,12 @@ test('accepted preferences survive reload and preserve the composer and structur
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my next message');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Chat width', exact: true }).click();
   await page.getByRole('option', { name: 'Full available width', exact: true }).click();
   await settings.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.chatWidth).toBe('full');
-  await settings.getByRole('button', { name: 'Chat & Composer', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Chat & Composer', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Send shortcut', exact: true }).click();
   await page.getByRole('option', { name: 'Ctrl / ⌘ Enter to send', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.sendShortcut).toBe('mod-enter');
@@ -307,14 +307,14 @@ test('workspace layout persists and context unknowns never appear as zero', asyn
   const launcher = page.getByRole('region', { name: 'Workspace launcher' });
   await expect(launcher.getByRole('button', { name: 'Device', exact: true })).toBeDisabled();
   await expect(launcher.getByRole('button', { name: 'Files', exact: true })).toBeEnabled();
-  await page.getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Usage', exact: true }).click();
+  await page.getByRole('region', { name: 'Workspace panel', exact: true }).getByRole('button', { name: 'Add surface', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Usage (dialog)', exact: true }).click();
   const usageDialog = page.getByRole('dialog', { name: 'Usage', exact: true });
   await expect(usageDialog).toContainText('No usage recorded yet');
   await usageDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.reload();
   await expect(page.locator('.app-shell:not(.embedded-thread-app)')).toHaveAttribute('data-sidebar-collapsed', 'true');
-  await expect(page.getByRole('complementary', { name: 'Workspace panel', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Workspace panel', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
@@ -331,10 +331,10 @@ test('workspace artifact tabs preserve the exact authenticated widget mount and 
   await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
   await expect(page.locator('.artifact-in-workspace')).toBeVisible();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep the same mounted editor');
-  const tools = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  const tools = page.getByRole('region', { name: 'Workspace panel', exact: true });
   await tools.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
-  await tools.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Memory', exact: true }).click();
+  await tools.getByRole('tab', { name: 'Memory', exact: true }).click();
   await tools.getByRole('tab', { name: 'Artifact', exact: true }).click();
   await frame.getByRole('textbox', { name: 'Widget note' }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toBeFocused();
@@ -355,18 +355,18 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
   await page.route('**/api/resources/project-one/content**', async route => { reads.push(new URL(route.request().url()).search); await route.fulfill({ contentType: 'text/plain', body: 'Scoped fixture contents' }); });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: 'Workspace panel' });
+  const panel = page.getByRole('region', { name: 'Workspace panel' });
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click();
   await panel.getByRole('button', { name: /example.txt/ }).click();
   await expect(panel.getByText('Scoped fixture contents', { exact: true })).toBeVisible();
   expect(reads).toEqual(['/api/resources/project-one/tree', '?path=example.txt']);
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Diff', exact: true }).click();
   await expect(panel.getByText('old value', { exact: true })).toBeVisible();
   await expect(panel.getByText('new value', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Executor output', exact: true }).click();
   await expect(panel).toContainText('one real fixture check passed');
   await expect(panel).not.toContainText('Recorded executor receipts and output. Open Terminal for an interactive host session.');
 });
@@ -441,7 +441,7 @@ test('appearance settings keeps one visible section heading at desktop and narro
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
   const visibleAppearanceHeadings = () => page.evaluate(() => Array.from(document.querySelectorAll('.settings-content h1, .settings-content h2, .settings-content legend'))
     .filter(element => element.textContent?.trim() === 'Appearance')
     .filter(element => {
@@ -471,7 +471,7 @@ test('capture shell and settings review batch', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('shell-workspace.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-settings.png'), fullPage: true });
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
@@ -1018,7 +1018,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1073,7 +1073,7 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('button', { name: 'Connect a model to get started' }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();
