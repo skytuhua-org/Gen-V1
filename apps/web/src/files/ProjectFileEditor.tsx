@@ -116,10 +116,10 @@ export function ProjectFileEditor({
 		undefined,
 	);
 
-	const setPhaseBoth = (next: EditPhase) => {
+	const setPhaseBoth = useCallback((next: EditPhase) => {
 		phaseRef.current = next;
 		setPhase(next);
-	};
+	}, []);
 	const announce = (message: string) => {
 		setNotice(message);
 		clearTimeout(announceTimer.current);
@@ -162,8 +162,7 @@ export function ProjectFileEditor({
 		return () => {
 			cancelled = true;
 		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, []);
+	}, [journalKey, setPhaseBoth]);
 
 	const writeDraft = useCallback(
 		(text: string, sha256: string) => {

@@ -13,10 +13,11 @@ import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import type {GitHubTools} from '../packages/workspace/github.ts';
 import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
+import {CheckpointService} from '../packages/workspace/checkpoints.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
-afterEach(async()=>{__setCapabilityFlagForTests('workspace.manualEditV1',undefined);__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
+afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.manualEditV1',undefined);__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
 
 const sha256='a'.repeat(64);
 const threadRecord=(id:string,projectId:string,kind:'main'|'side'|'delegate'='main')=>({id,title:id,projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind});
@@ -56,7 +57,7 @@ async function routeFixture(overrides:Partial<ProjectTools>={}){
 it('flag off: file() response has no edit key and the baseline shape is unchanged',async()=>{
  const{tools,projectId}=await hostFixture();
  const result=await tools.file(projectId,'main','one.txt');
- expect(result).toEqual({text:'first\n',binary:false,sha256:expect.stringMatching(/^[a-f0-9]{64}$/)});
+ expect(result).toEqual({text:'first\n',binary:false,sha256:expect.stringMatching(/^[a-f0-9]{64}$/),bindingId:expect.stringMatching(/^[a-f0-9]{64}$/)});
  expect('edit' in result).toBe(false);
 });
 
@@ -64,7 +65,7 @@ it('flag on: file() reports editable state, BOM and line separators',async()=>{
  __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const{tools,projectId,managed}=await hostFixture();
  const write=(name:string,data:Buffer|string)=>writeFile(join(managed,name),data);
- await write('lf.txt','a\nb\n');await write('crlf.txt','a\r\nb\r\n');await write('mixed.txt','a\r\nb\n');await write('bom.txt','\uFEFFa\n');await write('bin.dat',Buffer.from([0,1,2]));await write('bad.txt',Buffer.from([0xC3,0x28]));await write('.env','KEY=value\n');await mkdir(join(managed,'.harness-directory-guard'),{recursive:true}).catch(()=>{});await writeFile(join(managed,'.harness-directory-guard'),'');
+ await write('lf.txt','a\nb\n');await write('crlf.txt','a\r\nb\r\n');await write('mixed.txt','a\r\nb\n');await write('bom.txt','\uFEFFa\n');await write('bin.dat',Buffer.from([0,1,2]));await write('bad.txt',Buffer.from([0xC3,0x28]));await write('.env','KEY=value\n');await writeFile(join(managed,'.harness-directory-guard'),'');
  expect((await tools.file(projectId,'main','lf.txt')).edit).toEqual({editable:true,bom:false,lineSeparator:'lf'});
  expect((await tools.file(projectId,'main','crlf.txt')).edit).toEqual({editable:true,bom:false,lineSeparator:'crlf'});
  expect((await tools.file(projectId,'main','mixed.txt')).edit).toEqual({editable:true,bom:false,lineSeparator:'mixed'});
@@ -83,6 +84,10 @@ it('saveFile round trip keeps CRLF and BOM bytes and returns the new SHA',async(
  const saved=await tools.saveFile(projectId,'main','crlf.txt','\uFEFFa\r\nCHANGED\r\n',before.sha256);
  expect(saved.sha256).toMatch(/^[a-f0-9]{64}$/);expect(saved.sha256).not.toBe(before.sha256);expect(saved.bytes).toBe(Buffer.byteLength('\uFEFFa\r\nCHANGED\r\n','utf8'));
  expect(await readFile(join(managed,'crlf.txt'))).toEqual(Buffer.from('\uFEFFa\r\nCHANGED\r\n','utf8'));
+ await writeFile(join(managed,'lf.txt'),'a\n');
+ const lfBefore=await tools.file(projectId,'main','lf.txt');
+ await tools.saveFile(projectId,'main','lf.txt','LF\n',lfBefore.sha256);
+ expect(await readFile(join(managed,'lf.txt'))).toEqual(Buffer.from('LF\n','utf8'));
 });
 
 it('saveFile keeps the file mode on POSIX',async()=>{
@@ -99,16 +104,23 @@ it('saveFile with a stale SHA fails PRECONDITION_FAILED with the disk SHA and wr
  __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const{tools,projectId,managed}=await hostFixture();
  await writeFile(join(managed,'one.txt'),'other\n');
- await expect(tools.saveFile(projectId,'main','one.txt','new\n',sha256)).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
+ const diskSha=(await tools.file(projectId,'main','one.txt')).sha256;
+ await expect(tools.saveFile(projectId,'main','one.txt','new\n',sha256)).rejects.toMatchObject({code:'PRECONDITION_FAILED',details:{sha256:diskSha}});
  expect(await readFile(join(managed,'one.txt'),'utf8')).toBe('other\n');
 });
 
-it('saveFile denies traversal, .git, absolute, NUL, symlink, directory and secret paths; leaves no temp',async()=>{
+it('saveFile denies traversal, .git, absolute, NUL, symlink, hard-linked, directory and secret paths; leaves no temp',async()=>{
  __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const{tools,projectId,managed,root}=await hostFixture();
+ const before=await tools.file(projectId,'main','one.txt');
+ await writeFile(join(managed,'.env'),'KEY=value\n');await writeFile(join(managed,'hard-source.txt'),'hard\n');
+ const hardBefore=await tools.file(projectId,'main','hard-source.txt');
  await mkdir(join(managed,'dir'),{recursive:true});
- const{symlink}=await import('node:fs/promises');await symlink(join(managed,'one.txt'),join(managed,'link.txt'));
- for(const path of ['../x','.git/config','/etc/passwd','.env','dir','link.txt','a\0b'])await expect(tools.saveFile(projectId,'main',path,'x\n',sha256)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ const{symlink,link}=await import('node:fs/promises');await symlink(join(managed,'one.txt'),join(managed,'link.txt'));await link(join(managed,'hard-source.txt'),join(managed,'hardlink.txt'));
+ for(const path of ['../x','/etc/passwd','a\0b'])await expect(tools.saveFile(projectId,'main',path,'x\n',sha256)).rejects.toBeInstanceOf(ZodError);
+ await expect(tools.saveFile(projectId,'main','.git/config','x\n',sha256)).rejects.toThrow();
+ for(const path of ['.env','dir','link.txt'])await expect(tools.saveFile(projectId,'main',path,'x\n',before.sha256)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ await expect(tools.saveFile(projectId,'main','hardlink.txt','x\n',hardBefore.sha256)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  expect((await readdir(managed)).filter(name=>name.includes('.gen-')&&name.endsWith('.tmp'))).toEqual([]);
  void root;
 });
@@ -166,13 +178,24 @@ it('save route: flag off is CAPABILITY_DENIED; success returns sha/bytes and dis
  expect(projects.saveFile).toHaveBeenCalledWith('project',undefined,'a.txt','x',sha256,undefined);
 });
 
+it('save route: checkpoint capture records the manual-edit preimage',async()=>{
+ __setCapabilityFlagForTests('workspace.manualEditV1',true);__setCapabilityFlagForTests('workspace.checkpointsV1',true);
+ const capture=vi.spyOn(CheckpointService.prototype,'createFromBytes');
+ const{app,store}=await routeFixture({saveFile:vi.fn(async(_p,_t,_path,_text,_sha,preWrite)=>{await preWrite?.(Buffer.from('old'),{dev:'1',ino:'2'});return{sha256:'b'.repeat(64),bytes:4};})} as Partial<ProjectTools>);
+ store.internal('fixture',null,()=>store.put('thread','main','main',threadRecord('main','project')));
+ const reply=await app.inject({method:'POST',url:'/api/projects/project/file/save',payload:{threadId:'main',path:'a.txt',text:'x',expectedSha256:sha256}});
+ expect(reply.statusCode).toBe(200);expect(reply.json()).toMatchObject({checkpoint:'captured',checkpointId:expect.any(String)});
+ const input=capture.mock.calls[0]?.[0];
+ expect(input?.files[0]?.path).toBe('a.txt');expect(input?.files[0]?.data.equals(Buffer.from('old'))).toBe(true);expect(input?.files[0]?.identity).toEqual({dev:'1',ino:'2'});expect(input?.provenance?.kind).toBe('manual_edit');
+});
+
 it('save route: checkpoint capture failure degrades to unavailable without failing the save',async()=>{
  __setCapabilityFlagForTests('workspace.manualEditV1',true);__setCapabilityFlagForTests('workspace.checkpointsV1',true);
- const{app,store}=await routeFixture({saveFile:vi.fn(async(_p,_t,_path,_text,_sha,preWrite)=>{await preWrite?.(Buffer.from('old'));return{sha256:'b'.repeat(64),bytes:4};})} as Partial<ProjectTools>);
+ const capture=vi.spyOn(CheckpointService.prototype,'createFromBytes').mockRejectedValue(new Error('capture failed'));
+ const{app,store}=await routeFixture({saveFile:vi.fn(async(_p,_t,_path,_text,_sha,preWrite)=>{await preWrite?.(Buffer.from('old'),{dev:'1',ino:'1'});return{sha256:'b'.repeat(64),bytes:4};})} as Partial<ProjectTools>);
  store.internal('fixture',null,()=>store.put('thread','main','main',threadRecord('main','project')));
- // The preimage identity read cannot stat a NUL path, so capture throws and degrades.
- const reply=await app.inject({method:'POST',url:'/api/projects/project/file/save',payload:{threadId:'main',path:'a\0b',text:'x',expectedSha256:sha256}});
- expect(reply.statusCode).toBe(200);expect(reply.json().checkpoint).toBe('unavailable');
+ const reply=await app.inject({method:'POST',url:'/api/projects/project/file/save',payload:{threadId:'main',path:'a.txt',text:'x',expectedSha256:sha256}});
+ expect(reply.statusCode).toBe(200);expect(reply.json().checkpoint).toBe('unavailable');expect(capture).toHaveBeenCalled();
 });
 
 it('save route: PRECONDITION_FAILED carries the disk SHA',async()=>{

@@ -8,15 +8,19 @@ test.beforeEach(async({page})=>{
 });
 test('compact rows show project monogram chip, readable title and metadata, and preserve detail access',async({page})=>{
  const searchBox=await page.getByRole('textbox',{name:'Search threads',exact:true}).boundingBox();
- const filterBox=await page.getByRole('button',{name:'Filter threads',exact:true}).boundingBox();
+ const filterBox=await page.getByRole('button',{name:'Thread filter: all',exact:true}).boundingBox();
  const newThreadBox=await page.getByRole('button',{name:'New thread',exact:true}).boundingBox();
  expect(Math.abs(searchBox!.y-filterBox!.y)).toBeLessThanOrEqual(4);
  expect(Math.abs(searchBox!.y-newThreadBox!.y)).toBeLessThanOrEqual(4);
 
  const row=page.locator('.sidebar-thread-row').first(),item=row.locator('.thread-item');
- await expect(item.locator(':scope > :first-child')).toHaveClass('thread-item-header');
- await expect(item.locator('.thread-project-monogram')).toHaveText('EP');
- await expect(item.locator('.thread-project-label')).toHaveText('Example project');
+ await expect(item.locator(':scope > :first-child')).toHaveClass('thread-item-title');
+ await expect(item.locator('.thread-project-monogram')).toHaveCount(0);
+ await expect(item.locator('.thread-project-label')).toHaveCount(0);
+ const projectHeaders=page.locator('.thread-project-header');
+ await expect(projectHeaders).toHaveCount(1);
+ await expect(projectHeaders.first().locator('.thread-project-monogram')).toHaveText('EP');
+ await expect(projectHeaders.first()).toContainText('Example project');
  await expect(item.locator('.thread-branch-meta')).toContainText('feature/compact-sidebar');
  expect((await row.boundingBox())!.height).toBeLessThanOrEqual(74);
  expect((await page.locator('.sidebar-thread-row').nth(3).boundingBox())!.height).toBeLessThanOrEqual(58);
@@ -29,12 +33,19 @@ test('compact rows show project monogram chip, readable title and metadata, and 
  await page.getByRole('menuitem',{name:'Pin thread',exact:true}).click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toContain('presentation:{"pinned":true}');
 });
+test('active filter shows a visible chip that clears back to all',async({page})=>{
+ await page.getByRole('button',{name:'Thread filter: all',exact:true}).click();
+ const chip=page.locator('.sidebar-filter-chip');
+ await expect(chip).toContainText('Showing working threads');
+ await chip.getByRole('button',{name:'Clear thread filter'}).click();
+ await expect(chip).toHaveCount(0);
+});
 test('footer invokes supplied actions and the single updater while plug-in navigation survives',async({page})=>{
  await expect(page.locator('.sidebar-footer button')).toHaveCount(4);
  await page.getByRole('button',{name:'Settings',exact:true}).click();
  await page.getByRole('button',{name:'Pull requests',exact:true}).click();
  await page.getByRole('button',{name:'Usage',exact:true}).click();
- await page.getByRole('button',{name:'Update',exact:true}).click();
+ await page.getByRole('button',{name:'Update Up to date',exact:true}).click();
  await page.getByRole('navigation',{name:'Installed plug-ins'}).getByRole('button').click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['settings','pull-requests','usage','update:check','plugin']);
 });
@@ -69,9 +80,11 @@ test('detach callbacks expose no entrypoints and ordinary thread menus still wor
  await expect(page.getByRole('button',{name:/detach/i})).toHaveCount(0);
  await expect(page.locator('.brand-row .desktop-window-actions')).toHaveCount(0);
  const options=page.locator('.sidebar-thread-row').first().getByRole('button',{name:/Options for/});
+ await page.locator('.sidebar-thread-row').first().hover();
  await options.click();
  await expect(page.getByRole('button',{name:/detach/i})).toHaveCount(0);
  await page.getByRole('menuitem',{name:'Rename thread',exact:true}).click();
+ await page.locator('.sidebar-thread-row').first().hover();
  await options.click();
  await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['rename','archive']);

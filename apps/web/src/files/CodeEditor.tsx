@@ -77,17 +77,42 @@ export default function CodeEditor({
 	handleRef,
 }: CodeEditorProps) {
 	const host = useRef<HTMLDivElement>(null);
+	// The editor mounts once per open file; reloads flow through the handle.
+	const initialProps = useRef({
+		path,
+		initialText,
+		lineSeparator,
+		wordWrap,
+		readOnly,
+		baselineText,
+		onDirty,
+		onSave,
+		onDone,
+		handleRef,
+	});
 	// The loaded-from-disk baseline stays internal so a restored draft still
 	// compares dirty against the file it came from.
 	const baselineDoc = useRef<Text | undefined>(undefined);
 	useEffect(() => {
-		baselineDoc.current = Text.of(baselineText.split("\n"));
+		const {
+			path: editorPath,
+			initialText: editorInitialText,
+			lineSeparator: editorLineSeparator,
+			wordWrap: editorWordWrap,
+			readOnly: editorReadOnly,
+			baselineText: editorBaselineText,
+			onDirty: editorOnDirty,
+			onSave: editorOnSave,
+			onDone: editorOnDone,
+			handleRef: editorHandleRef,
+		} = initialProps.current;
+		baselineDoc.current = Text.of(editorBaselineText.split("\n"));
 		const language = new Compartment(),
 			wrap = new Compartment();
 		const view = new EditorView({
 			parent: host.current!,
 			state: EditorState.create({
-				doc: initialText,
+				doc: editorInitialText,
 				extensions: [
 					lineNumbers(),
 					highlightActiveLine(),
@@ -98,19 +123,19 @@ export default function CodeEditor({
 					bracketMatching(),
 					highlightSelectionMatches(),
 					search({ top: true }),
-					EditorState.lineSeparator.of(editLineSeparator(lineSeparator)),
+					EditorState.lineSeparator.of(editLineSeparator(editorLineSeparator)),
 					language.of([]),
-					wrap.of(wordWrap ? EditorView.lineWrapping : []),
+					wrap.of(editorWordWrap ? EditorView.lineWrapping : []),
 					EditorView.updateListener.of((update) => {
 						if (update.docChanged)
-							onDirty(!(baselineDoc.current && update.state.doc.eq(baselineDoc.current)));
+							editorOnDirty(!(baselineDoc.current && update.state.doc.eq(baselineDoc.current)));
 					}),
 					Prec.highest(
 						keymap.of([
 							{
 								key: "Mod-s",
 								run: () => {
-									onSave();
+									editorOnSave();
 									return true;
 								},
 							},
@@ -121,7 +146,7 @@ export default function CodeEditor({
 										closeSearchPanel(view);
 										return true;
 									}
-									onDone();
+									editorOnDone();
 									return true;
 								},
 							},
@@ -133,7 +158,7 @@ export default function CodeEditor({
 						...searchKeymap,
 						indentWithTab,
 					]),
-					readOnly
+					editorReadOnly
 						? [
 								EditorState.readOnly.of(true),
 								EditorView.editable.of(false),
@@ -144,7 +169,7 @@ export default function CodeEditor({
 				],
 			}),
 		});
-		handleRef.current = {
+		editorHandleRef.current = {
 			view,
 			document: () => view.state.doc.toString(),
 			replaceAll: (text) => {
@@ -161,7 +186,7 @@ export default function CodeEditor({
 			focus: () => view.focus(),
 		};
 		let destroyed = false;
-		const description = LanguageDescription.matchFilename(languages, path);
+		const description = LanguageDescription.matchFilename(languages, editorPath);
 		if (description)
 			void description
 				.load()
@@ -174,11 +199,9 @@ export default function CodeEditor({
 				.catch(() => {});
 		return () => {
 			destroyed = true;
-			handleRef.current = undefined;
+			editorHandleRef.current = undefined;
 			view.destroy();
 		};
-		// The editor mounts once per open file; reloads flow through the handle.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 	return <div className="gen-code-editor" ref={host} aria-label={`Edit ${path}`} />;
 }

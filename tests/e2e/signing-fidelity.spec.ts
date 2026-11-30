@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { createSigningPdfFixture } from './document-preview-fixture';
 import { serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 
@@ -6,7 +7,7 @@ const signingSpec = (fit?: 'width' | 'page'): TaskSpec => ({ root: 'pair', eleme
   pair: { type: 'Split', props: { ratio: .5 }, children: ['pdf', 'steps'] },
   pdf: { type: 'DocumentPreview', props: { resourceId: 'agreement', title: 'Agreement.pdf', ...(fit ? { fit } : {}) } },
   steps: { type: 'Steps', props: { stateKey: 'step', steps: [{ key: 'notices', label: 'Notices' }, { key: 'signature', label: 'Signature' }] }, children: ['choices', 'signature'] },
-  choices: { type: 'ChoiceList', props: { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'work@example.test', label: 'Work' }, { value: 'personal@example.test', label: 'Personal' }], custom: { label: 'Something else', placeholder: 'Your email address' } } },
+  choices: { type: 'ChoiceList', props: { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'work@example.test', label: 'Work' }, { value: 'personal@example.test', label: 'Personal' }], custom: { label: 'Something else', placeholder: 'Your email address', inputType: 'email' } } },
   signature: { type: 'SignaturePad', props: { stateKey: 'signature', nameStateKey: 'name', label: 'Add your signature', initialMode: 'generate' } },
 } });
 
@@ -152,17 +153,51 @@ test('page fit reveals the entire PDF and changes fit without remounting or down
 
 test('custom choice appears on demand and restores the same saved non-option value after reload', async ({ page }) => {
   const fixture = await signingFixture(page); await page.goto('/');
-  await expect(page.getByRole('textbox', { name: 'Something else', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
   const choiceHeight = (await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height;
   await page.getByRole('radio', { name: 'Something else', exact: true }).check();
-  const custom = page.getByRole('textbox', { name: 'Something else', exact: true });
+  const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
   await expect(custom).toBeFocused(); await custom.fill('other@example.test');
-  expect((await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height).toBeCloseTo(choiceHeight, 0);
+  const grownHeight = (await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height;
+  expect(grownHeight - choiceHeight).toBeGreaterThanOrEqual(30); expect(grownHeight - choiceHeight).toBeLessThanOrEqual(60);
   await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('other@example.test');
   await page.reload(); await expect(custom).toHaveValue('other@example.test');
   await page.getByRole('radio', { name: 'Work', exact: true }).check();
   await expect(custom).toHaveCount(0);
   await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('work@example.test');
+});
+
+test('custom choice keeps its label, validates email input, and Escape clears the value', async ({ page }) => {
+  const fixture = await signingFixture(page); await page.goto('/');
+  const radio = page.getByRole('radio', { name: 'Something else', exact: true });
+  await radio.check();
+  await expect(radio).toBeChecked();
+  const copy = page.locator('.task-choice-custom .task-choice-copy');
+  await expect(copy).toHaveText('Something else');
+  const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
+  await expect(custom).toBeFocused();
+  await custom.blur();
+  await expect(custom).toHaveCount(0);
+  await expect(radio).not.toBeChecked();
+  await radio.check();
+  await expect(custom).toBeFocused();
+  await custom.fill('not-an-email');
+  await custom.blur();
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText('Enter a valid email address.');
+  await expect(custom).toHaveAttribute('aria-invalid', 'true');
+  expect(await custom.getAttribute('aria-describedby')).toBe(await alert.getAttribute('id'));
+  await custom.fill('a@b.co');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => fixture.snapshot.userStates[0].values.email).toBe('a@b.co');
+  await custom.blur();
+  await expect(custom).toHaveCount(1);
+  await expect(radio).toBeChecked();
+  await custom.fill('not-an-email');
+  await custom.press('Escape');
+  await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
+  await expect(copy).toHaveText('Something else');
+  await expect(radio).not.toBeChecked();
 });
 
 test('completed document and centered receipt retain a legible whole-page presentation', async ({ page }) => {
@@ -225,3 +260,87 @@ test('reduced motion switches steps immediately without exposing outgoing contro
   await expect(page.locator('.task-step-content>div').first()).toBeHidden();
   expect(await page.locator('.task-step-content>div').evaluateAll(elements => elements.flatMap(element => element.getAnimations()))).toEqual([]);
 });
+test('step-form submit is gated by the required toggle and a rejection stays inline', async ({ page }) => {
+  const spec: TaskSpec = { root: 'review', elements: {
+    review: { type: 'Form', props: { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { accepted: 'accepted' } }, children: ['accept'] },
+    accept: { type: 'Toggle', props: { stateKey: 'accepted', label: 'I have reviewed these details', required: true } },
+  } };
+  const snapshot = taskFixture(spec);
+  snapshot.artifacts[0].actions.sign = { kind: 'agent' };
+  const fixture = await serveTaskFixture(page, snapshot, async command => {
+    if (command.payload.actionId === 'sign' && command.payload.payload && (command.payload.payload as Record<string, unknown>).accepted !== true) throw new Error('Review and add a signature before continuing.');
+    return {};
+  });
+  await page.goto('/');
+  const submit = page.getByRole('button', { name: 'Sign & prepare export' });
+  // gated while the required toggle is unchecked
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute('aria-disabled', 'true');
+  expect(await submit.evaluate(element => getComputedStyle(element).cursor)).toBe('not-allowed');
+  const css = readFileSync(new URL('../../apps/web/src/task-interface.css', import.meta.url), 'utf8');
+  for (const required of ['var(--accent-solid) 92%,black', 'var(--accent-solid) 96%,black', 'var(--accent-solid) 40%,transparent', 'form-error-in var(--ui-motion-hover) ease-out both', 'transform:translateY(4px)']) expect(css).toContain(required);
+  const hint = page.locator('.form-submit-hint');
+  await expect(hint).toHaveText('Check "I have reviewed these details" to continue.');
+  expect(await submit.getAttribute('aria-describedby')).toBe(await hint.getAttribute('id'));
+  // no submit command may fire while gated
+  await submit.click({ force: true });
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  // checking the toggle ungates; its label is explicitly bound by for/id
+  const toggle = page.getByRole('checkbox', { name: 'I have reviewed these details' });
+  await toggle.check();
+  const toggleId = await toggle.getAttribute('id');
+  await expect(page.locator(`label[for="${toggleId}"]`)).toHaveText('I have reviewed these details');
+  await expect(submit).toBeEnabled();
+  await expect(page.locator('.form-submit-hint')).toHaveCount(0);
+  // a server-side rejection renders inline and never interrupts the run
+  await page.getByRole('checkbox', { name: 'I have reviewed these details' }).uncheck();
+  await expect(submit).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'I have reviewed these details' }).check();
+  await expect(submit).toBeEnabled();
+  await page.getByRole('checkbox', { name: 'I have reviewed these details' }).press('Enter');
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+});
+
+test('a rejected step-form action renders inline role=alert and the run stays ready', async ({ page }) => {
+  const spec: TaskSpec = { root: 'review', elements: {
+    review: { type: 'Form', props: { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { accepted: 'accepted' } }, children: ['accept'] },
+    accept: { type: 'Toggle', props: { stateKey: 'accepted', label: 'I have reviewed these details', required: true } },
+  } };
+  const rejecting = taskFixture(spec, {}, { accepted: true });
+  rejecting.artifacts[0].actions.sign = { kind: 'agent' };
+  const rejections: Array<() => void> = [];
+  await serveTaskFixture(page, rejecting, () => new Promise((_, reject) => {
+    rejections.push(() => reject(new Error('Review and add a signature before continuing.')));
+  }));
+  await page.goto('/');
+  const submit = page.getByRole('button', { name: 'Sign & prepare export' });
+  const formSubmit = page.locator('.surface-form button[type="submit"]');
+  const toggle = page.getByRole('checkbox', { name: 'I have reviewed these details' });
+  const spinner = page.locator('.form-submit-spinner');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  // submitting keeps the action pending inline: Saving label, 14px spinner, and inputs disabled
+  await expect(formSubmit).toContainText('Saving…');
+  await expect(spinner).toBeVisible();
+  expect(await spinner.evaluate(element => ({ width: getComputedStyle(element).width, duration: getComputedStyle(element).animationDuration, iterations: getComputedStyle(element).animationIterationCount }))).toEqual({ width: '14px', duration: '0.8s', iterations: 'infinite' });
+  await expect(toggle).toBeDisabled();
+  rejections[0]!();
+  const alert = page.locator('.surface-form .error-text[role="alert"]');
+  await expect(alert).toContainText('Review and add a signature before continuing.');
+  await expect(alert).toHaveAttribute('tabindex', '-1');
+  await expect(alert).toBeFocused();
+  expect(await alert.evaluate(element => ({ fontSize: getComputedStyle(element).fontSize, marginTop: getComputedStyle(element).marginTop, duration: getComputedStyle(element).animationDuration }))).toEqual({ fontSize: '12px', marginTop: '8px', duration: '0.12s' });
+  // the thread is not interrupted: no Resume affordance appears and status stays ready
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  await expect(page.locator('.surface-form')).toBeVisible();
+  // reduced motion removes the spinner and error animation rather than animating them slowly
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await formSubmit.click();
+  await expect(formSubmit).toContainText('Saving…');
+  await expect(spinner).toBeHidden();
+  await expect(toggle).toBeDisabled();
+  rejections[1]!();
+  await expect(alert).toContainText('Review and add a signature before continuing.');
+  expect(await alert.evaluate(element => element.getAnimations().length)).toBe(0);
+});
+
