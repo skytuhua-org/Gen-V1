@@ -519,7 +519,7 @@
     },
     {
       "id": "integration.unit-baseline",
-      "status": "PASS",
+      "status": "FAIL",
       "requiredCases": [
         {
           "id": "unit-suite-executed-and-recorded",
@@ -530,6 +530,11 @@
           "id": "unit-outcome-classified",
           "status": "PASS",
           "evidence": "unit-02-classification.log: local 83/8521 failure run retained; zero failure markers in M01-owned files; exact-base merge-queue shards 1-4 SUCCESS."
+        },
+        {
+          "id": "full-unit-suite-pass",
+          "status": "FAIL",
+          "evidence": "unit-01-pnpm-test.log and unit-02-classification.log: full local pnpm test exited 1; 83 failed / 8521 passed / 200 skipped. The separately successful classification command and exact-base CI shards (run 46367412587) do not change this command outcome."
         }
       ],
       "commands": [
@@ -656,7 +661,7 @@
     },
     {
       "id": "platform.credential-lease",
-      "status": "PASS",
+      "status": "FAIL",
       "requiredCases": [
         {
           "id": "msvc-build-tools",
@@ -670,8 +675,8 @@
         },
         {
           "id": "full-pnpm-test",
-          "status": "PASS",
-          "evidence": "unit-01-pnpm-test.log"
+          "status": "FAIL",
+          "evidence": "unit-01-pnpm-test.log: required full pnpm test exited 1 after successful native credential-lease compilation. Compilation PASS is retained separately."
         }
       ],
       "commands": [
@@ -978,6 +983,7 @@
     }
   ],
   "remainingGates": [
+    "REQUIRED UNIT SUITE FAIL: the retained local full pnpm test exited 1 (83 failed / 8521 passed / 200 skipped). The exact-base merge-queue run 46367412587 is a separate successful CI observation. The dated verification.json and validation.json in m01-2026-11-30 preserve the original publication and its superseded aggregate classification; use this corrected canonical receipt for disposition. This is a historical source-bound receipt at c2b36463, not a new run or proof of current-main source coverage.",
     "LIVE-MODEL CLAIMS NOT_RUN: M01 requires only the MANIFEST_ONLY eval control without authorized host/model; no provider/account was invented and no live call was made.",
     "OFFLINE CORE ONLY: benchmark receipts do not prove provider quality, live latency, monetary cost or product performance; unknown measurements remain null.",
     "reviewerApproval remains false; release permission is a separate independent review gate."

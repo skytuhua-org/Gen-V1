@@ -70,6 +70,7 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
       return route.fulfill({ json: { url: `http://localhost:4318/widget/${artifact.id}/${artifact.revision}?ticket=test-${state.mounts}#token=token-${state.mounts}&mountId=mount-${state.mounts}`, token: `token-${state.mounts}`, mountId: `mount-${state.mounts}`, revision: artifact.revision } });
     }
     if (url.pathname.endsWith('/source')) return route.fulfill({ body: JSON.stringify(state.snapshot.artifacts[0]?.spec ?? {}) });
+    if (url.pathname.startsWith('/api/session-branches/')) return route.fulfill({ json: { enabled: { branch: false, import: false }, capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: [] }, captures: [], branch: null, children: [], imports: [] } });
     const workbench = url.pathname.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
     if (workbench) {
       const thread = state.snapshot.threads.find(item => item.id === workbench[1]);
@@ -258,9 +259,9 @@ test('settings inventory is searchable across all sections and unavailable capab
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
-    await expect(settings.getByRole('button', { name: label, exact: true })).toBeVisible();
+    await expect(settings.getByRole('tab', { name: label, exact: true })).toBeVisible();
   }
-  await expect(settings.getByRole('button', { name: 'Browser', exact: true })).toHaveCount(0);
+  await expect(settings.getByRole('tab', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
   await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: /^Send shortcut/ }).click();
@@ -433,7 +434,8 @@ test('reported context categories and accepted compaction remain anchored and ke
   await page.keyboard.press('Escape');
   await expect.poll(() => state.commands.filter(item => item.type === 'run.stop').length).toBe(1);
   await page.setViewportSize({ width: 390, height: 844 });
-  await anchor.click();
+  await page.getByRole('button', { name: 'More composer actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Inspect context usage', exact: true }).click();
   await inspector.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
   const narrowBox = (await inspector.boundingBox())!;
   expect(narrowBox.width).toBeGreaterThanOrEqual(320);
@@ -997,7 +999,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
-  await expect(page.getByText('Lease release failed; retain your draft.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' }).getByText('Lease release failed; retain your draft.', { exact: true })).toBeVisible();
   expect(state.commands.filter(cmd=>cmd.type==='thread.archive')).toHaveLength(0);expect(await unloadIsGuarded(page)).toBe(true);
   await expect(frame.getByRole('textbox',{name:'Widget note'})).toHaveValue('Explicitly discarded');
   state.failRelease=false;
