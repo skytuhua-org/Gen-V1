@@ -1,49 +1,193 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "055007ff9ab43fc24cfbc0af76b0b4cea3db473d",
+  "executionBaseSha": "2e47d4eba0955f580bfa252ef5fe2de19d02b906",
   "inspectedPaths": [
     {
-      "path": "packages/contracts/implementation-evidence.ts",
-      "blobSha": "559b720ccead1d29c9a1bd4db528af52534105c3"
+      "path": ".github/workflows/ci.yml",
+      "blobSha": "72a96320bc8cda1fbdcd7bd0ff6ae34bd0688ddf"
     },
     {
-      "path": "packages/core/capability-flags.ts",
-      "blobSha": "a45226df77eae1e58594609140252c1f93a985f6"
+      "path": "apps/server/effect-service.ts",
+      "blobSha": "5e85a8df55926100f3dae02298f259dd5353965d"
     },
     {
-      "path": "packages/core/tool-effects.ts",
-      "blobSha": "aa65f1d9b52d6a117b716a38feb8dd6c6d46b13a"
+      "path": "apps/server/hermes-service.ts",
+      "blobSha": "5b1ba3247a733910e470a97de8021f3e446e1b27"
     },
     {
-      "path": "packages/core/service.ts",
-      "blobSha": "b03da4dec57eeca1c8542da51b9e895de8e6c982"
+      "path": "apps/server/integration-host.ts",
+      "blobSha": "cf622ad2234871c108a53c1fe6ba644f8d5e7be3"
     },
     {
-      "path": "packages/contracts/tool-effects.ts",
-      "blobSha": "41b6fff1364825122c33761c0bfaac66da03bca0"
+      "path": "apps/web/src/App.tsx",
+      "blobSha": "f95847fc848f4c3c29f1bf8d4ff67c38866bf1ac"
     },
     {
-      "path": "packages/core/tool-authority.ts",
-      "blobSha": "d5fd39998f4598316872d949df7b4341156ba8f1"
-    },
-    {
-      "path": "packages/core/effect-recovery.ts",
-      "blobSha": "e2addef2f65df69a504495e0b3c9954d0006ac5c"
+      "path": "apps/web/src/app-panels.tsx",
+      "blobSha": "f84d58ec9534449d8590a80c1aa86408f78b8559"
     },
     {
       "path": "package.json",
-      "blobSha": "fa399f6542a4886e6d8cbf7d6eecfe498e2967c0"
+      "blobSha": "f39b706a0c7d7366654d35b1a524d39f79a9306a"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/contracts/tool-effects.ts",
+      "blobSha": "2aba580e763c9ee8551ac0dbd233b6d39d876de0"
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+    },
+    {
+      "path": "packages/core/effect-admission-policy.ts",
+      "blobSha": "8324b54461be9589c574fb94d716facd38e13bdd"
+    },
+    {
+      "path": "packages/core/effect-recovery.ts",
+      "blobSha": "991642542978afa29d665653b0010cd322c8c26c"
+    },
+    {
+      "path": "packages/core/planning.ts",
+      "blobSha": "fdb75092c2c584f61c3c6a6106dae1b9e49fac6a"
+    },
+    {
+      "path": "packages/core/security.ts",
+      "blobSha": "54e09855f2a5f40ceb52cf9ecd29e58c744662d6"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "blobSha": "e1a751fe40e52c6188470018a2b9384150f980ec"
+    },
+    {
+      "path": "packages/core/tool-authority.ts",
+      "blobSha": "17e566d05104cfd7dd78bc4ba03b3b473058dee3"
+    },
+    {
+      "path": "packages/core/tool-effect-read-models.ts",
+      "blobSha": "9281b07114c5b70c94e53c3f3e8f15dfc1a0e9f1"
+    },
+    {
+      "path": "packages/core/tool-effects.ts",
+      "blobSha": "e0d327c0e35db5424c777ddbc8a3b3b8eba41f88"
+    },
+    {
+      "path": "packages/runtime-hermes/worker.py",
+      "blobSha": "f216c7a1542cbca0980686f844a81b116a1e3457"
+    },
+    {
+      "path": "packages/runtime-official/mcp.ts",
+      "blobSha": "791ebf88c58765f9e4625bde6b727019c1b33337"
+    },
+    {
+      "path": "packages/runtime-pi/tool-definitions.ts",
+      "blobSha": "7ccb37b5f868c01deefb27fcf5235d31b9618ae4"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "blobSha": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502"
     },
     {
       "path": "pnpm-lock.yaml",
-      "blobSha": "e6b064fc166611e518f4cf1297d9b00493d9eaaf"
+      "blobSha": "6eb03da62ef4576ba9f6a8b79560ea4960730052"
+    },
+    {
+      "path": "scripts/browser-suites.ts",
+      "blobSha": "6e140bc374264d398e84d67285e91b7eb898a608"
+    },
+    {
+      "path": "scripts/m16-installed-identity.ts",
+      "blobSha": "a8c6ac802807415fe11c62f30f9e6bfc374cf0bf"
+    },
+    {
+      "path": "scripts/verify-installed-desktop.ts",
+      "blobSha": "8adf93a9af54ba07ac388512d760e7030d1df9d2"
+    },
+    {
+      "path": "tests/e2e/tool-effect-details.spec.ts",
+      "blobSha": "74684f68225c3d7fcbd0af4f831f91432fad983f"
+    },
+    {
+      "path": "tests/e2e/tool-effects-host.spec.ts",
+      "blobSha": "1786eed5ee7ee29b57419b988231322bd7c7e4a0"
+    },
+    {
+      "path": "tests/effect-recovery-v3.test.ts",
+      "blobSha": "008792f0330c1919bd6dc84f484c1b2d53b462a0"
+    },
+    {
+      "path": "tests/m01-m02-compatibility.test.ts",
+      "blobSha": "044b8b51fc0086ddfec6c47616e186c816cdad26"
+    },
+    {
+      "path": "tests/tool-authority-v3.test.ts",
+      "blobSha": "9d7a4af5fda8f4f316ce7fac652e951fb5a14a05"
+    },
+    {
+      "path": "tests/tool-effect-admission-owner-race-v3.test.mjs",
+      "blobSha": "2a5341c56deba6933db1f68eed2834074f665ee0"
+    },
+    {
+      "path": "tests/tool-effect-approval-review-v3.test.mjs",
+      "blobSha": "b55ebc1c4302203c6d180cb8a62d99e46c8d4f48"
+    },
+    {
+      "path": "tests/tool-effect-authentication-v3.test.mjs",
+      "blobSha": "172742a5b209992b1a73836e7857dc85d3b514c5"
+    },
+    {
+      "path": "tests/tool-effect-hard-crash-v3.test.mjs",
+      "blobSha": "14f27bddf90e03265929328e86c3a553909059ea"
+    },
+    {
+      "path": "tests/tool-effect-header-redaction-v3.test.mjs",
+      "blobSha": "6503de0f9a1b717a6e57bc7c5138cc6604e81a1b"
+    },
+    {
+      "path": "tests/tool-effect-late-progress-v3.test.mjs",
+      "blobSha": "4ccd76a1bc7e7e29fd21bc5fe75f14ab96f361e1"
+    },
+    {
+      "path": "tests/tool-effect-operation-owner-v3.test.ts",
+      "blobSha": "f3ef05ca9c139ca990a20f1446a91fd66e08dde9"
+    },
+    {
+      "path": "tests/tool-effect-public-projection-v3.test.mjs",
+      "blobSha": "444b81e7258a2b0c7b7f8192c41165e138b5fe75"
+    },
+    {
+      "path": "tests/tool-effect-read-owner-v3.test.ts",
+      "blobSha": "f548a1e1407296c7a2d7c691ca6f9ac5ccb0c347"
+    },
+    {
+      "path": "tests/tool-effect-replay-authority-v3.test.ts",
+      "blobSha": "c1d8f50202852a0c6c8f34e176eddf645d9c67c1"
+    },
+    {
+      "path": "tests/tool-effect-replay-owner-v3.test.ts",
+      "blobSha": "9ef9ce6483bc2e729514e3e0129af5054e759b26"
+    },
+    {
+      "path": "tests/tool-effect-rollback-v3.test.mjs",
+      "blobSha": "2f3293b83be009f1245fe82fc2eb39fd7ebb1705"
+    },
+    {
+      "path": "tests/tool-effect-snapshot-v3.test.ts",
+      "blobSha": "6b423b3b477afa3f3e9f2703126f0642eac64c80"
+    },
+    {
+      "path": "tests/tool-effects-v3.test.ts",
+      "blobSha": "3c5b005de6a01f38a996ec2ef39f48995512c257"
     }
   ],
   "publicContracts": [
     {
       "name": "M01.ImplementationEvidenceV3",
-      "version": "559b720ccead1d29c9a1bd4db528af52534105c3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
       "testIds": [
         "tests/research-baseline.test.ts",
         "tests/m01-m02-compatibility.test.ts"
@@ -51,13 +195,17 @@
     },
     {
       "name": "M01.CapabilityFlags",
-      "version": "a45226df77eae1e58594609140252c1f93a985f6",
+      "version": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
       "testIds": [
         "tests/tool-authority-v3.test.ts",
         "tests/m01-m02-compatibility.test.ts"
       ]
     }
   ],
-  "acceptedDependencyCommits": [],
+  "acceptedDependencyCommits": [
+    "b4ff641e7dcd9ff661ea6016033bcec735e494cc",
+    "2ed92cce6deb6175c7aa1bab011f7f196f8a1f9c",
+    "8e07bb34ad26df7f4fa245479a5ba824cd02ce9a"
+  ],
   "approvedDrift": []
 }

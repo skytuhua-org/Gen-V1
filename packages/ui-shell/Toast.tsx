@@ -66,7 +66,7 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
 }
 
 /** Mount once per window. Timers pause while the stack is hovered or holds focus. */
-export function Toaster() {
+export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
   const list = useSyncExternalStore(subscribe, () => entries, () => entries);
   const modal = useSyncExternalStore(subscribeTopModal, topModal, () => null);
   const [portal, setPortal] = useState<HTMLDivElement>();
@@ -90,6 +90,23 @@ export function Toaster() {
     setHovered(false);
     setFocused(portal.contains(portal.ownerDocument.activeElement));
   }, [modal, portal]);
+  useLayoutEffect(() => {
+    if (!portal) return;
+    // The clearance only applies to the owner-registered dock while the stack is
+    // not dialog-hosted; hidden, inert or detached owners measure as absent.
+    if (!dock || modal) { portal.style.paddingBottom = ''; return; }
+    const update = () => {
+      const rect = dock.isConnected ? dock.getBoundingClientRect() : null;
+      if (!rect || rect.height < 1 || dock.closest('[inert]') || dock.closest('[hidden]')) { portal.style.paddingBottom = ''; return; }
+      const clearance = Math.max(24, Math.ceil(window.innerHeight - rect.top + 12));
+      portal.style.paddingBottom = `max(${clearance}px, env(safe-area-inset-bottom))`;
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(dock);
+    window.addEventListener('resize', update);
+    return () => { observer.disconnect(); window.removeEventListener('resize', update); portal.style.paddingBottom = ''; };
+  }, [dock, modal, portal]);
   useEffect(() => { if (!list.length) setHovered(false); }, [list.length]);
   useLayoutEffect(() => {
     // Removing or replacing a focused toast can happen without a blur event.
