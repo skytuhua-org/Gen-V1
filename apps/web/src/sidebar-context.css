@@ -206,7 +206,7 @@
   padding: 7px 10px;
 }
 
-.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item-meta time {
+.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-meta time {
   opacity: 0;
 }
 
@@ -640,17 +640,17 @@
   right: 6px;
 }
 
-.app-shell .sidebar .sidebar-thread-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)),
-.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)),
-.app-shell .sidebar .sidebar-settled-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item,
-.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item {
+.app-shell .sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)),
+.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)),
+.app-shell .sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item,
+.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item {
   padding-right: 54px;
 }
 
-.app-shell .sidebar .sidebar-thread-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
-.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
-.app-shell .sidebar .sidebar-settled-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item-meta,
-.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has(.sidebar-thread-menu-button[aria-expanded='true'])) .thread-item-meta {
+.app-shell .sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
+.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
+.app-shell .sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-meta,
+.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-meta {
   display: none;
 }
 
@@ -660,13 +660,6 @@
   .app-shell .sidebar .sidebar-settled-row .thread-item,
   .sidebar .sidebar-settled-row .thread-item {
     padding-right: 54px;
-  }
-
-  .app-shell .sidebar .sidebar-thread-row .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
-  .sidebar .sidebar-thread-row .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
-  .app-shell .sidebar .sidebar-settled-row .thread-item-meta,
-  .sidebar .sidebar-settled-row .thread-item-meta {
-    display: none;
   }
 }
 
