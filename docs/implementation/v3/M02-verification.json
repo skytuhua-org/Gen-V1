@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M02",
-  "baseSha": "510292e3fb37b6665757958f5ec73d775b03a398",
-  "sourceLockDigest": "b3b99451a3345e67d42ef947f2d53c97625a9746c63f2e5353f201f50c6f5dad",
+  "baseSha": "2e47d4eba0955f580bfa252ef5fe2de19d02b906",
+  "sourceLockDigest": "2597ea8ab473fbcf03c6d008945c1a6bb2b647b88ff587bc0052680380bf131e",
   "platform": "win32-x64 local plus GitHub windows-2022 merge-queue",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -14,7 +14,7 @@
         {
           "id": "registry-validation",
           "status": "PASS",
-          "evidence": "tests/tool-authority-v3.test.ts"
+          "evidence": "tests/tool-authority-v3.test.ts; focused canonical command total: 16 files / 213 tests passed"
         },
         {
           "id": "exact-approval-and-owner-binding",
@@ -75,13 +75,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
           "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
-          "startedAt": "2026-11-30T09:15:23.830135Z",
-          "endedAt": "2026-11-30T09:16:19.737736Z",
+          "startedAt": "2026-11-30T09:21:55.614522Z",
+          "endedAt": "2026-11-30T09:22:48.972143Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/core-focused.log",
-          "logDigest": "89d3b416e34bbbea4c26c3532eeda85a9529785fed2f997aa30c23cc09fc50ef"
+          "logDigest": "35f3bd450f35cbdf0bc6d5565f6a118333add8bfecf243956456408fc27c1897"
         }
       ],
       "artifactRefs": [
@@ -94,15 +94,18 @@
       "requiredCases": [
         {
           "id": "typecheck",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "bun check: no type errors in 1,770 files"
         },
         {
           "id": "ui-guard-and-source-lint",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "UI guard: 694 sources; 0 violations; bun lint passed"
         },
         {
           "id": "production-build",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "production build completed successfully"
         },
         {
           "id": "m01-m02-compatibility-and-source-lock-validation",
@@ -119,13 +122,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
           "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
-          "startedAt": "2026-11-30T09:16:19.738559Z",
-          "endedAt": "2026-11-30T09:16:21.396254Z",
+          "startedAt": "2026-11-30T09:22:48.972854Z",
+          "endedAt": "2026-11-30T09:22:50.569848Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/typecheck.log",
-          "logDigest": "c07a3578a151001f10acfb1d417e4409ddd77865688e2e254ecf971860a34229"
+          "logDigest": "4ce278766f3024b5fba260d094797c30bc24cc38592c8c037003eff596ccec38"
         },
         {
           "argv": [
@@ -135,13 +138,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
           "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
-          "startedAt": "2026-11-30T09:16:21.396784Z",
-          "endedAt": "2026-11-30T09:16:48.652771Z",
+          "startedAt": "2026-11-30T09:22:50.570334Z",
+          "endedAt": "2026-11-30T09:23:16.248777Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/lint.log",
-          "logDigest": "3e69a75c6bf4a7d2f4094c91324d9a4dfe659bb1b0fca18fdc576993e76da070"
+          "logDigest": "60638acd941060fb06b1a8ab7a9719f3ab82284f014f367c738e23d062247caa"
         },
         {
           "argv": [
@@ -151,13 +154,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
           "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
-          "startedAt": "2026-11-30T09:16:48.653285Z",
-          "endedAt": "2026-11-30T09:16:58.877873Z",
+          "startedAt": "2026-11-30T09:23:16.249280Z",
+          "endedAt": "2026-11-30T09:23:25.796676Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/build.log",
-          "logDigest": "d962b54b0053b5b2c2890c69b01b7ef437f0bc70fd8434d81a3031b4054160af"
+          "logDigest": "67ad1c9871f56fced284b07ea1081846705648c46594a9525848d947e81d5d77"
         },
         {
           "argv": [
@@ -171,13 +174,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m02-evidence",
           "executableIdentity": "Node v24.22.2; pnpm 10.30.3; local Windows VM win32-x64",
-          "startedAt": "2026-11-30T09:18:43.499176Z",
-          "endedAt": "2026-11-30T09:18:44.880394Z",
+          "startedAt": "2026-11-30T09:24:33.844431Z",
+          "endedAt": "2026-11-30T09:24:35.285469Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/compatibility.log",
-          "logDigest": "e6939461fb6bcc7685a05559ba9ac1974260ad49f6877a7c48f541edb8e28771"
+          "logDigest": "ed2ac05f2898d5c22a4577021dd19678460f04b999241f47235ac89afe86d355"
         }
       ],
       "artifactRefs": [
@@ -194,27 +197,27 @@
         {
           "id": "full-unit-shard-1",
           "status": "PASS",
-          "evidence": "merge-queue run 46383917704"
+          "evidence": "merge-queue run 46384633629: 178 files passed +1 skipped; 2395 tests passed +3 skipped"
         },
         {
           "id": "full-unit-shard-2",
           "status": "PASS",
-          "evidence": "merge-queue run 46383917704"
+          "evidence": "merge-queue run 46384633629: 179 files passed; 2043 tests passed +3 skipped"
         },
         {
           "id": "full-unit-shard-3",
           "status": "PASS",
-          "evidence": "merge-queue run 46383917704"
+          "evidence": "merge-queue run 46384633629: 179 files passed; 2146 tests passed +14 skipped"
         },
         {
           "id": "full-unit-shard-4",
           "status": "PASS",
-          "evidence": "merge-queue run 46383917704"
+          "evidence": "merge-queue run 46384633629: 174 files passed +4 skipped; 2171 tests passed +78 skipped"
         },
         {
           "id": "browser-action-details-and-actual-host-ledger",
           "status": "PASS",
-          "evidence": "root suite tool-effect-details and tool-effects-host pass"
+          "evidence": "merge-queue run 46384633629: root browser suite 175 passed; all 9 tool-effect-details/tool-effects-host tests passed"
         }
       ],
       "commands": [
@@ -228,15 +231,15 @@
             "--reporter=json",
             "--outputFile=test-results/durations/shard-1.json"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:56Z",
-          "endedAt": "2026-11-30T08:56:56Z",
+          "startedAt": "2026-11-30T08:46:54Z",
+          "endedAt": "2026-11-30T09:01:37Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-1.log",
-          "logDigest": "2b5a237108263bcb2e0b33edd9a38afac7218313cb3506b9344a5ed3450fd230"
+          "logDigest": "54da593099d419cd725a3229fa360858fd793138dcec5be988aaf509f5df2211"
         },
         {
           "argv": [
@@ -248,15 +251,15 @@
             "--reporter=json",
             "--outputFile=test-results/durations/shard-2.json"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:57Z",
-          "endedAt": "2026-11-30T08:56:09Z",
+          "startedAt": "2026-11-30T08:46:55Z",
+          "endedAt": "2026-11-30T09:00:35Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-2.log",
-          "logDigest": "4d3968c55403a0e44575f68dc2677df646c4fd3d32a0bce9eabe2aced6369743"
+          "logDigest": "284e961b199e38c2939326505831cff0b29d1bc2253a0a92c909e3d58086c974"
         },
         {
           "argv": [
@@ -268,15 +271,15 @@
             "--reporter=json",
             "--outputFile=test-results/durations/shard-3.json"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:56Z",
-          "endedAt": "2026-11-30T08:55:10Z",
+          "startedAt": "2026-11-30T08:46:54Z",
+          "endedAt": "2026-11-30T09:00:55Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-3.log",
-          "logDigest": "18d857f966e030c752908d5e10f69fb4930ae180859d0014fb3f2a54587becb6"
+          "logDigest": "bf76503569b6afd33928a3a9401184aaa4ff2d267549db8cacb6702f51908633"
         },
         {
           "argv": [
@@ -288,15 +291,15 @@
             "--reporter=json",
             "--outputFile=test-results/durations/shard-4.json"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:56Z",
-          "endedAt": "2026-11-30T08:53:57Z",
+          "startedAt": "2026-11-30T08:46:55Z",
+          "endedAt": "2026-11-30T08:59:04Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-shard-4.log",
-          "logDigest": "0c1088d8da275b97360ced80741d3638fe5456e51c141d9b6bb75f23273f6235"
+          "logDigest": "4843a7d55fd55e988f4843bdbc26e933db3b54d3b0e1009321198c7347e63bf1"
         },
         {
           "argv": [
@@ -304,15 +307,15 @@
             "-Command",
             "foreach ($suite in @('project-memory','project-memory-host','usage-context','frontend-refinement','inbox-controls','root')) { pnpm test:browser --suite $suite }"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:56Z",
-          "endedAt": "2026-11-30T09:05:22Z",
+          "startedAt": "2026-11-30T08:46:54Z",
+          "endedAt": "2026-11-30T09:09:49Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-browser.log",
-          "logDigest": "e89f6d393e570c3878e55cbdca137fe37d2df1f034856ab294db8628347076b8"
+          "logDigest": "0067cf4a1c2bf8e67fd2440bbe5e316fa104351140748d8e334ad0c33bcc5e30"
         }
       ],
       "artifactRefs": [
@@ -361,15 +364,15 @@
             "tests/hermes_atomic_controls.py",
             "tests/hermes_source_worker.py"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:56Z",
-          "endedAt": "2026-11-30T08:49:28Z",
+          "startedAt": "2026-11-30T08:46:54Z",
+          "endedAt": "2026-11-30T08:53:13Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-windows.log",
-          "logDigest": "d278194aa3549a55e96863838351d0e220cb19b979577a36951bd4c49337648f"
+          "logDigest": "71562c319acc9d67f3869b9966634e812017c1a180076e562b062c80d86eabc1"
         },
         {
           "argv": [
@@ -385,15 +388,15 @@
             "<setup>",
             "<unpacked>"
           ],
-          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 510292e3fb37b6665757958f5ec73d775b03a398",
+          "cwdIdentity": "GitHub Actions windows-2022 checkout D:/a/Gen-V1/Gen-V1 at merge-group head 2e47d4eba0955f580bfa252ef5fe2de19d02b906",
           "executableIdentity": "GitHub-hosted windows-2022 runner; repository locked Node/pnpm toolchain",
-          "startedAt": "2026-11-30T08:41:56Z",
-          "endedAt": "2026-11-30T09:12:45Z",
+          "startedAt": "2026-11-30T08:46:54Z",
+          "endedAt": "2026-11-30T09:16:41Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m02-current-logs/ci-installed.log",
-          "logDigest": "6357ac4e0389e8702a0ec645a82998faacd6df6918c8ad52287866d045401e8a"
+          "logDigest": "4fd793eb8a76ccdc6139e72cbe256c91125e8e7b6db207e89a5a9ecc4a0e6dda"
         }
       ],
       "artifactRefs": [

@@ -1,39 +1,39 @@
 GitHub Actions job receipt
 job=Tests (shard 1/4)
-jobId=141729403831
-runId=46383917704
-url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46383917704/job/141729403831
+jobId=141731762270
+runId=46384633629
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46384633629/job/141731762270
 status=completed
 conclusion=success
-startedAt=2026-11-30T08:41:56Z
-completedAt=2026-11-30T08:56:56Z
+startedAt=2026-11-30T08:46:54Z
+completedAt=2026-11-30T09:01:37Z
 --- bounded redacted log excerpts ---
-﻿2026-11-30T08:41:57.1321096Z Current runner version: '2.338.2'
-2026-11-30T08:41:57.1344647Z ##[group]Runner Image Provisioner
-2026-11-30T08:41:57.1352921Z ##[group]Runner Image
-2026-11-30T08:42:12.2449722Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-2026-11-30T08:42:12.8626537Z (node:7232) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:42:27.8249884Z ##[group]Run pnpm install --frozen-lockfile
-2026-11-30T08:43:21.3817687Z (node:7584) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:43:25.7759978Z (node:1852) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-2026-11-30T08:43:29.9110402Z ##[group]Run pnpm build
-2026-11-30T08:43:43.3080640Z ##[group]Run pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
-2026-11-30T08:43:43.3081675Z pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
-2026-11-30T08:44:09.0089313Z      ✓ returns useful subscription auth errors with the original run context, never API-key fallback 5484ms
-2026-11-30T08:45:14.4958846Z    ✓ discards precompute candidates on rewind, instruction change, cancellation and an oversized tail, keeping failed calls in cost accounting 367ms
-2026-11-30T08:46:04.1194635Z    ✓ retains the preparation trust requirement across disabled restart (failed publication) 638ms
-2026-11-30T08:46:08.5856391Z    ✓ preserves real sidecar error IPC and stderr while emitting a private fixed fallback on owned stdout 3119ms
-2026-11-30T08:47:42.8454923Z    ✓ returns explicit transport errors and never calls a local diff as fallback 2004ms
-2026-11-30T08:50:35.2064167Z    ✓ M17-S02 challenge lifecycle: consume once, rate-limit failed attempts, cap pending challenges 706ms
-2026-11-30T08:52:41.6120958Z      ✓ ends first-load skeletons on error without inventing a connected project 415ms
-2026-11-30T08:53:05.7739398Z    ✓ contains a native Claude stdin error during discovery without losing the host 387ms
-2026-11-30T08:53:05.7741217Z    ✓ contains a native Claude stdout error during discovery without losing the host 313ms
-2026-11-30T08:53:05.7742706Z    ✓ contains a native Claude stderr error during discovery without losing the host 314ms
-2026-11-30T08:53:05.7744198Z    ✓ contains a native Claude process error during discovery without losing the host 312ms
-2026-11-30T08:53:51.6910748Z stdout | tests/browser-runner.test.ts > browser suite entrypoint > treats an interrupted child or failed spawn as failure
-2026-11-30T08:53:51.6913353Z stderr | tests/browser-runner.test.ts > browser suite entrypoint > treats an interrupted child or failed spawn as failure
-2026-11-30T08:54:06.5761028Z      ✓ keeps empty and failed states visible instead of hiding the panel 4471ms
+﻿2026-11-30T08:46:54.9622354Z Current runner version: '2.338.2'
+2026-11-30T08:46:54.9655746Z ##[group]Runner Image Provisioner
+2026-11-30T08:46:54.9667820Z ##[group]Runner Image
+2026-11-30T08:47:10.5862350Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T08:47:11.2530676Z (node:7904) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T08:47:22.9778886Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T08:48:16.5699265Z (node:2276) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T08:48:20.6140828Z (node:6352) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T08:48:24.9330187Z ##[group]Run pnpm build
+2026-11-30T08:48:38.6717910Z ##[group]Run pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
+2026-11-30T08:48:38.6718968Z pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
+2026-11-30T08:49:11.3475362Z      ✓ returns useful subscription auth errors with the original run context, never API-key fallback 6016ms
+2026-11-30T08:50:07.5104346Z    ✓ discards precompute candidates on rewind, instruction change, cancellation and an oversized tail, keeping failed calls in cost accounting 374ms
+2026-11-30T08:50:53.4821281Z    ✓ retains the preparation trust requirement across disabled restart (failed publication) 513ms
+2026-11-30T08:50:58.3478565Z    ✓ preserves real sidecar error IPC and stderr while emitting a private fixed fallback on owned stdout 3459ms
+2026-11-30T08:52:31.6676217Z    ✓ returns explicit transport errors and never calls a local diff as fallback 2114ms
+2026-11-30T08:55:25.9581968Z    ✓ M17-S02 challenge lifecycle: consume once, rate-limit failed attempts, cap pending challenges 472ms
+2026-11-30T08:57:22.2327204Z      ✓ ends first-load skeletons on error without inventing a connected project 440ms
+2026-11-30T08:57:47.3289049Z    ✓ contains a native Claude stdin error during discovery without losing the host 392ms
+2026-11-30T08:57:47.3290077Z    ✓ contains a native Claude stdout error during discovery without losing the host 328ms
+2026-11-30T08:57:47.3290999Z    ✓ contains a native Claude stderr error during discovery without losing the host 324ms
+2026-11-30T08:57:47.3291947Z    ✓ contains a native Claude process error during discovery without losing the host 328ms
+2026-11-30T08:58:28.0309133Z stdout | tests/browser-runner.test.ts > browser suite entrypoint > treats an interrupted child or failed spawn as failure
+2026-11-30T08:58:28.0311120Z stderr | tests/browser-runner.test.ts > browser suite entrypoint > treats an interrupted child or failed spawn as failure
+2026-11-30T08:58:42.2322150Z      ✓ keeps empty and failed states visible instead of hiding the panel 4538ms
 receipts or typed public error envelopes.","Elapsed includes receipt serialization and saved-state rereads, with setup and final assertions outside the measured loop.","The scenario performs 16 extra rejected commands. This is conflict-recovery overhead, not an optimization, browser benchmark, or historical-build comparison."]},"observations":{"rounds":16,"baseline":{"accepted":32,"rejected":0,"durableSaves":32},"candidate":{"accepted":32,"rejected":16,"durableSaves":32},"final":{"revision":32,"schemaVersion":1,"values":{"left":"seed-42-left-15","right":"seed-42-right-15"}},"rejectedCode":"STALE_USER_STATE","rejectedCommandsPersisted":0,"runtimeCalls":0},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
-2026-11-30T08:55:18.6841158Z      ✓ prefers the error state over the empty state 595ms
-2026-11-30T08:56:23.5788679Z  Test Files  178 passed | 1 skipped (179)
-2026-11-30T08:56:23.5804580Z       Tests  2395 passed | 3 skipped (2398)
+2026-11-30T08:59:57.1913300Z      ✓ prefers the error state over the empty state 608ms
+2026-11-30T09:01:01.7480060Z  Test Files  178 passed | 1 skipped (179)
+2026-11-30T09:01:01.7499018Z       Tests  2395 passed | 3 skipped (2398)

@@ -1,8 +1,8 @@
 command=corepack pnpm exec vitest run tests/tool-authority-v3.test.ts tests/tool-effects-v3.test.ts tests/effect-recovery-v3.test.ts tests/tool-effect-operation-owner-v3.test.ts tests/tool-effect-replay-owner-v3.test.ts tests/tool-effect-replay-authority-v3.test.ts tests/tool-effect-authentication-v3.test.mjs tests/tool-effect-approval-review-v3.test.mjs tests/tool-effect-admission-owner-race-v3.test.mjs tests/tool-effect-hard-crash-v3.test.mjs tests/tool-effect-public-projection-v3.test.mjs tests/tool-effect-read-owner-v3.test.ts tests/tool-effect-snapshot-v3.test.ts tests/tool-effect-late-progress-v3.test.mjs tests/tool-effect-rollback-v3.test.mjs tests/tool-effect-header-redaction-v3.test.mjs --maxWorkers=1
 argv=["corepack", "pnpm", "exec", "vitest", "run", "tests/tool-authority-v3.test.ts", "tests/tool-effects-v3.test.ts", "tests/effect-recovery-v3.test.ts", "tests/tool-effect-operation-owner-v3.test.ts", "tests/tool-effect-replay-owner-v3.test.ts", "tests/tool-effect-replay-authority-v3.test.ts", "tests/tool-effect-authentication-v3.test.mjs", "tests/tool-effect-approval-review-v3.test.mjs", "tests/tool-effect-admission-owner-race-v3.test.mjs", "tests/tool-effect-hard-crash-v3.test.mjs", "tests/tool-effect-public-projection-v3.test.mjs", "tests/tool-effect-read-owner-v3.test.ts", "tests/tool-effect-snapshot-v3.test.ts", "tests/tool-effect-late-progress-v3.test.mjs", "tests/tool-effect-rollback-v3.test.mjs", "tests/tool-effect-header-redaction-v3.test.mjs", "--maxWorkers=1"]
 cwd=C:\Users\Administrator\repos\Gen-V1-m02-evidence
-startedAt=2026-11-30T09:15:23.830135Z
-endedAt=2026-11-30T09:16:19.737736Z
+startedAt=2026-11-30T09:21:55.614522Z
+endedAt=2026-11-30T09:22:48.972143Z
 exitCode=0
 --- output ---
 
@@ -11,6 +11,6 @@ exitCode=0
 
  Test Files  16 passed (16)
       Tests  213 passed (213)
-   Start at  09:15:24
-   Duration  54.85s (tests 81%, import 12%, transform 7%)
+   Start at  09:21:56
+   Duration  52.51s (tests 86%, import 11%, transform 2%)
 
