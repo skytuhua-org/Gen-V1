@@ -97,6 +97,7 @@ export interface ContextRelevanceObservationV1 {
     readonly candidateIds: readonly string[];
     readonly estimatedSavingsBytes: number;
     readonly measurement: 'BYTE_ONLY';
+    readonly requestObservationRef?: string;
   };
 }
 

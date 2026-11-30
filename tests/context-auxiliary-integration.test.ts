@@ -69,7 +69,7 @@ it('runs one approved shadow observer through the Service context.request path w
   expect(starts[0]).toMatchObject({ modelId: 'openai/gpt-test', accountId: null, sessionPath: null, resources: [] });
   expect(starts[0].prompt).not.toContain('ui_discover');
   expect(toolCalls).toEqual([]);
-  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 17, measurement: 'BYTE_ONLY' } } });
+  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 17, measurement: 'BYTE_ONLY', requestObservationRef: expect.stringMatching(/^contextAuxiliaryRequest:/) } } });
   const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true, inputBytes: expect.any(Number), outputBytes: expect.any(Number) });
@@ -112,12 +112,15 @@ it('stores precompute summaries in private artifact custody and records measured
   });
   cleanup.push(async () => { coordinator.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
   const binding = { generation: 3, modelId: 'test/model', accountId: null, workspaceId: 'workspace', instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64) };
-  const first = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64) });
-  const second = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64) });
+  const sourceText = 'user required the migration constraint; tool call call-1 pairs with result result-1';
+  const first = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64), sourceText });
+  const second = await coordinator.summarizePrecompute({ threadId: 'thread', epoch: 2, binding, prefixDigest: 'd'.repeat(64), sourceText });
   expect(first?.summaryRef).toMatch(/^context-auxiliary-summary:/);
   expect(first?.costBytes).toBeGreaterThan(0);
   expect(second).toBeNull();
   expect(starts).toHaveLength(1);
+  expect(starts[0].prompt).toContain(sourceText);
+  expect(JSON.stringify(store.all<any>('contextAuxiliaryRequest', 'thread'))).not.toContain(sourceText);
   const artifact = store.all<any>('contextAuxiliaryArtifact', 'thread');
   expect(artifact).toHaveLength(1);
   expect(artifact[0]).toMatchObject({ purpose: 'compaction-precompute', prefixDigest: 'd'.repeat(64), text: 'retain the unresolved migration constraint and its evidence references' });
@@ -125,4 +128,41 @@ it('stores precompute summaries in private artifact custody and records measured
   expect(record).toHaveLength(1);
   expect(record[0]).toMatchObject({ purpose: 'compaction-precompute', status: 'COMPLETED', settled: true });
   expect(record[0].modelRequest.usage).toMatchObject({ inputTokens: 11, outputTokens: 2 });
+});
+
+it('prepares precompute from the exact admitted Service source cut without delaying foreground dispatch', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'm04-aux-service-precompute-')), store = new Store(directory);
+  let foregroundPrompt = '';
+  const outer: RuntimeAdapter = {
+    configure: () => {}, models: async () => [{ id: 'test/model', name: 'Fixture model', provider: 'test' }],
+    start: async input => { foregroundPrompt = input.prompt; }, followUp: async () => {}, cancel: async () => {},
+    compact: async () => {}, history: async () => [], dispose: async () => {},
+  };
+  const starts: StartRun[] = [], toolCalls: unknown[] = [];
+  const service = new Service(store, outer, {
+    contextAuxiliaryApproval: purpose => purpose === 'compaction-precompute' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
+    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"summary":"preserve the migration constraint and tool pair"}', starts, toolCalls),
+    contextAuxiliaryAdmission: async () => () => {},
+  });
+  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  __setCapabilityFlagForTests('context.precomputeExperimentV1', true);
+  store.internal('fixture', 'thread-precompute', () => {
+    store.put('thread', 'thread-precompute', 'thread-precompute', { id: 'thread-precompute', title: 'Fixture', runId: null, epoch: 1,
+      status: 'ready', modelId: 'test/model', sessionPath: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' });
+    store.put('outbox', 'fixed-input', 'thread-precompute', { id: 'fixed-input', threadId: 'thread-precompute', content: 'migration constraint must remain', status: 'persisted', runId: null });
+  });
+  const deliver = Reflect.get(service, 'deliverOutbox') as (id: string) => Promise<void>;
+  await deliver.call(service, 'thread-precompute');
+  expect(foregroundPrompt).toContain('migration constraint must remain');
+  await eventually(() => store.all('contextAuxiliaryArtifact', 'thread-precompute').length === 1, 'precompute summary was not stored');
+  expect(starts).toHaveLength(1);
+  expect(starts[0]).toMatchObject({ sessionPath: null, resources: [], modelId: 'openai/gpt-test' });
+  expect(starts[0].prompt).toContain('migration constraint must remain');
+  const artifact = store.all<any>('contextAuxiliaryArtifact', 'thread-precompute');
+  expect(artifact[0]).toMatchObject({ purpose: 'compaction-precompute', text: 'preserve the migration constraint and tool pair' });
+  const records = store.all<any>('contextAuxiliaryRequest', 'thread-precompute');
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ purpose: 'compaction-precompute', status: 'COMPLETED', settled: true });
+  expect(JSON.stringify(records)).not.toContain('migration constraint must remain');
 });

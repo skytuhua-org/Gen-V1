@@ -666,7 +666,7 @@ export class Service {
       const shadow=await this.contextAuxiliary.observeShadow({threadId:thread.id,epoch:event.epoch,cut});
       const current=this.store.get<Thread>('thread',thread.id),currentUsage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)?.value,currentLast=currentUsage?.lastRequest;
       if(!current||current.runId!==event.runId||current.epoch!==event.epoch||!currentLast||currentLast.runId!==event.runId||currentLast.epoch!==event.epoch||currentLast.sequence!==event.sequence||currentLast.relevance?.cutId!==last.relevance.cutId)return;
-      const relevance={...currentLast.relevance,shadow:{status:shadow.status,candidateIds:shadow.observation?.candidateIds??[],estimatedSavingsBytes:shadow.observation?.estimatedSavingsBytes??0,measurement:'BYTE_ONLY' as const}};
+      const relevance={...currentLast.relevance,shadow:{status:shadow.status,candidateIds:shadow.observation?.candidateIds??[],estimatedSavingsBytes:shadow.observation?.estimatedSavingsBytes??0,measurement:'BYTE_ONLY' as const,...(shadow.requestObservationRef?{requestObservationRef:shadow.requestObservationRef}:{})}};
       this.store.internal('context.shadow_relevance.observed',thread.id,()=>{
         this.store.put('usage',thread.id,thread.id,{id:thread.id,value:{...currentUsage,lastRequest:{...currentLast,relevance}}});
         return{runId:event.runId,cutId:last.relevance!.cutId,status:shadow.status};
@@ -680,7 +680,8 @@ export class Service {
       enabled:()=>capabilityEnabled('context.precomputeExperimentV1')&&!this.closed,
       maxRetainedTailBytes:64*1024,
       summarize:async input=>{
-        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:thread.epoch,binding:input.binding,prefixDigest:input.prefixDigest});
+        if(input.sourceText===undefined)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','The fixed precompute source is no longer in custody.');
+        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:thread.epoch,binding:input.binding,prefixDigest:input.prefixDigest,sourceText:input.sourceText});
         if(!result)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No approved auxiliary precompute route is available.');
         return result;
       },
@@ -688,13 +689,11 @@ export class Service {
     this.precomputeExperiments.set(thread.id,experiment);
     return experiment;
   }
-  private prepareContextPrecompute(thread:Thread):void{
+  private prepareContextPrecompute(thread:Thread,receipt:RequestContextV1,sourceText:string):void{
     try{
       if(!capabilityEnabled('context.precomputeExperimentV1')||!thread.modelId)return;
-      const receipt=this.latestRequestReceipt(thread.id);
-      if(!receipt)return;
       const binding=this.compactionBindingOf(receipt),prefixDigest=digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]);
-      this.precomputeExperimentFor(thread).prepare({binding,prefixDigest});
+      this.precomputeExperimentFor(thread).prepare({binding,prefixDigest,sourceText});
     }catch{/* The optional experiment is accounting-only and cannot block foreground work. */}
   }
   private async applyLossAwareCompaction(command:HostCommand,thread:Thread) {
@@ -1930,6 +1929,7 @@ export class Service {
         if(input.memory)sources.push({id:'task-notes:'+threadId,revision:1,category:'MEMORY',text:input.memory});
         input=await this.requestCustody.finalize(requestContextId,input,sources,()=>this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
         this.requestCustody.assertFinalized(requestContextId,input,this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
+        if(input.requestContext)this.prepareContextPrecompute(thread,input.requestContext,input.prompt);
       }
       this.assertRun(ctx);this.assertBinding(this.thread(threadId),modelProvider(input.modelId),binding);for(const context of sourceContexts)context.assertCurrent();assertProjectCurrent();
       if(!thread.sideParentId&&capabilityEnabled('context.compilerV1'))this.captureInferenceOwner(input,Boolean(thread.runId));
@@ -2042,7 +2042,6 @@ export class Service {
     }
     this.commitRuntimeProjection(thread, event);
     if(event.type==='context.request'){
-      this.prepareContextPrecompute(thread);
       this.background(this.observeShadowRelevance(thread,event));
     }
     if(event.type==='input.processing')try{this.memoryHostInstance?.acceptedInput(event);}catch{/* Runtime acceptance remains authoritative; revoked memory cannot be re-read for a usage projection. */}
