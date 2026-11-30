@@ -72,6 +72,11 @@ export function Toaster() {
   const [portal, setPortal] = useState<HTMLDivElement>();
   useLayoutEffect(() => {
     const container = document.createElement('div');
+    // Full-viewport fixed layer: centers the stack without depending on the
+    // containing block (a modal's enter-animation transform makes it the fixed
+    // containing block) and clips overflow so portaled toasts never inflate an
+    // ancestor dialog's scrollWidth.
+    container.className = 'ui-toaster-host';
     setPortal(container);
     return () => container.remove();
   }, []);
