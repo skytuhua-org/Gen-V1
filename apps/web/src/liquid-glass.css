@@ -223,13 +223,25 @@ dialog.ui-modal.settings-dialog {
   .settings-dialog > .ui-modal-footer,
   .settings-dialog .settings-layout,
   .settings-dialog .settings-navigation,
-  .settings-dialog .settings-layout .settings-search,
-  .settings-dialog .settings-layout .ui-select-trigger,
   .split-float-header {
     background: Canvas;
     background-image: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border-color: ButtonBorder;
+  }
+
+  .settings-dialog .settings-layout .ui-select-trigger {
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+    border-color: ButtonBorder;
+  }
+
+  .settings-dialog .settings-layout .settings-search {
+    background: Field;
+    color: FieldText;
     box-shadow: none;
     border-color: ButtonBorder;
   }
