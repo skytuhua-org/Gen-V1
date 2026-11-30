@@ -63,7 +63,7 @@ export const preferencesSchema = z.strictObject({
 export type UiPreferences = z.infer<typeof preferencesSchema>;
 export type PreferencePatch = Partial<Omit<UiPreferences, 'keybindings'>> & { keybindings?: Partial<UiPreferences['keybindings']> };
 export const DEFAULT_PREFERENCES: UiPreferences = {
-  density: 'comfortable', uiFontSize: 13, chatFontSize: 13, codeFontSize: 13, controlRadius: 6,
+  density: 'comfortable', uiFontSize: 13, chatFontSize: 14, codeFontSize: 13, controlRadius: 6,
   customAccent: null, motion: 'system', motionSpeed: 1, browserStartUrl: '',
   chatWidth: 'wide', fontSize: 13, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
   contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', composerPredictions: false,
