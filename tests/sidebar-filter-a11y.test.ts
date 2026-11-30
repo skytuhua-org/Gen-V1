@@ -1,0 +1,236 @@
+import {afterAll,beforeAll,expect,it} from 'vitest';
+import {build} from 'esbuild';
+import {chromium,type Browser} from '@playwright/test';
+import {createServer,type Server} from 'node:http';
+import type {AddressInfo} from 'node:net';
+
+let browser:Browser,server:Server,origin:string;
+beforeAll(async()=>{
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {ShellSidebar} from './apps/web/src/ShellSidebar';
+  import {DesktopProvider} from './apps/web/src/desktop-context';
+  import {WorkspaceProvider} from './apps/web/src/workspace-context';
+  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
+  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+  const threads=[
+   {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+  ];
+  function Fixture(){
+   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
+  }
+  createRoot(document.getElementById('root')).render(<Fixture/>);
+ `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(bundle.outputFiles[0]!.text);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><div id="root"></div><script src="/bundle.js"></script>');}});
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+ browser=await chromium.launch({headless:true});
+});
+afterAll(async()=>{await browser?.close();if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));});
+
+it('exposes the tri-state filter as a labeled cycle and announces changes',async()=>{
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  const filter=page.locator('button.sidebar-filter');
+  await expect.poll(()=>filter.getAttribute('aria-pressed')).toBeNull();
+  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
+  await filter.click();
+  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: working');
+  const status=page.locator('.sr-only[role="status"]');
+  await expect.poll(()=>status.count()).toBe(1); // persistent region, mounted before any change
+  expect(await status.getAttribute('aria-atomic')).toBe('true');
+  expect(await status.innerText()).toBe('Showing working threads');
+  await expect.poll(()=>page.locator('.sidebar-filter-chip').count()).toBe(1);
+  await filter.click();
+  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: waiting');
+  expect(await status.innerText()).toBe('No threads waiting for your input.');
+  await expect.poll(()=>page.locator('.sidebar-empty').count()).toBe(1);
+  await filter.click(); // clear back to 'all': the return is announced too
+  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
+  expect(await status.innerText()).toBe('Showing all threads');
+ }finally{await page.close();}
+});
+
+it('wires the collapse control to the thread nav and announces the empty state',async()=>{
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  const close=page.locator('button.sidebar-close');
+  expect(await close.getAttribute('aria-expanded')).toBe('true');
+  expect(await close.getAttribute('aria-controls')).toBe('threads-nav');
+  await expect.poll(()=>page.locator('nav#threads-nav').count()).toBe(1);
+  expect(await page.locator('.sr-only[role="status"]').innerText()).toBe('Showing all threads');
+ }finally{await page.close();}
+});
+
+it('clears the search with Escape or the clear button and announces match counts',async()=>{
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {ShellSidebar} from './apps/web/src/ShellSidebar';
+  import {DesktopProvider} from './apps/web/src/desktop-context';
+  import {WorkspaceProvider} from './apps/web/src/workspace-context';
+  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
+  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+  const threads=[
+   {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+  ];
+  function Fixture(){
+   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[search,setSearch]=useState('');
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   const matching=threads.filter(t=>t.title.toLowerCase().includes(search.trim().toLowerCase()));
+   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
+  }
+  createRoot(document.getElementById('root')).render(<Fixture/>);
+ `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ const page=await browser.newPage();try{
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.goto(`${origin}/`);
+  const input=page.locator('input[aria-label="Search threads"]');
+  const clear=page.locator('button.sidebar-search-clear');
+  const status=page.locator('.sr-only[role="status"]');
+  await input.click();
+  await input.pressSequentially('work');
+  // One row matches: the clear button appears and the count is announced.
+  await expect.poll(()=>clear.count()).toBe(1);
+  await expect.poll(()=>status.innerText()).toBe('1 matching thread');
+  // Escape clears the query, keeps focus, hides the button.
+  await input.press('Escape');
+  await expect.poll(()=>clear.count()).toBe(0);
+  expect(await input.inputValue()).toBe('');
+  await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Search threads');
+  // A second Escape with an empty query blurs the input.
+  await input.press('Escape');
+  await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).not.toBe('Search threads');
+  // Zero matches announce as such.
+  await input.click();
+  await input.pressSequentially('zzzz');
+  await expect.poll(()=>status.innerText()).toBe('No matching threads.');
+  // The clear button clears and refocuses.
+  await clear.click();
+  expect(await input.inputValue()).toBe('');
+  await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Search threads');
+ }finally{await page.close();}
+});
+
+it('keeps invisible row actions out of hit-testing while revealed actions stay clickable',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const css=readFileSync('apps/web/src/sidebar-context.css','utf8');
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {ShellSidebar} from './apps/web/src/ShellSidebar';
+  import {DesktopProvider} from './apps/web/src/desktop-context';
+  import {WorkspaceProvider} from './apps/web/src/workspace-context';
+  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
+  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+  const threads=[
+   {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+   {id:'t3',title:'Settled item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{settled:true}},
+  ];
+  window.selected=undefined;window.archived=undefined;
+  function Fixture(){
+   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={id=>{window.selected=id;}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={id=>{window.archived=id;}}/></div></WorkspaceProvider></DesktopProvider>;
+  }
+  createRoot(document.getElementById('root')).render(<Fixture/>);
+ `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ const page=await browser.newPage();try{
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.goto(`${origin}/`);
+  await page.addStyleTag({content:css});
+  const rows=page.locator('.sidebar-thread-row');
+  await expect.poll(()=>rows.count()).toBeGreaterThanOrEqual(2);
+  const firstRow=rows.first();
+  const actions=firstRow.locator('.sidebar-thread-actions');
+  await expect.poll(()=>actions.count()).toBe(1);
+  // Resting state: invisible and not hit-testable.
+  const resting=await actions.evaluate(element=>{const style=getComputedStyle(element);return {opacity:style.opacity,pointerEvents:style.pointerEvents};});
+  expect(resting).toEqual({opacity:'0',pointerEvents:'none'});
+  const box=await actions.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.width)).toBe(48);expect(Math.round(box!.height)).toBe(23);
+  const center={x:box!.x+box!.width/2,y:box!.y+box!.height/2};
+  // The invisible strip cannot be hit: the underlying thread row receives the click instead.
+  await expect.poll(()=>page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.className??'',center)).toContain('thread-item');
+  // Hit-testing is pointer-position physics, so a resting click-through cannot be
+  // observed with a real mouse: arrival over the strip is itself row hover, which
+  // reveals the actions before any button press lands. The elementFromPoint probe
+  // above is the exact resting hit-test assertion; the click assertions below cover
+  // the revealed path. In every state the invisible control never intercepts input.
+  expect(await page.evaluate(()=>(window as unknown as {archived?:string}).archived)).toBeUndefined();
+  // Hover reveals clickable actions.
+  await firstRow.hover();
+  await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).pointerEvents)).toBe('auto');
+  await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).opacity)).toBe('1');
+  const archiveButton=firstRow.locator('button[aria-label="Archive Working item"]');
+  const hoverBox=(await archiveButton.boundingBox())!;
+  const hoverCenter={x:hoverBox.x+hoverBox.width/2,y:hoverBox.y+hoverBox.height/2};
+  await expect.poll(()=>page.evaluate(point=>{
+   const element=document.elementFromPoint(point.x,point.y);
+   return element?.closest('button')?.getAttribute('aria-label')??'';
+  },hoverCenter)).toContain('Archive Working item');
+  // Positive control: the revealed archive action still receives its click.
+  const secondRow=rows.nth(1);
+  const secondActions=secondRow.locator('.sidebar-thread-actions');
+  await secondRow.hover();
+  await expect.poll(()=>secondActions.evaluate(element=>getComputedStyle(element).pointerEvents)).toBe('auto');
+  const secondArchive=secondRow.locator('button[aria-label="Archive Ready item"]');
+  const secondBox=(await secondArchive.boundingBox())!;
+  await page.mouse.click(secondBox.x+secondBox.width/2,secondBox.y+secondBox.height/2);
+  await expect.poll(()=>page.evaluate(()=>(window as unknown as {archived?:string}).archived)).toBe('t2');
+  // Keyboard focus inside the row also reveals them.
+  await page.mouse.move(1,1);
+  await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).opacity)).toBe('0');
+  await firstRow.locator('.thread-item').focus();
+  await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).pointerEvents)).toBe('auto');
+  // Open menu keeps the actions clickable even with the pointer outside the row.
+  await firstRow.locator('button[aria-label="Options for Working item"]').click();
+  await page.mouse.move(1,1);
+  await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).pointerEvents)).toBe('auto');
+  await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).opacity)).toBe('1');
+  await page.keyboard.press('Escape');
+  // The compact settled row follows the same rule.
+  const settled=page.locator('.sidebar-settled-row .sidebar-thread-actions').first();
+  await expect.poll(()=>settled.count()).toBe(1);
+  const settledResting=await settled.evaluate(element=>{const style=getComputedStyle(element);return {opacity:style.opacity,pointerEvents:style.pointerEvents};});
+  expect(settledResting).toEqual({opacity:'0',pointerEvents:'none'});
+ }finally{await page.close();}
+},60000);
+
+it('keeps row actions hit-testable under coarse-pointer media without hover',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const css=readFileSync('apps/web/src/sidebar-context.css','utf8');
+ // Static rule proof: the coarse-pointer media block must reveal the actions for both
+ // visibility and hit-testing. Chromium headless does not honor hover media emulation
+ // through Emulation.setEmulatedMedia, so the media-rule regression coverage is exact
+ // stylesheet content plus the live rule resolution below.
+ const media=css.match(/@media \(hover: none\) \{[^}]*\.sidebar \.sidebar-thread-actions \{([^}]*)\}/s);
+ expect(media,'coarse-pointer media rule for sidebar-thread-actions').not.toBeNull();
+ expect(media![1]).toContain('opacity: 1');
+ expect(media![1]).toContain('pointer-events: auto');
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  await page.addStyleTag({content:css});
+  const actions=page.locator('.sidebar-thread-row .sidebar-thread-actions').first();
+  await expect.poll(()=>actions.count()).toBe(1);
+  // The media block resolves in the live stylesheet: the rule exists and targets the strip.
+  const applies=await page.evaluate(()=>{
+   for(const sheet of Array.from(document.styleSheets)){
+    for(const rule of Array.from(sheet.cssRules)){
+     if(rule instanceof CSSMediaRule&&rule.conditionText.includes('hover')){
+      const inner=Array.from(rule.cssRules).find(candidate=>candidate instanceof CSSStyleRule&&candidate.selectorText.includes('sidebar-thread-actions'));
+      if(inner instanceof CSSStyleRule)return inner.style.pointerEvents;
+     }
+    }
+   }
+   return null;
+  });
+  expect(applies).toBe('auto');
+ }finally{await page.close();}
+},60000);

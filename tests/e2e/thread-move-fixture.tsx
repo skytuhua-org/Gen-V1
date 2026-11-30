@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ShellSidebar } from '../../apps/web/src/ShellSidebar';
 import { matchingThreads } from '../../apps/web/src/thread-search';
@@ -10,7 +10,7 @@ import '../../apps/web/src/shell.css';
 
 const query = new URLSearchParams(location.search);
 const threads: Thread[] = Array.from({ length: query.has('overflow') ? 35 : 6 }, (_, index) => ({
-  id: `thread-${index + 1}`, title: `Thread ${index + 1}`, projectName: 'Synthetic project',
+  id: `thread-${index + 1}`, title: `Thread ${index + 1}`, projectName: query.has('grouped') && index >= 2 ? 'Other project' : 'Synthetic project',
   status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null,
   createdAt: '2026-11-01T00:00:00Z', updatedAt: `2026-11-01T00:00:${String(59 - index).padStart(2, '0')}Z`,
   presentation: { order: index },
@@ -26,8 +26,18 @@ function Fixture() {
   const [search, setSearch] = useState(''), [request, setRequest] = useState<(() => void) | null>(null);
   const [layout, setLayout] = useState<ShellLayout>({ sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false,
     rightPanelWidth: 520, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: { settled: true } });
-  const preferences = { ...DEFAULT_PREFERENCES, projectGrouping: false, showWorkingSection: false,
-    projectOrder: query.has('recent') ? 'recent' as const : 'manual' as const };
+  const requestedSpeed = Number(query.get('speed'));
+  const motionSpeed: .75 | 1 | 1.25 = requestedSpeed === .75 ? .75 : requestedSpeed === 1.25 ? 1.25 : 1;
+  const preferences = useMemo(() => ({ ...DEFAULT_PREFERENCES, projectGrouping: query.has('grouped'), showWorkingSection: false, motionSpeed,
+    projectOrder: query.has('recent') ? 'recent' as const : 'manual' as const }), [motionSpeed]);
+  useEffect(() => {
+    if (!query.has('speed')) return;
+    let active = true;
+    void import('../../apps/web/src/useAppearance').then(({ applyAppearance }) => {
+      if (active) applyAppearance(preferences);
+    });
+    return () => { active = false; };
+  }, [preferences]);
   const matching = useMemo(() => matchingThreads(rows, [], search, preferences.projectOrder), [rows, search, preferences.projectOrder]);
   return <div className="app-shell" data-theme="dark" style={{ height: '100vh' }}>
     <ShellSidebar key={generation} elementRef={elementRef} searchRef={searchRef} mobile={false} open={false} layout={layout}

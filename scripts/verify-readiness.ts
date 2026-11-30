@@ -7,7 +7,7 @@ import {spawn,spawnSync,type ChildProcess} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {finished} from 'node:stream/promises';
-import {createWriteStream,existsSync,mkdirSync,readdirSync,readFileSync,statSync,writeFileSync} from 'node:fs';
+import {createWriteStream,existsSync,mkdirSync,readFileSync,realpathSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {resolvePackageManager,type PackageManagerResolution} from './research-baseline.ts';
@@ -61,7 +61,8 @@ function redactedLogSink(stream:ReturnType<typeof createWriteStream>){
       const lines=carry.split('\n');carry=lines.pop()!;
       for(const line of lines)stream.write(redactSecrets(line)+'\n');
     },
-    end(){if(carry)stream.write(redactSecrets(carry));stream.end();},
+    // Flushes only: the caller owns the stream so independent per-stream sinks can share it.
+    end(){if(carry)stream.write(redactSecrets(carry)+'\n');},
   };
 }
 
@@ -91,7 +92,8 @@ export async function runCheck(spec:CheckSpec):Promise<CheckResult>{
   try{mkdirSync(dirname(spec.logPath),{recursive:true});}catch{return finish({status:'FAIL',errorKind:'log-error'});}
   const logStream=createWriteStream(spec.logPath);
   try{await once(logStream,'open');}catch{return finish({status:'FAIL',errorKind:'log-error'});}
-  const sink=redactedLogSink(logStream);
+  // Independent per-stream partial lines: a complete stderr line between two stdout fragments stays its own record.
+  const stdoutSink=redactedLogSink(logStream),stderrSink=redactedLogSink(logStream);
   let child:ChildProcess;
   try{
     child=spawn(spec.command,spec.args,{shell:false,cwd:spec.cwd,env:childEnvironment(spec.env),
@@ -99,7 +101,7 @@ export async function runCheck(spec:CheckSpec):Promise<CheckResult>{
   }catch{
     // Argument validation can throw before a child exists or emits 'error'.
     const drained=finished(logStream,{cleanup:true});
-    sink.end();
+    stdoutSink.end();stderrSink.end();logStream.end();
     try{await drained;}catch{return finish({status:'FAIL',errorKind:'log-error'});}
     return finish({status:'FAIL',errorKind:'spawn-error'});
   }
@@ -110,7 +112,7 @@ export async function runCheck(spec:CheckSpec):Promise<CheckResult>{
       if(settled)return;settled=true;
       clearTimeout(timeoutTimer);if(killTimer!==undefined)clearTimeout(killTimer);
       logStream.once('finish',()=>resolvePromise(finish(partial)));
-      sink.end();
+      stdoutSink.end();stderrSink.end();logStream.end();
     };
     const timeoutTimer=setTimeout(()=>{
       timedOut=true;killProcessTree(child);
@@ -122,8 +124,8 @@ export async function runCheck(spec:CheckSpec):Promise<CheckResult>{
       resolvePromise(finish({status:'FAIL',errorKind:'log-error'}));
     });
     // Decode each byte stream incrementally before merging and redacting lines.
-    child.stdout?.setEncoding('utf8').on('data',chunk=>{if(!settled)sink.write(chunk);});
-    child.stderr?.setEncoding('utf8').on('data',chunk=>{if(!settled)sink.write(chunk);});
+    child.stdout?.setEncoding('utf8').on('data',chunk=>{if(!settled)stdoutSink.write(chunk);});
+    child.stderr?.setEncoding('utf8').on('data',chunk=>{if(!settled)stderrSink.write(chunk);});
     child.once('error',(error:NodeJS.ErrnoException)=>{
       settle(error.code==='ENOENT'
         ?{status:'BLOCKED',errorKind:'missing-binary'}
@@ -150,7 +152,16 @@ export function aggregateStatus(results:CheckResult[]): 'PASS'|'FAIL'{
   return required.length>0&&required.every(result=>result.status==='PASS')?'PASS':'FAIL';
 }
 
+const readinessRevisionPattern=/^[0-9a-f]{40}$/;
+export function readinessRevision(root:string):string{
+  const git=spawnSync('git',['rev-parse','--show-toplevel','HEAD^{commit}'],{cwd:root,encoding:'utf8',shell:false,windowsHide:true,timeout:30_000});
+  const [top,sha,...extra]=(git.stdout??'').trimEnd().split(/\r?\n/);
+  if(git.status!==0||!top||!sha||extra.length||!readinessRevisionPattern.test(sha)||realpathSync(top)!==realpathSync(root))throw Error('Cannot verify the readiness repository revision.');
+  return sha;
+}
+
 export function buildManifest(input:{repositorySha:string;platform:string;runId:string;startedAt:string;endedAt:string;results:CheckResult[]}):Manifest{
+  if(!readinessRevisionPattern.test(input.repositorySha))throw Error('Readiness evidence requires a verified repository revision.');
   return {schemaVersion:1,repositorySha:input.repositorySha,platform:input.platform,runId:input.runId,
     startedAt:input.startedAt,endedAt:input.endedAt,aggregate:aggregateStatus(input.results),
     checks:input.results.map(result=>({...result,repositorySha:input.repositorySha,platform:input.platform}))};
@@ -188,11 +199,20 @@ export function readinessPackageChecks(root:string):(spec:CheckSpec)=>Promise<Ch
   return spec=>runCheck({...spec,command:manager.file,args:[...manager.prefix,...spec.args]});
 }
 
+export async function runInstalledVerification(spec:CheckSpec,packageStatus:ReadinessStatus,run:(spec:CheckSpec)=>Promise<CheckResult>):Promise<CheckResult>{
+  if(packageStatus!=='PASS')return blockedResult(spec,'prerequisite-unavailable','Packaging did not pass; installed verification was not run.');
+  // Use the installer's exact planned version, not the first matching release-directory entry.
+  const installer=spec.args[3];
+  let usable=false;
+  try{usable=installer!==undefined&&statSync(installer).isFile();}catch{/* Missing or unreadable output is a blocked gate, not a failed manifest. */}
+  if(!usable)return blockedResult(spec,'prerequisite-unavailable',`No usable expected setup executable at ${installer??'(missing planned path)'}.`);
+  return run(spec);
+}
+
 async function main(){
   const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
   const startedAt=new Date().toISOString();
-  const git=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',shell:false,windowsHide:true});
-  const repositorySha=git.status===0?git.stdout.trim():'unknown';
+  const repositorySha=readinessRevision(root);
   const platform=`${process.platform}-${process.arch}`;
   const runId=`run-${Date.now()}-${randomUUID()}`;
   const artifactRoot=resolve(root,'test-results','readiness',runId);
@@ -203,13 +223,16 @@ async function main(){
     logPath:resolve(artifactRoot,`${id.replaceAll(':','-')}.log`)});
   const results:CheckResult[]=[];
   const runPackageCheck=readinessPackageChecks(root);
-  const run=async(check:CheckSpec)=>{
-    console.log(`RUN ${check.id}: ${check.command} ${check.args.join(' ')}`);
-    const result=await runPackageCheck(check);
-    console.log(`${result.status} ${check.id} exit=${result.exitCode??'-'} ${result.errorKind??''} (${result.durationMs}ms)`);
+  const record=(result:CheckResult)=>{
+    console.log(`${result.status} ${result.id} exit=${result.exitCode??'-'} ${result.errorKind??''} (${result.durationMs}ms)`);
     results.push(result);
     return result;
   };
+  const execute=(check:CheckSpec)=>{
+    console.log(`RUN ${check.id}: ${check.command} ${check.args.join(' ')}`);
+    return runPackageCheck(check);
+  };
+  const run=async(check:CheckSpec)=>record(await execute(check));
 
   await run(spec('typecheck',['typecheck'],600_000));
   await run(spec('test',['test'],3_600_000));
@@ -242,17 +265,10 @@ async function main(){
     const packageResult=await run(windowsSpec);
     const verifyCommand=plan.commands[1]!;
     const verifySpec=spec('windows-installed-verification',verifyCommand.args,1_800_000);
-    if(packageResult.status!=='PASS'){
-      results.push(blockedResult(verifySpec,'prerequisite-unavailable','Packaging did not pass; installed verification was not run.'));
-    }else{
-      const releaseDirectory=resolve(packageOutput,`desktop-release-${version}`);
-      const setup=readdirSync(releaseDirectory).find(name=>/^Gen-V1-Setup-.*-win-x64\.exe$/.test(name));
-      if(!setup)results.push(blockedResult(verifySpec,'prerequisite-unavailable',`No setup executable found in ${releaseDirectory}`));
-      else await run({...verifySpec,args:['exec','tsx','scripts/verify-installed-desktop.ts',
-        resolve(releaseDirectory,setup),resolve(releaseDirectory,'win-unpacked')]});
-    }
+    record(await runInstalledVerification(verifySpec,packageResult.status,execute));
   }
 
+  if(readinessRevision(root)!==repositorySha)throw Error('The readiness repository revision changed during the run.');
   const manifest=buildManifest({repositorySha,platform,runId,startedAt,endedAt:new Date().toISOString(),results});
   const manifestPath=resolve(artifactRoot,'manifest.json');
   writeFileSync(manifestPath,JSON.stringify(manifest,null,2));

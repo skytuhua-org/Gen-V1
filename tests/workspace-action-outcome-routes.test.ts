@@ -102,6 +102,35 @@ it('valid Unicode review text fits submission and exact read-only inspection',as
  const inspect=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/action-outcomes/inspect',payload:operation});expect(inspect.statusCode).toBe(200);expect(inspect.json()).toEqual({state:'confirmed'});expect(writes).toBe(1);
 },60000);
 
+it('routes an undo write through durable identity and confirms the restored message',async()=>{
+ const f=await fixture(),managedGit=(...args:string[])=>execFileSync('git',['-C',f.binding.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ managedGit('config','user.name','Fixture');managedGit('config','user.email','fixture@example.invalid');
+ await writeFile(join(f.binding.path,'one.txt'),'second\n');managedGit('add','.');managedGit('commit','-qm','Undoable tip\n\nBody text.');
+ const status=await f.projects.gitStatus(f.projectId,f.thread.id),tip=status.head!,parent=managedGit('rev-parse','HEAD^');
+ const input={id:randomUUID(),type:'undo',threadId:f.thread.id,payload:{expectedHead:tip,revision:status.revision}};
+ const app=Fastify(),service={store:f.store} as Service;registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
+ const url='/api/projects/'+f.projectId+'/actions';
+ const response=await app.inject({method:'POST',url,payload:input});
+ expect(response.statusCode).toBe(200);expect(response.headers['cache-control']).toBe('no-store');
+ expect(response.json()).toMatchObject({commandId:input.id,result:{undoneHead:tip,head:parent,message:'Undoable tip\n\nBody text.'}});
+ expect(managedGit('rev-parse','HEAD')).toBe(parent);
+ // A replayed command must not undo another commit.
+ const replay=await app.inject({method:'POST',url,payload:input});expect(replay.json()).toEqual(response.json());expect(managedGit('rev-parse','HEAD')).toBe(parent);
+},60000);
+it('rejects an over-limit undo message before mutation as not-applied',async()=>{
+ const f=await fixture(),managedGit=(...args:string[])=>execFileSync('git',['-C',f.binding.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ managedGit('config','user.name','Fixture');managedGit('config','user.email','fixture@example.invalid');
+ await writeFile(join(f.binding.path,'one.txt'),'second\n');managedGit('add','.');
+ const message='Oversize tip\n\n'+'x'.repeat(64001);
+ await writeFile(join(f.binding.path,'message.txt'),message);managedGit('commit','-qF','message.txt');await rm(join(f.binding.path,'message.txt'),{force:true});
+ const status=await f.projects.gitStatus(f.projectId,f.thread.id),tip=status.head!;
+ const input={id:randomUUID(),type:'undo' as const,threadId:f.thread.id,payload:{expectedHead:tip,revision:status.revision}};
+ expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'not-applied'});
+ expect(managedGit('rev-parse','HEAD')).toBe(tip);
+ expect(f.store.get<{status:string}>('workspaceActionOutcome',input.id)?.status).toBe('not-applied');
+ expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'not-applied'});
+ expect(managedGit('rev-parse','HEAD')).toBe(tip);
+},60000);
 it('returns an unsuccessful response for an unconfirmed action so existing controls retain their draft',async()=>{
  const f=await fixture(),{input}=await f.operation(),app=Fastify(),service={store:f.store} as Service;
  await writeFile(join(f.binding.path,'one.txt'),'changed after the reviewed revision\n');
@@ -141,3 +170,20 @@ it.each(['before write','after write'] as const)('keeps credential-bearing %s fa
  expect(publicAndDurable).not.toContain(token);
  expect(publicAndDurable).not.toContain(encoded);
 },60000);
+
+it('serves the local-only sync read at /git/sync with no-store, 4xx on unknown project, READ_ONLY on legacy',async()=>{
+ const f=await fixture(),app=Fastify(),service={store:f.store} as Service;
+ registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});
+ registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
+ const response=await app.inject({method:'GET',url:'/api/projects/'+f.projectId+'/git/sync?threadId='+f.thread.id});
+ expect(response.statusCode).toBe(200);expect(response.headers['cache-control']).toBe('no-store');
+ const body=response.json();expect(body).toMatchObject({branch:expect.anything(),head:expect.stringMatching(/^[a-f0-9]{40}$/),revision:expect.stringMatching(/^[a-f0-9]{64}$/),remote:{name:'origin',repo:'example/fixture'}});
+ expect(blockersOf(body)).toContain('NO_UPSTREAM');
+ expect((await app.inject({method:'GET',url:'/api/projects/00000000-0000-4000-8000-000000000000/git/sync'})).statusCode).toBeGreaterThanOrEqual(400);
+ // Legacy project: connected folder without a managed working copy stays read-only.
+ const legacyPath=join(f.root,'legacy');await mkdir(legacyPath);
+ const connected=await f.projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Legacy',path:legacyPath}}),legacyId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
+ const legacy=await app.inject({method:'GET',url:'/api/projects/'+legacyId+'/git/sync'});
+ expect(legacy.statusCode).toBe(200);expect(blockersOf(legacy.json())).toContain('READ_ONLY');
+},60000);
+const blockersOf=(body:unknown)=>(body as {blockers:string[]}).blockers;
