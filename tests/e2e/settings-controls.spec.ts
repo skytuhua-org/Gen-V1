@@ -165,7 +165,7 @@ for(const provider of [{query:'OpenCode runtime',id:'opencode',name:/^OpenCode r
 
 test('provider radio group supports roving keyboard selection (#2743 T01/T03)',async({page})=>{
   const {dialog,nav}=await openSettings(page);
-  await nav.getByRole('button',{name:'Models & Accounts',exact:true}).click();
+  await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
   const group=dialog.getByRole('radiogroup',{name:'Provider',exact:true}),radios=group.getByRole('radio');
   await expect(radios).toHaveCount(11);
   await expect(radios.first()).toHaveAttribute('aria-checked','true');
@@ -511,7 +511,7 @@ test('grant removal confirmation traps Tab focus inside the strip until resolved
   const host=await openSettings(page,'dark',snapshot=>{
     snapshot.resources=[{id:'grant-1',threadId:'task-thread',kind:'file',path:'/fixture/agreement.pdf',label:'agreement.pdf',writable:false,createdAt:'2026-10-29T23:00:00.000Z'}];
   });
-  await host.nav.getByRole('button',{name:'Projects & Working Copies',exact:true}).click();
+  await host.nav.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
   const trigger=host.dialog.getByRole('button',{name:'agreement.pdf options',exact:true});
   await expect(trigger).toBeVisible();
   await trigger.click();
