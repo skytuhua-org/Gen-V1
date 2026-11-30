@@ -27,3 +27,12 @@ it('does not present unavailable or loading history as recordable empty history'
   expect(loading).toContain('Loading checkpoint history…');
   expect(loading).not.toContain('Snapshots of this file will appear here');
 });
+
+it('keeps unavailable checkpoint history selectable and explains why',()=>{
+  const markup = renderToStaticMarkup(createElement(FileCheckpoints,{preferences,initialSource:'History',checkpointSupport:'unavailable',current:createElement('div'),recorded:createElement('div')}));
+  expect(markup).toContain('aria-disabled="true"');
+  expect(markup).not.toContain('disabled=""');
+  expect(markup).toContain('Checkpoint history is unavailable: no checkpoint service is connected');
+  expect(markup).toContain('<strong>Checkpoint history unavailable</strong>');
+  expect(markup).toContain('No checkpoint service is connected, so earlier versions can&#x27;t be listed here.');
+});
