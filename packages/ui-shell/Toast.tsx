@@ -1,5 +1,9 @@
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { topModal, subscribeTopModal } from './Modal';
+import { isComposing } from './list-navigation';
+import { refocusWithin } from './focus-retention';
 import './tokens.css';
 import './feedback.css';
 
@@ -23,6 +27,13 @@ export function toast(message: string, options: ToastOptions = {}) {
     : entry.dedupeKey !== options.dedupeKey);
   const next = [...distinct, { ...options, id, message: text, leaving: false }];
   let visible = next.filter(entry => !entry.leaving).length;
+  const overflow = visible - MAX_VISIBLE;
+  if (overflow > 0 && !listeners.size) {
+    // Without a mounted toaster there is no exit animation to remove evicted entries.
+    let remaining = overflow;
+    publish(next.filter(entry => entry.leaving || remaining-- <= 0));
+    return id;
+  }
   publish(next.map(entry => (visible > MAX_VISIBLE && !entry.leaving ? (visible--, { ...entry, leaving: true }) : entry)));
   return id;
 }
@@ -57,8 +68,28 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
 /** Mount once per window. Timers pause while the stack is hovered or holds focus. */
 export function Toaster() {
   const list = useSyncExternalStore(subscribe, () => entries, () => entries);
+  const modal = useSyncExternalStore(subscribeTopModal, topModal, () => null);
+  const [portal, setPortal] = useState<HTMLDivElement>();
+  useLayoutEffect(() => {
+    const container = document.createElement('div');
+    // Full-viewport fixed layer: centers the stack without depending on the
+    // containing block (a modal's enter-animation transform makes it the fixed
+    // containing block) and clips overflow so portaled toasts never inflate an
+    // ancestor dialog's scrollWidth.
+    container.className = 'ui-toaster-host';
+    setPortal(container);
+    return () => container.remove();
+  }, []);
   const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
   const stack = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!portal) return;
+    const host = modal ?? portal.ownerDocument.body;
+    if (portal.parentElement === host) return;
+    host.append(portal);
+    setHovered(false);
+    setFocused(portal.contains(portal.ownerDocument.activeElement));
+  }, [modal, portal]);
   useEffect(() => { if (!list.length) setHovered(false); }, [list.length]);
   useLayoutEffect(() => {
     // Removing or replacing a focused toast can happen without a blur event.
@@ -71,18 +102,27 @@ export function Toaster() {
       // toast's close button instead of dropping to body.
       if (root.dataset.prevHadFocus === 'true' && active === root.ownerDocument.body) {
         const buttons = root.querySelectorAll<HTMLElement>('.ui-toast:not([data-state="closed"]) .ui-toast-close');
-        buttons[buttons.length - 1]?.focus({ preventScroll: true });
+        const next = buttons[buttons.length - 1];
+        if (next) next.focus({ preventScroll: true });
+        else if (modal) refocusWithin(modal);
       }
     }
-  }, [list]);
-  return <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+  }, [list, modal]);
+  const notifications = <div ref={stack} className="ui-toaster" role="region" aria-label="Notifications" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
     onFocus={() => { setFocused(true); if (stack.current) stack.current.dataset.prevHadFocus = 'true'; }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); event.currentTarget.dataset.prevHadFocus = 'false'; } }}
     onKeyDown={event => {
       if (event.key !== 'Escape') return;
       const target = event.target as HTMLElement;
       const item = target.closest<HTMLElement>('.ui-toast');
-      if (item) { const id = Number(item.dataset.toastId); if (id) dismissToast(id); return; }
+      if (item) {
+        if (modal) { event.preventDefault(); event.stopPropagation(); }
+        if (!isComposing(event)) {
+          const id = Number(item.dataset.toastId);
+          if (id) dismissToast(id);
+        }
+        return;
+      }
       if (target === event.currentTarget) {
         const newest = [...list].reverse().find(entry => !entry.leaving);
         if (newest) dismissToast(newest.id);
@@ -90,4 +130,5 @@ export function Toaster() {
     }}>
     {list.map(entry => <ToastItem key={entry.id} entry={entry} paused={hovered || focused} />)}
   </div>;
+  return portal ? createPortal(notifications, portal) : notifications;
 }
