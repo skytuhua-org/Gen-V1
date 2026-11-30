@@ -10,6 +10,7 @@ import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
 import {workspaceHost,githubFor} from './workspace-host.ts';
 import {registerEnvironmentRoutes} from './environment-routes.ts';
+import {registerNetworkProxyRoutes} from './network-proxy-routes.ts';
 import {registerAgentFilePolicyRoutes} from './agent-file-policy-routes.ts';
 import {registerIntegrationSecretReferenceRoutes} from './integration-secret-reference-routes.ts';
 import {registerGitHubAuthRoutes} from './github-auth-routes.ts';
@@ -34,6 +35,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/split-workspace',async request=>{const query=z.strictObject({workspaceId:identifier.optional()}).parse(request.query);return split.read(query.workspaceId??'workspace');});
  app.post('/api/split-workspace/commands',{bodyLimit:128*1024},async request=>split.command(envelope.parse(request.body)));
  registerEnvironmentRoutes(app,service);
+ registerNetworkProxyRoutes(app,service);
  registerAgentFilePolicyRoutes(app,service);
  const host=workspaceHost(service),{projects,terminals}=host,github=githubFor(host);projects.workspace.migrateProjects();
  registerIntegrationSecretReferenceRoutes(app,host);
@@ -144,6 +146,12 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   return{repo,items:[...new Map(saved.map(value=>[value.item.number,value.item])).values()]};
  });
  app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=querySchema.parse(request.query);return github.details(projectId,threadId,number);});
+ // M18 CI failure evidence. The capability flag is enforced inside failedChecks.
+ app.get('/api/projects/:projectId/pull-requests/:number/failures',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId,refresh}=z.strictObject({threadId:identifier.optional(),refresh:z.literal('1').optional()}).parse(request.query);
+  return github.failedChecks(projectId,threadId,number,{refresh:refresh==='1'});
+ });
  // M08 managed-workspace checkpoints. The owner is always recomputed from the
  // thread's managed binding server-side; a client-supplied owner must match.
  const ownerPayload=z.strictObject({projectId:identifier,threadId:identifier.nullable(),workingCopyId:identifier.nullable(),binding:Sha256Hex});

@@ -184,30 +184,17 @@
 .app-shell .sidebar .sidebar-thread-row .thread-item,
 .sidebar .sidebar-thread-row .thread-item {
   display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   min-height: 32px;
   margin: 0;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   width: 100%;
   text-align: left;
-}
-
-.sidebar .sidebar-thread-row .thread-item:has(.thread-item-status) {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-  padding: 7px 10px;
-}
-
-.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-meta time {
-  opacity: 0;
 }
 
 .app-shell .sidebar .sidebar-thread-row .thread-item:hover,
@@ -228,31 +215,35 @@
   cursor: grabbing;
 }
 
-.sidebar .thread-project-header {
+.sidebar .thread-item-context {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 8px 8px 4px;
-  font-size: 11px;
-  font-weight: 500;
+  height: 18px;
+  font-size: 11.5px;
   color: var(--muted);
-  letter-spacing: 0;
 }
 
-.sidebar .thread-project-header .thread-project-monogram {
-  width: 17px;
-  height: 17px;
-  flex-basis: 17px;
-  border-radius: 50%;
-  border: 0;
-  font-size: 8px;
-}
-
-.sidebar .thread-project-header-label {
+.sidebar .thread-project-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar .thread-project-badge {
+  flex: 0 0 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 20%, transparent);
 }
 
 .sidebar .sidebar-filter-chip {
@@ -302,20 +293,24 @@
 
 .app-shell .sidebar .sidebar-thread-row .thread-item-title,
 .sidebar .sidebar-thread-row .thread-item-title {
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
-  line-height: 17px;
+  line-height: 1.35;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sidebar .sidebar-thread-row .thread-item:has(.thread-item-status) .thread-item-title {
+.sidebar .sidebar-thread-row .thread-item-context .thread-item-meta {
+  margin-left: auto;
   flex: 0 0 auto;
-  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
 }
 
 .app-shell .sidebar .thread-item-meta,
@@ -333,19 +328,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sidebar .sidebar-thread-row .thread-item:has(.thread-item-status) .thread-item-meta {
-  order: -1;
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-}
-
 .sidebar .thread-item-meta time {
   margin-left: auto;
   flex: 0 0 auto;
   font-size: 11px;
   color: var(--muted);
-  transition: opacity var(--ui-motion-hover) var(--ui-ease-move);
 }
 
 .sidebar .thread-item-status {
@@ -362,11 +349,6 @@
   flex: 0 0 auto;
 }
 
-.sidebar .thread-item-status > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .sidebar .thread-item-meta[data-thread-state='working'] .thread-item-status {
   color: var(--accent-text);
 }
@@ -381,16 +363,20 @@
   color: var(--muted);
 }
 
+.sidebar .thread-item-context .thread-item-meta time {
+  pointer-events: none;
+}
+
 .sidebar .thread-item-submeta {
   display: flex;
-  flex: 0 0 100%;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 14px;
   color: var(--muted);
-  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .sidebar .thread-branch-meta {
@@ -577,8 +563,8 @@
 
 .sidebar .sidebar-thread-actions {
   position: absolute;
-  top: 3.5px;
-  right: 4px;
+  top: 5px;
+  right: 6px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -635,30 +621,14 @@
   cursor: default;
 }
 
-.sidebar .sidebar-thread-actions {
-  top: 4px;
-  right: 6px;
-}
-
-.app-shell .sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)),
-.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)),
-.app-shell .sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item,
-.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item {
+.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-context,
+.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-settled-line {
   padding-right: 54px;
 }
 
-.app-shell .sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
-.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item:not(:has(.thread-item-status)) .thread-item-meta,
-.app-shell .sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-meta,
-.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-meta {
-  display: none;
-}
-
 @media (hover: none) {
-  .app-shell .sidebar .sidebar-thread-row .thread-item:not(:has(.thread-item-status)),
-  .sidebar .sidebar-thread-row .thread-item:not(:has(.thread-item-status)),
-  .app-shell .sidebar .sidebar-settled-row .thread-item,
-  .sidebar .sidebar-settled-row .thread-item {
+  .sidebar .sidebar-thread-row .thread-item-context,
+  .sidebar .sidebar-settled-row .thread-settled-line {
     padding-right: 54px;
   }
 }
