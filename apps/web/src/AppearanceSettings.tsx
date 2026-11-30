@@ -55,6 +55,11 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
   const edited = useRef(new Set<string>());
   const current = useRef({ preferences: acceptedPreferences, theme: accepted.theme }); current.current = { preferences: acceptedPreferences, theme: accepted.theme };
   const acceptedProps = useRef<{ key: string; theme: Theme } | null>(null);
+  // Keys a successful save persisted that the props have not caught up with yet.
+  // Until the post-save refresh reflects them, the locally saved values stay
+  // authoritative — a stale or partial refresh must not regress them (#2853).
+  const unacknowledged = useRef<Partial<UiPreferences>>({});
+  const unacknowledgedTheme = useRef<Theme | null>(null);
   useEffect(() => () => { applyAppearance(current.current.preferences); applyTheme(current.current.theme); }, []);
   // Rebase untouched fields only when acknowledged appearance content actually changes;
   // getPreferences creates a fresh object each parent render, while a just-accepted save
@@ -64,9 +69,20 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
     const unchanged = acceptedProps.current?.key === key && acceptedProps.current.theme === theme;
     acceptedProps.current = { key, theme };
     if (unchanged) return;
-    setAccepted({ preferences: appearancePatch(preferences), theme });
-    setDraft(value => rebaseAppearanceDraft(value, preferences, edited.current));
-    if (!edited.current.has('theme')) setDraftTheme(theme);
+    const unack = { ...unacknowledged.current };
+    for (const name of Object.keys(unack) as (keyof UiPreferences)[]) {
+      if (JSON.stringify(preferences[name]) === JSON.stringify(unack[name])) delete unack[name];
+    }
+    unacknowledged.current = unack;
+    let latestTheme = theme;
+    if (unacknowledgedTheme.current !== null) {
+      if (theme === unacknowledgedTheme.current) unacknowledgedTheme.current = null;
+      else latestTheme = unacknowledgedTheme.current;
+    }
+    const latest = { ...preferences, ...unack } as UiPreferences;
+    setAccepted({ preferences: appearancePatch(latest), theme: latestTheme });
+    setDraft(value => rebaseAppearanceDraft(value, latest, edited.current));
+    if (!edited.current.has('theme')) setDraftTheme(latestTheme);
   }, [preferences, theme]);
   const dirty = JSON.stringify(appearancePatch(draft)) !== JSON.stringify(accepted.preferences) || draftTheme !== accepted.theme;
   const invalidSize = Object.values(numberErrors).some(Boolean);
@@ -74,11 +90,19 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
   const change = (patch: Partial<UiPreferences>) => { for (const key of Object.keys(patch)) edited.current.add(key); const next = { ...draft, ...patch }; setDraft(next); setError(''); if (preview && (!next.customAccent || projectColorSchema.safeParse(next.customAccent).success && Math.min(accentContrast(next.customAccent, '#0F0F0F'), accentContrast(next.customAccent, '#FFFFFF')) >= 3)) applyAppearance(next); };
   const clearNumberValidation = () => { setNumberDrafts({}); setNumberErrors({}); };
   const restore = () => { edited.current.clear(); clearNumberValidation(); setDraft(acceptedPreferences); setDraftTheme(accepted.theme); setPreview(false); setError(''); setProjectError(''); applyAppearance(acceptedPreferences); applyTheme(accepted.theme); };
-  const markSaved = () => { edited.current.clear(); setAccepted({ preferences: appearancePatch(draft), theme: draftTheme }); setPreview(false); };
+  // Accept only what was actually persisted: copying the whole draft would ack
+  // unedited keys the server never saw, and they could never converge again (#2853).
+  const markSaved = (patch: Partial<UiPreferences>, themeArg?: Theme) => {
+    edited.current.clear();
+    unacknowledged.current = { ...unacknowledged.current, ...patch };
+    if (themeArg !== undefined) unacknowledgedTheme.current = themeArg;
+    setAccepted(currentAccepted => ({ preferences: { ...currentAccepted.preferences, ...patch }, theme: themeArg ?? currentAccepted.theme }));
+    setPreview(false);
+  };
   const applyChanges = async () => {
     const patch = editedAppearancePatch(draft, edited.current), themeArg = edited.current.has('theme') ? draftTheme : undefined;
-    const ok = await save(patch, themeArg, markSaved);
-    if (ok) markSaved(); else setError('Appearance could not be saved. Your changes are ready to retry.');
+    const ok = await save(patch, themeArg, () => markSaved(patch, themeArg));
+    if (ok) markSaved(patch, themeArg); else setError('Appearance could not be saved. Your changes are ready to retry.');
     return ok;
   };
   const actionsRef = useRef({ dirty, applyChanges, restore }); actionsRef.current = { dirty, applyChanges, restore };
