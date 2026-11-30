@@ -371,7 +371,7 @@ for(const preset of ['All Agents','Workspace'])test(`${preset} offers Undo only 
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
  }
  const options=page.getByRole('button',{name:'Options for Project investigation',exact:true});
- const chooseArchive=async()=>{await options.click();await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();};
+ const chooseArchive=async()=>{await page.locator('.sidebar-thread-row',{has:options}).hover();await options.click();await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();};
  const dialog=page.getByRole('dialog',{name:/^Archive thread/});
  const archived=page.getByRole('region',{name:'Notifications',exact:true}).getByRole('status').filter({hasText:'Archived "Project investigation"'});
  await chooseArchive();
@@ -393,6 +393,7 @@ for(const preset of ['All Agents','Workspace'])test(`${preset} offers Undo only 
 test('same-title conversations retain separate Archive Undo targets',async({page})=>{
  const h=await fixture(page,{archiveConfirmation:false,working:false,sameThreadTitles:true});
  for(const id of ['parent-a','empty-draft']){
+  await page.locator('[data-thread-id="'+id+'"]').hover();
   await page.locator('[data-thread-id="'+id+'"]').getByRole('button',{name:'Options for Project investigation',exact:true}).click();
   await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();
   await expect.poll(()=>h.commands.filter(command=>command.type==='thread.archive').at(-1)?.threadId).toBe(id);
@@ -415,6 +416,7 @@ test('a rejected archive stays silent and a rejected Undo gives the archive reco
   return route.fallback();
  });
  const selectArchive=async()=>{
+  await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Project investigation',exact:true})}).first().hover();
   await page.getByRole('button',{name:'Options for Project investigation',exact:true}).click();
   await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();
  };
@@ -488,7 +490,7 @@ test('keyboard and status Stop share the ordinary composer pending owner', async
   await expect(page.getByRole('textbox', {name: 'Message', exact: true})).toBeVisible();
   let release!: () => void, calls = 0; const gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/commands', async route => {if (route.request().postDataJSON().type === 'run.stop') {calls++; await gate;} await route.fallback();});
-  await page.getByRole('button', {name: 'Stop agent', exact: true}).click();
+  await page.getByRole('status').getByRole('button', {name: 'Stop agent', exact: true}).click();
   await expect.poll(() => calls).toBe(1);
   await page.keyboard.press('Escape');
   await expect.poll(() => calls).toBe(1);
