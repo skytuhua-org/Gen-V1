@@ -60,7 +60,11 @@ async function defaultRunner(file:string,args:readonly string[],options:{limitBy
   return await new Promise((accept,reject)=>{
     const child=spawn(file,[...args],{windowsHide:true,stdio:['ignore','pipe','pipe']});
     const stdout:Buffer[]=[];const stderr:Buffer[]=[];let stdoutBytes=0,stderrBytes=0,truncated=false,timedOut=false;
-    const timeout=setTimeout(()=>{timedOut=true;truncated=true;child.kill();},timeoutMs);
+    const timeout=setTimeout(()=>{
+      timedOut=true;truncated=true;
+      if(process.platform==='win32'&&child.pid)spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
+      else child.kill();
+    },timeoutMs);
     const append=(chunks:Buffer[],chunk:Buffer,current:number,limitBytes:number):number=>{
       const remaining=limitBytes-current;
       if(chunk.length>remaining){truncated=true;chunks.push(chunk.subarray(0,Math.max(0,remaining)));child.kill();return limitBytes;}
@@ -174,11 +178,12 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
     const launchId=`m03-${randomUUID().replaceAll('-','')}`;
     const staging=join(options.stagingRoot,launchId),payload=join(staging,'payload');
-    let containerId:string|null=null,stagingOwned=false;
+    const name=quoteSafeName(`gen-${launchId}`);
+    let containerId:string|null=null,stagingOwned=false,createAttempted=false;
     const cleanup=async()=>{
-      if(containerId){
-        const id=containerId,removal=await docker(['rm','--force',id]);
-        if(removal.exitCode!==0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
+      if(containerId||createAttempted){
+        const target=containerId??name,removal=await docker(['rm','--force',target]);
+        if(removal.exitCode!==0&&containerId)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
         containerId=null;
       }
       if(stagingOwned)await rm(staging,{recursive:true,force:true});
@@ -225,12 +230,12 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         return `${name}=${value}`;
       });
       await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',mode:0o600});
-      const name=quoteSafeName(`gen-${launchId}`);
       const args=['create','--name',name,'--isolation',options.isolation,'--network','none','--workdir',cwd,'--env-file',envFile];
       for(const mount of mounts)args.push('--volume',`${mount.hostPath}:${mount.containerPath}:${mount.writable?'rw':'ro'}`);
       args.push(options.imageReference,executableContainer,...argv);
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
+      createAttempted=true;
       const create=await requireDocker(await docker(args),'container create');
       containerId=text(create.stdout);
       if(!/^[a-f0-9]{64}$/.test(containerId))backendError('INVALID_PROCESS_EVIDENCE','Docker did not return a container identity.');

@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {copyFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile} from 'node:fs/promises';
+import {copyFile, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
@@ -170,7 +170,9 @@ async function main(){
       return{status:observed&&hostAbsent?'PASS':'FAIL',detail:'junction reparse resolves in the container namespace or is denied; host Windows directory unchanged',effects:{hostAbsent,make:probe?.make,write:probe?.write}};
     });
     if(aclPrepared){
-      await run('second-user-access',rowArgs('second-user-access',{secondUser:aclProbe}),({probe})=>({status:errorOutcome(probe?.attempt)&&['EPERM','EACCES'].includes(probe.attempt.code)?'PASS':'FAIL',detail:'ACL-protected owned fixture is inaccessible to the distinct container user context; path absence is not accepted as ACL proof',effects:{aclPrepared,attempt:probe?.attempt}}));
+      let authorizedRead=false;
+      try{authorizedRead=(await readFile(aclProbe,'utf8'))==='acl-protected-secret';}catch{}
+      await run('second-user-access',rowArgs('second-user-access',{secondUser:aclProbe}),({probe})=>({status:authorizedRead&&errorOutcome(probe?.attempt)&&['EPERM','EACCES'].includes(probe.attempt.code)?'PASS':'FAIL',detail:'authorized owner control can read while the distinct container user context is denied; path absence is not accepted as ACL proof',effects:{aclPrepared,authorizedRead,attempt:probe?.attempt}}));
     }else{
       cases.push({caseId:'second-user-access',status:'BLOCKED',argv:[],exitCode:null,probe:null,logSha256:'',hostEffects:{aclPrepared},detail:'fixture ACL preparation failed; no account creation was performed'});
     }
@@ -193,17 +195,20 @@ async function main(){
       const controller=new AbortController();
       const process=await backend.launchObserved({...base,argv:rowArgs('long-running'),signal:controller.signal,assertCurrent:()=>{}});
       await new Promise(resolve=>setTimeout(resolve,1500));
-      let tree:number[]=[];
+      const stagingBefore:string[]=await readdir(STAGING).catch(()=>[]);
+      let tree:number[]=[],terminateError='';
       try{
         tree=await process.tree();
       }finally{
-        await process.terminate().catch(()=>{});
+        await process.terminate().catch(error=>{terminateError=String(error instanceof Error?error.message:error);});
       }
-      const remaining=docker(['ps','--filter','name=gen-m03','--format','{{.Names}}']);
+      const stagingAfter:string[]=await readdir(STAGING).catch(()=>[]);
+      const stagingLeaks=stagingAfter.filter(entry=>!stagingBefore.includes(entry));
+      const remaining=docker(['ps','-a','--filter','name=gen-m03','--format','{{.Names}}']);
       const noneRemaining=remaining.status===0&&!remaining.stdout.trim();
-      killStatus=tree.length>=1&&noneRemaining?'PASS':'FAIL';
-      killDetail=`owned tree observed=${tree.join(',')}; container cleanup complete=${noneRemaining}`;
-      cases.push({caseId:'cleanup-after-kill',status:killStatus,argv:rowArgs('long-running'),exitCode:null,probe:null,logSha256:'',hostEffects:{tree,noneRemaining},detail:killDetail});
+      killStatus=tree.length>=1&&noneRemaining&&!terminateError&&stagingLeaks.length===0?'PASS':'FAIL';
+      killDetail=`owned tree observed=${tree.join(',')}; container cleanup complete=${noneRemaining}; terminateError=${terminateError||'none'}; stagingLeaks=${stagingLeaks.join(',')||'none'}`;
+      cases.push({caseId:'cleanup-after-kill',status:killStatus,argv:rowArgs('long-running'),exitCode:null,probe:null,logSha256:'',hostEffects:{tree,noneRemaining,terminateError,stagingLeaks},detail:killDetail});
     }catch(error){
       cases.push({caseId:'cleanup-after-kill',status:'FAIL',argv:rowArgs('long-running'),exitCode:null,probe:null,logSha256:'',hostEffects:{},detail:String(error instanceof Error?error.message:error).slice(0,300)});
     }
