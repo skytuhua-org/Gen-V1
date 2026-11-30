@@ -274,7 +274,8 @@ export class ContextAuxiliaryCoordinator {
       cut.segments.every(segment => typeof segment?.id === 'string' && segment.id.length > 0 && segment.id.length <= 512);
     if (!validCut) return { status: 'OBSERVER_UNAVAILABLE', observation: null };
     const approval = this.hooks.approval('shadow-relevance', input.threadId);
-    if (!validApproval(approval) || this.shadowInFlight || this.shadowCuts.has(cut.cutId) || this.shadowCuts.size >= 2048)
+    if (this.disposed || !validApproval(approval) || (this.spent.get(this.budgetKey(approval)) ?? 0) >= approval.budgetCalls ||
+      this.shadowInFlight || this.shadowCuts.has(cut.cutId) || this.shadowCuts.size >= 2048)
       return { status: 'OBSERVER_UNAVAILABLE', observation: null };
     this.shadowCuts.add(cut.cutId);
     this.shadowInFlight = true;

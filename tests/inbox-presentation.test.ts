@@ -43,6 +43,18 @@ it('describes the failure and retry path instead of success copy for failed inbo
  expect(inboxFooterHint({...base,actionable:true,state:'needs-input'})).toBe('Answer or review the current request there.');
  expect(inboxFooterHint({...base,state:'resolved'})).toBe('This request has already been resolved.');
 });
+it('marks failed inbox rows with row state and a danger-washed lead mark',()=>{
+ const item:AttentionItem={id:'thread-failed:a:1',threadId:'thread-a',kind:'thread-failed',title:'Add workspaces',summary:'The task could not finish.',state:'failed',createdAt:'2026-11-04T00:00:00.000Z',updatedAt:'2026-11-04T00:00:00.000Z',read:false,popupDismissed:false,actionable:false,notificationKey:'thread-failed:a:1:failed',destination:{threadId:'thread-a'}},mark=vi.fn(async()=>{});
+ const html=renderToStaticMarkup(createElement(InboxView,{attention:{items:[item],unread:1,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(html).toContain('data-state="failed"');
+ expect(html).toContain('--inbox-project:var(--danger)');
+ expect(html).toContain('Task needs attention');
+});
+it('does not mark non-failed inbox rows with the danger wash',()=>{
+ const item:AttentionItem={id:'thread-completed:a:1',threadId:'thread-a',kind:'thread-completed',title:'Add workspaces',summary:'The task finished.',state:'completed',createdAt:'2026-11-04T00:00:00.000Z',updatedAt:'2026-11-04T00:00:00.000Z',read:false,popupDismissed:false,actionable:false,notificationKey:'thread-completed:a:1:completed',destination:{threadId:'thread-a'}},mark=vi.fn(async()=>{});
+ const html=renderToStaticMarkup(createElement(InboxView,{attention:{items:[item],unread:1,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(html).not.toContain('--inbox-project:var(--danger)');
+});
 it('uses the upstream 860/892 container-width hysteresis instead of a redesigned viewport breakpoint',()=>{
  expect(oneColumn(859,false)).toBe(true);expect(oneColumn(860,false)).toBe(false);expect(oneColumn(880,true)).toBe(true);expect(oneColumn(892,true)).toBe(false);
 });
@@ -140,3 +152,33 @@ it('names the unread badge for assistive tech and announces the error strip asse
  const strip=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:0,error:'Could not reach the inbox',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
  expect(strip).toContain('class="agent-inbox-error" role="alert"');expect(strip).toContain('Could not reach the inbox');
 });
+
+it('keeps the open unread-filter row pinned after auto-mark-read until it is dismissed',async()=>{
+ const {build}=await import('esbuild'),{chromium}=await import('@playwright/test');
+ const script=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {InboxView} from './apps/web/src/InboxView';
+  function App(){
+   const [read,setRead]=useState(false);
+   const item={id:'item',threadId:'thread',kind:'thread-completed',title:'Completed task',summary:'Synthetic result',state:'completed',read,actionable:false,createdAt:'2026-11-06T00:00:00Z',updatedAt:'2026-11-06T00:00:00Z',popupDismissed:false,notificationKey:'item:completed',destination:{threadId:'thread'}};
+   return <InboxView attention={{items:[item],unread:read?0:1,error:'',refresh:async()=>{},markRead:async()=>setRead(true),markUnread:async()=>setRead(false)}} onOpenThread={()=>{}}/>;
+  }
+  createRoot(document.getElementById('root')).render(<App/>);
+ `},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'stub-css',setup(plugin){plugin.onLoad({filter:/\.css$/},()=>({loader:'js',contents:'export {}'}));}}]})).outputFiles[0]!.text;
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})}),page=await browser.newPage();
+ try{
+  await page.clock.install();
+  await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
+  await page.getByRole('combobox',{name:'Inbox filter'}).click();
+  await page.getByRole('option',{name:'Unread'}).click();
+  const row=page.getByRole('button',{name:'Completed task, Finished, unread'});
+  await row.click();
+  await page.clock.runFor(700);
+  expect(await page.getByRole('button',{name:'Completed task, Finished'}).count()).toBe(1);
+  expect(await page.locator('.inbox-subject-title').textContent()).toBe('Completed task');
+  expect(await page.getByText('Select an item').count()).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(await page.getByRole('button',{name:'Completed task, Finished'}).count()).toBe(0);
+  expect(await page.getByText('Nothing matches').count()).toBe(1);
+ }finally{await browser.close();}
+},30000);

@@ -2447,5 +2447,14 @@
     "hypothesis": "UNVERIFIED: gemma3-1b shadow calls exceeded the fixed 6000 ms timeout on this CPU-only host, and/or its small-model output was not a bare JSON object (CONTEXT_AUXILIARY_OUTPUT_INVALID). Confirming requires rerunning with M04_LIVE_EVAL_MODEL=gemma3-1b against a local LiteRT-LM server.",
     "rerun": "BLOCKED in session devin-cloud-m04-92a0b0: no LiteRT-LM runtime or model weights on the VM, and PyPI/Hugging Face egress was requested but not granted.",
     "timeoutChanged": false
-  }
+  },
+  "qwenCallClassification": {
+    "OK": 20,
+    "ENDPOINT_UNREACHABLE": 0,
+    "ABORTED_BY_HOST_TIMEOUT_OR_CANCEL": 0,
+    "HTTP_ERROR": 0,
+    "OUTPUT_NOT_JSON_OBJECT": 0,
+    "OUTPUT_SCHEMA_INVALID": 0
+  },
+  "qwenCallClassificationDisclosure": "Derived after the fact by classifyLiveCall (scripts/m04-local-live-eval.ts) from the unchanged committed rawCalls. OK means transport and JSON shape only; all 20 qwen2.5-1.5b calls were schema-valid, so the negative quality result (0/5 exact shadow sets, 4/15 ALPHA-17) is semantic, not a transport, timeout or format failure. It says nothing about the unrecovered gemma3-1b calls."
 }
