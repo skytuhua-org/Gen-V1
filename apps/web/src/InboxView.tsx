@@ -83,7 +83,21 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  const choose=(item:AttentionItem,focusReader=false)=>{const version=++actionVersion.current;chosenRef.current=item.id;setChosen(item.id);setExplicitDismissed(false);setActionError('');clearTimeout(markTimer.current);if(!item.read)markTimer.current=setTimeout(()=>recordRead(item.id,version),500);if(focusReader&&single)requestFocus('reader',item.id,'choose');};
  const back=(source:'back'|'escape'='back')=>{const id=chosenRef.current;actionVersion.current++;chosenRef.current=undefined;clearTimeout(markTimer.current);setChosen(undefined);setExplicitDismissed(true);setActionError('');if(id)requestFocus('return',id,source);};
  const keyboard=(event:KeyboardEvent<HTMLElement>)=>{const native=event.nativeEvent;if(event.defaultPrevented||native.isComposing||native.keyCode===229||(event.target as HTMLElement).closest('input,textarea,select,[role=combobox],[role=listbox],[contenteditable=true]'))return;
-  if(event.key==='Escape'){if(chosenRef.current){event.preventDefault();event.stopPropagation();back('escape');}return;}
+  const inReader=Boolean((event.target as HTMLElement).closest('.inbox-view-items'));
+  const focusSelectedRow=()=>{const row=chosenRef.current?rows.current.get(chosenRef.current):undefined;row?.focus();row?.scrollIntoView({block:'nearest'});};
+  if(event.key==='Escape'){
+   // Two-column mode keeps the item open: Escape inside the reader only returns
+   // focus to its row. Single-column item mode keeps the existing back() behavior.
+   if(inReader&&columns!=='item'){if(chosenRef.current){event.preventDefault();event.stopPropagation();focusSelectedRow();}return;}
+   if(chosenRef.current){event.preventDefault();event.stopPropagation();back('escape');}return;}
+  if(inReader&&event.key==='ArrowLeft'){if(chosenRef.current){event.preventDefault();focusSelectedRow();}return;}
+  if((event.key==='ArrowRight'||event.key==='l')&&!inReader){
+   // Direct route into the reader: only from the already-selected row in two-column
+   // mode. In single-column layouts the key is a deliberate no-op.
+   if(columns==='both'){
+    const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;
+    if(focusedId&&focusedId===chosenRef.current){event.preventDefault();reader.current?.focus();}}
+   return;}
   const direction=event.key==='ArrowDown'||event.key==='j'?1:event.key==='ArrowUp'||event.key==='k'?-1:0;if(!direction&&event.key!=='Home'&&event.key!=='End')return;event.preventDefault();
   const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;
   const index=visible.findIndex(item=>item.id===(focusedId??chosenRef.current)),next=event.key==='Home'?0:event.key==='End'?visible.length-1:Math.max(0,Math.min(visible.length-1,index<0?direction>0?0:visible.length-1:index+direction)),item=visible[next];if(item){choose(item);const row=rows.current.get(item.id);if(columns!=='item'){row?.focus();row?.scrollIntoView({block:'nearest'});}}};

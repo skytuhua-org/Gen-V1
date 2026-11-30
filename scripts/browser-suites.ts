@@ -36,6 +36,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('files-reading', undefined, {project:'files-reading'}),
   suite('file-policy-mentions'),
 	suite('settings-file-policy'),
+  suite('files-editing'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
   suite('graph-popovers'),
   suite('inbox-controls'),

@@ -102,7 +102,7 @@ for (const width of [1440, 960]) test(`long email choices retain readable width 
   expect(await choice.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   const content=await page.locator('.task-step-content').boundingBox(),navigation=await page.locator('.task-step-navigation').boundingBox();
   expect(navigation!.y-content!.y-content!.height).toBeLessThan(36);
-  await page.getByRole('radio',{name:/legal@studio.example/}).check();
+  await choice.click();
   await expect.poll(()=>state.snapshot.userStates[0].values.email).toBe('legal@studio.example');
   await reloadApp(page);await expect(page.getByRole('radio',{name:/legal@studio.example/})).toBeChecked();
 });

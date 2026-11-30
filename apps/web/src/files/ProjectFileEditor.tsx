@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import {
 	Suspense,
 	lazy,
@@ -376,12 +377,20 @@ export function ProjectFileEditor({
 
 	const bar = (
 		message: string,
-		role: "status" | "alert",
+		kind: "info" | "conflict" | "error",
 		actions: React.ReactNode,
 	) => (
-		<div className="files-edit-bar" role={role}>
-			<span>{message}</span>
-			<div className="files-edit-bar-actions">{actions}</div>
+		<div
+			className={`files-edit-bar files-edit-bar-${kind}`}
+			role={kind === "info" ? "status" : "alert"}
+		>
+			<div className="files-edit-bar-inner">
+				{kind !== "info" && (
+					<TriangleAlert size={13} aria-hidden="true" />
+				)}
+				<span>{message}</span>
+				<div className="files-edit-bar-actions">{actions}</div>
+			</div>
 		</div>
 	);
 
@@ -393,7 +402,7 @@ export function ProjectFileEditor({
 			{restoredBar &&
 				bar(
 					"Restored unsaved changes.",
-					"status",
+					"info",
 					<>
 						<button type="button" onClick={() => setRestoredBar(false)}>
 							Keep
@@ -411,14 +420,23 @@ export function ProjectFileEditor({
 						</button>
 					</>,
 				)}
-			{phase === "conflict" &&
+			{(phase === "conflict" || phase === "comparing") &&
 				bar(
 					`${name} changed on disk since you opened it.`,
-					"alert",
+					"conflict",
 					<>
-						<button type="button" onClick={() => void compare()}>
-							Compare
-						</button>
+						{phase === "comparing" ? (
+							<button
+								type="button"
+								onClick={() => setPhaseBoth("conflict")}
+							>
+								Close
+							</button>
+						) : (
+							<button type="button" onClick={() => void compare()}>
+								Compare
+							</button>
+						)}
 						<button type="button" onClick={() => void reloadFromDisk()}>
 							Reload
 						</button>
@@ -436,7 +454,7 @@ export function ProjectFileEditor({
 				!unavailableDismissed &&
 				bar(
 					`${name} is no longer available.`,
-					"alert",
+					"error",
 					<>
 						<button
 							type="button"
@@ -452,7 +470,7 @@ export function ProjectFileEditor({
 			{errorBar &&
 				bar(
 					errorBar.text,
-					"alert",
+					"error",
 					<>
 						{errorBar.retry && (
 							<button type="button" onClick={() => void save()}>
@@ -465,7 +483,7 @@ export function ProjectFileEditor({
 					</>,
 				)}
 			{initial.edit?.lineSeparator === "mixed" &&
-				bar("This file mixes line endings; saving will use LF.", "status", <></>)}
+				bar("This file mixes line endings; saving will use LF.", "info", <></>)}
 			{boot ? (
 				<>
 					<div hidden={phase === "comparing"}>
