@@ -38,7 +38,8 @@ test('the rendered Inbox is capped while search and unread use all 1000 results'
   await search.fill('Result 994');
   await expect(rows(page)).toHaveCount(1); await expect(rows(page).first()).toContainText('Result 994');
   await expect(note).toHaveCount(0);
-  await expect(page.locator('.inbox-unread-count')).toHaveText('4');
+  // Home selected unread Question; its settled automatic read reduces the full-set count.
+  await expect(page.locator('.inbox-unread-count')).toHaveText('3');
 });
 
 test('the Inbox cap footer expands every item for the mount and resets on reload', async ({page}) => {
