@@ -258,7 +258,7 @@ test('settings inventory is searchable across all sections and unavailable capab
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
-    await expect(settings.getByRole('tab', { name: label, exact: true })).toBeVisible();
+    await expect(settings.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
   await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
@@ -357,16 +357,16 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Workspace panel' });
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click();
   await panel.getByRole('button', { name: /example.txt/ }).click();
   await expect(panel.getByText('Scoped fixture contents', { exact: true })).toBeVisible();
   expect(reads).toEqual(['/api/resources/project-one/tree', '?path=example.txt']);
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Diff', exact: true }).click();
   await expect(panel.getByText('old value', { exact: true })).toBeVisible();
   await expect(panel.getByText('new value', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Executor output', exact: true }).click();
   await expect(panel).toContainText('one real fixture check passed');
   await expect(panel).not.toContainText('Recorded executor receipts and output. Open Terminal for an interactive host session.');
 });
