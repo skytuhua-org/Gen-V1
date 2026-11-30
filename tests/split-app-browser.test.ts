@@ -133,14 +133,19 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   const host=await fixture({mainTabs:true}),{page}=host;try{
    const first=page.locator('[data-split-view="thread:thread-a"]'),second=page.locator('[data-split-view="thread:thread-b"]'),firstChat=first.locator('main.chat-view-surface'),secondChat=second.locator('main.chat-view-surface');
    await firstChat.waitFor({state:'visible'});await secondChat.waitFor({state:'attached'});
-   await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');expect(await page.locator('main[aria-label="Chat"]').count()).toBe(1);
+   await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');expect(await page.locator('main[aria-label="Chat"]').count()).toBe(1);
    expect(await second.locator('textarea[aria-label="Message"]').evaluate(element=>{element.focus();return document.activeElement===element;})).toBe(false);
+   await page.evaluate(()=>(document.activeElement as HTMLElement|null)?.blur());
+   for(let step=0;step<60;step++){
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(()=>{const active=document.activeElement as HTMLElement|null;if(!active||active===document.body)return false;const chat=active.closest('main.chat-view-surface'),rect=chat?.getBoundingClientRect();return Boolean(active.closest('[data-split-view][inert]')||chat&&(rect!.width===0||rect!.height===0));})).toBe(false);
+   }
    const composer=first.getByRole('textbox',{name:'Message',exact:true});await composer.fill('draft survives backgrounding');await composer.focus();
    await host.issue('view.activate',{paneId:'pane-main',viewId:'thread:thread-b'});
-   await secondChat.waitFor({state:'visible'});await pw(secondChat).not.toHaveAttribute('aria-hidden','true');await pw(firstChat).toHaveAttribute('inert','');await pw(firstChat).toHaveAttribute('aria-hidden','true');
+   await secondChat.waitFor({state:'visible'});await pw(secondChat).not.toHaveAttribute('inert','');await pw(secondChat).not.toHaveAttribute('aria-hidden','true');await pw(firstChat).toHaveAttribute('inert','');await pw(firstChat).toHaveAttribute('aria-hidden','true');
    await pw(page.locator('[data-split-pane="pane-main"] [role="tab"][aria-selected="true"]')).toBeFocused();
    await host.issue('view.activate',{paneId:'pane-main',viewId:'thread:thread-a'});
-   await firstChat.waitFor({state:'visible'});await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');await pw(composer).toHaveValue('draft survives backgrounding');
+   await firstChat.waitFor({state:'visible'});await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');await pw(composer).toHaveValue('draft survives backgrounding');
    expect(host.errors).toEqual([]);
   }finally{await page.close();}
  },30000);
