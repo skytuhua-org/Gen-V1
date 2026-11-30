@@ -140,3 +140,33 @@ it('names the unread badge for assistive tech and announces the error strip asse
  const strip=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:0,error:'Could not reach the inbox',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
  expect(strip).toContain('class="agent-inbox-error" role="alert"');expect(strip).toContain('Could not reach the inbox');
 });
+
+it('keeps the open unread-filter row pinned after auto-mark-read until it is dismissed',async()=>{
+ const {build}=await import('esbuild'),{chromium}=await import('@playwright/test');
+ const script=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {InboxView} from './apps/web/src/InboxView';
+  function App(){
+   const [read,setRead]=useState(false);
+   const item={id:'item',threadId:'thread',kind:'thread-completed',title:'Completed task',summary:'Synthetic result',state:'completed',read,actionable:false,createdAt:'2026-11-06T00:00:00Z',updatedAt:'2026-11-06T00:00:00Z',popupDismissed:false,notificationKey:'item:completed',destination:{threadId:'thread'}};
+   return <InboxView attention={{items:[item],unread:read?0:1,error:'',refresh:async()=>{},markRead:async()=>setRead(true),markUnread:async()=>setRead(false)}} onOpenThread={()=>{}}/>;
+  }
+  createRoot(document.getElementById('root')).render(<App/>);
+ `},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'stub-css',setup(plugin){plugin.onLoad({filter:/\.css$/},()=>({loader:'js',contents:'export {}'}));}}]})).outputFiles[0]!.text;
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})}),page=await browser.newPage();
+ try{
+  await page.clock.install();
+  await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
+  await page.getByRole('combobox',{name:'Inbox filter'}).click();
+  await page.getByRole('option',{name:'Unread'}).click();
+  const row=page.getByRole('button',{name:'Completed task, Finished, unread'});
+  await row.click();
+  await page.clock.runFor(700);
+  expect(await page.getByRole('button',{name:'Completed task, Finished'}).count()).toBe(1);
+  expect(await page.locator('.inbox-subject-title').textContent()).toBe('Completed task');
+  expect(await page.getByText('Select an item').count()).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(await page.getByRole('button',{name:'Completed task, Finished'}).count()).toBe(0);
+  expect(await page.getByText('Nothing matches').count()).toBe(1);
+ }finally{await browser.close();}
+},30000);
