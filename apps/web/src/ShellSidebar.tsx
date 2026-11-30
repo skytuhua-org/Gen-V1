@@ -338,7 +338,7 @@ export function ShellSidebar({
           }}
           onDragEnd={reorder.end}
           aria-keyshortcuts={rowShortcuts}
-          aria-describedby={locked ? reorderPauseId : undefined}
+          aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
             if (onPlaceThread && event.altKey && event.key === 'Enter') {
               event.preventDefault();
@@ -375,7 +375,7 @@ export function ShellSidebar({
                 <span className="thread-project-badge" style={{ '--project-color': projectColor({ kind: 'local' }, item.projectId, preferences.projectColors) } as CSSProperties} aria-hidden="true">
                   {projectMonogram(item.projectName || 'Personal')}
                 </span>
-                <span className="thread-project-label">{item.projectName || 'Personal'}</span>
+                <span className="thread-project-label" id={`thread-project-${item.id}`}>{item.projectName || 'Personal'}</span>
                 <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
                   {showStatus && (
                     <span className="thread-item-status" title={item.runId ? 'Working' : threadStatus(item)}>
@@ -383,7 +383,7 @@ export function ShellSidebar({
                         <span className="thread-run-badge" aria-hidden="true" />
                       ) : item.status === 'awaiting_input' ? (
                         <span className="pending-dot" aria-hidden="true" />
-                      ) : null}
+                      ) : <span className="thread-item-status-label">{threadStatus(item)}</span>}
                     </span>
                   )}
                   <time dateTime={item.updatedAt}>{threadAge(item.updatedAt)}</time>
