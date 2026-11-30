@@ -213,11 +213,13 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
           const inspect=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
           if(inspect.exitCode===0)throw new HarnessError('CLEANUP_FAILED','Docker container teardown failed.');
           const inspectOutput=(inspect.stdout.toString('utf8')+inspect.stderr.toString('utf8')).toLowerCase();
-          if(inspect.truncated||inspect.terminationConfirmed===false||!/no such (container|object)/.test(inspectOutput))throw new HarnessError('CLEANUP_FAILED','Docker container teardown could not be confirmed.');
+          if(inspect.exitCode===124||inspect.truncated||inspect.terminationConfirmed===false||!/no such (container|object)/.test(inspectOutput))throw new HarnessError('CLEANUP_FAILED','Docker container teardown could not be confirmed.');
         }
         containerId=null;
       }
-      if(stagingOwned)await rm(staging,{recursive:true,force:true});
+      if(stagingOwned){
+        try{await rm(staging,{recursive:true,force:true});}catch{throw new HarnessError('CLEANUP_FAILED','Docker container staging cleanup failed.');}
+      }
       stagingOwned=false;
     };
     try{

@@ -56,15 +56,20 @@ describe('Windows container backend command settlement',()=>{
   const process=await backend.launchObserved(request(f));
   await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED'});
  });
- it.skipIf(process.platform!=='win32')('does not treat unconfirmed inspection output as teardown absence',async()=>{
-  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
-  const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:async(file,args,options)=>{
-    if(args[2]==='inspect'&&args.includes('{{.Id}}'))return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('Error: No such container'),truncated:false,terminationConfirmed:false};
-    if(args[2]==='rm')return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('remove failed'),truncated:false};
-    return base(file,args,options);
-  }});
-  const process=await backend.launchObserved(request(f));
-  await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED'});
+ it.skipIf(process.platform!=='win32')('does not treat uncertain inspection output as teardown absence',async()=>{
+  for(const inspection of [
+    {exitCode:1,terminationConfirmed:false},
+    {exitCode:124,terminationConfirmed:true},
+  ]){
+    const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+    const backend=createWindowsContainerBackend({...baseOptions,stagingRoot:f.staging,runner:async(file,args,options)=>{
+      if(args[2]==='inspect'&&args.includes('{{.Id}}'))return{exitCode:inspection.exitCode,stdout:Buffer.alloc(0),stderr:Buffer.from('Error: No such container'),truncated:false,terminationConfirmed:inspection.terminationConfirmed};
+      if(args[2]==='rm')return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('remove failed'),truncated:false};
+      return base(file,args,options);
+    }});
+    const process=await backend.launchObserved(request(f));
+    await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED'});
+  }
  });
  it.skipIf(process.platform!=='win32')('fails closed when unknown-ID create-timeout teardown cannot be confirmed',async()=>{
   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
