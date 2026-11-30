@@ -60,7 +60,15 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
   const tone = entry.tone ?? 'info', Icon = icons[tone];
   return <div ref={element} className="ui-toast" data-toast-id={entry.id} data-tone={tone} data-state={entry.leaving ? 'closed' : 'open'} role={tone === 'error' ? 'alert' : 'status'}>
     <Icon size={15} aria-hidden="true" /><span>{entry.message}</span>
-    {entry.action && <button type="button" className="ui-toast-action" onClick={() => { entry.action?.onClick(); dismissToast(entry.id); }}>{entry.action.label}</button>}
+    {entry.action && <button type="button" className="ui-toast-action" onClick={() => {
+      try {
+        entry.action?.onClick();
+      } catch (cause) {
+        toast(cause instanceof Error && cause.message.trim() ? cause.message : 'The action could not be completed.', { tone: 'error' });
+        return;
+      }
+      dismissToast(entry.id);
+    }}>{entry.action.label}</button>}
     <button type="button" className="ui-toast-close" aria-label="Dismiss notification" onClick={() => dismissToast(entry.id)}><X size={14} /></button>
   </div>;
 }
