@@ -26,11 +26,24 @@ type RawCall = {
 
 type FixtureResult = Record<string, unknown> & { fixtureId: string; repetition: number };
 
-const endpoint = process.env.M04_LIVE_EVAL_ENDPOINT ?? 'http://localhost:9379/v1beta/models/qwen2.5-1.5b:generateContent';
+const endpointModelId = process.env.M04_LIVE_EVAL_MODEL ?? 'qwen2.5-1.5b';
+const endpoint = process.env.M04_LIVE_EVAL_ENDPOINT ?? `http://localhost:9379/v1beta/models/${endpointModelId}:generateContent`;
 const outputPath = process.env.M04_LIVE_EVAL_OUTPUT ?? 'docs/implementation/v6/M04/live-local-pilot-2026-11-30.json';
-const approval = { modelId: 'local-litert/qwen2.5-1.5b', accountId: null, budgetCalls: 32 };
+const approval = { modelId: `local-litert/${endpointModelId}`, accountId: null, budgetCalls: 32 };
 
-function stripFence(text: string): { text: string; normalization: RawCall['normalization'] } {
+type LiteRtUsageMetadata = { promptTokenCount?: number; candidatesTokenCount?: number };
+
+/** LiteRT-LM's local server reports promptTokenCount 0 and candidatesTokenCount 1
+ * regardless of the actual request, so its counters are only trusted when both are
+ * positive integers and the output count is plausible for the returned text. */
+export function liteRtUsage(metadata: LiteRtUsageMetadata | undefined, outputText: string): { inputTokens: number | null; outputTokens: number | null } {
+  const input = metadata?.promptTokenCount, output = metadata?.candidatesTokenCount;
+  const valid = Number.isSafeInteger(input) && Number.isSafeInteger(output) && input! > 0 && output! > 0 &&
+    !(Buffer.byteLength(outputText) > 16 && output === 1);
+  return valid ? { inputTokens: input!, outputTokens: output! } : { inputTokens: null, outputTokens: null };
+}
+
+export function stripFence(text: string): { text: string; normalization: RawCall['normalization'] } {
   const match = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return match?.[1] ? { text: match[1].trim(), normalization: 'markdown-fence-stripped' } : { text: text.trim(), normalization: 'none' };
 }
@@ -74,8 +87,7 @@ function litertAdapter(rawCalls: RawCall[]): RuntimeAdapter {
         raw.normalization = normalized.normalization;
         callbacks?.onEvent({ ...input, type: 'usage', usage: {
           contextTokens: null, contextWindow: null,
-          inputTokens: typeof body.usageMetadata?.promptTokenCount === 'number' && body.usageMetadata.promptTokenCount > 0 ? body.usageMetadata.promptTokenCount : null,
-          outputTokens: typeof body.usageMetadata?.candidatesTokenCount === 'number' ? body.usageMetadata.candidatesTokenCount : null,
+          ...liteRtUsage(body.usageMetadata, text),
           cost: 0, activity: 'idle', sessionPercent: null, weeklyPercent: null,
         } });
         callbacks?.onEvent({ ...input, type: 'assistant.message', messageId: 'reply', content: normalized.text, inputIds: input.inputIds });
@@ -259,7 +271,7 @@ async function run(): Promise<void> {
         userAuthorization: 'use local model so that it is free if the thing support it, if not use other free providers',
         provider: 'LiteRT-LM local process',
         modelId: approval.modelId,
-        endpointModelId: 'qwen2.5-1.5b',
+        endpointModelId,
         accountBinding: null,
         auxiliaryCallBudget: approval.budgetCalls,
         spendBudgetUsd: 0,
