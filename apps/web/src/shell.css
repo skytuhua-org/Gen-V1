@@ -117,8 +117,8 @@
 .conversation .artifact:not(.artifact-expanded):not(.artifact-in-workspace) { max-width:100%; }
 @media(max-width:700px) { .app-shell .conversation-scroll { padding-left:12px; padding-right:12px; } }
 .message>.message-content,.conversation>.decision,.conversation>.resume-row,.conversation>.working-status { max-width:var(--narrative-width); margin-left:auto; margin-right:auto; }
-.message-user>.message-content { max-width:min(86%,var(--narrative-width)); }
-.message-user { display:block; }
+.message-user>.message-content { width:fit-content; max-width:min(82%,var(--narrative-width)); }
+.message-user { display:flex; flex-direction:column; align-items:flex-end; }
 .message-user>.message-content { margin-left:auto; margin-right:0; }
 .app-shell .composer-dock { max-width:var(--narrative-width); }
 .composer-input>textarea,.composer-prediction-text { font-family:var(--prompt-font,inherit); }
