@@ -299,4 +299,12 @@ test('unavailable checkpoint History stays keyboard reachable and explains the r
  await history.click({force:true});
  await expect(panel).toContainText('Checkpoint history unavailable');
  expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:unknown[]}).checkpointCalls.length)).toBe(0);
+ await page.setViewportSize({width:320,height:1000});
+ await expect(history).toBeVisible();
+ const wrap=await page.getByRole('tablist',{name:'Changes source'}).evaluate(node=>{
+  const tabs=[...node.querySelectorAll('[role="tab"]')].map(tab=>Math.round(tab.getBoundingClientRect().top));
+  return {overflow:node.scrollWidth<=node.clientWidth+1,rows:new Set(tabs).size};
+ });
+ expect(wrap.rows).toBeGreaterThan(1);
+ expect(wrap.overflow).toBe(true);
 });
