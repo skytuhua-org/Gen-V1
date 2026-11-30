@@ -104,7 +104,7 @@ test('agent work evidence reaches the supported all-agents UI through the real h
   await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
   await outputRequest;
   const detail = page.getByRole('region', { name: 'Work output evidence', exact: true });
-  await expect(detail).toContainText('Reported blocked — not verified.');
+  await expect(detail).toContainText('Reported blocked (not verified).');
   await expect(detail).toContainText('durable revision is 2, not claimed revision 1');
   await expect(detail).toContainText('no durable evidence record exists at the claimed reference');
   await expect(detail).toContainText('Verification remains a separate host decision.');
