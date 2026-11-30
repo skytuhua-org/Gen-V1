@@ -81,6 +81,6 @@ test('a failed compaction reports a toast and re-enables the control',async({pag
  await page.goto('/context-compact-check');await page.getByRole('button',{name:'Inspect context usage'}).click();
  const popup=page.getByRole('dialog',{name:'Context inspector'});
  await popup.getByRole('button',{name:'Compact now',exact:true}).click();
- await expect(page.getByRole('alert').filter({hasText:"Couldn't compact — try again"})).toBeVisible();
+ await expect(page.getByRole('alert').filter({hasText:"Couldn't compact. Try again"})).toBeVisible();
  await expect(popup.getByRole('button',{name:'Retry compaction'})).toBeEnabled();
 });

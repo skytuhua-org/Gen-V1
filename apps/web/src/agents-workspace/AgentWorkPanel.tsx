@@ -126,11 +126,11 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   };
   const stateLabel = (work: AgentWorkRow) => {
     if (work.outputStatus === 'missing' || work.outputStatus === 'changed')
-      return work.verification === 'VERIFIED' ? `verified — reported output ${work.outputStatus}` : `reported output ${work.outputStatus} — not verified`;
-    if (work.verification === 'VERIFIED') return 'verified — host evidence accepted';
-    if (work.verification === 'REPORTED_BLOCKED') return 'reported blocked — not verified';
-    if (work.verification === 'REPORTED_INCOMPLETE') return 'reported incomplete — not verified';
-    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete — not verified' : 'reported outcome unavailable — not verified';
+      return work.verification === 'VERIFIED' ? `verified: reported output ${work.outputStatus}` : `reported output ${work.outputStatus} (not verified)`;
+    if (work.verification === 'VERIFIED') return 'verified: host evidence accepted';
+    if (work.verification === 'REPORTED_BLOCKED') return 'reported blocked (not verified)';
+    if (work.verification === 'REPORTED_INCOMPLETE') return 'reported incomplete (not verified)';
+    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete (not verified)' : 'reported outcome unavailable (not verified)';
     return work.state.replaceAll('_', ' ');
   };
   const evidenceLabel = (work: AgentWorkRow) => {
@@ -176,7 +176,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           <strong>{work.role}</strong>
           <span className="agents-work-meta" title={work.owner.threadId}>owner {work.owner.threadId.slice(0, 8)}</span>
           {work.worktree && <span className="agents-work-meta" title={work.worktree}>{work.worktree.split(/[\\/]/).pop()}</span>}
-          <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? ` — ${work.blockedReason}` : ''}</span>
+          <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? `: ${work.blockedReason}` : ''}</span>
           <span className="agents-work-meta">{work.budget.tokens !== null ? `${work.budget.tokens}tok ` : ''}{evidenceLabel(work)}</span>
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
           {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
@@ -199,11 +199,11 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         <div className="agents-work-output-header"><strong>Evidence for {output.workId}</strong><button type="button" className="agents-disclosure" onClick={closeEvidence}>Close evidence</button></div>
         <p className="agents-work-meta">
           {output.outputStatus === 'missing' || output.outputStatus === 'changed' ?
-            output.verification === 'VERIFIED' ? `Verified — reported output ${output.outputStatus} after acceptance.` : `Reported output ${output.outputStatus} — not verified.` :
-            output.verification === 'VERIFIED' ? 'Verified — host evidence accepted.' :
-            output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked — not verified.' :
-            output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete — not verified.' :
-            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete — not verified.' : 'Reported outcome unavailable — not verified.' : 'No completed output reported.'}
+            output.verification === 'VERIFIED' ? `Verified: reported output ${output.outputStatus} after acceptance.` : `Reported output ${output.outputStatus} (not verified).` :
+            output.verification === 'VERIFIED' ? 'Verified: host evidence accepted.' :
+            output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked (not verified).' :
+            output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete (not verified).' :
+            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete (not verified).' : 'Reported outcome unavailable (not verified).' : 'No completed output reported.'}
         </p>
         {output.outputStatus !== 'current' && output.outputStatus !== 'none' && <p className="agents-error" role="alert">The durable reported output is {output.outputStatus}; raw output and evidence are unavailable rather than verified.</p>}
         {output.evidence.length > 0 ? <ul aria-label="Evidence references" className="agents-work-evidence-list">

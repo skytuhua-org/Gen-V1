@@ -98,13 +98,13 @@ test('agent work evidence reaches the supported all-agents UI through the real h
   await page.getByRole('button', { name: 'All Agents', exact: true }).click();
   await page.getByRole('button', { name: 'Agent work · 1', exact: true }).click();
   const panel = page.getByRole('group', { name: 'Agent work', exact: true });
-  await expect(panel).toContainText('reported blocked — not verified');
+  await expect(panel).toContainText('reported blocked (not verified)');
   await expect(panel).toContainText('2/3 refs stale');
   const outputRequest = page.waitForResponse(response => response.url().includes('/api/agent-work/output?') && response.url().includes(`workId=${workId}`) && response.ok());
   await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
   await outputRequest;
   const detail = page.getByRole('region', { name: 'Work output evidence', exact: true });
-  await expect(detail).toContainText('Reported blocked — not verified.');
+  await expect(detail).toContainText('Reported blocked (not verified).');
   await expect(detail).toContainText('durable revision is 2, not claimed revision 1');
   await expect(detail).toContainText('no durable evidence record exists at the claimed reference');
   await expect(detail).toContainText('Verification remains a separate host decision.');

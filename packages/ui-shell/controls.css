@@ -41,7 +41,7 @@
 .ui-control-shortcut { flex-shrink: 0; margin-inline-start: auto; color: var(--muted, #a0a0a0); font-size: 11px; white-space: nowrap; }
 .ui-control-popup .ui-control-option:is([aria-selected="true"], [aria-checked="true"]) { background: var(--selection-bg, #1f1f1f); }
 .ui-control-popup .ui-control-option:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover, #262626); }
-.ui-control-popup .ui-control-option:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset: -2px; }
+.ui-control-popup .ui-control-option:focus-visible { outline:none; background: var(--hover, #262626); }
 .ui-menu > *, .ui-control-popup[role="menu"] > .ui-control-option {
   animation: ui-menu-item-in var(--ui-motion-popup-enter) var(--ui-ease-enter) both;
 }
@@ -131,5 +131,5 @@ html[data-native-titlebar="true"] .ui-modal { top: 42px; max-height: calc(100% -
   @starting-style { .ui-modal[open] { transform: none; } }
 }
 @media (forced-colors: active) {
-  .ui-control-popup .ui-control-option:is([aria-selected="true"], [aria-checked="true"]) { outline: 1px solid Highlight; outline-offset: -1px; }
+  .ui-control-popup .ui-control-option:is([aria-selected="true"], [aria-checked="true"], :focus-visible) { outline: 1px solid Highlight; outline-offset: -1px; }
 }

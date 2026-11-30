@@ -317,7 +317,7 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();
  await expect(terminal).toHaveAttribute('aria-checked','true');
- await expect(terminal).toHaveAttribute('title','Already open — switches to its tab');
+ await expect(terminal).toHaveAttribute('title','Already open. Switches to its tab');
  await terminal.focus();
  await terminal.press('Enter');
  const tab=panel.getByRole('tab',{name:'Terminal',exact:true});
