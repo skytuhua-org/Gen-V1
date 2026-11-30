@@ -1,6 +1,5 @@
-import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {displayThreadTitle} from './thread-title';
 import {useId,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {displayThreadTitle} from './thread-title';
 import type {Snapshot} from '../../../packages/contracts/index.ts';
 import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
