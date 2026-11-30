@@ -43,6 +43,18 @@ it('describes the failure and retry path instead of success copy for failed inbo
  expect(inboxFooterHint({...base,actionable:true,state:'needs-input'})).toBe('Answer or review the current request there.');
  expect(inboxFooterHint({...base,state:'resolved'})).toBe('This request has already been resolved.');
 });
+it('marks failed inbox rows with row state and a danger-washed lead mark',()=>{
+ const item:AttentionItem={id:'thread-failed:a:1',threadId:'thread-a',kind:'thread-failed',title:'Add workspaces',summary:'The task could not finish.',state:'failed',createdAt:'2026-11-04T00:00:00.000Z',updatedAt:'2026-11-04T00:00:00.000Z',read:false,popupDismissed:false,actionable:false,notificationKey:'thread-failed:a:1:failed',destination:{threadId:'thread-a'}},mark=vi.fn(async()=>{});
+ const html=renderToStaticMarkup(createElement(InboxView,{attention:{items:[item],unread:1,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(html).toContain('data-state="failed"');
+ expect(html).toContain('--inbox-project:var(--danger)');
+ expect(html).toContain('Task needs attention');
+});
+it('does not mark non-failed inbox rows with the danger wash',()=>{
+ const item:AttentionItem={id:'thread-completed:a:1',threadId:'thread-a',kind:'thread-completed',title:'Add workspaces',summary:'The task finished.',state:'completed',createdAt:'2026-11-04T00:00:00.000Z',updatedAt:'2026-11-04T00:00:00.000Z',read:false,popupDismissed:false,actionable:false,notificationKey:'thread-completed:a:1:completed',destination:{threadId:'thread-a'}},mark=vi.fn(async()=>{});
+ const html=renderToStaticMarkup(createElement(InboxView,{attention:{items:[item],unread:1,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(html).not.toContain('--inbox-project:var(--danger)');
+});
 it('uses the upstream 860/892 container-width hysteresis instead of a redesigned viewport breakpoint',()=>{
  expect(oneColumn(859,false)).toBe(true);expect(oneColumn(860,false)).toBe(false);expect(oneColumn(880,true)).toBe(true);expect(oneColumn(892,true)).toBe(false);
 });
