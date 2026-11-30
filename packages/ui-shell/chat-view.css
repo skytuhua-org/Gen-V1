@@ -44,9 +44,8 @@
 @media(prefers-reduced-motion:reduce){.chat-layout-actions button,.chat-dock-target{transition:none}}
 
 /* Interactive halftone / dithered diagonal aurora backdrop for chat surfaces. */
-.chat-view-surface{position:relative}
-.chat-view-surface>:not(.chat-halftone-bg):not(.chat-resize-handle){position:relative;z-index:1}
-.chat-halftone-bg{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;contain:strict;--bg-px:0px;--bg-py:0px}
+.chat-view-surface{position:relative;isolation:isolate}
+.chat-halftone-bg{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1;contain:strict;--bg-px:0px;--bg-py:0px}
 .chat-halftone-aurora,
 .chat-halftone-accent{position:absolute;inset:-28px;will-change:transform;pointer-events:none}
 .chat-halftone-aurora{
