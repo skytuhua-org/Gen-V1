@@ -4,7 +4,7 @@ import type {UiPreferences} from '../../../packages/contracts/preferences';
 import type {GitHistoryCommit,GitHistoryCommitDetail,GitHistoryPage,GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
 import {ApiError,authenticated,read} from './api.ts';
 import {displayFilePath} from './files/FilesView';
-import {CheckpointDiff,errorMessage,formatTime,plural} from './FileCheckpoints';
+import {CheckpointDiff,errorMessage,escapeAction,formatTime,plural} from './FileCheckpoints';
 import {CopyButton} from './CopyButton';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import './git-history.css';
@@ -20,9 +20,11 @@ export const relative=(iso:string)=>{
 };
 const statusLabel=(status:string)=>status.startsWith('R')?'Renamed':status.startsWith('C')?'Copied':status==='A'?'Added':status==='D'?'Deleted':status==='T'?'Type changed':status==='M'?'Modified':status;
 const stale=(error:unknown)=>error instanceof ApiError&&['HISTORY_EXPIRED','HISTORY_CHANGED','COMPARISON_EXPIRED'].includes(error.code);
+const unavailable=(error:unknown)=>error instanceof ApiError&&['PROJECT_NOT_CONNECTED','CAPABILITY_DENIED'].includes(error.code);
+const unavailableCard=(text:string)=><div className="file-checkpoints-history-empty"><strong>Git history unavailable</strong><p>{text}</p></div>;
 export function GitHistory({base,query,preferences}:{base:string;query:URLSearchParams;preferences:UiPreferences}){
   const [commits,setCommits]=useState<GitHistoryCommit[]>([]),[snapshotId,setSnapshotId]=useState<string>(),[upstreamRef,setUpstreamRef]=useState<string|null>(null),[nextCursor,setNextCursor]=useState<string>(),[selected,setSelected]=useState<GitHistoryCommit>();
-  const [error,setError]=useState<{text:string;stale:boolean}>(),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>();
+  const [error,setError]=useState<{text:string;stale:boolean;unavailable:boolean}>(),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>();
   const opener=useRef<HTMLButtonElement|null>(null),queryKey=query.toString();
   const refresh=()=>{setCommits([]);setSelected(undefined);setCursor(undefined);setAttempt(value=>value+1);};
   useEffect(()=>{
@@ -32,7 +34,7 @@ export function GitHistory({base,query,preferences}:{base:string;query:URLSearch
       if(controller.signal.aborted)return;
       setCommits(previous=>cursor?[...previous,...page.commits]:page.commits);
       setSnapshotId(page.snapshotId??undefined);setUpstreamRef(page.upstreamRef);setNextCursor(page.nextCursor??undefined);
-    }).catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause)});}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    }).catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause),unavailable:unavailable(cause)});}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[base,queryKey,attempt,cursor]);
   return <div className="file-checkpoints-history git-history">
@@ -43,7 +45,7 @@ export function GitHistory({base,query,preferences}:{base:string;query:URLSearch
       {!upstreamRef&&commits.some(row=>row.pushState==='unknown')&&<p className="file-checkpoints-note" role="note">Push status unavailable.</p>}
       {loading&&commits.length===0&&<p role="status" className="file-checkpoints-note">Loading commits…</p>}
       {loading&&commits.length>0&&<p role="status" className="file-checkpoints-note">Loading more commits…</p>}
-      {error&&<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':undefined} onRetry={error.stale?refresh:()=>setAttempt(value=>value+1)}/>}
+      {error&&(error.unavailable?unavailableCard(error.text):<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':undefined} onRetry={error.stale?refresh:()=>setAttempt(value=>value+1)}/>)}
       {!loading&&!error&&commits.length===0&&<p className="file-checkpoints-empty"><span>No commits yet.</span> Commits on this working copy will appear here.</p>}
       {commits.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries git-history-list">{commits.map(row=><li key={row.oid}>
         <button type="button" className="git-history-row" aria-label={`Open commit ${row.subject||row.oid.slice(0,10)}`} title={row.oid} onClick={event=>{opener.current=event.currentTarget;setSelected(row);}}>
@@ -59,7 +61,7 @@ export function GitHistory({base,query,preferences}:{base:string;query:URLSearch
   </div>;
 }
 function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,onRefresh}:{base:string;query:URLSearchParams;snapshotId:string;commit:GitHistoryCommit;preferences:UiPreferences;onBack:()=>void;onRefresh:()=>void}){
-  const [detail,setDetail]=useState<GitHistoryCommitDetail>(),[error,setError]=useState<{text:string;stale:boolean}>(),[attempt,setAttempt]=useState(0),[file,setFile]=useState<string>(),queryKey=query.toString();
+  const [detail,setDetail]=useState<GitHistoryCommitDetail>(),[error,setError]=useState<{text:string;stale:boolean;unavailable:boolean}>(),[attempt,setAttempt]=useState(0),[file,setFile]=useState<string>(),queryKey=query.toString();
   const back=useRef<HTMLButtonElement>(null);
   useEffect(()=>{back.current?.focus();},[]);
   useEffect(()=>{
@@ -67,20 +69,20 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
     const params=new URLSearchParams(queryKey);params.set('snapshotId',snapshotId);params.set('oid',commit.oid);
     void get<GitHistoryCommitDetail>(base+'/git/history/commit?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setDetail(value);})
-      .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause)});});
+      .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause),unavailable:unavailable(cause)});});
     return()=>controller.abort();
   },[base,queryKey,snapshotId,commit.oid,attempt]);
-  return <section aria-label="Commit review" className="file-checkpoints-review git-history-commit">
+  return <section aria-label="Commit review" className="file-checkpoints-review git-history-commit" onKeyDown={escapeAction(onBack)}>
     <button ref={back} type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back to Git history</button>
     <h3>{commit.subject||commit.oid.slice(0,10)}</h3>
     <p className="file-checkpoints-meta">{commit.author||'Unknown author'}{commit.authoredAt&&<> · <time dateTime={commit.authoredAt}>{formatTime(commit.authoredAt,preferences)}</time></>}</p>
     <p className="file-checkpoints-meta git-history-sha"><code>{commit.oid}</code><CopyButton text={commit.oid} label="Copy SHA"/></p>
-    {error?<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':'Retry'} onRetry={error.stale?onRefresh:()=>setAttempt(value=>value+1)}/>:!detail?<p role="status" className="file-checkpoints-note">Loading changed files…</p>:<>
+    {error?(error.unavailable?unavailableCard(error.text):<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':'Retry'} onRetry={error.stale?onRefresh:()=>setAttempt(value=>value+1)}/>):!detail?<p role="status" className="file-checkpoints-note">Loading changed files…</p>:<>
       <p className="file-checkpoints-note">{detail.basis==='root'?'Root commit — compared with an empty tree.':'Compared with its first parent.'}{detail.filesTruncated?' File list truncated.':''}</p>
       {detail.files.length===0&&<p className="file-checkpoints-empty"><span>No file changes.</span></p>}
       {detail.files.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries git-history-files">{detail.files.map(item=><li key={item.path}>
-        <button type="button" className="git-history-row" aria-label={`Open diff for ${item.path}`} aria-expanded={file===item.path||undefined} onClick={()=>setFile(current=>current===item.path?undefined:item.path)}>
-          <span className="git-history-row-main"><strong>{item.oldPath?displayFilePath(item.oldPath)+' → ':''}{displayFilePath(item.path)}</strong><small>{statusLabel(item.status)}{item.additions!==null||item.deletions!==null?` · +${item.additions??'?'} −${item.deletions??'?'}`:''}</small></span>
+        <button type="button" className="git-history-row" aria-label={file===item.path?`Close diff for ${item.path}`:`Open diff for ${item.path}`} aria-expanded={file===item.path||undefined} onClick={()=>setFile(current=>current===item.path?undefined:item.path)}>
+          <span className="git-history-row-main"><strong>{item.oldPath?displayFilePath(item.oldPath)+' → ':''}{displayFilePath(item.path)}</strong><small>{statusLabel(item.status)}{item.additions!==null||item.deletions!==null?` · +${item.additions??'?'} −${item.deletions??'?'}`:''}</small></span><ChevronRight size={13} aria-hidden="true" className="git-history-row-chevron"/>
         </button>
         {file===item.path&&<GitHistoryFileDiff base={base} query={query} comparisonId={detail.comparisonId} file={item.path}/>}
       </li>)}</ul>}
@@ -88,7 +90,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
   </section>;
 }
 function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:URLSearchParams;comparisonId:string;file:string}){
-  const [patch,setPatch]=useState<GitHistoryPatch>(),[error,setError]=useState(''),queryKey=query.toString();
+  const [patch,setPatch]=useState<GitHistoryPatch>(),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),queryKey=query.toString();
   useEffect(()=>{
     const controller=new AbortController();setPatch(undefined);setError('');
     const params=new URLSearchParams(queryKey);params.set('comparisonId',comparisonId);params.set('path',file);
@@ -96,8 +98,8 @@ function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:UR
       .then(value=>{if(!controller.signal.aborted)setPatch(value);})
       .catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause));});
     return()=>controller.abort();
-  },[base,queryKey,comparisonId,file]);
-  if(error)return <p role="status" className="file-checkpoints-note">{error}</p>;
+  },[base,queryKey,comparisonId,file,attempt]);
+  if(error)return <ErrorState className="git-history-file-error" message={error} onRetry={()=>setAttempt(value=>value+1)}/>;
   if(!patch)return <p role="status" className="file-checkpoints-note">Loading diff…</p>;
   const note=patch.state==='binary'?'Binary file, no preview':patch.state==='truncated'?'Too large to preview':patch.state==='unavailable'?(patch.reason==='conflict'?'Patch unavailable for this entry.':patch.reason==='unsupported-path'?'This path cannot be shown.':patch.reason==='unsupported-file'?'This file cannot be shown.':'No patch available.'):patch.state==='empty'?'No differences.':'';
   if(patch.text===null||patch.state!=='text')return <p className="file-checkpoints-note">{note}</p>;

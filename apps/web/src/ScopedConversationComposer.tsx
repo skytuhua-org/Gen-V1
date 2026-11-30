@@ -11,6 +11,7 @@ import {ComposerCommands, ComposerSkillBindings, type ComposerCommandsHandle} fr
 import {ModelPicker, type ModelPickerHandle} from './ModelPicker';
 import {command, getModels} from './api';
 import {journalWrite} from './journal';
+import {modelChoiceKey} from './project-model-defaults';
 import {useDesktop, useDetachedSurface, usePendingSurface} from './desktop-context';
 import type {ConversationComposerTarget, SharedAgentComposers} from './agents-workspace/composer';
 
@@ -25,10 +26,11 @@ export function ScopedConversationComposer({context,composers,openConversation,r
  const fence=useRef({signature:'',version:0,active:true}),signature=JSON.stringify([context.scopeKey,context.owner.epoch,context.owner.runId,context.owner.status,held]);
  if(fence.current.signature!==signature)fence.current={...fence.current,signature,version:fence.current.version+1};
  useEffect(()=>{fence.current.active=true;return()=>{fence.current.active=false;fence.current.version++;};},[]);
+ const heldReason=context.readOnly?'read-only':context.archived?'archived':pending?'waiting for a pending action':detached?'detached':desktop?.closing?'closing':undefined;
  useEffect(()=>{void composers.prepare(target);},[composers,target]);
  useEffect(()=>{
   const controller=new AbortController();setModels([]);setError('');
-  void getModels(false,context.owner.threadId,controller.signal).then(result=>{
+  void getModels(false,context.owner.threadId,controller.signal,undefined,`${context.owner.modelId??''}`).then(result=>{
    if(controller.signal.aborted)return;setModels(result.models);setError(result.error??'');setModelId(current=>result.models.some(model=>model.id===current)?current:result.models.some(model=>model.id===context.owner.modelId)?context.owner.modelId!:'');
   }).catch(()=>{if(!controller.signal.aborted)setError('Models could not load. Open the conversation to retry.');});
   return()=>controller.abort();
@@ -46,12 +48,13 @@ export function ScopedConversationComposer({context,composers,openConversation,r
    <textarea ref={input} aria-label="Message" placeholder={placeholder} rows={2} value={state.draft} disabled={held||!state.ready} onChange={event=>{void composers.edit(target,event.target.value);}} onKeyDown={event=>{if(commands.current?.keyDown(event)||isComposing(event))return;if(state.busy&&event.key==='Escape'){event.preventDefault();composers.cancel(target);return;}if(event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;if(event.key==='Enter'){event.preventDefault();send();}}}/>
    <ComposerAttachments resources={[]} excerpts={state.excerpts} disabled={held||!state.ready} onEditExcerpt={(id,text)=>composers.editExcerpt(target,id,text)} onRemoveExcerpt={id=>composers.removeExcerpt(target,id)}/>
    <ComposerSkillBindings bindings={state.skills??[]} retry={state.retry} disabled={held} onRemove={id=>{void composers.removeSkill(target,id).catch(()=>{});}}/>
-   <ComposerCommands ref={commands} input={input} draft={state.draft} threadId={context.owner.threadId} projectId={context.owner.projectId??undefined} disabled={held||!state.ready||state.busy||state.stopping} onDraft={text=>{void composers.edit(target,text);}} onModel={()=>picker.current?.open()} onMode={mode}/>
+   <ComposerCommands ref={commands} input={input} draft={state.draft} threadId={context.owner.threadId} projectId={context.owner.projectId??undefined} disabled={held||!state.ready||state.busy||state.stopping} onDraft={text=>{void composers.edit(target,text);}} onModel={()=>picker.current?.open()} onMode={mode} skills={state.skills??[]} onSkill={(_entry,binding)=>composers.addSkill(target,binding)}/>
    <div className="scoped-owner-composer-actions">
     {savedDraftOwner&&savedDraftOwner.threadId===context.owner.threadId&&<SavedDrafts owner={savedDraftOwner} input={input} disabled={held||!state.ready||state.busy||state.retry}/>}
     <button type="button" className="quiet" aria-label="Open conversation" disabled={held||state.busy||state.stopping} onClick={()=>{void openConversation(context.owner.threadId).catch(()=>setError('The conversation could not open. Keep this draft and retry.'));}}><MessageSquare size={14}/></button>
-    <ModelPicker ref={picker} models={models} modelId={modelId} thinkingLevel={state.thinkingLevel??''} onChange={id=>{setModelId(id);if(state.thinkingLevel&&!models.find(model=>model.id===id)?.thinkingLevels?.includes(state.thinkingLevel))void journalWrite('thinking:'+context.owner.threadId,'').catch(()=>setError('The reasoning choice could not be saved.'));}} onThinkingChange={level=>{void journalWrite('thinking:'+context.owner.threadId,level).catch(()=>setError('The reasoning choice could not be saved.'));}} disabled={held||state.busy||state.stopping||working}/>
+    <ModelPicker ref={picker} models={models} modelId={modelId} thinkingLevel={state.thinkingLevel??''} onChange={id=>{setModelId(id);void journalWrite(modelChoiceKey(context.owner.threadId),id).catch(()=>setError('The model choice could not be saved.'));if(state.thinkingLevel&&!models.find(model=>model.id===id)?.thinkingLevels?.includes(state.thinkingLevel))void journalWrite('thinking:'+context.owner.threadId,'').catch(()=>setError('The reasoning choice could not be saved.'));}} onThinkingChange={level=>{void journalWrite('thinking:'+context.owner.threadId,level).catch(()=>setError('The reasoning choice could not be saved.'));}} disabled={held||state.busy||state.stopping||working} heldReason={heldReason}/>
     {state.busy?<button type="button" className="send-button stop-button" aria-label="Cancel send" disabled={held||state.stopping} onClick={event=>{event.preventDefault();composers.cancel(target);}}><CircleStop size={18}/></button>:working?<button type="button" className="send-button stop-button" aria-label="Stop agent" disabled={held||state.stopping} onClick={()=>{if(!held)void composers.stop(target);}}><CircleStop size={18}/></button>:<button className="send-button" aria-label={state.retry?'Retry send':'Send message'} disabled={held||skillsBlocked||!models.some(model=>model.id===modelId)||!composers.canSend(target)||!state.retry&&!state.draft.trim()&&!state.excerpts?.length}><ArrowUp size={18}/></button>}
+
    </div>
    {(error||state.error)&&<p role="alert" className="error-text">{error||state.error}</p>}
   </ComposerView></div>

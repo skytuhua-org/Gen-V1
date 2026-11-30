@@ -18,6 +18,7 @@ import {
 	X,
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
+import { CopyButton } from "../CopyButton";
 import type { FilesRead } from "./useFilesRead";
 import {
 	slotItems,
@@ -69,6 +70,10 @@ export function FilesView({
 	preview,
 	selector,
 	download,
+	headerActions,
+	dirtyPath,
+	onPreviewKeyDown,
+	copyTarget,
 	limitNote,
 	projectSearch,
 	projectPreviews,
@@ -86,6 +91,13 @@ export function FilesView({
 	preview: FilesRead<unknown> & { body: ReactNode };
 	selector?: ReactNode;
 	download?: string;
+	/** Manual-edit toolbar rendered in the preview header (T06); absent in view mode. */
+	headerActions?: ReactNode;
+	/** Selected row marked as having unsaved edits. */
+	dirtyPath?: string;
+	/** Scoped key handling for the preview region (files.edit on E). */
+	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
+	copyTarget?: { text: string; label: string };
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
@@ -359,6 +371,13 @@ export function FilesView({
 													<File size={15} />
 												)}
 												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span aria-hidden="true" className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
+												{entry.path === dirtyPath && (
+													<span
+														className="files-dirty-dot"
+														title="Unsaved changes"
+														aria-label="Unsaved changes"
+													/>
+												)}
 												{entry.kind === "directory" ? (
 													<ChevronRight size={12} />
 												) : entry.bytes !== undefined ? (
@@ -393,6 +412,7 @@ export function FilesView({
 					tabIndex={-1}
 					aria-label="File content"
 					aria-busy={preview.pending}
+					onKeyDown={onPreviewKeyDown}
 				>
 					{projectPreviews && stripItems.length > 0 && (
 						<div
@@ -531,11 +551,21 @@ export function FilesView({
 										)}
 									</>
 								)}
-								{download && (
-									<a href={download} download={selected.name}>
-										Download
-									</a>
-								)}
+								{headerActions}
+								<span className="files-preview-actions">
+									{download && (
+										<a href={download} download={selected.name}>
+											Download
+										</a>
+									)}
+									{source === "project" && copyTarget && (
+										<CopyButton
+											text={copyTarget.text}
+											label={copyTarget.label}
+											failureMessage="Copy failed. Try again."
+										/>
+									)}
+								</span>
 							</header>
 							<div
 								className="files-preview-content"

@@ -1,16 +1,24 @@
 /* Toasts: transient results that are not tied to one control. */
-.ui-toaster {
+.ui-toaster-host {
   position: fixed;
+  inset: 0;
   z-index: calc(var(--ui-popup-layer) + 10);
-  left: 50%;
-  bottom: max(24px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  overflow: hidden;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+.ui-toaster {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--ui-space-2);
   width: max-content;
-  max-width: calc(100vw - 28px);
+  max-width: calc(100% - 28px);
   pointer-events: none;
 }
 .ui-toast {
@@ -142,3 +150,5 @@
 @media (forced-colors: active) {
   .ui-toast, .ui-tooltip { border-color: CanvasText; }
 }
+
+.ui-tooltip[data-opening="pointer-warm"] { animation:none!important; }

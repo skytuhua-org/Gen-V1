@@ -11,7 +11,7 @@ import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import { mkdir, readFile, writeFile, stat, open } from "node:fs/promises";
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
@@ -49,7 +49,7 @@ import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
 import { computeAssessment, observationMatchesThreadOwner, SecurityFindingLedger } from "./verification-gate.ts";
-import { assertVerificationSourceRoot, sourceDigestSync } from "./project-verification.ts";
+import { assertVerificationSourceRoot, readVerificationSourceCut } from "./project-verification.ts";
 import { verificationDeclarationV1Schema, securityFindingV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1, type VisualObservationV1 } from "../contracts/verification.ts";
 const securityFindingInput = securityFindingV1Schema.omit({ updatedAt: true });
 import type { ToolEffectRecord, ToolOwner } from "../contracts/tool-effects.ts";
@@ -59,10 +59,11 @@ import { ToolEffectLedger, createToolEffectFlags, ownerFor, type ToolEffectFlag 
 import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
 import { recoverEffects, disableEffects } from "./effect-recovery.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
-import { EditJournal, workspaceOwnerScope } from "../workspace/edit-journal.ts";
+import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
-import { createCompactionCandidateRegistry, applyCompactionCandidate } from './context-compaction.ts';
+import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
+import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
@@ -74,6 +75,7 @@ import type {ControlDriverOperations} from './desktop-control.ts';
 import {controlTargetIdentityV1Schema, controlModeSchema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
 import {hostname} from 'node:os';
 import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1} from '../contracts/source-selection.ts';
+import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
 import {ProjectMemoryHost} from './project-memory-host.ts';
 import {applySessionBranch} from './session-branches.ts';
 import {cancelImport,commitImport,prepareImport,stageImport} from './history-import.ts';
@@ -84,9 +86,15 @@ import {ExternalIntakeCoordinator,type IntakeAuth,type IntakeRecord} from './ext
 import type {ModelRequestGate} from '../runtime/model-capacity.ts';
 import type {BackgroundWorkKind} from '../contracts/background-work.ts';
 
-type Outbox = WorkbenchQueuedInput & {messageId?:string;completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1};
+type Outbox = WorkbenchQueuedInput & {messageId?:string;completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1;ciFailure?:CiStoredFailure};
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
 type FinishRecord = { inputIds: string[]; invalidated?: boolean; [key: string]: unknown };
+type CompletionEvidenceFailure = 'changed' | 'unreadable' | 'invalid' | 'unavailable';
+type CompletionEvidence = {
+  declarationDigest: string;
+  cut: Awaited<ReturnType<typeof readVerificationSourceCut>> | null;
+  failure: CompletionEvidenceFailure | null;
+};
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
@@ -116,11 +124,17 @@ export interface ServiceOptions {
   agentWorkRuntimeFactory?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['runtimeFactory'];
   predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
+  /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
+  ciFailureReport?:(projectId:string,threadId:string,reportId:string)=>Promise<CiFailureReport>;
   /** Trusted host activation only. Never accepted from UI preferences or commands. */
   requestContextEnabled?:boolean;
   requestContextHooks?:RequestContextHooks;
   memoryExtractionRuntimeFactory?:(job:Readonly<MemoryExtractionJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   memoryExtractionAdmission?:MemoryExtractionAdmission;
+  /** Trusted host-approved M04 auxiliary route; absent or null means zero auxiliary dispatch. */
+  contextAuxiliaryApproval?:(purpose:ContextAuxiliaryPurpose,ownerThreadId:string)=>ContextAuxiliaryApproval|null;
+  contextAuxiliaryRuntimeFactory?:(job:Readonly<ContextAuxiliaryJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
+  contextAuxiliaryAdmission?:(job:Readonly<ContextAuxiliaryJob>,signal:AbortSignal)=>Promise<()=>void>;
   additionalTool?:(call:ToolCall,ctx:RunContext,host:HostToolContext)=>Promise<unknown>;
   /** Constructor-owned integration bindings; ordinary capability kinds cannot be replaced. */
   hostOperationExecutors?:Readonly<Record<string,HostOperationExecutor>>;
@@ -166,6 +180,8 @@ export class Service {
   private lastActivity=Date.now();
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
+  private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
+  private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
   private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
@@ -238,6 +254,15 @@ export class Service {
           href: '/api/projects/' + encodeURIComponent(owner.projectId) + '/memory?threadId=' + encodeURIComponent(owner.threadId), assertCurrent: () => memory.assertAccess(access)};
       },
     });
+    this.contextAuxiliary=new ContextAuxiliaryCoordinator(store,{
+      approval:(purpose,ownerThreadId)=>this.options.contextAuxiliaryApproval?.(purpose,ownerThreadId)??null,
+      factory:job=>{
+        if(!this.options.contextAuxiliaryRuntimeFactory)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No host auxiliary runtime is admitted.');
+        return this.options.contextAuxiliaryRuntimeFactory(job);
+      },
+      admit:this.options.contextAuxiliaryAdmission?
+        (job,signal)=>this.options.contextAuxiliaryAdmission!(job,signal):undefined,
+    });
     this.effectFlags=createToolEffectFlags(options.toolEffectFlags);
     const registry=buildToolRegistry();this.hostToolRegistryDigest=digest(registry.map(tool=>[tool.id,tool.schemaDigest]));
     this.contextResultsHost=new ServiceContextResults({store,hostToolRegistryDigest:this.hostToolRegistryDigest,
@@ -260,16 +285,28 @@ export class Service {
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
     this.backgroundWork=new BackgroundWorkCoordinator({store,isEnabled:key=>capabilityEnabled(key),currentThread:id=>this.store.get<Thread>('thread',id)??null,
-      enqueueFollowUp:input=>{this.enqueueInput({id:input.id,threadId:input.threadId,content:input.content,status:'persisted',runId:null});queueMicrotask(()=>this.background(this.deliverOutbox(input.threadId)));},
+      enqueueFollowUp:input=>{
+        const accept=()=>{
+          if(this.store.get('outbox',input.id))return false;
+          this.enqueueInput({id:input.id,threadId:input.threadId,content:input.content,status:'persisted',runId:null});
+          return true;
+        };
+        // Human responses already own an answer transaction. Scheduled work
+        // commits the accepted input independently of the occurrence receipt.
+        const accepted=this.store.inTransaction?accept():this.store.internal('background.input.accepted',input.threadId,accept);
+        if(accepted)queueMicrotask(()=>this.background(this.deliverOutbox(input.threadId)));
+      },
       gate:options.background?.gate,executionGate:options.background?.executionGate,idleExecutor:options.background?.idleExecutor,forkApi:options.background?.forkApi,
       revalidateAuthority:work=>{try{const thread=this.store.get<Thread>('thread',work.owner.threadId);if(thread?.modelId)assertAccountAvailable(this.store,modelProvider(thread.modelId),thread.accountId??null);return{ok:true};}catch(error){return{ok:false,blockedReason:error instanceof HarnessError?error.code:'ACCOUNT_UNAVAILABLE'};}},
+      publishOutput:input=>this.contextResultsHost.publishOutput(input),
       onPaused:()=>{this.intake.stop();}});
     this.intake=new ExternalIntakeCoordinator({store,auth:options.background?.intakeAuth,fetchImpl:options.background?.intakeFetch,
       createTask:async request=>{
         // S10: the approved external task enters the same project, role and
         // execution gates as a manual task; external text carries no authority.
         const created=await this.command({id:request.threadCommandId,type:'thread.create',payload:{title:request.title.slice(0,140),...(request.projectId?{projectId:request.projectId}:{})}});
-        const thread=created.result as Thread;
+        const thread=created.result as Thread|null;
+        if(created.expired||!thread||typeof thread.id!=='string')throw new HarnessError('INTAKE_RECOVERY_UNCERTAIN','The approved task may already exist, but its durable creation result is unavailable; manual recovery is required.',{commandId:request.threadCommandId});
         await this.command({id:request.messageCommandId,type:'message.send',threadId:thread.id,payload:{content:request.content,modelId:request.modelId}});
         return {threadId:thread.id};
       }});
@@ -616,6 +653,49 @@ export class Service {
   private compactionBindingOf(receipt:RequestContextV1){
     return {generation:receipt.contextGeneration,modelId:receipt.modelBinding.modelId,accountId:receipt.modelBinding.accountId,workspaceId:receipt.owner.workspaceId,instructionDigest:receipt.instructionDigest,toolRegistryDigest:receipt.toolRegistryDigest,sourceCut:receipt.sourceCut.revisionDigest};
   }
+  /** Advisory shadow observation after the foreground request is already
+   * admitted. Publication revalidates the owner; the physical auxiliary call
+   * remains accounted even when publication loses the race. */
+  private async observeShadowRelevance(thread:Thread,event:RuntimeEvent):Promise<void>{
+    try{
+      if(event.type!=='context.request'||!capabilityEnabled('context.compilerV1'))return;
+      const usage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)?.value,last=usage?.lastRequest;
+      if(!last||last.runId!==event.runId||last.epoch!==event.epoch||last.sequence!==event.sequence||!last.relevance)return;
+      const cut=this.contextResultsHost.observer.shadowCut(last.relevance.cutId);
+      if(!cut)return;
+      const shadow=await this.contextAuxiliary.observeShadow({threadId:thread.id,epoch:event.epoch,cut});
+      const current=this.store.get<Thread>('thread',thread.id),currentUsage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)?.value,currentLast=currentUsage?.lastRequest;
+      if(!current||current.runId!==event.runId||current.epoch!==event.epoch||!currentLast||currentLast.runId!==event.runId||currentLast.epoch!==event.epoch||currentLast.sequence!==event.sequence||currentLast.relevance?.cutId!==last.relevance.cutId)return;
+      const relevance={...currentLast.relevance,shadow:{status:shadow.status,candidateIds:shadow.observation?.candidateIds??[],estimatedSavingsBytes:shadow.observation?.estimatedSavingsBytes??0,measurement:'BYTE_ONLY' as const,...(shadow.requestObservationRef?{requestObservationRef:shadow.requestObservationRef}:{})}};
+      this.store.internal('context.shadow_relevance.observed',thread.id,()=>{
+        this.store.put('usage',thread.id,thread.id,{id:thread.id,value:{...currentUsage,lastRequest:{...currentLast,relevance}}});
+        return{runId:event.runId,cutId:last.relevance!.cutId,status:shadow.status};
+      });
+    }catch{/* Advisory shadow evidence never blocks or mutates the foreground request. */}
+  }
+  private precomputeExperimentFor(thread:Thread):ReturnType<typeof createPrecomputeExperiment>{
+    const existing=this.precomputeExperiments.get(thread.id);
+    if(existing)return existing;
+    const experiment=createPrecomputeExperiment({
+      enabled:()=>capabilityEnabled('context.precomputeExperimentV1')&&!this.closed,
+      maxRetainedTailBytes:64*1024,
+      summarize:async input=>{
+        if(input.sourceText===undefined)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','The fixed precompute source is no longer in custody.');
+        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:this.thread(thread.id).epoch,binding:input.binding,prefixDigest:input.prefixDigest,sourceText:input.sourceText});
+        if(!result)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No approved auxiliary precompute route is available.');
+        return result;
+      },
+    });
+    this.precomputeExperiments.set(thread.id,experiment);
+    return experiment;
+  }
+  private prepareContextPrecompute(thread:Thread,receipt:RequestContextV1,sourceText:string):void{
+    try{
+      if(!capabilityEnabled('context.precomputeExperimentV1')||!thread.modelId)return;
+      const binding=this.compactionBindingOf(receipt),prefixDigest=digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]);
+      this.precomputeExperimentFor(thread).prepare({binding,prefixDigest,sourceText});
+    }catch{/* The optional experiment is accounting-only and cannot block foreground work. */}
+  }
   private async applyLossAwareCompaction(command:HostCommand,thread:Thread) {
     const prev=this.compactionInflight.get(thread.id)??Promise.resolve();
     const run=prev.then(()=>this.applyLossAwareCompactionInner(command,thread));
@@ -703,8 +783,19 @@ export class Service {
       sourceContexts.push(await this.sourceWorkbench.prepareSend(sourceOwner,hostCut.sourceRefs.slice(offset,offset+WORKBENCH_LIMITS.maxSourceRefs),{accepted:true}));
       beforeAdmission();assertHostCut();
     }
-    const binding={...this.compactionBindingOf(receipt),generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
+    const requestBinding=this.compactionBindingOf(receipt);
+    const precomputeUse=(()=>{
+      try{
+        const experiment=this.precomputeExperiments.get(thread.id);
+        return experiment?.use({current:requestBinding,prefixDigest:digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]),retainedTailBytes:prepared.retainedBytes});
+      }catch{return {status:'ERROR' as const,reason:'PRECOMPUTE_USE_FAILED'};}
+    })();
+    const binding={...requestBinding,generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
     const {metadata,candidate}=this.compactionRegistry.prepare({binding,unresolvedRefs:prepared.retainedRefs,toolPairs:prepared.toolPairs,sourceInterval:prepared.sourceInterval});
+    if(precomputeUse)this.store.internal('context.precompute.use_observed',thread.id,()=>{
+      this.store.put('contextPrecomputeUse','precomputeUse:'+metadata.candidateId,thread.id,{id:'precomputeUse:'+metadata.candidateId,compactionCandidateId:metadata.candidateId,threadId:thread.id,status:precomputeUse.status,summaryRef:precomputeUse.status==='READY'?precomputeUse.summaryRef:null,reason:'reason' in precomputeUse?precomputeUse.reason:null,retainedTailBytes:prepared.retainedBytes,createdAt:now()});
+      return {compactionCandidateId:metadata.candidateId,status:precomputeUse.status};
+    });
     if(candidate.status==='PREPARING')this.compactionRegistry.markReady(metadata.candidateId);
     const ctx=Object.freeze({threadId:thread.id,runId:`compaction:${metadata.candidateId}`,epoch:thread.epoch+1,accountId:binding.accountId});
     const envelope=nativeCompactionEnvelope(prepared,metadata.candidateId,{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch,
@@ -1004,7 +1095,7 @@ export class Service {
   }
   private m08Journal?: EditJournal;
   private m08Checkpoints?: CheckpointService;
-  private m08PreimageDigests = new Map<string, string>();
+  private m08PreimageDigests = new Map<string, {digest: string; ref: string | null}>();
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
@@ -1033,6 +1124,9 @@ export class Service {
     // workId, messageId) dedupe a retried op itself.
     const run = async (): Promise<unknown> => {
       switch (command.type) {
+        case 'agentWork.admit':
+          if (p.commandId !== command.id) throw new HarnessError('INVALID_INPUT', 'Admission commandId must match the admitted command');
+          return this.agentWork.admit(ctx, p, new AbortController().signal);
         case 'agentWork.input':
           return this.agentWork.sendInput(ctx, {
             inputId: text(p, 'inputId', 160), workId: text(p, 'workId', 160),
@@ -1338,6 +1432,13 @@ export class Service {
       if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
       return this.store.command(command, () => { this.store.remove("resource", resourceId); return { removed: resourceId }; });
     }
+    if (command.type === "resource.update") {
+      const resourceId = text(p, "resourceId", 200);
+      const grant = this.store.get<ResourceGrant>("resource", resourceId);
+      if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
+      if (typeof p.writable !== "boolean") throw new HarnessError("INVALID_INPUT", "Provide the writable permission flag");
+      return this.store.command(command, () => { const updated: ResourceGrant = { ...grant, writable: p.writable as boolean }; this.store.put("resource", grant.id, thread.id, updated); return updated; });
+    }
     if (command.type === "resource.upload") {
       const name = basename(text(p, "name", 200)).replace(/[^a-zA-Z0-9._ -]/g, "_");
       const base64 = text(p, "base64", 28 * 1024 * 1024);
@@ -1603,6 +1704,8 @@ export class Service {
     // Until then a selected reference must never become an ordinary unpinned send.
     if (command.payload.skills !== undefined) throw new HarnessError('SKILL_ADMISSION_UNAVAILABLE', 'Selected skills are unavailable for this runtime. Your draft is retained.', {sendAccepted: false});
     const sourceRefs = sourceRefsV1Schema.parse(command.payload.sourceRefs ?? []), sendMode = sendModeV1Schema.parse(command.payload.sendMode ?? 'NOW');
+    const ciFailure = command.payload.ciFailure === undefined ? null : CiFailureSendV1.parse(command.payload.ciFailure);
+    if (ciFailure && !capabilityEnabled('workspace.ciFixV1')) throw new HarnessError('CAPABILITY_DENIED', 'CI failure evidence is disabled.');
     if ((sourceRefs.length || sendMode === 'AFTER_CURRENT') && !capabilityEnabled('ui.sourceWorkbenchV1')) throw new HarnessError('CAPABILITY_DENIED', 'The source workbench is disabled on this host.');
     if ((sourceRefs.length || sendMode === 'AFTER_CURRENT') && (thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate')) throw new HarnessError('CAPABILITY_DENIED', 'This task does not admit source workbench mutations.');
     const sourceOwner = sourceRefs.length ? this.sourceWorkbench.owner(thread.id) : null;
@@ -1630,6 +1733,18 @@ export class Service {
     // Its final checks run again inside that commit and at runtime dispatch.
     const preparedSources = sourceOwner ? await this.sourceWorkbench.prepareSend(sourceOwner, sourceRefs) : null;
     if (preparedSources) {current = this.thread(thread.id); if (current.epoch !== thread.epoch || current.runId !== thread.runId || ['stopped', 'interrupted'].includes(current.status)) throw new HarnessError('CANCELLED_RUN', 'The task changed while validating the selected sources.');}
+    // M18: resolve the cached report for this thread's owner; only ready jobs
+    // may be quoted, in report order, as a stored reference on the message.
+    let ciStored: CiStoredFailure | null = null;
+    if (ciFailure) {
+      if (!thread.projectId || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate') throw new HarnessError('CAPABILITY_DENIED', 'This task does not admit CI failure evidence.');
+      if (!this.options.ciFailureReport) throw new HarnessError('CAPABILITY_DENIED', 'CI failure evidence is unavailable in this host.');
+      const report = await this.options.ciFailureReport(thread.projectId, thread.id, ciFailure.reportId);
+      const selected = new Set(ciFailure.jobIds), jobs = report.jobs.filter((job) => job.logState === 'ready' && selected.has(job.id));
+      if (jobs.length !== selected.size) throw new HarnessError('INVALID_INPUT', 'Every selected job must have a ready log excerpt. Refresh the pull request failures.');
+      ciStored = { repo: report.repo, number: report.number, headOid: report.headOid, localHead: report.localHead, jobs: jobs.map((job) => ({ id: job.id, checkName: job.checkName, workflowName: job.workflowName, failedStep: job.failedStep, conclusion: job.conclusion, url: job.url, excerpt: job.excerpt, errorLines: job.errorLines, truncated: job.truncated })) };
+      if (Buffer.byteLength(JSON.stringify(ciStored), 'utf8') > CI_FAILURE_LIMITS.reportBytes) throw new HarnessError('CI_REPORT_EXPIRED', 'The CI failure report no longer fits a stored reference. Refresh the pull request failures.');
+    }
     const receipt = this.store.command(command, () => {
       this.assertBinding(this.thread(thread.id),providerId,binding);
       if (sourceRefs.length || sendMode === 'AFTER_CURRENT') {
@@ -1642,7 +1757,7 @@ export class Service {
       const bindCapturedAccount = this.sourceWorkbench.prepareInitialAccountBinding(thread.id, command.id, binding.accountId);
       const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel):null;
       if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,content,before!);
-      const sourceFields = {...(sourceRefs.length ? {sourceRefs} : {}), ...(sendMode === 'AFTER_CURRENT' ? {sendMode} : {})};
+      const sourceFields = {...(sourceRefs.length ? {sourceRefs} : {}), ...(sendMode === 'AFTER_CURRENT' ? {sendMode} : {}), ...(ciStored ? {ciFailure: ciStored} : {})};
       const message: Message = { id: randomUUID(), threadId: thread.id, role: "user", content, createdAt: now(), runId: current.runId, ...sourceFields };
       const input: Outbox = { id: command.id, threadId: thread.id, content, status: "persisted", runId: null,messageId:message.id,...(requestContextId?{requestContextId}:{}), ...sourceFields };
       this.store.put("message", message.id, thread.id, message); this.enqueueInput(input);
@@ -1791,7 +1906,7 @@ export class Service {
     let contents=requestContextId?[this.requestCustody.resolvedPrompt(requestContextId,inputs[0].id)]:inputs.map(input=>input.content);
     if(!requestContextId&&this.source&&!thread.sideParentId&&contents.some(content=>/^\/learn(?:\s|$)/i.test(content.trim())))try{contents=await Promise.all(contents.map(async content=>/^\/learn(?:\s|$)/i.test(content.trim())?(await this.source!.runtime.sourceRequest<{prompt:string}>('learn.prompt',{request:content.trim().replace(/^\/learn\s*/i,'')})).prompt:content));}catch(error){this.runtimeFailure(ctx,error);return;}
     const userPrompt=inputs.map((input,index) => "Input " + input.id + ":\n" + contents[index]).join("\n\n");
-    const sourceContext = sourceContexts.map(context => context.text).join(''), deliveredRefs = sourceContexts.flatMap(context => context.refs);
+    const sourceContext = sourceContexts.map(context => context.text).join('') + inputs.map(input => input.ciFailure ? ciFailureEvidenceBlock(input.ciFailure) : '').join(''), deliveredRefs = sourceContexts.flatMap(context => context.refs);
     let input: StartRun = { ...ctx,accountId:binding.accountId, memory: taskMemoryContext(this.store, threadId), modelId, thinkingLevel:thread.thinkingLevel, sessionPath: thread.sessionPath, inputId: inputs[0].id, inputIds: inputs.map(i => i.id), resources: thread.sideParentId?[]:this.store.all("resource", threadId), ...(completedWrites.length?{completedWrites}:{}), ...(deliveredRefs.length ? {sourceRefs: deliveredRefs} : {}), prompt: guidance+userPrompt+sourceContext };
     // A live controller may already serve a queued or in-flight approved
     // effect; replacing it would orphan that work from Stop.
@@ -1825,6 +1940,7 @@ export class Service {
         if(input.memory)sources.push({id:'task-notes:'+threadId,revision:1,category:'MEMORY',text:input.memory});
         input=await this.requestCustody.finalize(requestContextId,input,sources,()=>this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
         this.requestCustody.assertFinalized(requestContextId,input,this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
+        if(input.requestContext)this.prepareContextPrecompute(thread,input.requestContext,input.prompt);
       }
       this.assertRun(ctx);this.assertBinding(this.thread(threadId),modelProvider(input.modelId),binding);for(const context of sourceContexts)context.assertCurrent();assertProjectCurrent();
       if(!thread.sideParentId&&capabilityEnabled('context.compilerV1'))this.captureInferenceOwner(input,Boolean(thread.runId));
@@ -1936,6 +2052,9 @@ export class Service {
       this.backgroundSourceOwners.set(thread.id,{ctx,threadEpoch:thread.epoch});
     }
     this.commitRuntimeProjection(thread, event);
+    if(event.type==='context.request'){
+      this.background(this.observeShadowRelevance(thread,event));
+    }
     if(event.type==='input.processing')try{this.memoryHostInstance?.acceptedInput(event);}catch{/* Runtime acceptance remains authoritative; revoked memory cannot be re-read for a usage projection. */}
     if (event.type === "settled") {
       this.retireController(thread.id,control);
@@ -2161,7 +2280,7 @@ export class Service {
     }
     if (call.name === "ui_discover") return discoverCapabilities(args);
     if (call.name === "ui_inspect") return inspectTask(this.store, this.thread(ctx.threadId), this.planning.inspect(ctx.threadId), args);
-    if (call.name.startsWith("ui_") || call.name === "task_finish" || call.name === "verification_declare" || call.name === "security_finding_record") return this.uiTool(call, ctx);
+    if (call.name.startsWith("ui_") || call.name === "task_finish" || call.name === "verification_declare" || call.name === "security_finding_record") return this.uiTool(call, ctx, controller?.signal);
     if (call.name === "operation_execute") {
       this.assertMutation(ctx.threadId); const op = this.store.get<Operation>("operation", text(args, "operationId", 200));
       if (!op || op.threadId !== ctx.threadId || !op.approved) throw new HarnessError("APPROVAL_REQUIRED", "The user must approve the exact prepared operation");
@@ -2172,7 +2291,7 @@ export class Service {
     const context = this.context(ctx.threadId, controller?.signal, undefined, { ...ctx });
     return domain.handleDomainTool(call.name, args, lineage ? lineage.wrap(context) : context);
   }
-  private async uiTool(call: ToolCall, ctx: RunContext): Promise<unknown> {
+  private async uiTool(call: ToolCall, ctx: RunContext, signal?: AbortSignal): Promise<unknown> {
     if (call.name === "ui_create_widget" && !GENERATED_APPS_ENABLED) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Generated apps are disabled until execution isolation passes its integrity gates");
     const a = call.args;
     if (Buffer.byteLength(JSON.stringify(a)) > 128 * 1024) throw new HarnessError("INVALID_SPEC", "UI transaction exceeds 128 KiB");
@@ -2190,6 +2309,8 @@ export class Service {
     }
     const widget = call.name === "ui_create_widget" ? widgetDefinition(a) : null;
     this.assertRun(ctx);
+    if (call.name === "task_finish") this.assertCompletionReady(ctx);
+    const completionEvidence = call.name === "task_finish" && hostFlagEnabled("verification.workflowV1") ? await this.prepareCompletionEvidence(ctx, signal) : null;
     const apply = () => {
       this.assertRun(ctx);
       if (["ui_present", "ui_create_widget"].includes(call.name)) {
@@ -2253,13 +2374,10 @@ export class Service {
         return { findingId: recorded.findingId, status: recorded.status };
       }
       if (call.name === "task_finish") {
-        if (this.hasGate(ctx.threadId) || this.store.all<Operation>("operation", ctx.threadId).some(o => ["running", "unknown", "prepared"].includes(o.status))) throw new HarnessError("REQUEST_GATED", "Resolve decisions and outstanding operations before completion");
-        const current = this.store.all<Outbox>("outbox", ctx.threadId).filter(i => i.status !== "handled" && !(i.status === 'persisted' && (i.sendMode === 'AFTER_CURRENT' || i.sourceFailure || i.sourceRecovery?.resumeRequired) && i.runId === null));
-        const pending = current.filter(i => i.runId !== ctx.runId || !i.enteredRuntime);
-        if (pending.length) throw new HarnessError("REQUEST_GATED", "There is unfinished input");
+        const current = this.assertCompletionReady(ctx);
         this.store.put("finish", ctx.runId, ctx.threadId, { outcome: a.outcome ?? a.summary, evidence: a.evidence ?? [], assessment: true, inputIds: current.map(i => i.id) });
         if (hostFlagEnabled("verification.workflowV1")) {
-          const assessment = this.completionAssessment(ctx, call);
+          const assessment = this.completionAssessment(ctx, call, completionEvidence);
           if (assessment) this.store.put("assessment", assessment.assessmentId, ctx.threadId, assessment);
         }
         return { accepted: true, settlesAfterRuntime: true };
@@ -2268,11 +2386,54 @@ export class Service {
     };
     return command ? this.store.command(command, apply).result : this.store.internal(call.name, ctx.threadId, apply);
   }
+  private assertCompletionReady(ctx: RunContext): Outbox[] {
+    if (this.hasGate(ctx.threadId) || this.store.all<Operation>("operation", ctx.threadId).some(o => ["running", "unknown", "prepared"].includes(o.status))) throw new HarnessError("REQUEST_GATED", "Resolve decisions and outstanding operations before completion");
+    const current = this.store.all<Outbox>("outbox", ctx.threadId).filter(i => i.status !== "handled" && !(i.status === 'persisted' && (i.sendMode === 'AFTER_CURRENT' || i.sourceFailure || i.sourceRecovery?.resumeRequired) && i.runId === null));
+    if (current.some(i => i.runId !== ctx.runId || !i.enteredRuntime)) throw new HarnessError("REQUEST_GATED", "There is unfinished input");
+    return current;
+  }
+
+  private completionEvidenceFailure(error: unknown): CompletionEvidenceFailure {
+    if (error instanceof HarnessError) {
+      if (error.code === 'BLOCKED_SOURCE_DRIFT') return 'changed';
+      if (error.code === 'CAPABILITY_DENIED') return 'invalid';
+      if (error.code === 'INVALID_RESOURCE' || error.code === 'RESOURCE_LIMIT') return 'unreadable';
+      throw error;
+    }
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    if (typeof error === 'object' && error !== null && typeof (error as {code?: unknown}).code === 'string') return 'unreadable';
+    throw error;
+  }
+
+  private async prepareCompletionEvidence(ctx: RunContext, signal?: AbortSignal): Promise<CompletionEvidence | null> {
+    const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
+    if (!declaration) return null;
+    const declarationDigest = digest(declaration);
+    try {
+      signal?.throwIfAborted();
+      this.assertRun(ctx);
+      const cut = await readVerificationSourceCut(this.store, ctx.threadId, declaration, signal);
+      this.assertRun(ctx);
+      return { declarationDigest, cut, failure: null };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return { declarationDigest, cut: null, failure: this.completionEvidenceFailure(error) };
+    }
+  }
+
+  private completionEvidenceMessage(failure: CompletionEvidenceFailure): string {
+    if (failure === 'changed') return 'completion source evidence changed before the completion write';
+    if (failure === 'unreadable') return 'completion source evidence is unreadable or invalid';
+    if (failure === 'invalid') return 'completion source evidence authority is invalid';
+    return 'current authorized source inputs are unavailable';
+  }
+
   /** M06 additive completion projection. Runs synchronously inside the
-   * task_finish store transaction — no awaits. Verified only when every
-   * declared requirement carries a fresh PASS observation against the current
+   * task_finish store transaction after asynchronous source preparation — no
+   * awaits or file-content reads. Verified only when every declared
+   * requirement carries a fresh PASS observation against the current
    * source/environment digests and no external effect is unresolved. */
-  private completionAssessment(ctx: RunContext, call: ToolCall): DeliverableAssessmentV1 | null {
+  private completionAssessment(ctx: RunContext, call: ToolCall, prepared: CompletionEvidence | null = null): DeliverableAssessmentV1 | null {
     const thread = this.assertRun(ctx);
     const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
     const observations: (CheckObservationV1 | VisualObservationV1)[] = [
@@ -2291,18 +2452,27 @@ export class Service {
       .map(effect => effect.invocationId);
     const empty = "0".repeat(64);
     let sourceAvailable = false;
+    let evidenceFailure: CompletionEvidenceFailure = 'unavailable';
     let sourceCut: { headSha: string | null; codeDigest: string; dependencyDigest: string; environmentId: string };
     if (declaration) {
       sourceCut = { headSha: null, codeDigest: empty, dependencyDigest: empty, environmentId: declaration.environmentId };
+      evidenceFailure = prepared?.failure ?? 'unavailable';
       try {
-        assertVerificationSourceRoot(this.store, ctx.threadId, declaration.rootPath);
-        sourceCut = { headSha: null, codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles), dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles), environmentId: declaration.environmentId };
-        sourceAvailable = true;
-      } catch { /* Unavailable or revoked sources cannot establish verification. */ }
+        if (!prepared || prepared.declarationDigest !== digest(declaration)) evidenceFailure = 'changed';
+        else if (prepared.cut) {
+          prepared.cut.assertCurrent();
+          sourceCut = { headSha: null, codeDigest: prepared.cut.codeDigest, dependencyDigest: prepared.cut.dependencyDigest, environmentId: prepared.cut.environmentId };
+          sourceAvailable = true;
+        }
+      } catch (error) {
+        evidenceFailure = this.completionEvidenceFailure(error);
+        sourceAvailable = false;
+      }
     } else {
       const last = observations.at(-1)!;
       sourceCut = { headSha: null, codeDigest: last.codeDigest, dependencyDigest: last.dependencyDigest, environmentId: last.environmentId };
     }
+    const evidenceMessage = sourceAvailable ? null : this.completionEvidenceMessage(evidenceFailure);
     const assessment = computeAssessment({
       threadId: ctx.threadId,
       sourceCut,
@@ -2311,12 +2481,12 @@ export class Service {
       artifactAttestations: attestVerificationArtifacts(this.store, observations, declaration?.requirements ?? []),
       unresolvedEffects,
       verifierIdentity: "service/" + ctx.runId,
-      provenance: "task_finish completion projection",
+      provenance: "task_finish completion projection" + (evidenceMessage ? "; " + evidenceMessage : ""),
     });
     if (!sourceAvailable) {
       for (const requirement of assessment.requirements) {
         if (requirement.assessment === 'VERIFIED') requirement.assessment = 'UNVERIFIED';
-        requirement.missing = [...requirement.missing, 'current authorized source inputs are unavailable'].slice(0, 64);
+        requirement.missing = [...requirement.missing, evidenceMessage ?? 'current authorized source inputs are unavailable'].slice(0, 64);
       }
       if (assessment.label === 'VERIFIED') assessment.label = 'COMPLETED_UNVERIFIED';
     }
@@ -2394,7 +2564,7 @@ export class Service {
         throw new HarnessError("OPERATION_FAILED", "The check did not finish successfully", result);
       }
       const renewedGrant = await this.replacementGrant(op, result);
-      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = { ...op, status: "succeeded", result }; if (renewedGrant) this.store.put("resource", renewedGrant.id, op.threadId, renewedGrant); this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
+      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = { ...op, status: "succeeded", result }; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
       // Journal receipts append in their own transactions — Store rejects a
       // nested transaction, so they must run after the success commit returns.
       for(const pending of this.m08PendingReceipts.splice(0))this.recordEditReceipt(pending.operation,pending.evidence);
@@ -2435,7 +2605,13 @@ export class Service {
     const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
     if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
     const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/');
-    this.m08PreimageDigests.set(op.id,evidence.sha256);
+    // Preserve the preimage under bounded blob custody so a later receipt can
+    // prove the exact region its write covered — a digest alone cannot bound it.
+    let preimageRef: string | null = null;
+    try{
+      if(capabilityEnabled('workspace.provenanceV1'))preimageRef=(this.m08Journal??=new EditJournal(this.store)).writeBlob(Buffer.from(evidence.bytes));
+    }catch{/* blob custody is best effort */}
+    this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef});
     try{
       if(capabilityEnabled('workspace.checkpointsV1')){
         const info=await stat(evidence.path).catch(()=>null);
@@ -2454,9 +2630,18 @@ export class Service {
       if(!thread?.projectId||!thread.workspaceId)return;
       const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
       if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
-      const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/'),beforeDigest=this.m08PreimageDigests.get(operation.id)??null;
+      const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/'),preimage=this.m08PreimageDigests.get(operation.id)??null;
       this.m08PreimageDigests.delete(operation.id);
-      (this.m08Journal??=new EditJournal(this.store)).recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:null,beforeDigest,afterDigest:evidence.sha256,boundedBlobRefs:[]});
+      const boundedBlobRefs:{ref:string;bytes:number;retention:'AVAILABLE'}[]=[];
+      const journal=this.m08Journal??=new EditJournal(this.store);
+      try{
+        // The postimage bytes were already verified by the write evidence; read
+        // them back bounded so the receipt's refs survive restarts.
+        const post=readFileSync(evidence.path);
+        if(post.length<=8*1024*1024&&sha256hex(post)===evidence.sha256)boundedBlobRefs.push({ref:journal.writeBlob(post),bytes:post.length,retention:'AVAILABLE'});
+      }catch{/* blob custody is best effort */}
+      if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:0,retention:'AVAILABLE'});
+      journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
     }catch{/* journal receipts never block the outbox */}
   }
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
@@ -2478,6 +2663,11 @@ export class Service {
     if(this.memoryHostInstance?.busy)throw new HarnessError('MEMORY_SOURCE_BUSY','Active memory work must finish cleanup before host recovery.');
     this.planning.recover();
     sweepStaleAccountLeases(this.store);
+    // Settle only authenticated historical effects while the persisted original
+    // run/epoch owner is still intact. This is read-only reconciliation of
+    // durable outcomes, never authority to dispatch or publish for that run.
+    if (this.effects.admissionsDisabled()) disableEffects(this.store);
+    else if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) recoverEffects(this.store, this.effects);
     this.store.internal("workspace.recovered", null, () => {
       // A former host can no longer publish, but its unconfirmed native cleanup
       // and cost are not converted into successful teardown or zero spend.
@@ -2503,8 +2693,6 @@ export class Service {
         this.store.put("outbox", input.id, input.threadId, { ...input, requestContextId:undefined, hookDiagnostic, status: "persisted" });}
       return { inferenceCalls: 0 };
     });
-    if (this.effects.admissionsDisabled()) disableEffects(this.store);
-    else if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) recoverEffects(this.store);
     // Approved operations interrupted between approval and dispatch never ran;
     // restart them through the normal dispatch path once admissions resume.
     if (!this.effects.admissionsDisabled()) for (const threadId of new Set(this.store.all<Operation>("operation").filter(o => o.approved && o.status === "prepared").map(o => o.threadId))) this.dispatchApprovedPrepared(threadId);
@@ -2525,7 +2713,7 @@ export class Service {
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
-    this.closed=true;this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();;this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
+    this.closed=true;this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
     const settled=await Promise.allSettled([this.backgroundWork.drain(),this.intake.drain(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);
