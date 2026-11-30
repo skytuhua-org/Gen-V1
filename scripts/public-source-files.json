@@ -4293,6 +4293,7 @@
     "tests/server-host-lease.test.ts",
     "tests/server-operation-project-trust.test.ts",
     "tests/server-project-memory.test.ts",
+    "tests/server-read-model-routes.test.ts",
     "tests/server-session-branch-read.test.ts",
     "tests/server-shell-read.test.ts",
     "tests/server-source-workbench.test.ts",
