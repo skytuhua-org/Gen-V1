@@ -172,6 +172,15 @@ test('empty search keeps its recovery text visible and does not collapse the pop
   expect(bounds.height).toBeGreaterThanOrEqual(bounds.content);
 });
 
+test('provider rail accessible names exclude the decorative letter chip and use pluralized counts', async ({ page }) => {
+  await trigger(page).click();
+  const rail = page.getByRole('group', { name: 'Model filters' });
+  await expect(rail.getByRole('button', { name: 'All models, 3 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'Favorites, 0 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'ChatGPT / Codex, 2 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'Claude, 1 model', exact: true })).toHaveCount(1);
+});
+
 test('provider rail filters the catalog and All models restores it', async ({ page }) => {
   await trigger(page).click();
   await expect(page.getByRole('option')).toHaveCount(3);
@@ -200,7 +209,14 @@ test('favorite stars persist locally, filter through the rail and never commit t
   await expect(page.getByRole('group', { name: 'Model filters' }).getByRole('button', { name: /^Favorites/ })).toContainText('0');
 });
 
-test('Ctrl+number quick-select commits the matching visible row', async ({ page }) => {
+test('Ctrl+number quick-select stays desktop-only: absent in the browser build, committed under the desktop bridge', async ({ page }) => {
+  await trigger(page).click();
+  await expect(page.getByRole('option', { name: 'Alpha', exact: true }).locator('kbd')).toHaveCount(0);
+  expect(await page.getByRole('option').evaluateAll(nodes => nodes.some(node => node.querySelector('kbd')?.textContent?.includes('Ctrl')))).toBe(false);
+  await search(page).press('Control+2');
+  await expect(page.getByLabel('Committed choice')).toHaveText('openai/alpha|high');
+  await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
+  await page.goto('/compact-model-picker?desktop=1');
   await trigger(page).click();
   await expect(page.getByRole('option', { name: 'Alpha', exact: true }).locator('kbd')).toHaveText('Ctrl 1');
   await search(page).press('Control+2');
