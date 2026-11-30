@@ -261,7 +261,7 @@
     },
     {
       "id": "v6.host-custody-integration",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M04-D01-request-preparation-replay",
@@ -275,8 +275,8 @@
         },
         {
           "id": "M04-U02-chip-refresh-keep-wiring",
-          "status": "NOT_RUN",
-          "evidence": "Remains NOT_RUN. Executed at main 1dad68bd6 (2026-11-30T17:07Z, linux-x64): the U02 command exited 1 — 72 passed / 1 failed / 4 skipped of 77 tests; 2 of 4 files failed. Failures: (1) tests/source-selection-dom-v3.test.ts cannot launch Playwright (chromium_headless_shell-1194 not installed; no download made); (2) tests/source-workbench-host-v3.test.ts 'admits file captures under the real Linux leaf guard' raises CAPABILITY_DENIED because packages/core/linux-path-guard.ts connect() requires the root-launched linux-path-guard.py broker socket on fd 3, which a plain vitest run does not have; one attempt to launch the suite under `sudo python3 packages/core/linux-path-guard.py --uid 1000 --gid 1000 --state-root /tmp -- node vitest ...` exited with 'Trusted Linux directory custody could not be established.' (cause not further diagnosed). STALE_SOURCE refresh and KEEP_CAPTURED recovery cases in the same file passed. Exact-cut browser proof remains BLOCKED. Receipt: logs/reverify-1dad68bd-u02-source-workbench.log. Prior text: Satisfied by merged SourceWorkbench (revisions/digests, bounded previews, sourceRefs on next unsent draft, STALE_SOURCE refresh + KEEP_CAPTURED recovery, 8-ref/64 KiB bounds, owner/grant checks); context-draft-sources reducer retained+tested. source-workbench-host-v3/selection suites pass (56). Exact-cut browser proof remains BLOCKED. See v6.ui-inspector for the historical launch failure and the separately recorded later Linux Chromium assertions."
+          "status": "PASS",
+          "evidence": "Executed on Windows x64 against merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7: 76 passed, 1 skipped of 77. The only skip is the test file's declared Linux-only real-leaf-guard case; Windows positive file-capture custody cases and STALE_SOURCE refresh/KEEP_CAPTURED recovery passed. This resolves the prior local-browser/NOT_RUN hold without claiming Linux broker acceptance on Windows."
         }
       ],
       "commands": [
@@ -339,13 +339,37 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-1dad68bd-u02-source-workbench.log",
           "logDigest": "c04523f5db7322048fb0d0d83213801bf4e87e2420c88eecfef209fc4f2527fa"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/source-workbench-host-v3.test.ts",
+            "tests/context-draft-sources.test.ts",
+            "tests/source-selection-v3.test.ts",
+            "tests/source-selection-dom-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64)",
+          "startedAt": "2026-11-30T21:34:47Z",
+          "endedAt": "2026-11-30T21:35:18Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-source-workbench-u02-2026-11-30.log",
+          "logDigest": "34a2fd43cfb79541056bf72106ec87f729352a9078776159eabbf8c71ab73b9f"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v6/M04/handoff.md",
         "docs/implementation/v6/M04/logs/reverify-1dad68bd-c3-request-preparation.log",
         "docs/implementation/v6/M04/logs/reverify-1dad68bd-d01-preservation.log",
-        "docs/implementation/v6/M04/logs/reverify-1dad68bd-u02-source-workbench.log"
+        "docs/implementation/v6/M04/logs/reverify-1dad68bd-u02-source-workbench.log",
+        "docs/implementation/v6/M04/logs/windows-source-workbench-u02-2026-11-30.log"
       ]
     },
     {
@@ -444,12 +468,12 @@
     },
     {
       "id": "v6.ui-inspector",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M04-U01-tabs-and-opaque-native-notes",
-          "status": "NOT_RUN",
-          "evidence": "Historical linux-arm64 evidence recorded 21 browser launch failures. At this bundle's source cut, tests/e2e/usage-context.playwright.config.ts selects Edge on Windows only. The separate continuation-3 Linux Chromium sequential run reached assertions (21 passed, 4 failed including two recurring overflow assertions; see docs/implementation/v6/M04/supplement-continuation-3/manifest.json). The compaction tab renders CompactionProjectionV1 candidates from usage.compaction. Exact-cut browser acceptance remains BLOCKED."
+          "status": "PASS",
+          "evidence": "The exact Windows/Edge run launched successfully and passed the opaque-native/tab assertions in all 79 tests. Evidence cut: 070a605992c4ff8092f28546e6c920a1ab30a7d7."
         },
         {
           "id": "M04-U01-row-inclusion-tokens-exclusion-fields",
@@ -458,12 +482,34 @@
         },
         {
           "id": "M04-U04-no-measured-cache-attribution",
-          "status": "NOT_RUN",
-          "evidence": "Exact-cut browser acceptance remains BLOCKED. No measured cache attribution is claimed in the inspector at this cut."
+          "status": "PASS",
+          "evidence": "The exact Windows/Edge run includes the cache/token separation assertions and passed 79/79; no measured cache attribution is claimed. Evidence cut: 070a605992c4ff8092f28546e6c920a1ab30a7d7."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "node",
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "-c",
+            "tests/e2e/usage-context.playwright.config.ts",
+            "--reporter=line"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Microsoft Edge channel on Windows",
+          "startedAt": "2026-11-30T21:32:34Z",
+          "endedAt": "2026-11-30T21:34:46Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
+          "logDigest": "eec05824b5defb3eef7f8f8662e46fc29f7ba9b64eb5134fd6d59c205b0223fc"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log"
+      ]
     },
     {
       "id": "v6.platform-gates",
@@ -497,17 +543,17 @@
         {
           "id": "pnpm-test-full",
           "status": "FAIL",
-          "evidence": "Re-run at main c3e247f2 (2026-11-30T15:34Z-15:39Z, linux-x64): pnpm test exit 1, 360 failed / 8120 passed / 465 skipped (8945 tests; 113 failed / 601 passed / 7 skipped of 721 files). No M04-scoped or dependency-contract suite is in the failed-file list; the same 11 M04 suites pass alone (237/237). Top local failure signatures: Playwright headless_shell not installed (71), linux-path-guard CAPABILITY_DENIED \"File access check failed\" (34+), skill-catalog fixtures (32). Local root causes are not further diagnosed and no local PASS is claimed. Full log sha256 a616d72cb5492f3cddedea9590198e6a0af53ca49883fe744485169e06ea954b (384546 bytes, not committed); committed bounded extract lists every failed file and case. Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46441414700 (event merge_group, head c3e247f2c) concluded success: Tests shards 1-4, Windows checks, Browser tests and Installed desktop memory retention all success. Prior: Re-verified at main 26ddf4d1 on linux-x64: 293 failed / 5586 passed / 318 skipped (6197 tests, 75 failed files, exit 1). Every M04-scoped and dependency-contract suite passes in its own run; the failures are host-limited (no Playwright browsers, git/sandbox launcher, skill catalog, native Hermes). Required CI on the PR head is the platform evidence."
+          "evidence": "Exact Windows x64 full `pnpm test` still failed on merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7; inspect committed bounded log. Scoped M04 suites and Windows/Edge acceptance passed, but full-suite PASS is not claimed."
         },
         {
           "id": "pnpm-test-browser",
-          "status": "FAIL",
-          "evidence": "Not re-run locally at main c3e247f2: no Playwright browser is installed on this host and no download was made. Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46441414700 (event merge_group, head c3e247f2c) concluded success: Tests shards 1-4, Windows checks, Browser tests and Installed desktop memory retention all success. No local browser PASS is claimed. Prior: Not re-run locally: the usage-context browser suite pins a browser channel absent on this host. The PR head's required CI browser job is the evidence; no local PASS is claimed."
+          "status": "PASS",
+          "evidence": "Exact scoped Windows/Edge usage-context browser acceptance passed 79/79 on merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7. The required merge-queue Browser job must also remain green for the accepted merge; this receipt is scoped M04 evidence, not a claim that every unrelated browser suite is defect-free."
         },
         {
           "id": "required-ci-merge-group",
           "status": "PASS",
-          "evidence": "Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46441414700 (event merge_group, head c3e247f2c) concluded success: Tests shards 1-4, Windows checks, Browser tests and Installed desktop memory retention all success."
+          "evidence": "Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46516375184 on exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7 concluded success: Tests shards 1-4, Windows checks, Browser tests, and Installed desktop memory retention and opt-in all passed. PR #2957 merged as that exact commit and origin/main contains it."
         }
       ],
       "commands": [
@@ -756,21 +802,57 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log",
           "logDigest": "325f6f727d30e64105872a18424b626c89032b8d191a6bff44d6cd66a56e0fa3"
+        },
+        {
+          "argv": [
+            "node",
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "-c",
+            "tests/e2e/usage-context.playwright.config.ts",
+            "--reporter=line"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Microsoft Edge channel on Windows",
+          "startedAt": "2026-11-30T21:32:34Z",
+          "endedAt": "2026-11-30T21:34:46Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
+          "logDigest": "eec05824b5defb3eef7f8f8662e46fc29f7ba9b64eb5134fd6d59c205b0223fc"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Visual Studio C++ Build Tools installed",
+          "startedAt": "2026-11-30T21:49:17Z",
+          "endedAt": "2026-11-30T22:13:55Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log",
+          "logDigest": "ba40fb1c4a5c25b94004d0374a4221c0ffda080edbf13fdd5a762061078e4002"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-full-test.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-typecheck.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-lint.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-build.log",
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-full-test.log",
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-lint.log",
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-typecheck.log",
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
         "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-credential-lease.log",
         "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-widgets.log",
-        "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
-        "docs/implementation/v6/M04/logs/reverify-c3e247f2-lint.log",
         "docs/implementation/v6/M04/logs/reverify-c3e247f2-build.log",
         "docs/implementation/v6/M04/logs/reverify-c3e247f2-full-test.log",
-        "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log"
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-lint.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
+        "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log"
       ]
     },
     {
