@@ -51,7 +51,7 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
   }, [paused, entry.leaving, entry.id]);
   useEffect(() => {
     if (!entry.leaving) return;
-    const running = element.current?.getAnimations?.() ?? [];
+    const running = (element.current?.getAnimations?.() ?? []).filter(animation => typeof CSSAnimation !== 'undefined' && animation instanceof CSSAnimation);
     if (!running.length) { remove(entry.id); return; }
     let cancelled = false;
     void Promise.allSettled(running.map(animation => animation.finished)).then(() => { if (!cancelled) remove(entry.id); });
@@ -89,7 +89,7 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     return () => container.remove();
   }, []);
   const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false);
-  const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null);
+  const stack = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null), prevTops = useRef(new Map<number, number>());
   useEffect(() => {
     const focusNewest = (event: KeyboardEvent) => {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === 'n' && !(event.isComposing || event.keyCode === 229)) {
@@ -107,6 +107,23 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     window.addEventListener('keydown', focusNewest);
     return () => window.removeEventListener('keydown', focusNewest);
   }, []);
+  useLayoutEffect(() => {
+    const root = stack.current;
+    if (!root) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || root.ownerDocument.documentElement.dataset.motion !== 'system';
+    const tops = new Map<number, number>();
+    for (const child of root.querySelectorAll<HTMLElement>('.ui-toast')) {
+      const id = Number(child.dataset.toastId);
+      if (!id) continue;
+      const top = child.getBoundingClientRect().top;
+      tops.set(id, top);
+      if (reduced || child.dataset.state === 'closed') continue;
+      const before = prevTops.current.get(id);
+      if (before === undefined || before === top) continue;
+      child.animate([{ transform: `translateY(${before - top}px)` }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.4, 0, .2, 1)' });
+    }
+    prevTops.current = tops;
+  }, [list]);
   useLayoutEffect(() => {
     if (!portal) return;
     const host = modal ?? portal.ownerDocument.body;
