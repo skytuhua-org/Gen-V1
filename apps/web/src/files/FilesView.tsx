@@ -11,11 +11,21 @@ import {
 	File,
 	Folder,
 	PanelLeft,
+	Pin,
+	PinOff,
 	RefreshCw,
 	Search,
+	X,
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
+import { CopyButton } from "../CopyButton";
 import type { FilesRead } from "./useFilesRead";
+import {
+	slotItems,
+	slotLabels,
+	type PreviewSlots,
+	type SlotResult,
+} from "./pinned-previews";
 import "./files.css";
 
 const byteCount = new Intl.NumberFormat();
@@ -39,6 +49,18 @@ export interface FilesEntry {
 	kind: string;
 	bytes?: number;
 }
+export interface ProjectPreviews {
+	slots: PreviewSlots;
+	busy: boolean;
+	failed: boolean;
+	status: string;
+	capped: boolean;
+	capLimit: number;
+	onActivate: (entry: FilesEntry) => void;
+	onPinActive: (entry: FilesEntry) => void;
+	onUnpinActive: (entry: FilesEntry) => void;
+	onClose: (entry: FilesEntry) => SlotResult["focus"];
+}
 export function FilesView({
 	source,
 	rootLabel,
@@ -51,8 +73,10 @@ export function FilesView({
 	headerActions,
 	dirtyPath,
 	onPreviewKeyDown,
+	copyTarget,
 	limitNote,
 	projectSearch,
+	projectPreviews,
 	onDirectory,
 	onSelect,
 	onRefresh,
@@ -73,11 +97,13 @@ export function FilesView({
 	dirtyPath?: string;
 	/** Scoped key handling for the preview region (files.edit on E). */
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
+	copyTarget?: { text: string; label: string };
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
 		body: (openPreview: () => void) => ReactNode;
 	};
+	projectPreviews?: ProjectPreviews;
 	onDirectory: (path: string) => void;
 	onSelect: (entry: FilesEntry) => void;
 	onRefresh: () => void;
@@ -110,6 +136,74 @@ export function FilesView({
 		previewFocusRequested.current = true;
 		setTreeOpen(false);
 	};
+	const slots = projectPreviews?.slots,
+		stripItems = slots ? slotItems(slots) : [],
+		stripLabels = slots ? slotLabels(slots) : new Map();
+	const selectRefs = useRef<(HTMLButtonElement | null)[]>([]),
+		lastFocusedPath = useRef<string | null>(null),
+		pendingSlotFocus = useRef<SlotResult["focus"]>(null),
+		stripRef = useRef<HTMLDivElement>(null),
+		emptyFocusRef = useRef<HTMLDivElement>(null);
+	const rovingIndex = (() => {
+		const active = stripItems.findIndex(
+			(item) => item.entry.path === slots?.activePath,
+		);
+		if (active >= 0) return active;
+		const last = stripItems.findIndex(
+			(item) => item.entry.path === lastFocusedPath.current,
+		);
+		return last >= 0 ? last : 0;
+	})();
+	useLayoutEffect(() => {
+		const focus = pendingSlotFocus.current;
+		pendingSlotFocus.current = null;
+		if (!focus) return;
+		if (focus.kind === "empty") {
+			emptyFocusRef.current?.focus({ preventScroll: true });
+			return;
+		}
+		const target = selectRefs.current[focus.index];
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	});
+	const moveRoving = (from: number, delta: number | "first" | "last") => {
+		const count = stripItems.length;
+		if (!count) return;
+		const index =
+			delta === "first"
+				? 0
+				: delta === "last"
+					? count - 1
+					: (from + delta + count) % count;
+		const target = selectRefs.current[index];
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	};
+	const stripKeyDown = (index: number) => (event: React.KeyboardEvent) => {
+		if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey)
+			return;
+		if (event.key === "ArrowLeft") {
+			event.preventDefault();
+			moveRoving(index, -1);
+		} else if (event.key === "ArrowRight") {
+			event.preventDefault();
+			moveRoving(index, 1);
+		} else if (event.key === "Home") {
+			event.preventDefault();
+			moveRoving(index, "first");
+		} else if (event.key === "End") {
+			event.preventDefault();
+			moveRoving(index, "last");
+		} else if (event.key === "Delete") {
+			event.preventDefault();
+			const item = stripItems[index];
+			if (item && projectPreviews)
+				pendingSlotFocus.current = projectPreviews.onClose(item.entry);
+		}
+	};
+	const activePinned = !!slots?.pins.some(
+		(entry) => entry.path === slots.activePath,
+	);
 	const parts = path.split("/").filter(Boolean);
 	return (
 		<div
@@ -177,6 +271,7 @@ export function FilesView({
 				data-tree-open={treeOpen}
 				data-project-search={scope === "project"}
 				data-selected={!!selected}
+				data-has-slots={stripItems.length > 0}
 			>
 				<nav
 					className="files-directory"
@@ -319,18 +414,158 @@ export function FilesView({
 					aria-busy={preview.pending}
 					onKeyDown={onPreviewKeyDown}
 				>
+					{projectPreviews && stripItems.length > 0 && (
+						<div
+							className="files-preview-strip"
+							role="toolbar"
+							aria-label="Open project file previews"
+							ref={stripRef}
+						>
+							{stripItems.map((item, index) => {
+								const label = stripLabels.get(item.entry.path),
+									isActive = item.entry.path === slots?.activePath;
+								return (
+									<div
+										key={item.entry.path}
+										className={`files-preview-slot${item.pinned ? "" : " files-preview-slot-transient"}`}
+										data-active={isActive || undefined}
+									>
+										{!item.pinned && !!slots?.pins.length && (
+											<i
+												className="files-preview-separator"
+												aria-hidden="true"
+											/>
+										)}
+										<button
+											type="button"
+											className="files-preview-slot-select"
+											ref={(element) => {
+												selectRefs.current[index] = element;
+											}}
+											tabIndex={rovingIndex === index ? 0 : -1}
+											aria-current={isActive || undefined}
+											aria-busy={
+												isActive && projectPreviews.busy ? true : undefined
+											}
+											aria-label={
+												"Open " +
+												displayFilePath(item.entry.path) +
+												(item.pinned ? ", pinned" : ", preview")
+											}
+											title={displayFilePath(item.entry.path)}
+											onClick={() => {
+												projectPreviews.onActivate(item.entry);
+												openPreview();
+											}}
+											onKeyDown={stripKeyDown(index)}
+											onFocus={() => {
+												lastFocusedPath.current = item.entry.path;
+											}}
+										>
+											{item.pinned ? (
+												<Pin size={14} aria-hidden="true" />
+											) : (
+												<File size={14} aria-hidden="true" />
+											)}
+											<span className="files-preview-slot-name">
+												{displayFilePath(label?.primary ?? item.entry.name)}
+												{label?.parent !== null &&
+													label?.parent !== undefined && (
+														<small>
+															{" · " + displayFilePath(label.parent)}
+														</small>
+													)}
+											</span>
+											{isActive && projectPreviews.failed && (
+												<small className="files-slot-error">Unavailable</small>
+											)}
+										</button>
+										<button
+											type="button"
+											className="files-preview-slot-close"
+											aria-label={
+												"Close " + displayFilePath(item.entry.path)
+											}
+											onClick={() => {
+												pendingSlotFocus.current = projectPreviews.onClose(
+													item.entry,
+												);
+											}}
+										>
+											<X size={14} aria-hidden="true" />
+										</button>
+									</div>
+								);
+							})}
+							<p className="files-slot-status" role="status" aria-live="polite" aria-atomic="true">
+								{projectPreviews.status}
+							</p>
+						</div>
+					)}
 					{selected ? (
 						<>
 							<header>
 								<strong title={displayFilePath(selected.path)}>
 									{displayFilePath(selected.name)}
 								</strong>
-								{download && (
-									<a href={download} download={selected.name}>
-										Download
-									</a>
+								{projectPreviews && slots && (
+									<>
+										<button
+											type="button"
+											className="files-pin-toggle"
+											aria-pressed={activePinned}
+											aria-disabled={
+												!activePinned &&
+												slots.pins.length >= projectPreviews.capLimit
+													? true
+													: undefined
+											}
+											aria-label={
+												(activePinned ? "Unpin " : "Pin ") +
+												displayFilePath(selected.path)
+											}
+											aria-describedby={
+												projectPreviews.capped ? "files-pin-cap" : undefined
+											}
+											onClick={() =>
+												activePinned
+													? projectPreviews.onUnpinActive(selected)
+													: projectPreviews.onPinActive(selected)
+											}
+										>
+											{activePinned ? (
+												<PinOff size={14} aria-hidden="true" />
+											) : (
+												<Pin size={14} aria-hidden="true" />
+											)}
+											<span>{activePinned ? "Unpin" : "Pin"}</span>
+										</button>
+										<small className="files-pin-count">
+											{slots.pins.length + "/" + projectPreviews.capLimit + " pinned"}
+										</small>
+										{projectPreviews.capped && (
+											<small id="files-pin-cap" className="files-pin-cap">
+												Six files are pinned. Unpin or close one to pin
+												another.
+											</small>
+										)}
+									</>
 								)}
 								{headerActions}
+								<span className="files-preview-actions">
+									{download && (
+										<a href={download} download={selected.name}>
+											Download
+										</a>
+									)}
+									{source === "project" && copyTarget && (
+										<CopyButton
+											text={copyTarget.text}
+											label={copyTarget.label}
+											failureMessage="Copy failed. Try again."
+										/>
+									)}
+								</span>
 							</header>
 							<div
 								className="files-preview-content"
@@ -361,7 +596,11 @@ export function FilesView({
 							</div>
 						</>
 					) : (
-						<div className="files-message files-unselected">
+						<div
+							className="files-message files-unselected"
+							ref={emptyFocusRef}
+							tabIndex={-1}
+						>
 							<File size={22} />
 							<strong>Choose a file</strong>
 							{source === "project" && <p>Shows current working copy content.</p>}

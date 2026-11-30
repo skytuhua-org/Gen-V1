@@ -12,6 +12,15 @@ export interface GuardEntry { readonly path: string; readonly directory: boolean
 interface GuardSession { rpc(request: Record<string, unknown>, startupAcquisition?: boolean): Promise<readonly GuardEntry[]>; exited: boolean; loss:Set<()=>void> }
 const sessions = new AsyncLocalStorage<GuardSession>();
 const denied = () => new HarnessError("CAPABILITY_DENIED", "File access check failed — the folder could not be opened safely for this action");
+const nativeGuardFailure = (diagnostics: string) => {
+  const nativeMessage = /GUARD_NATIVE_MESSAGE:([^\r\n]*)/.exec(diagnostics)?.[1];
+  const precondition = nativeMessage !== undefined && /Replacement destination (?:bytes|identity) changed/.test(nativeMessage);
+  return new HarnessError(precondition ? "PRECONDITION_FAILED" : /limit exceeded/i.test(diagnostics)?"RESOURCE_LIMIT":"CAPABILITY_DENIED", "File access check failed — the folder could not be opened safely for this action", { nativeCode: /GUARD_NATIVE_ERROR:([-0-9]+)/.exec(diagnostics)?.[1] ?? "unavailable",nativeMessage });
+};
+const guardRpcFailures = new WeakSet<HarnessError>();
+// Process exit can precede stderr flush, but a never-closing child must still
+// fail its pending RPC promptly enough for bounded teardown to run.
+const exitDiagnosticsGraceMs = 250;
 // A cold, app-owned Hermes guard may need PowerShell startup and C# initialization.
 // Extend only its first acquire, not unrelated reads, writes, or lease releases.
 export function pathGuardRpcDeadline(command: unknown, metadataImport: boolean, startupAcquisition: boolean): number {
@@ -52,16 +61,33 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
   child.once("exit", lost);
   child.once("error", lost);
   let diagnostics = "";
-  child.stderr.on("data", bytes => { if (diagnostics.length < 1024) diagnostics += String(bytes); });
-  const closed = new Promise<void>(finish => child.once("close", () => { current.exited = true; finish(); }));
+  const collectDiagnostics = (bytes: Buffer) => { if (diagnostics.length < 1024) diagnostics += String(bytes); };
+  child.stderr.on("data", collectDiagnostics);
+  let confirmClose!: () => void;
+  const closed = new Promise<void>(finish => { confirmClose = finish; });
+  const onClose = () => { current.exited = true; confirmClose(); };
+  child.once("close", onClose);
+  let cancelPendingRpc: (() => void) | undefined;
+  // Coldness is a property of this child, not of the caller: PowerShell startup
+  // plus C# initialization affects the first round-trip of every freshly spawned
+  // guard, so it gets the cold-acquire budget even outside application startup.
+  let childCold = true;
   let queue = Promise.resolve();
   current.rpc = (request,startupAcquisition=false) => {
     const pending = queue.then(() => new Promise<readonly GuardEntry[]>((accept, reject) => {
       if (current.exited) return reject(denied());
       let output = "";
       const metadataImport = Array.isArray(request.paths) && (request.paths as GuardPath[]).some(path => path.gitMetadataImport);
-      const timer = setTimeout(() => finish(denied()), pathGuardRpcDeadline(request.command,metadataImport,startupAcquisition));
-      const failed = () => finish(new HarnessError(/limit exceeded/i.test(diagnostics)?"RESOURCE_LIMIT":"CAPABILITY_DENIED", "File access check failed — the folder could not be opened safely for this action", { nativeCode: /GUARD_NATIVE_ERROR:([-0-9]+)/.exec(diagnostics)?.[1] ?? "unavailable",nativeMessage:/GUARD_NATIVE_MESSAGE:([^\r\n]*)/.exec(diagnostics)?.[1] }));
+      const timer = setTimeout(() => finish(denied()), pathGuardRpcDeadline(request.command,metadataImport,startupAcquisition||(childCold&&request.command==='acquire')));
+      let exitFailureTimer: NodeJS.Timeout | undefined;
+      const failed = () => {
+        if (exitFailureTimer) clearTimeout(exitFailureTimer);
+        exitFailureTimer = undefined;
+        const error = nativeGuardFailure(diagnostics);
+        guardRpcFailures.add(error);
+        finish(error);
+      };
+      const exited = () => { exitFailureTimer ??= setTimeout(failed, exitDiagnosticsGraceMs); };
       const data = (bytes: string) => {
         output += bytes;
         if (output.length > (metadataImport ? 64 : 16) * 1024 * 1024) return finish(denied());
@@ -77,25 +103,74 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
           finish(undefined, Object.freeze(response.entries));
         } catch { finish(denied()); }
       };
-      const finish = (error?: Error, manifest: readonly GuardEntry[] = []) => { clearTimeout(timer); child.stdout.removeListener("data", data); child.removeListener("error", failed); child.removeListener("exit", failed); error ? reject(error) : accept(manifest); };
-      child.once("error", failed); child.once("exit", failed); child.stdout.on("data", data);
+      const finish = (error?: Error, manifest: readonly GuardEntry[] = []) => {
+        if (!error) childCold = false;
+        clearTimeout(timer);
+        if (exitFailureTimer) clearTimeout(exitFailureTimer);
+        cancelPendingRpc = undefined;
+        child.stdout.removeListener("data", data);
+        child.removeListener("error", failed);
+        child.removeListener("close", failed);
+        child.removeListener("exit", exited);
+        error ? reject(error) : accept(manifest);
+      };
+      cancelPendingRpc = () => finish(denied());
+      child.once("error", failed); child.once("close", failed); child.once("exit", exited); child.stdout.on("data", data);
       child.stdin.write(JSON.stringify(request) + "\n");
     }));
     queue = pending.then(() => {}, () => {}); return pending;
   };
   const onError = () => {}; child.stdin.on("error", onError);
+  let fulfilled = false;
+  let rpcFailure: HarnessError | undefined;
   try {
     child.stderr.resume();
     const manifest = await current.rpc({ command: "acquire", id: randomUUID(), paths },options?.startupAcquisition===true);
     active(signal); if (current.exited) throw denied();
     const value = await sessions.run(current, () => action(manifest));
     if (current.exited) throw denied();
+    fulfilled = true;
     return value;
+  } catch (error) {
+    if (error instanceof HarnessError && guardRpcFailures.has(error)) rpcFailure = error;
+    throw error;
   } finally {
     releasing=true;current.loss.clear();
+    // Shutdown can still deliver pipe or process errors after a timeout.
+    child.on("error", onError);
     child.stdin.end();
-    const timer = setTimeout(() => child.kill(), 2000);
-    await closed; clearTimeout(timer);
+    // Bounded teardown: the 2s graceful exit, then exactly one kill attempt
+    // and at most 2s more to confirm the close. A close we cannot confirm
+    // must never be claimed reaped.
+    const confirmed = await new Promise<boolean>(finish => {
+      const kill = setTimeout(() => { try { child.kill(); } catch { /* A refused kill leaves the close unconfirmed. */ } }, 2000);
+      const bound = setTimeout(() => finish(false), 4000);
+      closed.then(() => { clearTimeout(kill); clearTimeout(bound); finish(true); });
+    });
+    if (rpcFailure) {
+      const final = nativeGuardFailure(diagnostics);
+      rpcFailure.code = final.code;
+      rpcFailure.details = final.details;
+    }
+    if (!confirmed) {
+      // Invalidate the session and remove only our listeners. Node's stream
+      // close handlers still account for the child process's stdio teardown.
+      current.exited = true;
+      current.rpc = () => Promise.reject(denied());
+      cancelPendingRpc?.();
+      child.removeListener("exit", lost);
+      child.removeListener("error", lost);
+      child.removeListener("close", onClose);
+      child.stderr.removeListener("data", collectDiagnostics);
+      child.stdout.on("error", onError);
+      child.stderr.on("error", onError);
+      for (const stream of [child.stdin, child.stdout, child.stderr]) {
+        stream.destroy();
+        (stream as { unref?: () => void }).unref?.();
+      }
+      child.unref?.();
+      if (fulfilled) throw denied();
+    }
   }
 }
 
@@ -105,7 +180,7 @@ export async function removeOwnedFile(path: string, identity: { dev: bigint | nu
     await sessions.getStore()!.rpc({ command: "removeOwned", id: randomUUID(), path, dev: String(identity.dev), ino: String(identity.ino), empty, directory });
   });
 }
-export async function replaceOwnedFile(source: string, destination: string, identity: { dev: bigint; ino: bigint }, sha256: string, signal: AbortSignal, expectedDestinationHash?: string): Promise<void> {
+export async function replaceOwnedFile(source: string, destination: string, identity: { dev: bigint; ino: bigint }, sha256: string, signal: AbortSignal, expectedDestinationHash?: string, beforeNativeReplace?: (destination: string) => void | Promise<void>): Promise<void> {
   const target=expectedDestinationHash===undefined?undefined:await lstat(destination,{bigint:true});
   const paths:GuardPath[]=[{path:dirname(source),leaf:false},{path:dirname(destination),leaf:false}];
   await withPathGuard(paths, signal, async () => {
@@ -113,7 +188,10 @@ export async function replaceOwnedFile(source: string, destination: string, iden
     // Catch edits since the capability read. Native verification repeats this
     // on one opened handle and denies in-place writes until the rename ends.
     // An external atomic save can still replace the destination pathname.
-    if(target&&createHash('sha256').update(await readBoundFile(destination,8*1024*1024)).digest('hex')!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
+    if(target&&createHash('sha256').update(await readBoundFile(destination,32*1024*1024)).digest('hex')!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
+    active(signal);
+    // Race regression coverage injects inside custody, immediately before native commit.
+    await beforeNativeReplace?.(destination);
     active(signal);
     await sessions.getStore()!.rpc({ command: "replaceOwned", id: randomUUID(), source, destination, dev: String(identity.dev), ino: String(identity.ino), sha256, targetDev:target&&String(target.dev), targetIno:target&&String(target.ino), targetSha256:expectedDestinationHash });
   });

@@ -5,6 +5,7 @@ const fixtureRoot = encodeURI("/@fs/" + process.cwd().replaceAll("\\", "/"));
 const shots = "/tmp/gen-v1-journal/shots-1344";
 mkdirSync(shots, { recursive: true });
 const sha = (c: string) => c.repeat(64);
+const bindingId = sha("b");
 const entry = (name: string, kind = "file") => ({
 	name,
 	path: name,
@@ -15,6 +16,7 @@ const editableFile = (over: Record<string, unknown> = {}) => ({
 	text: "alpha\nbeta\ngamma\n",
 	binary: false,
 	sha256: sha("a"),
+	bindingId,
 	edit: { editable: true, bom: false, lineSeparator: "lf" },
 	...over,
 });
@@ -65,6 +67,7 @@ async function project(
 	await page.route("**/api/projects/*/files?*", (route) =>
 		route.fulfill({
 			json: {
+				bindingId,
 				entries: new URL(route.request().url()).searchParams.has("path")
 					? []
 					: names,

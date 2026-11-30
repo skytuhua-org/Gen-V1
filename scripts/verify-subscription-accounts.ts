@@ -65,7 +65,7 @@ async function stop(){
 try{
  let page=await launch();
  for(const provider of providers){
-  await page.getByRole('navigation',{name:'Subscription providers',exact:true}).getByRole('button',{name:provider.label,exact:true}).click();
+  await page.getByRole('navigation',{name:'Subscription providers',exact:true}).getByRole('radio',{name:provider.label,exact:true}).click();
   const row=page.locator(`.connection-row[data-provider="${provider.id}"]`),first=`Verification A ${provider.id}`,second=`Verification B ${provider.id}`,renamed=`Verification renamed ${provider.id}`;
   for(const label of [first,second]){await row.getByRole('button',{name:'Add account',exact:true}).click();await row.getByRole('textbox',{name:'Account label',exact:true}).fill(label);await row.getByRole('button',{name:'Save account',exact:true}).click();await expect(row.getByRole('radio',{name:label,exact:true})).toBeVisible();}
   await row.getByRole('radio',{name:second,exact:true}).check();await row.getByRole('button',{name:'Use account',exact:true}).click();await expect(row).toContainText('Default for new tasks: '+second);
@@ -81,7 +81,7 @@ try{
  await assertBackendAlive();await page.screenshot({path:join(directory,'accounts-before-restart.png')});
  await stop();page=await launch();
  const restored=await snapshot(page);expect(restored.accounts).toHaveLength(providers.length*2);
- for(const check of checks){expect(restored.settings.selectedAccounts?.[check.provider as keyof NonNullable<Snapshot['settings']['selectedAccounts']>]).toBe(check.accountId);await page.getByRole('navigation',{name:'Subscription providers',exact:true}).getByRole('button',{name:providers.find(provider=>provider.id===check.provider)!.label,exact:true}).click();const row=page.locator(`.connection-row[data-provider="${check.provider}"]`);await expect(row.getByRole('radio',{name:`Verification A ${check.provider}`,exact:true})).toBeChecked();await expect(row.getByRole('radio',{name:`Verification renamed ${check.provider}`,exact:true})).toBeEnabled();}
+ for(const check of checks){expect(restored.settings.selectedAccounts?.[check.provider as keyof NonNullable<Snapshot['settings']['selectedAccounts']>]).toBe(check.accountId);await page.getByRole('navigation',{name:'Subscription providers',exact:true}).getByRole('radio',{name:providers.find(provider=>provider.id===check.provider)!.label,exact:true}).click();const row=page.locator(`.connection-row[data-provider="${check.provider}"]`);await expect(row.getByRole('radio',{name:`Verification A ${check.provider}`,exact:true})).toBeChecked();await expect(row.getByRole('radio',{name:`Verification renamed ${check.provider}`,exact:true})).toBeEnabled();}
  await assertBackendAlive();expect(errors).toEqual([]);await page.screenshot({path:join(directory,'accounts-after-restart.png')});
  await stop();passed=true;
 }catch(error){errors.push(error instanceof Error?error.message:String(error));backendDiagnostics=await app?.evaluate(()=>(globalThis as {__accountBackendDiagnostics?:BackendDiagnostic[]}).__accountBackendDiagnostics??[]).catch(()=>[]) as BackendDiagnostic[];const page=app?.windows().find(page=>!page.isClosed());if(page){await page.screenshot({path:join(directory,'failure.png')}).catch(()=>{});await writeFile(join(directory,'failure-snapshot.json'),JSON.stringify(await snapshot(page).catch(()=>null),null,2));await writeFile(join(directory,'failure-ui.txt'),await page.locator('body').innerText().catch(()=>''));}throw error;
