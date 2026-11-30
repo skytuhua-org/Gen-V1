@@ -284,6 +284,16 @@ test('unavailable checkpoint History stays keyboard reachable and explains the r
  await expect(panel).toBeVisible();
  await expect(panel).toContainText('Checkpoint history unavailable');
  await expect(panel).toContainText("No checkpoint service is connected, so earlier versions can't be listed here.");
+ const emptyStyles=await panel.locator('.file-checkpoints-history-empty').evaluate(node=>{
+  const icon=node.querySelector('svg'),strong=node.querySelector('strong'),copy=node.querySelector('p');
+  return {icon:[icon?.getAttribute('width'),icon?.getAttribute('height')],strong:[getComputedStyle(strong!).fontSize,getComputedStyle(strong!).fontWeight],copy:[getComputedStyle(copy!).fontSize,getComputedStyle(copy!).lineHeight],maxWidth:parseFloat(getComputedStyle(copy!).maxWidth),focusable:node.querySelectorAll('a,button,input,select,textarea,[tabindex]').length};
+ });
+ expect(emptyStyles.icon).toEqual(['20','20']);
+ expect(emptyStyles.strong).toEqual(['14px','600']);
+ expect(emptyStyles.copy).toEqual(['13px','19.5px']);
+ expect(emptyStyles.focusable).toBe(0);
+ expect(emptyStyles.maxWidth).toBeGreaterThan(250);
+ expect(emptyStyles.maxWidth).toBeLessThan(310);
  expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:unknown[]}).checkpointCalls.length)).toBe(0);
  await history.focus();
  await page.keyboard.press('ArrowRight');
