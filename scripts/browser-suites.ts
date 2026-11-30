@@ -1,3 +1,9 @@
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const repoRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
+
 export interface BrowserSuite { name:string; config:string; specs:string[]; project?:string; env?:Record<string,string> }
 
 export const rootBrowserSpecs = [
@@ -23,11 +29,13 @@ export const browserSuites:BrowserSuite[] = [
   suite('artifact-settle', ['artifact-settle.spec.ts']),
   suite('browser-action'),
   suite('background-work'),
-  suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts']),
+  suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('ui-shell-overlays'),
   suite('file-checkpoints'),
   suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts']),
   suite('files-reading', undefined, {project:'files-reading'}),
+  suite('file-policy-mentions'),
+	suite('settings-file-policy'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
   suite('graph-popovers'),
   suite('inbox-controls'),
@@ -36,7 +44,9 @@ export const browserSuites:BrowserSuite[] = [
   suite('saved-drafts'),
   suite('saved-layout-chooser'),
   suite('scoped-conversation'),
-  suite('settings-leaf-selects', ['settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts']),
+  suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts']),
+  suite('settings-appearance-guard'),
+  suite('settings-fontsize'),
   suite('sidebar-collapse', ['sidebar-collapse.spec.ts']),
   suite('sidebar-shared-menu', ['sidebar-compact.spec.ts', 'sidebar-shared-menu.spec.ts'], {project:'sidebar-menu'}),
   suite('terminal-excerpts'),
@@ -52,6 +62,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('conversation-scroll'),
   suite('micro-motion', ['composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
   suite('motion-tokens', ['document-pair-layout.spec.ts', 'motion-tokens.spec.ts']),
+  suite('changes-remote-sync'),
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
   suite('clarity-review-parameters', ['clarity-review-parameters.spec.ts', 'interaction-tools.spec.ts', 'task-reviewing.spec.ts']),
   suite('clarity-schedule-logs', ['clarity-schedule-logs.spec.ts', 'exploration-ui.spec.ts', 'task-scheduling.spec.ts']),
@@ -64,6 +75,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('composer-commands'),
   suite('composer-prediction'),
   suite('composer-press', ['composer-press.spec.ts']),
+  suite('connect-project'),
   suite('context-connections'),
   suite('desktop-surfaces'),
   suite('everyday', ['everyday-ui.spec.ts']),
@@ -77,13 +89,16 @@ export const browserSuites:BrowserSuite[] = [
   suite('project-search'),
   suite('project-memory'),
   suite('project-memory-host'),
+  suite('composer-model-catalog'),
   suite('wo5-app-integration'),
+  suite('history-menu'),
+  suite('resume-interruption'),
   suite('runtime-presentation'),
   suite('shared-panels'),
   suite('shell', ['frontend.spec.ts']),
   suite('short-tool-overflow'),
   suite('side-chat'),
-  suite('chat-view-modes', ['chat-view-modes.spec.ts','chat-view-escape.spec.ts']),
+  suite('chat-view-modes', ['chat-view-modes.spec.ts','chat-view-escape.spec.ts','chat-view-layer.spec.ts']),
   suite('smooth-operational', ['operational-smoothness.spec.ts']),
   suite('smooth-pdf', ['image-compare.spec.ts']),
   suite('snapshot-performance'),
@@ -105,4 +120,23 @@ export function validateBrowserSuites(specs:string[], suites=browserSuites):void
   const missing=specs.filter(spec=>!counts.has(spec)), unknown=assigned.filter(spec=>!specs.includes(spec));
   if(new Set(suites.map(value=>value.name)).size!==suites.length)throw Error('Duplicate browser suite name.');
   if(duplicates.length||missing.length||unknown.length)throw Error(`Browser spec coverage: missing [${missing.join(', ')}]; duplicate [${duplicates.join(', ')}]; unknown [${unknown.join(', ')}].`);
+  // Every fixture must own its loopback port exclusively: a shared claim lets a
+  // lingering or foreign server answer a later suite's probes, so the runner
+  // fails fast here rather than testing an unintended host. A suite's
+  // globalSetup can own a port its config never names (e.g. a vite server it
+  // builds itself), so setup files are scanned for `port:` claims as well.
+  const claims=new Map<string,string>();
+  for(const config of new Set(suites.map(value=>value.config))){
+    const text=readFileSync(resolve(repoRoot,config),'utf8');
+    const scan=(source:string,pattern:RegExp)=>{
+      for(const match of source.matchAll(pattern)){
+        const port=match[1]!,claimed=claims.get(port);
+        if(claimed&&claimed!==config)throw Error(`Browser fixture port ${port} is claimed by both ${claimed} and ${config}.`);
+        claims.set(port,config);
+      }
+    };
+    scan(text,/(?:baseURL|url)\s*:\s*[^,}]*?127\.0\.0\.1:(\d+)/g);
+    const setup=text.match(/globalSetup\s*:\s*['"](\.\/[^'"]+)['"]/);
+    if(setup)scan(readFileSync(resolve(repoRoot,config,'..',setup[1]!),'utf8'),/\bport\s*:\s*(\d+)/g);
+  }
 }
