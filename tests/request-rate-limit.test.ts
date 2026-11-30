@@ -29,7 +29,7 @@ vi.mock('node:fs/promises', async (load) => {
       readFixtureAsset('widget');
       return Buffer.from('/* worker fixture */');
     }
-    return fs.readFile(path, options);
+    return fs.readFile(path, options ?? null);
   } };
 });
 

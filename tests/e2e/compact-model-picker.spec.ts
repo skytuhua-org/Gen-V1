@@ -172,6 +172,15 @@ test('empty search keeps its recovery text visible and does not collapse the pop
   expect(bounds.height).toBeGreaterThanOrEqual(bounds.content);
 });
 
+test('provider rail accessible names exclude the decorative letter chip and use pluralized counts', async ({ page }) => {
+  await trigger(page).click();
+  const rail = page.getByRole('group', { name: 'Model filters' });
+  await expect(rail.getByRole('button', { name: 'All models, 3 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'Favorites, 0 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'ChatGPT / Codex, 2 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'Claude, 1 model', exact: true })).toHaveCount(1);
+});
+
 test('provider rail filters the catalog and All models restores it', async ({ page }) => {
   await trigger(page).click();
   await expect(page.getByRole('option')).toHaveCount(3);

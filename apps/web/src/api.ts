@@ -3,7 +3,7 @@ import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, Workspa
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public details?: unknown) { super(message); }
+  constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
 }
 
 // A same-origin endpoint bug or hostile response must not grow renderer memory
@@ -37,7 +37,10 @@ export async function read<T>(response: Response): Promise<T> {
     throw cause;
   });
   const failure = body as { error?: { code?: string; message?: string; details?: unknown } } | null;
-  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details);
+  const retryAfterHeader = response.headers.get('Retry-After');
+  const retryAfterSeconds = retryAfterHeader === null ? NaN : Number(retryAfterHeader);
+  const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0 ? retryAfterSeconds * 1000 : undefined;
+  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details, retryAfterMs);
 }
 
 const invalidResponse = () => new ApiError('INVALID_RESPONSE', 'The host returned an unexpected response.');

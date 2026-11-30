@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { createSigningPdfFixture } from './document-preview-fixture';
 import { serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 
@@ -259,3 +260,87 @@ test('reduced motion switches steps immediately without exposing outgoing contro
   await expect(page.locator('.task-step-content>div').first()).toBeHidden();
   expect(await page.locator('.task-step-content>div').evaluateAll(elements => elements.flatMap(element => element.getAnimations()))).toEqual([]);
 });
+test('step-form submit is gated by the required toggle and a rejection stays inline', async ({ page }) => {
+  const spec: TaskSpec = { root: 'review', elements: {
+    review: { type: 'Form', props: { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { accepted: 'accepted' } }, children: ['accept'] },
+    accept: { type: 'Toggle', props: { stateKey: 'accepted', label: 'I have reviewed these details', required: true } },
+  } };
+  const snapshot = taskFixture(spec);
+  snapshot.artifacts[0].actions.sign = { kind: 'agent' };
+  const fixture = await serveTaskFixture(page, snapshot, async command => {
+    if (command.payload.actionId === 'sign' && command.payload.payload && (command.payload.payload as Record<string, unknown>).accepted !== true) throw new Error('Review and add a signature before continuing.');
+    return {};
+  });
+  await page.goto('/');
+  const submit = page.getByRole('button', { name: 'Sign & prepare export' });
+  // gated while the required toggle is unchecked
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute('aria-disabled', 'true');
+  expect(await submit.evaluate(element => getComputedStyle(element).cursor)).toBe('not-allowed');
+  const css = readFileSync(new URL('../../apps/web/src/task-interface.css', import.meta.url), 'utf8');
+  for (const required of ['var(--accent-solid) 92%,black', 'var(--accent-solid) 96%,black', 'var(--accent-solid) 40%,transparent', 'form-error-in var(--ui-motion-hover) ease-out both', 'transform:translateY(4px)']) expect(css).toContain(required);
+  const hint = page.locator('.form-submit-hint');
+  await expect(hint).toHaveText('Check "I have reviewed these details" to continue.');
+  expect(await submit.getAttribute('aria-describedby')).toBe(await hint.getAttribute('id'));
+  // no submit command may fire while gated
+  await submit.click({ force: true });
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  // checking the toggle ungates; its label is explicitly bound by for/id
+  const toggle = page.getByRole('checkbox', { name: 'I have reviewed these details' });
+  await toggle.check();
+  const toggleId = await toggle.getAttribute('id');
+  await expect(page.locator(`label[for="${toggleId}"]`)).toHaveText('I have reviewed these details');
+  await expect(submit).toBeEnabled();
+  await expect(page.locator('.form-submit-hint')).toHaveCount(0);
+  // a server-side rejection renders inline and never interrupts the run
+  await page.getByRole('checkbox', { name: 'I have reviewed these details' }).uncheck();
+  await expect(submit).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'I have reviewed these details' }).check();
+  await expect(submit).toBeEnabled();
+  await page.getByRole('checkbox', { name: 'I have reviewed these details' }).press('Enter');
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+});
+
+test('a rejected step-form action renders inline role=alert and the run stays ready', async ({ page }) => {
+  const spec: TaskSpec = { root: 'review', elements: {
+    review: { type: 'Form', props: { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { accepted: 'accepted' } }, children: ['accept'] },
+    accept: { type: 'Toggle', props: { stateKey: 'accepted', label: 'I have reviewed these details', required: true } },
+  } };
+  const rejecting = taskFixture(spec, {}, { accepted: true });
+  rejecting.artifacts[0].actions.sign = { kind: 'agent' };
+  const rejections: Array<() => void> = [];
+  await serveTaskFixture(page, rejecting, () => new Promise((_, reject) => {
+    rejections.push(() => reject(new Error('Review and add a signature before continuing.')));
+  }));
+  await page.goto('/');
+  const submit = page.getByRole('button', { name: 'Sign & prepare export' });
+  const formSubmit = page.locator('.surface-form button[type="submit"]');
+  const toggle = page.getByRole('checkbox', { name: 'I have reviewed these details' });
+  const spinner = page.locator('.form-submit-spinner');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  // submitting keeps the action pending inline: Saving label, 14px spinner, and inputs disabled
+  await expect(formSubmit).toContainText('Saving…');
+  await expect(spinner).toBeVisible();
+  expect(await spinner.evaluate(element => ({ width: getComputedStyle(element).width, duration: getComputedStyle(element).animationDuration, iterations: getComputedStyle(element).animationIterationCount }))).toEqual({ width: '14px', duration: '0.8s', iterations: 'infinite' });
+  await expect(toggle).toBeDisabled();
+  rejections[0]!();
+  const alert = page.locator('.surface-form .error-text[role="alert"]');
+  await expect(alert).toContainText('Review and add a signature before continuing.');
+  await expect(alert).toHaveAttribute('tabindex', '-1');
+  await expect(alert).toBeFocused();
+  expect(await alert.evaluate(element => ({ fontSize: getComputedStyle(element).fontSize, marginTop: getComputedStyle(element).marginTop, duration: getComputedStyle(element).animationDuration }))).toEqual({ fontSize: '12px', marginTop: '8px', duration: '0.12s' });
+  // the thread is not interrupted: no Resume affordance appears and status stays ready
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  await expect(page.locator('.surface-form')).toBeVisible();
+  // reduced motion removes the spinner and error animation rather than animating them slowly
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await formSubmit.click();
+  await expect(formSubmit).toContainText('Saving…');
+  await expect(spinner).toBeHidden();
+  await expect(toggle).toBeDisabled();
+  rejections[1]!();
+  await expect(alert).toContainText('Review and add a signature before continuing.');
+  expect(await alert.evaluate(element => element.getAnimations().length)).toBe(0);
+});
+
