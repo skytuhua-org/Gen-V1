@@ -151,6 +151,16 @@ it('boots the shared source for library recovery, captures async settings and ex
  await f.runtime.start(run());expect(f.start()).toMatchObject({prompt:encodeInput(run()),modelId:'openai/model',accountId:null,systemPrompt:'captured system',skillPolicy:{enabled:true,allowWrites:false},hostTools:[{name:'host_task'}]});expect(f.start().jobKey).toMatch(/^[A-Za-z0-9_-]{16,256}$/);expect(f.source().calls[0].params.acpArgs).not.toContain(f.start().jobKey);await f.settle();
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
+
+it('routes the loopback local provider through its direct native adapter without opening a Hermes worker',async()=>{
+ const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
+ Object.assign(f.catalog,{start,followUp:follow,cancel});
+ try{
+  await f.runtime.start(input);expect(start).toHaveBeenCalledWith(input);expect(f.sources).toHaveLength(0);
+  await f.runtime.followUp({...input,inputId:'follow'});expect(follow).toHaveBeenCalledWith({...input,inputId:'follow'});
+  await f.runtime.cancel(input);expect(cancel).toHaveBeenCalledWith(input);expect(f.sources).toHaveLength(0);
+ }finally{await f.runtime.dispose();}
+});
 it('builds the original learn prompt while the foreground keeps its captured source owner',async()=>{
  const f=await fixture();try{await f.runtime.start(run());await expect(f.runtime.sourceRequest('learn.prompt',{request:'the current workflow'})).resolves.toEqual({});expect(f.source().calls).toContainEqual({method:'learn.prompt',params:{request:'the current workflow'}});expect(f.runtime.sourceBusy).toBe(true);await f.settle();}finally{await f.runtime.dispose();}
 });

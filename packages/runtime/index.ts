@@ -53,8 +53,8 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
    async onTool(call,ctx){owner(ctx,adapter);if(modelOnly)throw new HarnessError('MODEL_ONLY_TOOL_DENIED','Native tools are unavailable to the model transport.');if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const result=await callbacks.onTool(call,ctx);owner(ctx,adapter);return result;},
    async onMemoryCheckpoint(request){
     const current=owner(request.ctx,adapter);
-    const check=()=>{const actual=owner(request.ctx,adapter);if(actual!==current||modelOnly||current.provider!=='pi'||!requiresMemoryCheckpoint(current.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_OWNER','The native checkpoint has no current conversation owner.');choose(current.modelId,request.sessionPath,current.accountId);};
-    return routeMemoryCheckpoint(request,{adapterId:'pi',ctx:current.ctx,sessionPath:request.sessionPath,modelId:current.modelId,accountId:current.accountId},callbacks?.onMemoryCheckpoint,check);
+    const check=()=>{const actual=owner(request.ctx,adapter);if(actual!==current||modelOnly||(current.provider!=='pi'&&current.provider!=='local-openai')||!requiresMemoryCheckpoint(current.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_OWNER','The native checkpoint has no current conversation owner.');choose(current.modelId,request.sessionPath,current.accountId);};
+    return routeMemoryCheckpoint(request,{adapterId:current.provider==='local-openai'?'local-openai':'pi',ctx:current.ctx,sessionPath:request.sessionPath,modelId:current.modelId,accountId:current.accountId},callbacks?.onMemoryCheckpoint,check);
    },
   });adapters.add(adapter);return adapter;
  }
@@ -86,7 +86,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   return {provider,adapter:adapterFor(selected,provider==='pi'?'pi':'official'),modelId,accountId:account?.id??null};
  }
  function reserve(ctx:RunContext,selected:Selection,memoryCheckpoint?:StartRun['memoryCheckpoint']):Owner {
-  if(requiresMemoryCheckpoint(memoryCheckpoint)&&(selected.provider!=='pi'||modelOnly||!callbacks?.onMemoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This native adapter cannot enforce required memory checkpoints.');
+  if(requiresMemoryCheckpoint(memoryCheckpoint)&&((selected.provider!=='pi'&&selected.provider!=='local-openai')||modelOnly||!callbacks?.onMemoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This native adapter cannot enforce required memory checkpoints.');
   active();if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const providerId=selected.modelId.split('/')[0];available(providerId,selected.accountId);if(owners.size)throw new HarnessError('RUNTIME_BUSY','Another run still owns the runtime.');
   const lease=isConnectionProviderId(providerId)?options.accounts?.claimUse?.(providerId,selected.accountId):undefined;
   const current:Owner={...selected,ctx:{...ctx},closed:false,lease,memoryCheckpoint};owners.set(key(ctx),current);return current;

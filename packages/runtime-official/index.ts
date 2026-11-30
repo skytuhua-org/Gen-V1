@@ -165,7 +165,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     if(modelOnly)assertModelOnlyInput(input,purpose);
     if (input.modelId !== `${authority.provider}/${providerModel(input.modelId).modelId}`) throw new HarnessError('OFFICIAL_SESSION_MISMATCH', 'A follow-up cannot switch official providers.');
     if (authority.modelId !== input.modelId) throw new HarnessError('OFFICIAL_MODEL_MISMATCH', 'Stop the active run before changing models.');
-    const text = encodeInput(input);
+    const text = authority.provider === 'local-openai' ? input.prompt : encodeInput(input);
     const uuid = randomUUID();
     const ids = [...new Set(input.inputIds ?? [input.inputId])];
     authority.manifest!.value.inputs[uuid] = { inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false };

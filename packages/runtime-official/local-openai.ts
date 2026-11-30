@@ -99,7 +99,7 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
     const response = await fetch(base + '/chat/completions', {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: controller.signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: context.purpose === 'memory-extraction' ? maxTokens(env) : Math.min(maxTokens(env), 128), ...(context.purpose === 'memory-extraction' ? { response_format: extractionResponseFormat } : {}), ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
+      body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: context.purpose === 'memory-extraction' ? maxTokens(env) : Math.min(maxTokens(env), 64), ...(context.purpose === 'memory-extraction' ? { response_format: extractionResponseFormat } : {}), ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
     });
     const textBody = await response.text();
     if (Buffer.byteLength(textBody) > MAX_BODY_BYTES) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned an oversized response.');
