@@ -613,8 +613,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         }
         case 'inspect': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
-          const planId = input.planId.toLowerCase();
-          if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(planId))
+          const planId = input.planId;
+          if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
             throw new HarnessError('INVALID_INPUT', 'A rename plan ID must be a UUID v4.');
           const journalPath = resolve(journalRoot, 'code-intelligence', 'rename', planId, 'journal.json');
           let raw: unknown;

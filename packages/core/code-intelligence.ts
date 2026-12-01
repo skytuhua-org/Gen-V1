@@ -878,8 +878,8 @@ export class CodeIntelligence {
    * stops recovery with PARTIAL_RECOVERY_REQUIRED — never a silent overwrite. */
   async recoverRename(input: { journalRoot: string; planId: string; grantedRoots: readonly string[]; signal: AbortSignal }): Promise<RenameRecoveryResult> {
     const parsedPlanId = renamePlanIdSchema.safeParse(input.planId);
-    const planIdText = parsedPlanId.success ? parsedPlanId.data.toLowerCase() : '';
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(planIdText))
+    const planIdText = parsedPlanId.success ? parsedPlanId.data : '';
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
     const journalDir = join(input.journalRoot, "code-intelligence", "rename", planIdText);
     const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
