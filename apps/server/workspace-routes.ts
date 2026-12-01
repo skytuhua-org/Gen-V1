@@ -146,7 +146,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const saved=service.store.all<LinkedPullRequest>('linkedPullRequest').filter(value=>value.projectId===projectId&&(value.threadId??null)===(threadId??null)&&value.repo===repo).sort((a,b)=>(a.linkedAt??'').localeCompare(b.linkedAt??''));
   return{repo,items:[...new Map(saved.map(value=>[value.item.number,value.item])).values()]};
  });
- app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId,refresh}=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional(),refresh:z.literal('1').optional()}).parse(request.query);return github.details(projectId,threadId,number,refresh==='1');});
+ app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional(),refresh:z.literal('1').optional()}).parse(request.query);return github.details(projectId,threadId,number,false);});
  // M18 CI failure evidence. The capability flag is enforced inside failedChecks.
  app.get('/api/projects/:projectId/pull-requests/:number/failures',async(request,reply)=>{
   reply.header('Cache-Control','no-store');
