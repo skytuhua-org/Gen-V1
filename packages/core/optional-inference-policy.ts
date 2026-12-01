@@ -24,6 +24,19 @@ interface OptionalInferencePolicy {
 
 export type ReadOptionalInferencePolicy = (source: OptionalInferenceSource) => OptionalInferencePolicy | null;
 
+/** Pin opt-in to the instance. A withdrawn reader cannot restore legacy dispatch. */
+export function bindOptionalInferencePolicy(getReader: () => ReadOptionalInferencePolicy | undefined) {
+  const reader = getReader();
+  if (!reader) return undefined;
+  const isCurrent = () => getReader() === reader;
+  const read: ReadOptionalInferencePolicy = source => {
+    if (!isCurrent()) return null;
+    const policy = reader(source);
+    return isCurrent() ? policy : null;
+  };
+  return { read, isCurrent };
+}
+
 type SkipReason = 'CANCELLED' | 'DISABLED' | 'POLICY_UNAVAILABLE' | 'STALE_SOURCE' | 'STALE_PROVIDER' | 'UNSETTLED_SOURCE'
   | 'FOREGROUND_PENDING' | 'NO_NEW_EVIDENCE' | 'BUDGET_UNKNOWN' | 'BUDGET_EXHAUSTED';
 

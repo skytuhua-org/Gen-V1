@@ -8,7 +8,7 @@ import {
 } from '../contracts/project-memory.ts';
 import { digest, type Store } from '../storage/store.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
-import { optionalInferenceSkip, type OptionalInferenceSkip, type OptionalInferenceSource, type ReadOptionalInferencePolicy } from './optional-inference-policy.ts';
+import { bindOptionalInferencePolicy, optionalInferenceSkip, type OptionalInferenceSkip, type OptionalInferenceSource, type ReadOptionalInferencePolicy } from './optional-inference-policy.ts';
 
 const identity = z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/);
 const accessSchema = z.strictObject({ profileId: identity, ...memoryScopeSchema.shape });
@@ -132,10 +132,12 @@ export class MemoryConsolidator {
   private readonly leaseMs: number;
   private readonly timeoutMs: number;
   private readonly maxPending: number;
+  private readonly optionalInferencePolicy: ReturnType<typeof bindOptionalInferencePolicy>;
   constructor(private readonly store: Store, private readonly hooks: MemoryConsolidationHooks) {
     this.now = hooks.now ?? Date.now; this.leaseMs = hooks.leaseMs ?? 60_000; this.timeoutMs = hooks.timeoutMs ?? 30_000; this.maxPending = hooks.maxPending ?? 4;
     if (![this.leaseMs, this.timeoutMs, this.maxPending].every(value => Number.isSafeInteger(value) && value > 0) || this.leaseMs > 300_000 || this.timeoutMs > 300_000 || this.maxPending > 16) fail('Choose bounded consolidation limits.');
     if (hooks.provider) identity.parse(hooks.provider.id);
+    this.optionalInferencePolicy = bindOptionalInferencePolicy(() => hooks.readOptionalInferencePolicy);
   }
   async consolidate(rawAccess: MemoryAccess, options: { signal?: AbortSignal } = {}): Promise<MemoryConsolidationResult> {
     const access = accessSchema.parse(rawAccess), usage = emptyUsage();
@@ -146,7 +148,7 @@ export class MemoryConsolidator {
     if (pending.has(key) || pending.size >= this.maxPending) return { status: 'BUSY', usage };
     const captured = checkedSnapshot(this.hooks.snapshot(access), access, this.now());
     const old = this.store.get<MemoryDerivedIndex>('projectMemoryDerived', indexId);
-    const readPolicy = this.hooks.readOptionalInferencePolicy;
+    const policy = this.optionalInferencePolicy, readPolicy = policy?.read;
     const outputDigest = digest(captured.refs);
     if (old && old.inputDigest === captured.inputDigest && old.outputDigest === outputDigest && digest(old.refs) === outputDigest && digest(scope(old)) === key) {
       const index = { ...old, watermark: captured.watermark, valid: true };
@@ -236,12 +238,13 @@ export class MemoryConsolidator {
             usage.inputBytes = 0; usage.modelCalls = 0;
             return { status: owner.stopReason ?? 'STALE', usage: { ...usage } };
           }
-          if (readPolicy) {
-            skipped = optionalInferenceSkip(candidate, readPolicy, owner.controller.signal);
+          if (policy) {
+            skipped = optionalInferenceSkip(candidate, policy.read, owner.controller.signal);
             if (!dispatchCurrent()) {
               usage.inputBytes = 0; usage.modelCalls = 0;
               return { status: owner.stopReason ?? 'STALE', usage: { ...usage }, ...skipReceipt() };
             }
+            if (!skipped && !policy.isCurrent()) skipped = { phase: 'consolidation', reason: 'POLICY_UNAVAILABLE', dispatched: false };
             if (!skipped && (this.hooks.provider !== provider || provider.id !== optionalProviderId || provider.run !== providerRun)) {
               skipped = { phase: 'consolidation', reason: 'STALE_PROVIDER', dispatched: false };
             }

@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {HarnessError,type Message,type RunContext,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage} from '../contracts/index.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
-import {optionalInferenceSkip,type OptionalInferenceSkip,type ReadOptionalInferencePolicy} from './optional-inference-policy.ts';
+import {bindOptionalInferencePolicy,optionalInferenceSkip,type OptionalInferenceSkip,type ReadOptionalInferencePolicy} from './optional-inference-policy.ts';
 
 export const PREDICTION_LIMITS={messages:12,contextBytes:16*1024,outputBytes:4096,characters:280,slots:32,lifetimeMs:10*60*1000,timeoutMs:15000} as const;
 export interface PredictionRequest {threadId:string;replyId:string;modelId:string}
@@ -59,7 +59,8 @@ export class ComposerPredictions {
  private slots=new Map<string,Slot>();
  private owner?:Owner;
  private disposed=false;
- constructor(private hooks:PredictionHooks){}
+ private readonly optionalInferencePolicy:ReturnType<typeof bindOptionalInferencePolicy>;
+ constructor(private hooks:PredictionHooks){this.optionalInferencePolicy=bindOptionalInferencePolicy(()=>hooks.readOptionalInferencePolicy);}
  get busy():boolean{return this.owner!==undefined;}
  /** Call only from a Service-accepted foreground settled transition. */
  settled(input:PredictionBasis):void {
@@ -73,7 +74,7 @@ export class ComposerPredictions {
  private prune():void {for(const [id,slot]of this.slots)if(slot.expires<=Date.now())this.remove(id,slot);}
  private current(slot:Slot):boolean {try{const current=this.hooks.current(slot.basis.threadId);return!this.disposed&&slot.expires>Date.now()&&this.slots.get(key(slot.basis))===slot&&!!current&&fingerprint(current)===slot.fingerprint;}catch{return false;}}
  private optionalInferenceBlocked(slot:Slot,signal?:AbortSignal):boolean {
-  const readPolicy=this.hooks.readOptionalInferencePolicy;
+  const readPolicy=this.optionalInferencePolicy?.read;
   if(!readPolicy)return false;
   const {threadId,modelId,accountId,context,epoch}=slot.basis;
   const content=context.trim();
@@ -93,7 +94,7 @@ export class ComposerPredictions {
   if(slot.state==='eligible'){
    // No queue: a busy host leaves this recent slot eligible for another window.
    if(this.owner)return empty(input);
-   if(this.hooks.readOptionalInferencePolicy&&(this.optionalInferenceBlocked(slot,signal)||this.owner||!this.current(slot)))return empty(input);
+   if(this.optionalInferencePolicy&&(this.optionalInferenceBlocked(slot,signal)||this.owner||!this.current(slot)||!this.optionalInferencePolicy.isCurrent()))return empty(input);
    this.start(slot);
   }
   const owner=this.owner;if(!owner||owner.slot!==slot||owner.closed)return empty(input);
@@ -123,7 +124,7 @@ export class ComposerPredictions {
    // would duplicate that validation and consume most of the short deadline.
    owner.startup=Promise.resolve().then(()=>{
     if(owner.closed||!this.current(owner.slot))throw new HarnessError('CANCELLED_RUN','Prediction context changed.');
-    if(this.hooks.readOptionalInferencePolicy&&(this.optionalInferenceBlocked(owner.slot)||owner.closed||!this.current(owner.slot)))
+    if(this.optionalInferencePolicy&&(this.optionalInferenceBlocked(owner.slot)||owner.closed||!this.current(owner.slot)||!this.optionalInferencePolicy.isCurrent()))
      throw new HarnessError('CANCELLED_RUN','Optional prediction no longer has an admitted source and budget.');
     const basis=owner.slot.basis;
     return adapter.start({...owner.context,modelId:basis.modelId,accountId:basis.accountId,sessionPath:null,inputId:contextInput(owner),inputIds:[contextInput(owner)],resources:[],prompt:instructions+basis.context});

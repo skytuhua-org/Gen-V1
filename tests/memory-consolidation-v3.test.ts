@@ -144,6 +144,22 @@ describe('M05 reference consolidation', () => {
     expect(x.store.all('projectMemoryAuxiliaryUsage')[0]).toMatchObject({ optionalProviderInvocation: 'NOT_INVOKED' });
   });
 
+  it('does not reuse an opt-in policy grant from a reader that removes itself at the final fence', async () => {
+    const x = fixture(), refs = [{ itemId: 'utc', revision: 1 }], run = vi.fn(async () => ({ refs }));
+    let reads = 0;
+    const hooks: MemoryConsolidationHooks = {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => {
+        if (++reads === 2) delete hooks.readOptionalInferencePolicy;
+        return { ...source, enabled: true, settled: true, foregroundPending: false,
+          processedSourceDigest: null, budget: { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } };
+      },
+    };
+    expect(await new MemoryConsolidator(x.store, hooks).consolidate(access)).toMatchObject({ status: 'UPDATED',
+      index: { refs }, optionalInferenceSkip: { reason: 'POLICY_UNAVAILABLE', dispatched: false } });
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('supplies only changed accepted bodies to an optional provider and keeps corrected references', async () => {
     const x = fixture(), captured: unknown[] = [];
     const coordinator = new MemoryConsolidator(x.store, { snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run: async input => { captured.push(input); return { refs: input.acceptedRefs }; } } });
