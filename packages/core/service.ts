@@ -68,6 +68,7 @@ import type { ToolEffectRecord, ToolOwner } from "../contracts/tool-effects.ts";
 import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1 } from "../contracts/model-request.ts";
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { TaskAttemptEvidenceLog } from '../runtime/request-metrics.ts';
+import type { ToolLoopFact } from './token-efficiency-loop.ts';
 import { buildToolRegistry, ToolAuthority, type ActorRole } from "./tool-authority.ts";
 import { ToolEffectLedger, createToolEffectFlags, ownerFor, type ToolEffectFlag } from "./tool-effects.ts";
 import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
@@ -156,6 +157,8 @@ export interface ServiceOptions {
   requestContextEnabled?:boolean;
   /** Separate host opt-in for model delivery. Canonical custody stays unchanged. */
   focusedModelResults?: boolean;
+  /** Private diagnostics for original, audited model tool failures with current source custody. */
+  onToolLoopFact?: (fact: ToolLoopFact) => void | PromiseLike<void>;
   /** Private, explicit host qualification only. No preference or command enables it. */
   captureModelAttemptUsage?:boolean;
   requestContextHooks?:RequestContextHooks;
@@ -2614,10 +2617,64 @@ export class Service {
       const definition = this.authority.definition(call.name), owner = this.contextResultsHost.relevanceOwner(owningThread);
       if (owner && definition?.risk === 'READ' && definition.replayClass === 'READ_RETRYABLE') ticket = this.contextResultsHost.observer.begin(owner);
     } catch { /* Observation is optional for an otherwise authorized tool result. */ }
+    const audited = this.effectFlags.enabled('audit.effectsV1') || this.effectFlags.enabled('security.authorityV1');
+    const observeLoop = audited && modelDelivery && basis && role === 'run'
+      && (call.name === 'ui_present' || call.name === 'ui_create_widget') ? this.options.onToolLoopFact : undefined;
+    let target: { invocationId: string; artifactId: string; commitment: string } | undefined;
+    if (observeLoop) {
+      try {
+        const invocationId = call.args.commandId ?? call.args.invocationId;
+        const artifactId = call.args.artifactId;
+        if (typeof invocationId === 'string' && invocationId.length > 0 && invocationId.length <= 200
+          && typeof artifactId === 'string' && artifactId.length > 0) {
+          target = { invocationId, artifactId, commitment: this.effects.privateArgumentCommitment(call) };
+        }
+      } catch { /* Diagnostics require an exact private argument commitment. */ }
+    }
     let entered = false;
-    const execute = () => { entered = true; return this.toolBody(call,ctx,owningThread,lineage); };
-    let result = await (this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")
-      ? this.effects.invoke({call,ctx,thread:owningThread,role},execute) : execute());
+    let executorError: unknown;
+    const execute = () => {
+      entered = true;
+      const work = this.toolBody(call,ctx,owningThread,lineage);
+      return target ? work.catch(error => { executorError = error; throw error; }) : work;
+    };
+    let result: unknown;
+    try {
+      result = await (audited ? this.effects.invoke({call,ctx,thread:owningThread,role},execute) : execute());
+    } catch (error) {
+      if (observeLoop && target && definition && basis && entered && error === executorError
+        && error instanceof HarnessError && error.code === 'STALE_REVISION') {
+        try {
+          assertResultCurrent();
+          const thread = this.assertRun(ctx);
+          const owner = ownerFor(thread, ctx);
+          const effect = this.effects.get(target.invocationId);
+          const artifact = this.artifact(ctx.threadId, target.artifactId);
+          const revision = (error.details as { currentRevision?: unknown } | undefined)?.currentRevision;
+          const settlement = effect?.transitions.at(-1);
+          // Reconcile the original executor failure against local M02 custody and
+          // the same domain target. Replayed effect failures lack executor evidence.
+          if (thread.modelId && !this.aborts.get(ctx.threadId)?.signal.aborted && artifact.lifecycle === 'active' && Number.isSafeInteger(revision)
+            && revision === artifact.revision && call.args.artifactId === target.artifactId
+            && this.effects.privateArgumentCommitment(call) === target.commitment
+            && effect?.state === 'FAILED' && settlement?.from === 'DISPATCHED' && settlement.to === 'FAILED'
+            && isDeepStrictEqual(effect.owner, owner) && effect.invocationId === target.invocationId
+            && effect.toolId === definition.id && effect.definitionDigest === definition.schemaDigest
+            && effect.privateArgumentCommitment === target.commitment) {
+            void Promise.resolve(observeLoop({
+              scope: { owner, providerId: modelProvider(thread.modelId), modelId: thread.modelId, configDigest: basis },
+              role, definition: { id: definition.id, schemaDigest: definition.schemaDigest, risk: definition.risk,
+                replayClass: definition.replayClass, executorBinding: definition.executorBinding, allowedRoles: [...definition.allowedRoles] },
+              effect: { owner: { ...owner }, invocationId: effect.invocationId, attemptId: effect.attemptId,
+                toolId: effect.toolId, definitionDigest: effect.definitionDigest,
+                privateArgumentCommitment: effect.privateArgumentCommitment, state: effect.state },
+              sourceDigest: digest([artifact.id, artifact.revision]), result: { kind: 'rejected', code: 'STALE_REVISION' },
+            })).catch(() => { /* Optional observation never owns tool settlement. */ });
+          }
+        } catch { /* The original failure owns the response even when observation fails. */ }
+      }
+      throw error;
+    }
     // A cached effect skips the domain guard. Its previous bytes cannot mint
     // fresh resource authority, including when the old result was small.
     if (readRetryable && !entered && !publicCatalog) result = rangeRead
