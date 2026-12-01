@@ -74,6 +74,7 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
   }, [journalKey, attempt, fresh, onExpandedChange]);
   useEffect(() => { if (!dirty.current) { setKey(note.key); setContent(note.content); baseRevision.current = note.revision; } }, [note.key, note.content, note.revision]);
   useEffect(() => { if (fresh && expanded && recovery === 'ready') keyInput.current?.focus(); }, [fresh, expanded, recovery]);
+  useEffect(() => { if (fresh && !expanded) { setError(''); setKeyError(''); setContentError(''); } }, [fresh, expanded]);
   const blocked = recovery !== 'ready';
   const conflicted = !fresh && dirty.current && note.revision !== baseRevision.current;
   useEffect(() => {
