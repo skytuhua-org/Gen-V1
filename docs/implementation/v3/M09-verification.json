@@ -510,7 +510,7 @@
         {
           "id": "typed-adapter-ack-and-native-handling",
           "status": "PASS",
-          "evidence": "Production composition test binds follow-up dispatch to exact adapter acknowledgement and input owner; native input.processing remains the only HANDLED boundary. Regression also covers inference-owner release."
+          "evidence": "Production composition test binds follow-up dispatch to exact adapter acknowledgement and input owner; native input.processing remains the only HANDLED boundary. Regression also covers inference-owner release. Teardown hardening at a62f20a also disposes adapter objects for typed children stopped before first native authority exists, avoiding a custody leak while treating cancel as a truthful no-op."
         },
         {
           "id": "queue-control-and-ownership",
@@ -716,7 +716,7 @@
     "Rollback path: disable agents.workV1; retained inputs/evidence remain durable and unresolved deliveries are not replayed."
   ],
   "reviewerApproval": true,
-  "implementationHead": "7cc694063281d97d3d71947b728b7fed7f1ad21c",
+  "implementationHead": "a62f20a36655e022ed6955c4f3f9487e70fd18a0",
   "pr": "https://github.com/skytuhua-org/Gen-V1/pull/3026",
-  "updatedAt": "2026-12-01T05:53:04.994750Z"
+  "updatedAt": "2026-12-01T07:50:15.962153Z"
 }
