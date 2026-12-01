@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, realpath, rm, writeFile, readFile, mkdir, lstat } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile, readFile, mkdir, lstat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -86,6 +86,26 @@ it('a prepared guarded file replacement appears as an inert preview and settles 
  expect(previews[0].state).toBe('APPLIED');
 });
 
+
+it('a rebuilt preview cannot redirect approval through a retargeted in-grant symlink',async()=>{
+ const f=await fixture(),before='const same = 1;\n',after='const same = 2;\n',path=join(f.root,'a.ts'),other=join(f.root,'other.ts');
+ await writeFile(path,before);await writeFile(other,before);
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:grant.id,path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ f.service.store.internal('fixture.operation','thread-a',()=>{f.service.store.put('operation',operation.id,'thread-a',operation);return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ let previewId='';
+ for(let attempt=0;attempt<40;attempt++){
+  const listed=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+  if(listed[0]?.state==='READY_UNAPPLIED'){previewId=listed[0].previewId;break}await wait(25);
+ }
+ expect(previewId).not.toBe('');
+ await rm(path);await symlink(other,path);
+ await f.app.inject({method:'POST',url:'/api/projects/project-1/previews',payload:{command:'discard',threadId:'thread-a',previewId}});
+ await expect(f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:1}}))
+  .rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(await readFile(other,'utf8')).toBe(before);
+});
 
 it('a reviewed rename prepares one ordinary operation approval and approval applies the exact plan',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),before='const alpha = 1;\n';

@@ -296,7 +296,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     }
     return canonicalTarget;
   };
-  const buildPreviewForOperation = async (operation: Operation): Promise<boolean> => {
+  const buildPreviewForOperation = async (operation: Operation, expectedPath?: string): Promise<boolean> => {
     const thread = service.store.get<Thread>('thread', operation.threadId);
     if (!thread?.projectId) return false;
     const target = writeTargetForOperation(operation);
@@ -305,7 +305,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     let previewId: string | null = null;
     try {
       const canonicalTarget = await canonicalWriteTarget(target);
-      if (!canonicalTarget) return false;
+      if (!canonicalTarget || (expectedPath && canonicalTarget !== expectedPath)) return false;
       const raw = JSON.stringify({ files: [{ path: canonicalTarget, content: target.content }] });
       const preview = previews.begin(owner, fileReplaceSchemaDigest);
       previewId = preview.previewId;
@@ -339,7 +339,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     }
     const pending = previewBuilds.get(operation.id);
     if (pending) return pending;
-    const build = buildPreviewForOperation(operation).finally(() => previewBuilds.delete(operation.id));
+    const build = buildPreviewForOperation(operation, existingLink?.path).finally(() => previewBuilds.delete(operation.id));
     previewBuilds.set(operation.id, build);
     return build;
   };
