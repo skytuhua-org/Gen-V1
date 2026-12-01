@@ -214,7 +214,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
         const frame = message as {
           type?: string; subtype?: string; is_error?: boolean; isReplay?: boolean;
           uuid?: unknown; session_id?: unknown; parent_tool_use_id?: unknown; agent_id?: unknown; isSynthetic?: unknown;
-          startup_failure_reason?: unknown; user_message_uuids?: unknown; user_message_uuid?: unknown;
+          startup_failure_reason?: unknown; user_message_uuids?: unknown; user_message_uuid?: unknown; resume_reason?: unknown;
           queued_turn_count?: number; error?: unknown; result?: unknown;
           message?: { content?: unknown };
           event?: { type?: string; delta?: { type?: string; text?: unknown } };
@@ -243,8 +243,11 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
         const receivedUuids: string[] = frame.startup_failure_reason ? [] : Array.isArray(frame.user_message_uuids) ? frame.user_message_uuids.filter((id: unknown) => typeof id === 'string') : typeof frame.user_message_uuid === 'string' && (frame.type !== 'result' || (frame.subtype === 'success' && !frame.is_error)) ? [frame.user_message_uuid] : [];
         const ownedProjectedFrame = typeof frame.session_id === 'string' && frame.session_id === context.manifest.value.sessionId &&
           !frame.isReplay && !frame.agent_id && !frame.isSynthetic;
-        const projectedTurnReceipt = ownedProjectedFrame && (frame.type === 'assistant' || frame.type === 'stream_event' ||
-          (frame.type === 'result' && frame.subtype === 'success' && !frame.is_error));
+        // The SDK can stamp a single UUID on a synthetic API error or a
+        // resumed reply. For streaming replies require the consumed-input list.
+        const projectedTurnReceipt = ownedProjectedFrame && !frame.error && !frame.resume_reason &&
+          (((frame.type === 'assistant' || frame.type === 'stream_event') && Array.isArray(frame.user_message_uuids)) ||
+           (frame.type === 'result' && frame.subtype === 'success' && !frame.is_error));
         const uuids = receivedUuids.filter(uuid => !context.manifest.value.inputs[uuid]?.claudeProjection || (projectedTurnReceipt && pending.has(uuid)));
         if (uuids.length) {
           const candidate = usageCapture && uuids.length === 1 && (uuids[0] === usageWireUuid || pending.has(uuids[0]!)) ? uuids[0] : undefined;

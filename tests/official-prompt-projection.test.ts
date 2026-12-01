@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { Options, SDKUserMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import type { ClaudeSdk } from '../packages/runtime-official/claude.ts';
@@ -11,6 +11,22 @@ import { createOfficialRuntime } from '../packages/runtime-official/index.ts';
 import { asyncQueue } from '../packages/runtime-official/internal.ts';
 import { openManifest, readManifest, reconstructClaudeInput, saveManifest } from '../packages/runtime-official/manifest.ts';
 import { encodeInput } from '../packages/runtime-pi/input-envelope.ts';
+import { deferred } from './fixtures/deferred.ts';
+
+const manifestHook = vi.hoisted(() => ({ beforeProjectionRename: undefined as undefined | (() => Promise<void>) }));
+vi.mock('node:fs/promises', async original => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    async rename(from: string, to: string) {
+      if (manifestHook.beforeProjectionRename && to.endsWith('session.json')) {
+        const snapshot = JSON.parse(await fs.readFile(from, 'utf8')) as { inputs: Record<string, { claudeProjection?: unknown }> };
+        if (Object.values(snapshot.inputs).some(row => row.claudeProjection)) await manifestHook.beforeProjectionRename();
+      }
+      return fs.rename(from, to);
+    },
+  };
+});
 
 const directories: string[] = [];
 const cleanups: (() => Promise<void>)[] = [];
@@ -105,6 +121,72 @@ it('continues sending the canonical marker when projection has not been selected
   runtime.configure({ onEvent: () => {}, onTool: async () => null });
   await runtime.start(run());
   await expect.poll(() => fake.sent[0]?.message.content).toBe(encodeInput(run()).replace(/@/g, '\\u0040'));
+});
+
+it('preserves the captured account for same-context projected follow-ups', async () => {
+  const dataDir = await directory();
+  const fake = claude();
+  const runtime = createOfficialRuntime({ dataDir, modelOnly: true, projectClaudeModelOnlyPrompt: true }, { claudeSdk: fake.sdk });
+  cleanups.push(() => runtime.dispose());
+  runtime.configure({ onEvent: () => {}, onTool: async () => null });
+  await runtime.start({ ...run(), accountId: 'fixture-account-first' });
+  await expect(runtime.followUp({ ...run('different-account'), accountId: 'fixture-account-second' })).rejects.toMatchObject({ code: 'RUNTIME_ACCOUNT_MISMATCH' });
+  await runtime.followUp({ ...run('same-account'), accountId: 'fixture-account-first' });
+  await expect.poll(() => fake.sent.length).toBe(2);
+});
+
+it('keeps a projected input unobserved when authority is revoked during predispatch manifest persistence', async () => {
+  const dataDir = await directory();
+  const fake = claude();
+  const runtime = createOfficialRuntime({ dataDir, modelOnly: true, projectClaudeModelOnlyPrompt: true }, { claudeSdk: fake.sdk });
+  cleanups.push(() => runtime.dispose());
+  const events: RuntimeEvent[] = [];
+  runtime.configure({ onEvent: event => events.push(event), onTool: async () => null });
+  const persisting = deferred<void>();
+  const release = deferred<void>();
+  manifestHook.beforeProjectionRename = async () => { persisting.resolve(); await release.promise; };
+  const starting = runtime.start(run()).catch(error => error as unknown);
+  try {
+    await persisting.promise;
+    const cancelling = runtime.cancel(run());
+    release.resolve();
+    await cancelling;
+    expect(await starting).toMatchObject({ code: 'OFFICIAL_RUN_ABORTED' });
+    expect(fake.sent).toEqual([]);
+    expect(events.filter(event => event.type === 'input.processing')).toEqual([]);
+    const path = String(events.find(event => event.type === 'session')?.sessionPath);
+    expect(Object.values((await readManifest(dataDir, path)).value.inputs)).toEqual([
+      expect.objectContaining({ observed: false, claudeProjection: projection(run()) }),
+    ]);
+  } finally {
+    manifestHook.beforeProjectionRename = undefined;
+    release.resolve();
+    await starting;
+  }
+});
+
+it('requires an owned live consumed-input echo and rejects error or resumed assistant echoes', async () => {
+  const dataDir = await directory();
+  const fake = claude();
+  const runtime = createOfficialRuntime({ dataDir, modelOnly: true, projectClaudeModelOnlyPrompt: true }, { claudeSdk: fake.sdk });
+  cleanups.push(() => runtime.dispose());
+  const events: RuntimeEvent[] = [];
+  runtime.configure({ onEvent: event => events.push(event), onTool: async () => null });
+  await runtime.start(run());
+  await expect.poll(() => fake.sent.length).toBe(1);
+  expect(events.filter(event => event.type === 'input.processing')).toEqual([]);
+  const uuid = fake.sent[0].uuid;
+  const echo = { type: 'assistant', session_id: fake.options?.sessionId, parent_tool_use_id: null, user_message_uuid: uuid, user_message_uuids: [uuid] };
+  fake.frames.push({ ...echo, error: 'authentication_failed', message: { role: 'assistant', content: [{ type: 'text', text: 'synthetic error' }] } });
+  await expect.poll(() => events.some(event => event.type === 'error')).toBe(true);
+  expect(events.filter(event => event.type === 'input.processing')).toEqual([]);
+
+  fake.frames.push({ ...echo, resume_reason: 'interrupted_turn', message: { role: 'assistant', content: [{ type: 'text', text: 'resumed echo' }] } });
+  await expect.poll(() => events.some(event => event.type === 'assistant.message' && event.content === 'resumed echo')).toBe(true);
+  expect(events.filter(event => event.type === 'input.processing')).toEqual([]);
+
+  fake.frames.push({ ...echo, message: { role: 'assistant', content: [{ type: 'text', text: 'owned response' }] } });
+  await expect.poll(() => events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual([['first', 'first-joined']]);
 });
 
 it.each(['different provider', 'different epoch'] as const)('rejects a projected receipt with a %s', async mismatch => {

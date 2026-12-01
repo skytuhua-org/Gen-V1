@@ -26,6 +26,7 @@ export interface OfficialRuntimeDependencies {
 interface Authority {
   ctx: RunContext; provider: OfficialProvider; revoked: boolean; settled: boolean;
   modelId?: string;outputBytes?:number;messageBytes?:number;
+  claudeProjectionAccountId?: string | null;
   mcp?: HostMcp; driver?: OfficialDriver; manifest?: ManifestState; children: Set<ChildProcess>; closing?: Promise<void>;
 }
 function providerModel(modelId: string): { provider: OfficialProvider; modelId: string } {
@@ -179,10 +180,12 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     if(modelOnly)assertModelOnlyInput(input,purpose);
     if (input.modelId !== `${authority.provider}/${providerModel(input.modelId).modelId}`) throw new HarnessError('OFFICIAL_SESSION_MISMATCH', 'A follow-up cannot switch official providers.');
     if (authority.modelId !== input.modelId) throw new HarnessError('OFFICIAL_MODEL_MISMATCH', 'Stop the active run before changing models.');
+    const projected = authority.claudeProjectionAccountId !== undefined;
+    if (projected && authority.claudeProjectionAccountId !== (input.accountId ?? null)) throw new HarnessError('RUNTIME_ACCOUNT_MISMATCH', 'This run belongs to another account.');
     const text = encodeInput(input);
     const uuid = randomUUID();
     const ids = [...new Set(input.inputIds ?? [input.inputId])];
-    const claudeProjectionText = modelOnly && projectClaudeModelOnlyPrompt && authority.provider === 'claude-code' ? encodeSemanticInput(input).replace(/@/g, '\\u0040') : undefined;
+    const claudeProjectionText = projected ? encodeSemanticInput(input).replace(/@/g, '\\u0040') : undefined;
     authority.manifest!.value.inputs[uuid] = {
       inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false,
       ...(claudeProjectionText !== undefined ? { claudeProjection: claudeProjectionReceipt(text, claudeProjectionText) } : {}),
@@ -203,7 +206,12 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     if (compact && model.provider === 'cursor-sdk') return Promise.reject(new HarnessError('OFFICIAL_COMPACTION_UNSUPPORTED', 'Cursor SDK compaction is not supported.'));
     const existing = runs.get(input.threadId);
     if (existing && existing.ctx.epoch >= input.epoch) return Promise.reject(new HarnessError('OFFICIAL_STALE_RUN', 'A newer or equal official run already owns this task.'));
-    const authority: Authority = { ctx: Object.freeze({ threadId: input.threadId, runId: input.runId, epoch: input.epoch }), provider: model.provider, modelId: input.modelId, revoked: false, settled: false, children: new Set() };
+    const projected = !compact && modelOnly && projectClaudeModelOnlyPrompt && model.provider === 'claude-code';
+    const authority: Authority = {
+      ctx: Object.freeze({ threadId: input.threadId, runId: input.runId, epoch: input.epoch }),
+      provider: model.provider, modelId: input.modelId, revoked: false, settled: false, children: new Set(),
+      ...(projected ? { claudeProjectionAccountId: input.accountId ?? null } : {}),
+    };
     // Reserve cancellation authority synchronously, before the queue and all async startup.
     authorities.add(authority); runs.set(input.threadId, authority);
     const snapshot = structuredClone(input);
