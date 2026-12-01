@@ -85,7 +85,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-provenance-identity.log",
-     "logDigest": "8cb38c39bff1aef86d554560720880cb88d5751902033628c5c5aab9e577c9d3"
+     "logDigest": "fc274240d0da75e8539d6e80d65cf68218495627e66a8e765df4a55d494e5548"
     }
    ],
    "artifactRefs": [
