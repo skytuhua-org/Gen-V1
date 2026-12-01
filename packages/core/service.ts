@@ -1186,7 +1186,7 @@ export class Service {
       if (!executable || !Array.isArray(argv) || !cwd || typeof executableSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(executableSha256)) return fail();
       if (runtime?.foregroundWaitMs !== 120_000 || runtime.hardRuntimeMs !== 10 * 60_000) return fail();
       if (offer.command !== executable || offer.cwd !== cwd || offer.args.length !== argv.length || offer.args.some((arg, index) => arg !== argv[index])) return fail();
-      const workId = `foreground-transfer:${op.id}`, deadlineMs = Date.now() + 10 * 60_000;
+      const workId = `foreground-transfer:${op.id}`, deadlineMs = offer.startedAtMs + runtime.hardRuntimeMs;
       let work = this.store.get<BackgroundWorkRecord>('backgroundWork', workId);
       if (!work) {
         work = this.backgroundWork.admit({ id: `foreground-transfer-admit:${op.id}`, type: 'background.work.admit', threadId: op.threadId, payload: {} }, {
