@@ -341,7 +341,12 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  const terminal=menu.getByRole('menuitemcheckbox',{name:'Terminal',exact:true});
  await expect(terminal).toHaveAttribute('aria-checked','false');
  await terminal.click();
- await expect(panel.getByRole('tab',{name:'Terminal',exact:true})).toHaveAttribute('aria-selected','true');
+ const opened=panel.getByRole('tab',{name:'Terminal',exact:true});
+ await expect(opened).toHaveAttribute('aria-selected','true');
+ await expect(opened).toBeFocused();
+ await expect(opened).toHaveAttribute('title','Terminal');
+ await expect(opened).toHaveAttribute('aria-description','Terminal tab — press Delete to close');
+ await expect(panel.getByRole('button',{name:'Close Terminal tab',exact:true})).toHaveAttribute('title','Close Terminal tab');
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();
  await expect(terminal).toHaveAttribute('aria-checked','true');
@@ -351,6 +356,10 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  const tab=panel.getByRole('tab',{name:'Terminal',exact:true});
  await expect(tab).toHaveCount(1);
  await expect(tab).toHaveAttribute('aria-selected','true');
+ await expect(tab).toBeFocused();
+ await page.keyboard.press('Delete');
+ await expect(tab).toHaveCount(0);
+ await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toBeFocused();
 });
 
 test('the selected Workspace tab owns the only rendered tabpanel', async ({page}) => {
