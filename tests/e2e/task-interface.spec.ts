@@ -343,6 +343,50 @@ test('operation redesign keeps source question branches and the active answer af
   await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
 });
 
+test('desktop questions use the opening space for choices and cue only a new source answer', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.addInitScript(() => {
+    const answerCues: number[] = [];
+    Object.assign(window, { answerCues });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.matches('.question-navigation-answer .disclosure-body') && Array.isArray(frames) && frames.some(frame => 'opacity' in frame)) answerCues.push(frames.length);
+      return animate.call(this, frames, options);
+    };
+  });
+  const snapshot = taskFixture({ root: 'questions', elements: {
+    questions: { type: 'Stack', props: { presentation: 'question-navigation', stateKey: 'activeQuestion' }, children: ['retry', 'conflict'] },
+    retry: { type: 'Disclosure', props: { title: 'How should retries work?', stateKey: 'retryOpen', dataBinding: 'retry', onOpenActionId: 'answer', payload: { questionId: 'retry' } } },
+    conflict: { type: 'Disclosure', props: { title: 'What happens when a request conflicts?', stateKey: 'conflictOpen', text: 'Inspect the existing request first.' } },
+  } }, { retry: { status: 'idle' } });
+  snapshot.artifacts[0].actions.answer = { kind: 'agent' };
+  const fixture = await serveTaskFixture(page, snapshot);
+  await openApp(page);
+  const nav = page.getByRole('navigation', { name: 'Questions', exact: true });
+  const retry = nav.getByRole('button', { name: 'How should retries work?', exact: true });
+  const conflict = nav.getByRole('button', { name: 'What happens when a request conflicts?', exact: true });
+  const answer = page.getByRole('region', { name: 'Selected answer', exact: true });
+  const cues = () => page.evaluate(() => (window as unknown as { answerCues: number[] }).answerCues);
+  await expect(nav).toBeVisible();
+  await expect(answer).toBeHidden();
+  expect((await retry.boundingBox())?.y).toBe((await conflict.boundingBox())?.y);
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  await retry.press('Enter');
+  await expect(answer.getByText('Preparing an answer…', { exact: true })).toBeVisible();
+  await expect(retry).toBeFocused();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').map(command => command.payload.payload)).toEqual([{ questionId: 'retry' }]);
+  fixture.setInput('retry', { status: 'ready', answer: 'Reuse the key for the same order.' });
+  await fixture.publish();
+  await expect(answer.getByText('Reuse the key for the same order.')).toBeVisible();
+  expect(await cues()).toEqual([2]);
+  await conflict.press('Enter');
+  await expect(answer.getByText('Inspect the existing request first.')).toBeVisible();
+  await retry.press('Enter');
+  await expect(answer.getByText('Reuse the key for the same order.')).toBeVisible();
+  expect(await cues()).toEqual([2]);
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
+});
+
 test('operation redesign keeps the authored handoff in one editor through dock, float and local restoration', async ({ page }) => {
   const snapshot = taskFixture({root:'handoff',elements:{
     handoff:{type:'Document',props:{title:'Delivery handoff',presentation:'embedded',dataBinding:'handoff',editableStateKey:'handoffDraft'}},

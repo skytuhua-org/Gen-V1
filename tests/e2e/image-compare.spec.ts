@@ -84,6 +84,50 @@ test('export workbench retains its pixels and proposal while pinning feedback to
     await page.mouse.up();
   }
 });
+
+test('desktop export workbench fits side-by-side evidence and keeps the overlay position', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const host = await fixture(page, false, true);
+  await page.goto('/');
+  await ready(page);
+  const stage = page.locator('.image-compare-stage');
+  const slider = page.getByRole('slider', { name: 'Comparison position', exact: true });
+  const settings = page.getByRole('region', { name: 'Export settings', exact: true });
+  const overlayBox = (await stage.boundingBox())!;
+  const workbenchBox = (await page.locator('.image-workbench-layout').boundingBox())!;
+  const settingsPanel = await settings.elementHandle();
+  const requests = host.requests();
+  const originalImage = await stage.getByRole('img', { name: 'Before', exact: true }).elementHandle();
+  await slider.press('End');
+
+  const split = page.getByRole('button', { name: 'Side by side', exact: true });
+  await split.press('Enter');
+  await expect(split).toBeFocused();
+  await expect(slider).toBeHidden();
+  await expect.poll(async () => (await stage.boundingBox())!.width).toBeCloseTo(workbenchBox.width, 1);
+  const splitBox = (await stage.boundingBox())!;
+  expect(splitBox).toMatchObject({ x: overlayBox.x, y: overlayBox.y });
+  expect(splitBox.height).toBeCloseTo(splitBox.width / 3.2, 1);
+  expect((await settings.boundingBox())!.y).toBeGreaterThanOrEqual(splitBox.y + splitBox.height);
+  expect(await settings.evaluate((node, prior) => node === prior, settingsPanel)).toBe(true);
+  expect(await stage.getByRole('img', { name: 'Before', exact: true }).evaluate((node, prior) => node === prior, originalImage)).toBe(true);
+  expect(host.requests()).toBe(requests);
+
+  await page.getByRole('button', { name: 'Image feedback', exact: true }).click();
+  await expect.poll(async () => (await stage.boundingBox())!.height).toBeCloseTo(overlayBox.height, 1);
+  await page.getByRole('button', { name: 'Compare supplied images', exact: true }).click();
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await stage.boundingBox())!.height).toBeCloseTo(splitBox.height, 1);
+
+  await page.getByRole('button', { name: 'Overlay', exact: true }).press('Enter');
+  await expect(slider).toHaveValue('100');
+  await expect.poll(async () => (await stage.boundingBox())!.height).toBeCloseTo(overlayBox.height, 1);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await split.press('Enter');
+  expect(await stage.evaluate((node: HTMLElement) => node.style.getPropertyValue('--image-compare-split-progress'))).toBe('1');
+  expect(await stage.boundingBox()).toEqual(splitBox);
+});
 test('another pointer losing capture cannot end the active comparison drag', async ({ page }) => {
   await fixture(page); await page.goto('/'); await ready(page);
   const stage = page.locator('.image-compare-stage'), slider = page.getByRole('slider', { name: 'Comparison position', exact: true }), bounds = (await stage.boundingBox())!;

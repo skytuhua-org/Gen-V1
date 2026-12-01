@@ -39,6 +39,8 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
     node.style.setProperty('--image-compare-after-left', `${fraction * 50}%`);
     node.style.setProperty('--image-compare-clip', `${(100 - percent.current) * (1 - fraction)}%`);
     node.style.setProperty('--image-compare-divider-opacity', String(1 - fraction));
+    node.toggleAttribute('data-split-active', fraction > 0);
+    node.style.setProperty('--image-compare-split-progress', String(fraction));
   };
   useLayoutEffect(() => {
     const initial = view.mode === 'split' ? 100 : 0;
@@ -70,12 +72,17 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
     drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const different = ready && (sizes[0]!.width !== sizes[1]!.width || sizes[0]!.height !== sizes[1]!.height);
+  const [beforeSize, afterSize] = sizes;
+  const splitHeightRatio = beforeSize && afterSize
+    ? Math.max(beforeSize.height / beforeSize.width, afterSize.height / afterSize.width) / 2
+    : undefined;
   return <>
     {feedback ? <p className="image-workbench-feedback-heading">Feedback on {afterLabel}</p> : <div className="image-compare-modes" role="group" aria-label="Comparison view">
       <button type="button" aria-pressed={view.mode === 'overlay'} onClick={() => change({ mode: 'overlay' })}>Overlay</button>
       <button type="button" aria-pressed={view.mode === 'split'} onClick={() => change({ mode: 'split' })}>Side by side</button>
     </div>}
-    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-feedback={feedback || undefined} aria-busy={!ready && !error} style={{ '--image-compare-position': `${view.percent}%` } as CSSProperties}
+    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-feedback={feedback || undefined} aria-busy={!ready && !error}
+      style={{ '--image-compare-position': `${view.percent}%`, '--image-compare-split-height-ratio': splitHeightRatio } as CSSProperties}
       onPointerDown={start} onPointerMove={event => { if (!feedback && drag.current === event.pointerId) position(event); }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={event => { if (drag.current === event.pointerId) drag.current = null; }}>
       {!error && <div className="image-compare-images" style={{ visibility: ready ? 'visible' : 'hidden' }} key={retry}>
         <div className="image-compare-after"><img src={resourceContentUrl(props.afterResourceId)} alt={afterLabel} draggable={false} onLoad={event => loaded(1, event.currentTarget)} onError={() => setError(`${afterLabel} image could not be loaded. Check access and retry.`)} /></div>

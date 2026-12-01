@@ -63,6 +63,28 @@ test('log filters, exact event details and selection survive source appends and 
 function incidentFixture(events:unknown[]){
  return taskFixture({root:'incident',elements:{incident:{type:'LogExplorer',props:{dataBinding:'logs',stateKey:'view',actionId:'ask',presentation:'incident'}}}},{logs:{...suppliedLogs,events}});
 }
+test('desktop incident groups correlated events and investigation at their sources',async({page})=>{
+ const host=await serveTaskFixture(page,incidentFixture(suppliedLogs.events));
+ await page.goto('/');
+ const log=page.getByRole('listbox',{name:'Log events',exact:true});
+ const event=log.getByRole('option',{name:'error: The payment worker exited',exact:true});
+ const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
+ const related=page.getByRole('region',{name:'Correlated events',exact:true});
+ const send=page.getByRole('button',{name:'Investigate event',exact:true});
+ await event.click();
+ await expect(evidence).toContainText('checkout.mjs:42');
+ await expect(related).toContainText('Request accepted');
+ const [logBox,relatedBox,evidenceBox,actionBox]=await Promise.all([log.boundingBox(),related.boundingBox(),evidence.boundingBox(),send.boundingBox()]);
+ expect(relatedBox!.x).toBe(logBox!.x);
+ expect(relatedBox!.width).toBe(logBox!.width);
+ expect(relatedBox!.y-logBox!.y-logBox!.height).toBeLessThanOrEqual(12);
+ expect(actionBox!.x).toBeGreaterThan(evidenceBox!.x);
+ expect(actionBox!.y-evidenceBox!.y-evidenceBox!.height).toBeLessThanOrEqual(12);
+ await expect(page.getByText('Selected for investigation',{exact:true})).toBeHidden();
+ await send.click();
+ await expect(page.getByText('Investigation requested',{exact:true})).toBeVisible();
+ expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({eventId:'three',correlationId:'request-17'});
+});
 test('incident filters retain selected evidence and only group exact source correlations',async({page})=>{
  const events=[...suppliedLogs.events,{id:'similar',timestamp:'2026-11-03T15:00:01Z',level:'warning',message:'Unrelated checkout timeout',stream:'checkout',correlationId:'request-170'}];
  const host=await serveTaskFixture(page,incidentFixture(events));

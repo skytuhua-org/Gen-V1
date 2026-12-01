@@ -80,7 +80,7 @@ export function QuestionNavigation({element, elements, children}: {
   if (!roots.length || rendered.length !== ids.length) return <>{children}</>;
 
   return <div className="question-navigation">
-    <div className="question-navigation-layout">
+    <div className="question-navigation-layout" data-answer-selected={Boolean(active)}>
       <nav aria-label="Questions" className="question-navigation-index">{index(roots)}</nav>
       <section aria-label="Selected answer" className="question-navigation-answer">
         {active ? <header>

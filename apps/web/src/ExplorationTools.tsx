@@ -70,7 +70,15 @@ function isWindowForPlace(slot:ScheduleData['slots'][number],placeId:string | nu
 function scheduleLayout(data:ScheduleData|null,placeId?:string | null){
  const slots=data?data.slots.filter(slot=>isWindowForPlace(slot,placeId)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)):[],groups=new Map<string,ScheduleData['slots']>(),datesById=new Map<string,string>();
  if(data){const format=formatsFor(data.timeZone).day;for(const slot of slots){const parts=format.formatToParts(new Date(slot.start)),part=(name:string)=>parts.find(item=>item.type===name)?.value,date=`${part('year')}-${part('month')}-${part('day')}`;datesById.set(slot.id,date);const group=groups.get(date)??[];group.push(slot);groups.set(date,group);}}
- return {slots,groups,datesById,dates:[...groups.keys()]};
+ const hour=60*60*1000;
+ const days=Array.from(groups,([date,group])=>{
+  const start=Math.floor(Date.parse(group[0].start)/hour)*hour;
+  const end=Math.ceil(Math.max(...group.map(slot=>Date.parse(slot.end)))/hour)*hour;
+  return {date,group,start,span:end-start};
+ });
+ // Each date has its own clock origin but shares the same visual time scale.
+ const span=Math.max(hour,...days.map(day=>day.span));
+ return {slots,days,datesById,span};
 }
 function slotTime(slot:ScheduleData['slots'][number],format:Intl.DateTimeFormat,date:Intl.DateTimeFormat){
  const start=new Date(slot.start),end=new Date(slot.end);
@@ -100,7 +108,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const places=p.visit?store.get(inputPath(p.visit.placesBinding)):undefined,placeId=p.visit?store.get(statePath(p.visit.placeStateKey)):undefined;
  const place=useMemo(()=>visitPlace(places,placeId),[places,placeId]);
  const visitPlaceId=p.visit?place?.id??null:undefined;
- const {slots,dates,datesById,groups}=useMemo(()=>scheduleLayout(data,visitPlaceId),[data,visitPlaceId]);
+ const {slots,days,datesById,span}=useMemo(()=>scheduleLayout(data,visitPlaceId),[data,visitPlaceId]);
  const selected=slots.find(slot=>slot.id===saved.selectedId);
  const filteredSelection=Boolean(p.visit&&!selected&&data?.slots.some(slot=>slot.id===saved.selectedId));
  const [acceptedWindow,setAcceptedWindow]=useState<string>(),[sendingLabel,setSendingLabel]=useState<string>();
@@ -145,8 +153,8 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  };
  const selectedLabel=selected&&eligible?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)} · ${slotDuration(selected)}`:undefined;
  return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
-  {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div className="schedule-slots" role="listbox" aria-label="Time windows">{dates.map((date,dayIndex)=>{
-   const group=groups.get(date)!,first=group[0],start=Math.floor(Date.parse(first.start)/3600000)*3600000,end=Math.max(start+3600000,Math.ceil(Math.max(...group.map(slot=>Date.parse(slot.end)))/3600000)*3600000),span=end-start;
+  {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
+   const first=group[0],end=start+span;
    return <section key={date} className="schedule-day" role="group" aria-labelledby={`${id}-day-${dayIndex}`}>
     <div className="schedule-day-heading">
      <h4 id={`${id}-day-${dayIndex}`}><CalendarDays size={14} aria-hidden="true"/>{dateFormat.format(new Date(first.start))}</h4>
@@ -245,7 +253,7 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
   save({selectedId:item.id,...(focus?{followTail:false}:{})});
   if(incident&&item.id!==selected?.id){
    evidenceMotion.current?.cancel();
-   evidenceMotion.current=animateTask(evidence.current,[{opacity:.65},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+   evidenceMotion.current=animateTask(evidence.current,[{backgroundColor:'var(--selection-bg)'},{backgroundColor:'transparent'}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   }
   if(focus){const button=scroll.current?.querySelector<HTMLButtonElement>(`[data-event-index="${index}"]`);button?.focus({preventScroll:true});button?.scrollIntoView({block:'nearest'});}
  };
@@ -263,10 +271,17 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
  };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;event.preventDefault();select(event.key==='Home'?0:event.key==='End'?filtered.length-1:Math.max(0,Math.min(filtered.length-1,index+(event.key==='ArrowDown'?1:-1))),true);};
  const error=selectionError||(!incident||selected&&submittedIdentity===actionIdentity(selected)?action.error:'');
- const controls=<>{p.actionId&&<footer className={incident?'exploration-footer log-action':'exploration-footer'}>{incident&&selected&&<p>{investigationSent
-  ?<span className="log-incident-receipt" ref={incidentReceipt} role="status"><Check size={13} aria-hidden="true"/>Investigation requested</span>
-  :<span><strong>Selected for investigation</strong><span className="log-action-target">{selected.message}</span></span>}</p>}
+ const controls=<>{p.actionId&&<footer className={incident?'exploration-footer log-action':'exploration-footer'}>{incident&&selected&&(investigationSent
+  ?<p><span className="log-incident-receipt" ref={incidentReceipt} role="status"><Check size={13} aria-hidden="true"/>Investigation requested</span></p>
+  :<p className="log-action-selection"><strong>Selected for investigation</strong><span className="log-action-target">{selected.message}</span></p>)}
   <button type="button" className="primary" disabled={action.busy||!selected||investigationSent} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{error&&<p role="status" className="error-text">{error}</p>}</>;
+ const history=<div ref={scroll} className="log-events" role="listbox" aria-label="Log events" onScroll={event=>{const node=event.currentTarget;if(follow&&node.scrollHeight-node.scrollTop-node.clientHeight>12)save({followTail:false});}} onWheel={()=>{if(follow)save({followTail:false});}} onTouchStart={()=>{if(follow)save({followTail:false});}}>{!filtered.length?<p className="exploration-empty">{events.length?'No events match these filters.':'No log events were supplied.'}</p>:filtered.map((event,index)=>{
+   const chosen=selected?.id===event.id,related=Boolean(selected?.correlationId&&event.correlationId===selected.correlationId),relatedCount=event.correlationId?correlations.get(event.correlationId)??0:0;
+   return <div className={`log-entry${related?' is-related':''}`} key={event.id} role="presentation">
+    <button type="button" role="option" aria-label={`${event.level}: ${event.message}`} aria-selected={chosen} className={`log-event is-${event.level}`} data-event-index={index} tabIndex={chosen||!selectedInList&&index===0?0:-1} onClick={()=>select(index)} onKeyDown={key=>keyboard(key,index)}><span className="log-event-level">{event.level}</span><span className="log-event-message">{event.message}</span>{incident&&!event.timestamp?<span className="log-event-time">Time unavailable</span>:<time dateTime={event.timestamp} title={event.timestamp?`${event.timestamp} (UTC display)`:'Time unavailable'}>{event.timestamp?logTimeFormat.format(new Date(event.timestamp)):'—'}</time>}<ChevronRight className="log-event-indicator" data-expanded={!incident&&chosen} size={13} aria-hidden="true"/></button>
+    {!incident&&chosen&&<div className="log-selection" ref={detail}><div className="log-selected-heading">{event.stream&&<strong>{event.stream}</strong>}{relatedCount>1&&<span>{relatedCount} related events</span>}</div><dl><div><dt>Time</dt><dd>{event.timestamp?`${new Date(event.timestamp).toISOString()} (UTC)`:'Unavailable'}</dd></div>{event.correlationId&&<div><dt>Correlation</dt><dd>{event.correlationId}</dd></div>}</dl>{event.detail&&<details className="log-event-details"><summary>Event details</summary><pre>{event.detail}</pre></details>}</div>}
+   </div>;
+  })}</div>;
  return <section className="exploration-tools log-explorer" data-presentation={p.presentation} aria-label={data.title??'Log explorer'}><Heading title={data.title} detail={`${filtered.length} / ${events.length} events`}/>
   <div className="log-toolbar">
    <label className="log-search"><Search size={14}/><input aria-label="Search logs" type="search" maxLength={200} placeholder="Search messages, streams, details…" value={query} onChange={event=>save({query:event.target.value})}/></label>
@@ -274,19 +289,15 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
    {!inline&&<button type="button" className="quiet" aria-pressed={follow} onClick={()=>save({followTail:!follow})}><ArrowDown size={13}/>{follow?'Following':'Follow latest'}</button>}
   </div>
   <fieldset className="log-levels"><legend><Filter size={12}/>Levels</legend>{levels.map(level=><label key={level} className={`log-level is-${level}`}><input type="checkbox" checked={activeLevels.includes(level)} onChange={()=>save({levels:activeLevels.includes(level)?activeLevels.filter(item=>item!==level):[...activeLevels,level]})}/>{level[0].toUpperCase()+level.slice(1)}</label>)}</fieldset>
-  <div className="log-content"><div ref={scroll} className="log-events" role="listbox" aria-label="Log events" onScroll={event=>{const node=event.currentTarget;if(follow&&node.scrollHeight-node.scrollTop-node.clientHeight>12)save({followTail:false});}} onWheel={()=>{if(follow)save({followTail:false});}} onTouchStart={()=>{if(follow)save({followTail:false});}}>{!filtered.length?<p className="exploration-empty">{events.length?'No events match these filters.':'No log events were supplied.'}</p>:filtered.map((event,index)=>{
-   const chosen=selected?.id===event.id,related=Boolean(selected?.correlationId&&event.correlationId===selected.correlationId),relatedCount=event.correlationId?correlations.get(event.correlationId)??0:0;
-   return <div className={`log-entry${related?' is-related':''}`} key={event.id} role="presentation">
-    <button type="button" role="option" aria-label={`${event.level}: ${event.message}`} aria-selected={chosen} className={`log-event is-${event.level}`} data-event-index={index} tabIndex={chosen||!selectedInList&&index===0?0:-1} onClick={()=>select(index)} onKeyDown={key=>keyboard(key,index)}><span className="log-event-level">{event.level}</span><span className="log-event-message">{event.message}</span>{incident&&!event.timestamp?<span className="log-event-time">Time unavailable</span>:<time dateTime={event.timestamp} title={event.timestamp?`${event.timestamp} (UTC display)`:'Time unavailable'}>{event.timestamp?logTimeFormat.format(new Date(event.timestamp)):'—'}</time>}<ChevronRight className="log-event-indicator" data-expanded={!incident&&chosen} size={13} aria-hidden="true"/></button>
-    {!incident&&chosen&&<div className="log-selection" ref={detail}><div className="log-selected-heading">{event.stream&&<strong>{event.stream}</strong>}{relatedCount>1&&<span>{relatedCount} related events</span>}</div><dl><div><dt>Time</dt><dd>{event.timestamp?`${new Date(event.timestamp).toISOString()} (UTC)`:'Unavailable'}</dd></div>{event.correlationId&&<div><dt>Correlation</dt><dd>{event.correlationId}</dd></div>}</dl>{event.detail&&<details className="log-event-details"><summary>Event details</summary><pre>{event.detail}</pre></details>}</div>}
-   </div>;
-  })}</div>
-   {incident&&<section className="log-incident-evidence" aria-label="Selected event evidence">
+  <div className="log-content">{incident?<><div className="log-incident-history">
+   {history}{selected&&<IncidentNeighbors event={selected} neighbors={neighbors}/>}
+  </div><div className="log-incident-inspector">
+   <section className="log-incident-evidence" aria-label="Selected event evidence">
     <div ref={evidence}><IncidentEvidence event={selected} outsideFilters={!selectedInList} hadSelection={Boolean(saved.selectedId)}/></div>
-   </section>}
-   {incident&&selected&&<IncidentNeighbors event={selected} neighbors={neighbors}/>}
-  </div>
-  {controls}<Source text={data.source}/>
+   </section>
+   {controls}
+  </div></>:history}</div>
+  {!incident&&controls}<Source text={data.source}/>
  </section>;
 }
 export const EXPLORATION_REGISTRY:ComponentRegistry={ImageAnnotator,SchedulePicker,LogExplorer};

@@ -56,15 +56,15 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   const text = data?.answer ?? (typeof props.text === 'string' ? props.text : typeof props.content === 'string' ? props.content : '');
   const requested = useRef(false);
   const id = useId(), answerBody = useRef<HTMLDivElement>(null);
-  const showAnswer = Boolean(navigated && focused && open && text);
-  const wasShowingAnswer = useRef(showAnswer);
+  const visibleQuestion = Boolean(navigated && focused && open);
+  const previousAnswer = useRef({ visibleQuestion, text });
   useLayoutEffect(() => {
-    const reveal = showAnswer && !wasShowingAnswer.current;
-    wasShowingAnswer.current = showAnswer;
-    if (!reveal) return;
-    const motion = animateTask(answerBody.current, [{opacity:.55},{opacity:1}], 160, {duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+    const previous = previousAnswer.current;
+    previousAnswer.current = { visibleQuestion, text };
+    if (!visibleQuestion || !previous.visibleQuestion || !text || previous.text === text) return;
+    const motion = animateTask(answerBody.current, [{opacity:.86},{opacity:1}], 140);
     return () => motion?.cancel();
-  }, [showAnswer]);
+  }, [text, visibleQuestion]);
   const error = action.error || (data?.status === 'error' ? data.error || 'The answer could not be prepared. Try again.' : '') || (source && !source.success ? 'The connected answer is unavailable.' : '');
   const ready = data?.status === 'ready' || (!bound && Boolean(text));
   const pending = action.busy || data?.status === 'pending' || (requested.current && !ready && !error);
@@ -84,7 +84,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
       <MotionRegion open={open && focused} id={`${id}-answer`} animate={!navigated}>
         <div className="disclosure-body" ref={answerBody}>
           {navigated ? <Markdown text={text} /> : <IncomingAnswer text={text} pending={pending} />}
-          {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{!text && <span className="disclosure-loading-mark" aria-hidden="true" />}<span className="sr-only">{text ? 'Updating answer…' : 'Preparing an answer…'}</span></span>}
+          {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{!text && <span className="disclosure-loading-mark" aria-hidden="true" />}<span className={navigated && !text ? undefined : 'sr-only'}>{text ? 'Updating answer…' : 'Preparing an answer…'}</span></span>}
           {error && <div className="disclosure-error" role="status"><span>{error}</span>{Boolean(props.onOpenActionId) && <button type="button" className="quiet" disabled={pending} onClick={request}><RotateCcw size={12} />Try again</button>}</div>}
         </div>
       </MotionRegion>

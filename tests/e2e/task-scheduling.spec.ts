@@ -23,13 +23,17 @@ async function open(page:Page,kind:'SchedulePicker'|'LogExplorer',data:unknown,v
 }
 
 test('availability tracks expose all supplied days and proportionate intervals without a duplicate selection card',async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
   await open(page,'SchedulePicker',windows);
   await expect(page.locator('.schedule-day')).toHaveCount(2);
-  await expect(page.getByRole('option',{name:'Alternate review',exact:true})).toBeVisible();
+  const alternate=page.getByRole('option',{name:'Alternate review',exact:true});
+  await expect(alternate).toBeVisible();
   const short=page.getByRole('option',{name:'Opening review',exact:true}),long=page.getByRole('option',{name:'Implementation review',exact:true});
-  const shortBar=short.locator('.schedule-interval-band'),longBar=long.locator('.schedule-interval-band');
+  const shortBar=short.locator('.schedule-interval-band'),longBar=long.locator('.schedule-interval-band'),alternateBar=alternate.locator('.schedule-interval-band');
   await expect(shortBar).toBeVisible();
-  expect((await longBar.boundingBox())!.width/(await shortBar.boundingBox())!.width).toBeCloseTo(2,1);
+  const shortWidth=(await shortBar.boundingBox())!.width;
+  expect((await longBar.boundingBox())!.width/shortWidth).toBeCloseTo(2,1);
+  expect((await alternateBar.boundingBox())!.width/shortWidth).toBeCloseTo(1.5,1);
   await short.click();await expect(page.locator('.schedule-selection')).toHaveCount(0);
   await expect(page.getByText('Opening review',{exact:true})).toHaveCount(1);
   await expect(short).toContainText('30 min');await expect(long).toContainText('1 hr');

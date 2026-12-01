@@ -94,6 +94,14 @@
 .question-navigation-panel [data-question-focused=false] > .disclosure-branch-region > .task-motion-inner > .disclosure-children > :not(.disclosure-node) {display:none;}
 .question-navigation-panel [data-question-navigated=true][hidden] {display:none;}
 .question-navigation-panel .disclosure-children > [data-question-navigated=true] {animation:none;}
+@container (min-width:491px) {
+  .question-navigation-layout[data-answer-selected=false] { grid-template-columns:minmax(0,1fr); }
+  .question-navigation-layout[data-answer-selected=false] .question-navigation-answer { display:none; }
+  .question-navigation-layout[data-answer-selected=false] .question-navigation-index > ul { grid-template-columns:repeat(auto-fit,minmax(225px,1fr)); }
+  .question-navigation-panel [data-question-navigated=true] > .disclosure-branch-region > .task-motion-inner > .disclosure-children { padding-inline-start:0; border-inline-start:0; }
+  .question-navigation-panel [data-question-focused=true] .disclosure-body { color:var(--text); }
+  .question-navigation-panel .disclosure-pending { font-size:12px; }
+}
 @container (max-width:490px) {
  .question-navigation-layout {grid-template-columns:minmax(0,1fr);}
 }
