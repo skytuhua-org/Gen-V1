@@ -236,11 +236,15 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     const afterExtraction = await readView(page, seed, {available: true, enabled: true});
     const proposals = afterExtraction.items.filter(row => row.item.state === 'PROPOSED').map(row => ({id: row.item.id, revision: row.item.revision, text: row.item.text}));
     expect(proposals.length).toBeGreaterThan(0);
+    const recallReceipt = {selected: captured?.recall.selectedRevisions, excludedRevision: {itemId: seed.items.accept.id, revision: 2}, items: captured?.items.length, injectedBytes: captured?.injectedBytes, byteBudget: 4096, itemBudget: 8};
     observations.push({step: 'installed-live-memory-foreground', status: 'PASS', provider: 'local-openai', modelId, requestId: prepared.requestId,
-      recall: {selected: captured?.recall.selectedRevisions, excludedRevision: {itemId: seed.items.accept.id, revision: 2}, items: captured?.items.length, injectedBytes: captured?.injectedBytes, byteBudget: 4096, itemBudget: 8},
-      extraction: {observedAutomatic: true, proposals},
-      scope: 'ordinary composer send through the installed application; exclusion applies only to this captured request; automatic extraction observed through host usage',
+      runtimeScope: 'ordinary installed task execution through the local-openai runtime', nativeScope: 'actual installed Electron composer send',
+      scope: 'ordinary composer send through the installed application; exclusion applies only to this captured request',
       screenshot: await screenshot(page, directory, 'installed-memory-live-foreground.png')});
+    observations.push({step: 'installed-live-memory-recall', status: 'PASS', provider: 'local-openai', modelId, requestId: prepared.requestId,
+      runtimeScope: 'model-visible prepared request transported as local-openai system memory', nativeScope: 'actual installed host preparation and capture receipt', recall: recallReceipt});
+    observations.push({step: 'installed-live-memory-extraction', status: 'PASS', provider: 'local-openai', modelId, sourceRunObserved: true,
+      runtimeScope: 'ephemeral model-only local-openai extraction transport', nativeScope: 'automatic installed host extraction lifecycle', extraction: {observedAutomatic: true, proposals}});
   } catch (error) {
     observations.push({step: 'installed-live-memory-foreground', status: 'FAIL', error: error instanceof Error ? error.message.slice(0, 2000) : 'Installed live memory proof failed.', screenshot: await screenshot(page, directory, 'installed-memory-live-foreground-failure.png').catch(() => null)});
     throw error;
@@ -257,7 +261,7 @@ async function verifyInstalledLiveMemoryCheckpoint(page: Page, seed: InstalledMe
       return (thread?.status === 'ready' || thread?.status === 'completed') && !thread.runId && !thread.error && (thread.epoch ?? 0) > (before?.epoch ?? 0);
     }, {timeout: 60_000, intervals: [500, 1000, 2000]}).toBe(true);
     const after = await snapshotThread(page, seed.threadId);
-    observations.push({step: 'installed-live-memory-checkpoint', status: 'PASS', provider: 'local-openai', compactionEpoch: after?.epoch, sessionPath: after?.sessionPath, durableDigestVerification: 'POST_EXIT_STORAGE_AUDIT', scope: 'manual installed run.compact after foreground settlement; exact checkpoint digest is audited from durable storage after process exit', screenshot: await screenshot(page, directory, 'installed-memory-live-checkpoint.png')});
+    observations.push({step: 'installed-live-memory-checkpoint', status: 'PASS', provider: 'local-openai', compactionEpoch: after?.epoch, sessionPath: after?.sessionPath, durableDigestVerification: 'POST_EXIT_STORAGE_AUDIT', runtimeScope: 'adapter-local stateless local-openai compaction boundary', nativeScope: 'required host-owned memory checkpoint persisted before compaction', scope: 'manual installed run.compact after foreground settlement; exact checkpoint digest is audited from durable storage after process exit', screenshot: await screenshot(page, directory, 'installed-memory-live-checkpoint.png')});
   } catch (error) {
     observations.push({step: 'installed-live-memory-checkpoint', status: 'FAIL', error: error instanceof Error ? error.message.slice(0, 2000) : 'Installed checkpoint proof failed.', screenshot: await screenshot(page, directory, 'installed-memory-live-checkpoint-failure.png').catch(() => null)});
     throw error;
