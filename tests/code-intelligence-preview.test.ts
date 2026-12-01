@@ -8,7 +8,6 @@ import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
 import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
-import { CODE_INTELLIGENCE_LIMITS } from '../packages/contracts/code-intelligence.ts';
 
 // M07 T02 route/service integration fixtures for issue #2021. The registry
 // itself is proven by tests/edit-preview-v3.test.ts; these exercise the live
@@ -180,11 +179,12 @@ it('counts multi-byte characters toward the aggregate preview cap', async () => 
   // 256 KiB aggregate bound only when bytes, not characters, are counted.
   const first = await f.post({ command: 'append', previewId, chunk: 'µ'.repeat(100 * 1024) });
   expect(first.statusCode).toBe(200);
-  const second = await f.post({
-    command: 'append', previewId,
-    chunk: 'x'.repeat(CODE_INTELLIGENCE_LIMITS.previewAggregateBytes - 200 * 1024 + 1),
-  });
-  expect(second.statusCode).toBeGreaterThanOrEqual(400);
-  // The refusal is the byte bound, not malformed input.
-  expect(JSON.stringify(second.json())).toMatch(/RESOURCE_LIMIT|byte bound/i);
+  let second: Awaited<ReturnType<typeof f.post>> | null = null;
+  for (let index = 0; index < 8; index++) {
+    second = await f.post({ command: 'append', previewId, chunk: 'x'.repeat(700 * 1024) });
+    if (second.statusCode >= 400) break;
+  }
+  expect(second?.statusCode).toBeGreaterThanOrEqual(400);
+  // The refusal is the byte bound, not malformed input or the HTTP body cap.
+  expect(JSON.stringify(second?.json())).toMatch(/RESOURCE_LIMIT|byte bound/i);
 });

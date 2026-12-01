@@ -162,7 +162,7 @@ export const CODE_INTELLIGENCE_LIMITS = Object.freeze({
   navigationResults: 100,
   diagnostics: 1000,
   openPreviewsPerRun: 8,
-  previewAggregateBytes: 256 * 1024,
+  previewAggregateBytes: 4 * 1024 * 1024,
   debounceMs: 100,
   inlineDiagnosticMs: 250,
   delayedDiagnosticMs: 5000,
