@@ -189,11 +189,11 @@ export class MemoryHostFixture {
   }
   readonly projectPath: string;
   constructor(readonly folder: string, readonly protectedCompaction = false, readonly compilerObservation = false,
-    readonly compactionModelCosts = false, readonly memoryCapability = true) { this.projectPath = join(folder, 'project'); }
+    readonly compactionModelCosts = false, readonly memoryCapability = true, readonly sourceWorkbench = false) { this.projectPath = join(folder, 'project'); }
   async start() {
     this.closing = undefined;
     this.host = await launchHost({ dataDir: join(this.folder, 'profile'), port: 5549, widgetPort: 5550, dev: false,
-      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability,
+      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
         ...(this.protectedCompaction ? {'context.compilerV1': this.compilerObservation, 'context.lossAwareCompactionV1': true} : {}),
         ...(this.compactionModelCosts ? {'models.requestMetricsV1': true} : {}) } }, {
       createRuntime: () => { this.runtime = new MemoryRuntime(this.folder, this.protectedCompaction, this.compactionModelCosts, this); this.generations.push(this.runtime); return this.runtime; },
@@ -251,13 +251,14 @@ export class MemoryHostFixture {
   }
 }
 
-export const test = base.extend<{ memoryHost: MemoryHostFixture; memoryCompaction: boolean; memoryCompilerObservation: boolean; memoryCompactionModelCosts: boolean; memoryCapability: boolean }>({
+export const test = base.extend<{ memoryHost: MemoryHostFixture; memoryCompaction: boolean; memoryCompilerObservation: boolean; memoryCompactionModelCosts: boolean; memoryCapability: boolean; memorySourceWorkbench: boolean }>({
   memoryCompaction: [false, {option: true}],
   memoryCompilerObservation: [false, {option: true}],
   memoryCompactionModelCosts: [false, {option: true}],
   memoryCapability: [true, {option: true}],
-  memoryHost: async ({memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability}, use, info) => {
-    const folder = await mkdtemp(join(tmpdir(), 'gen-memory-host-')), host = new MemoryHostFixture(folder, memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability);
+  memorySourceWorkbench: [false, {option: true}],
+  memoryHost: async ({memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability, memorySourceWorkbench}, use, info) => {
+    const folder = await mkdtemp(join(tmpdir(), 'gen-memory-host-')), host = new MemoryHostFixture(folder, memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability, memorySourceWorkbench);
     await mkdir(host.projectPath); await mkdir(info.outputDir, { recursive: true });
     try {
       await host.start(); await use(host);

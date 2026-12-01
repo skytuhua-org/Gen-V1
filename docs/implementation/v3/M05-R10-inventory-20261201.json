@@ -31,15 +31,15 @@
       "case": "R10-M05-04 stale",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention; concurrent-correction regression was rerun in the extended 10/10 local browser validation batch; actual App test proves an external same-owner revision advancing during an edit, refresh preserving the captured-revision draft, and exactly one admitted conflict revision rather than overwrite",
-      "missing": "owner-change draft non-transfer; late list/detail/export response matrix; installed Windows row"
+      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention; concurrent-correction regression was rerun in the extended 10/10 local browser validation batch; actual App test proves an external same-owner revision advancing during an edit, refresh preserving the captured-revision draft, and exactly one admitted conflict revision rather than overwrite; actual same-project owner/thread change test proves unsent correction drafts do not transfer and each owner restores only its own draft",
+      "missing": "late owner-crossing list/detail/export response matrix; source-scope change while pending; installed Windows row"
     },
     {
       "case": "R10-M05-05 unavailable",
-      "appStatus": "EXECUTED_PARTIAL",
+      "appStatus": "EXECUTED",
       "installedStatus": "EXECUTED_PARTIAL",
       "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence; new actual App default-off test proves disabled reason, disabled enable control, keyboard reachability and zero mutation; actual App test proves pinned-source snapshot loss renders unavailable evidence rather than stale bytes, rejects mutation with zero revision advance, preserves the same-owner draft until cancel, and keeps Forget preview/cancellation available",
-      "missing": "capability default-off combined matrix; installed Windows row"
+      "missing": "installed Windows row"
     },
     {
       "case": "R10-M05-06 cancelled",
@@ -50,10 +50,10 @@
     },
     {
       "case": "R10-M05-07 offline/retry",
-      "appStatus": "EXECUTED_PARTIAL",
+      "appStatus": "EXECUTED",
       "installedStatus": "MISSING",
-      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh; replaying the exact successful accept command twice through the authorized boundary returned identical receipts and left revision 2 with no later revision; actual App host-owned response-loss test proves an uncertain admitted mutation retries the exact immutable command envelope and reuses the stored receipt with at most one revision",
-      "missing": "offline host-stop same-owner source-choice preservation; installed Windows row"
+      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh; replaying the exact successful accept command twice through the authorized boundary returned identical receipts and left revision 2 with no later revision; actual App host-owned response-loss test proves an uncertain admitted mutation retries the exact immutable command envelope and reuses the stored receipt with at most one revision; offline refresh also preserves the same-owner dirty source-selection draft",
+      "missing": "installed Windows row"
     },
     {
       "case": "R10-M05-08 IME/drafts",
@@ -64,10 +64,10 @@
     },
     {
       "case": "R10-M05-09 focus/identity",
-      "appStatus": "EXECUTED_PARTIAL",
+      "appStatus": "EXECUTED",
       "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch; actual App browser test now proves logical Edit focus survives refresh and revision replacement, and removed Accept/Forget actions fall back to the selected owned tab rather than an index or dialog-close control; enabled-memory test now proves ContextInspector exclusion/reopen preserves composer text and restores focus to the inspector opener",
-      "missing": "read-only source viewing surface; full keyboard-only mutation/focus fallback installed receipt"
+      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch; actual App browser test now proves logical Edit focus survives refresh and revision replacement, and removed Accept/Forget actions fall back to the selected owned tab rather than an index or dialog-close control; enabled-memory test now proves ContextInspector exclusion/reopen preserves composer text and restores focus to the inspector opener; actual SourceWorkbench evidence opens the typed read-only memory review, disables mutations, and preserves pinned-source viewing",
+      "missing": "full keyboard-only mutation/focus fallback installed receipt"
     }
   ],
   "notes": [
@@ -78,7 +78,9 @@
     "R10-M05-09 focus implementation intentionally preserves the last focused logical row action across disabled/replaced revisions; if that action is gone, the selected owned tab is the fallback. Detail mutations use the last row action or selected-tab fallback, not dialog close.",
     "Installed package validation .harness-e-64071045fa8c passed and contains actual R10 denied-CSRF, IME/cancel-edit, cancel-forget and keyboard traversal execution; remaining installed row gaps stay partial rather than closed.",
     "R10-M05-04 conflict creation is correct stale-revision behavior for same-owner user corrections: the captured revision is preserved across refresh, and retry admits a conflict instead of overwriting the newer revision.",
-    "R10-M05-07 exact idempotency was strengthened with host-owned post-commit response loss. The first accept is admitted, its response socket is destroyed, and the real App retry receives the same stored command receipt without a second revision."
+    "R10-M05-07 exact idempotency was strengthened with host-owned post-commit response loss. The first accept is admitted, its response socket is destroyed, and the real App retry receives the same stored command receipt without a second revision.",
+    "R10-M05-07 App coverage now includes both halves of uncertainty: stopped-host retry preserves same-owner unsent memory and source-selection drafts, while post-commit response loss reuses the exact idempotency receipt without a second revision.",
+    "R10-M05-09 read-only coverage is the production SourceWorkbench path, not a component mock: the M05 evidence module opens ProjectMemoryReview with readOnly=true."
   ],
-  "updatedAt": "2026-12-01T14:40:00Z"
+  "updatedAt": "2026-12-01T14:48:00Z"
 }

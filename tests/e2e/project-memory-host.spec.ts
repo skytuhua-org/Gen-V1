@@ -298,6 +298,11 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(unsent);
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
   await expect(review(page)).toContainText('51 of 2048 UTF-8 bytes');
+  await review(page).locator('summary', {hasText: 'Source conversations'}).click();
+  const sourceChoice = review(page).locator('fieldset', {hasText: 'Choose source conversations'}).getByRole('checkbox').first();
+  await expect(sourceChoice).toBeChecked();
+  await sourceChoice.uncheck();
+  await expect(sourceChoice).not.toBeChecked();
   const before = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
   const writeCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
 
@@ -309,6 +314,7 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
   await expect(row).toContainText('Accepted · revision 2');
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
+  await expect(sourceChoice).not.toBeChecked();
   const after = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
   expect(after).toEqual(before);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writeCount);
@@ -328,7 +334,7 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   expect(replay[0]!.body).toMatchObject({commandId: (accepted!.body as {commandId?: string}).commandId, result: {itemId: proposed.id, revision: 2}});
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(2);
   expect(memoryHost.store.all<{item: {id: string; revision: number}}>('projectMemoryRevision').filter(value => value.item.id === proposed.id && value.item.revision > 2)).toEqual([]);
-  await info.attach('memory-r10-offline-retry-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial','R10-M05-07 idempotency partial'],itemId:proposed.id,observed:['owned host transport stop surfaced error and refresh retry','same-owner unsent correction survived reconnect','zero mutation during failed refresh'],unexecuted:['network-cut uncertainty is represented by exact command replay rather than a packet-level fault injection','installed Windows row'],scope:'Actual browser App and real memory host boundary. No provider fallback or installed claim.'},null,2)),contentType:'application/json'});
+  await info.attach('memory-r10-offline-retry-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial','R10-M05-07 idempotency partial'],itemId:proposed.id,observed:['owned host transport stop surfaced error and refresh retry','same-owner unsent correction survived reconnect','dirty source-selection draft survived reconnect','zero mutation during failed refresh'],unexecuted:['installed Windows row'],scope:'Actual browser App and real memory host boundary. No provider fallback or installed claim.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 cancel controls do not mutate memory or discard the composer draft', async ({page, memoryHost}, info) => {
@@ -1090,4 +1096,75 @@ test('R10-M05 uncertain admitted mutation retries the exact command receipt once
   const replayedBody = successful[0]!.body as {commandId?: string};
   expect(typeof replayedBody.commandId).toBe('string');
   await info.attach('memory-r10-uncertain-idempotency-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial'],itemId:proposed.id,observed:['host processed the first accept then destroyed its response socket before bytes reached the browser','the actual App transport retry reused the immutable command envelope','the host returned the exact stored receipt and admitted revision 2 at most once'],unexecuted:['installed Windows row','offline source-choice preservation matrix'],scope:'Actual browser App and real memory host. Fault injection is host-owned response loss after route execution; it is not a mock mutation.'},null,2)),contentType:'application/json'});
+});
+
+test.describe('R10-M05 read-only workbench memory review', () => {
+  test.use({memorySourceWorkbench: true});
+  test('read-only review exposes source viewing without mutation controls', async ({page, memoryHost}, info) => {
+    const {thread, proposed} = await createMemoryProject(page, memoryHost);
+    const opener = page.getByRole('button', {name: 'Sources and evidence', exact: true});
+    await expect(opener).toBeVisible();
+    await opener.click();
+    const workbench = page.getByRole('dialog', {name: 'Sources and evidence', exact: true});
+    await workbench.getByRole('tab', {name: 'Evidence', exact: true}).click();
+    await expect(workbench).toContainText('M05: Memory review');
+    await workbench.getByRole('button', {name: 'Open memory review', exact: true}).click();
+    const memory = review(page);
+    await expect(memory).toContainText('Read-only review. Manage memory from the project overview.');
+    await memory.getByRole('tab', {name: 'Proposals', exact: true}).click();
+    const row = memory.locator(`[aria-label="Memory ${proposed.id}"]`);
+    await expect(row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: `Reject ${proposed.id}`, exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true})).toBeDisabled();
+    await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+    await expect(memory.getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
+    const writes = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+    expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(1);
+    expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writes);
+    await memory.getByRole('button', {name: 'Close dialog', exact: true}).click();
+    await expect(memory).toHaveCount(0);
+    await expect(workbench).toBeVisible();
+    await info.attach('memory-r10-readonly-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-09 partial'],itemId:proposed.id,observed:['actual SourceWorkbench evidence module opened the typed read-only memory review','read-only caption was visible','mutation controls disabled','pinned source viewing remained available without mutation','closing nested review returned to the workbench'],unexecuted:['full keyboard-only installed mutation/focus fallback receipt'],scope:'Actual browser App and real memory host with ui.sourceWorkbenchV1 and memory.projectV1 enabled. Runtime remains scripted; no installed claim.'},null,2)),contentType:'application/json'});
+  });
+});
+
+test('R10-M05 owner changes never transfer an unsent memory correction draft', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await memoryHost.service.command({id: `rename-${thread.id}`, type: 'thread.rename', threadId: thread.id, payload: {title: 'Memory owner one'}});
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const ownerOneDraft = 'Owner one unsent correction draft.';
+  await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(ownerOneDraft);
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+
+  await page.getByRole('button', {name: 'New thread', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Select project', exact: true}).getByRole('option', {name: 'Memory lifecycle project', exact: true}).click();
+  await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(2);
+  const second = memoryHost.store.snapshot().threads.find(value => value.id !== thread.id)!;
+  expect(second.projectId).toBe(thread.projectId);
+  await memoryHost.service.command({id: `rename-${second.id}`, type: 'thread.rename', threadId: second.id, payload: {title: 'Memory owner two'}});
+
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
+  await expect(editor).toHaveValue(MEMORY_CLAIM);
+  await expect(editor).not.toHaveValue(ownerOneDraft);
+  const ownerTwoDraft = 'Owner two separate unsent correction draft.';
+  await editor.fill(ownerTwoDraft);
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+
+  await page.locator(`[data-thread-id="${thread.id}"] .thread-item`).click();
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(ownerOneDraft);
+  await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 2, text: MEMORY_CLAIM});
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && (request.body as {operation?: {action?: string}})?.operation?.action === 'edit')).toHaveLength(0);
+  await info.attach('memory-r10-owner-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-04 partial'],itemId:proposed.id,ownerThreadIds:[thread.id,second.id],observed:['same-project owner/thread change did not transfer the unsent correction draft','the second owner editor opened from committed memory text','returning to the first owner restored only that owner draft','explicit cancel produced zero edit mutation'],unexecuted:['late owner-crossing list/detail/export response matrix','installed Windows row'],scope:'Actual browser App and real memory host. Owner change means a different same-project thread/account owner key; no foreign project access was admitted.'},null,2)),contentType:'application/json'});
 });
