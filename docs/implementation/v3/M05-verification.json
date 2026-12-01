@@ -17943,7 +17943,8 @@
         "docs/implementation/v3/m05-logs/m05-installed-verification-unit-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-offline-idempotency-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-focus-identity-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json"
       ]
     }
   ],
@@ -19725,6 +19726,7 @@
     "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-focus-identity-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-offline-idempotency-20261201.log",
     "docs/implementation/v3/m05-logs/memory-eval-fixture-json.log",
     "docs/implementation/v3/m05-logs/memory-recovery-review-green-01.log",

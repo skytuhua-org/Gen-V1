@@ -14,7 +14,7 @@ import {memoryExportSchema, memoryPreparedRequestSchema, projectMemoryViewSchema
 import type {Message, Thread} from '../packages/contracts/index.ts';
 import {prepareInstalledNativeSave, readInstalledNativeSave, saveInstalledMemoryThroughNativeDialog, type InstalledNativeOwner, type InstalledNativeSaveObservation} from './installed-native-save.ts';
 
-export const INSTALLED_MEMORY_LIVE_PROMPT = 'Use ISO 8601 UTC dates for installed retention reports. Keep the installed retention checklist with the project. Remember this project fact: the evidence ledger uses paired UTC dates. Reply only OK.';
+export const INSTALLED_MEMORY_LIVE_PROMPT = 'Use ISO 8601 UTC dates for installed retention reports. Keep the installed retention checklist with the project. Remember this durable project constraint for future work: the evidence ledger uses paired UTC dates. This is durable project knowledge, not a one-time instruction. Reply only OK.';
 
 export const INSTALLED_MEMORY_CASE = Object.freeze({
   projectId: 'installed-memory-project', threadId: 'installed-memory-thread',

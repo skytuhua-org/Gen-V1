@@ -23,9 +23,9 @@
     {
       "case": "R10-M05-03 denied",
       "appStatus": "EXECUTED",
-      "installedStatus": "MISSING",
+      "installedStatus": "EXECUTED_PARTIAL",
       "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text; new matrix-specific test proves dirty source-selection draft retention through real 403 and refresh with zero accept mutation; matrix-specific actual App receipt now covers foreign scope and repeated stale revision rejection through the authorized host boundary",
-      "missing": "separate installed Windows receipt"
+      "missing": "foreign/stale installed mutation matrix beyond CSRF denial"
     },
     {
       "case": "R10-M05-04 stale",
@@ -44,9 +44,9 @@
     {
       "case": "R10-M05-06 cancelled",
       "appStatus": "EXECUTED_PARTIAL",
-      "installedStatus": "PARTIAL",
+      "installedStatus": "EXECUTED_PARTIAL",
       "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only; new actual App browser test proves close source/cancel edit/cancel forget make zero mutation and preserve composer draft; held pinned-source close test proves late detail is not published and causes zero mutation",
-      "missing": "cancel detail/forget/edit/export, late detail negative, draft/focus restore, installed cancelled export"
+      "missing": "source-detail cancellation and cancelled native export installed receipts"
     },
     {
       "case": "R10-M05-07 offline/retry",
@@ -58,16 +58,16 @@
     {
       "case": "R10-M05-08 IME/drafts",
       "appStatus": "EXECUTED_PARTIAL",
-      "installedStatus": "MISSING",
+      "installedStatus": "EXECUTED_PARTIAL",
       "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival; actual App editor test proves non-Latin composition key negatives, exact UTF-8 byte count, and same-owner draft survival across tabs/source inspection/reopen; ordinary composer synthetic-composition negatives now prove Enter/Escape/Arrow do not send navigate or discard the draft",
-      "missing": "non-Latin composition negatives in editor/composer, draft survival, UTF-8 bound, installed receipt"
+      "missing": "composition-open/close review and same-owner draft navigation installed matrix"
     },
     {
       "case": "R10-M05-09 focus/identity",
       "appStatus": "EXECUTED_PARTIAL",
-      "installedStatus": "MISSING",
+      "installedStatus": "EXECUTED_PARTIAL",
       "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch; actual App browser test now proves logical Edit focus survives refresh and revision replacement, and removed Accept/Forget actions fall back to the selected owned tab rather than an index or dialog-close control",
-      "missing": "read-only source viewing surface; ContextInspector exclusion/reopen focus assertion; complete installed Windows receipt"
+      "missing": "full keyboard-only mutation/focus fallback installed receipt; read-only and ContextInspector proof"
     }
   ],
   "notes": [
@@ -75,7 +75,8 @@
     "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes.",
     "R10-M05-03 App status is EXECUTED because the required denial subassertions are covered across the matrix-specific test and concurrent-correction regression; the row remains open until the separate installed receipt exists.",
     "R10-M05-07 exact command-receipt replay is partial proof of at-most-one revision; it does not replace a truly uncertain admitted mutation or the separate installed receipt.",
-    "R10-M05-09 focus implementation intentionally preserves the last focused logical row action across disabled/replaced revisions; if that action is gone, the selected owned tab is the fallback. Detail mutations use the last row action or selected-tab fallback, not dialog close."
+    "R10-M05-09 focus implementation intentionally preserves the last focused logical row action across disabled/replaced revisions; if that action is gone, the selected owned tab is the fallback. Detail mutations use the last row action or selected-tab fallback, not dialog close.",
+    "Installed package validation .harness-e-64071045fa8c passed and contains actual R10 denied-CSRF, IME/cancel-edit, cancel-forget and keyboard traversal execution; remaining installed row gaps stay partial rather than closed."
   ],
   "updatedAt": "2026-12-01T13:10:00Z"
 }
