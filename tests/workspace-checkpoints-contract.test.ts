@@ -23,6 +23,7 @@ describe('checkpointPathSchema', () => {
     'src/app.ts',
     'nested/dir/ünicode file.tsx',
     'a'.repeat(1024),
+    `src/${'ü'.repeat(510)}`,
   ])('accepts the safe project-relative path %j', (path) => {
     expect(checkpointPathSchema.parse(path)).toBe(path);
   });
@@ -38,10 +39,12 @@ describe('checkpointPathSchema', () => {
     ['trailing dot part', 'src./app.ts'],
     ['trailing space part', 'src /app.ts'],
     ['protected git metadata', '.git/config'],
+    ['uppercase protected git metadata', 'x/.GIT/config'],
     ['protected harness database', 'x/harness.sqlite'],
     ['protected checkpoint store', 'checkpoints/blob'],
     ['Windows console device', 'CON'],
     ['Windows com device', 'com1'],
+    ['Windows superscript com device', 'com¹'],
     ['Windows lpt device', 'dir/lpt9.txt'],
     ['lone surrogate', 'src/\ud800.ts'],
     ['over 1024 bytes', `src/${'ü'.repeat(512)}`],
