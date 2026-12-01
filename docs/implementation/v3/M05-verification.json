@@ -17925,7 +17925,7 @@
         {
           "id": "installed-seven-day-elapsed-retention",
           "status": "NOT_RUN",
-          "evidence": "HOLD_ELAPSED_INSTALLED_RETENTION: real seven-day elapsed installed retention evidence is not claimed or compressed."
+          "evidence": "HOLD_ELAPSED_INSTALLED_RETENTION: real elapsed retention is now under observation. Start/custody record docs/implementation/v3/M05-elapsed-retention-start-20261201.json preserves deletedAt 2026-12-01T09:54:35.648Z, eligibleAfter 2026-12-08T09:54:35.648Z, item 10743c17-b27b-4ca7-ae1b-5730aaa2f649, installer digest and copied profile. No completion claim."
         },
         {
           "id": "T03-R10-complete-review-state-matrix",
@@ -17934,7 +17934,9 @@
         }
       ],
       "commands": [],
-      "artifactRefs": []
+      "artifactRefs": [
+        "docs/implementation/v3/M05-elapsed-retention-start-20261201.json"
+      ]
     }
   ],
   "changedFiles": [
@@ -19055,6 +19057,7 @@
     "docs/implementation/v3/M05-continuation-history.json",
     "docs/implementation/v3/M05-continuation-review.json",
     "docs/implementation/v3/M05-dependency-windows-ci-43710475131.json",
+    "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
     "docs/implementation/v3/M05-evidence-integrity.json",
     "docs/implementation/v3/M05-faq-readiness-review-43724428807.json",
     "docs/implementation/v3/M05-final-evidence-assembly-review-20261116.json",
