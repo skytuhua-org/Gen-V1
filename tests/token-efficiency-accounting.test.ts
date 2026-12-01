@@ -129,7 +129,7 @@ it('retains an unknown charge after start fails and denies another optional disp
   } finally { await broker.close(); }
 });
 
-it('lets only the opted-in service persist receipts from the current bound owner', async () => {
+it.each(['stop', 'failure'] as const)('lets only the opted-in service persist owned receipts through %s teardown', async reason => {
   const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-usage-service-'));
   const store = new Store(dir);
   const previous = native();
@@ -159,16 +159,22 @@ it('lets only the opted-in service persist receipts from the current bound owner
     expect(snapshot).not.toContain('privateTaskModelAttempt');
     expect(snapshot).not.toContain(sample.attemptId);
     run.runtime.cancel = vi.fn(async () => {
-      capture?.({ ...receipt, attemptId: 'owned-stop-charge', outcome: 'cancelled',
+      capture?.({ ...receipt, attemptId: 'owned-teardown-charge', outcome: reason === 'stop' ? 'cancelled' : 'failed',
         attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', source: 'unavailable', format: 'unknown',
         raw: { input: null, output: null, reasoning: null, cacheRead: null, cacheWrite: null, reportedCost: null },
       });
     });
-    await service.command({ id: 'stop-owned-task', type: 'run.stop', threadId: current.threadId, payload: {} });
+    if (reason === 'stop') {
+      await service.command({ id: 'stop-owned-task', type: 'run.stop', threadId: current.threadId, payload: {} });
+    } else {
+      run.callbacks.onEvent({ ...current, type: 'error', message: 'synthetic native failure' });
+      await vi.waitFor(() => expect(run.runtime.cancel).toHaveBeenCalledOnce());
+      await service.stopAll();
+    }
     capture?.({ ...receipt, attemptId: 'outside-teardown' });
     const stopped = new TaskAttemptEvidenceLog(store).report(current.threadId);
     expect(stopped.attempts).toHaveLength(2);
-    expect(stopped.attempts.at(-1)).toMatchObject({ outcome: 'cancelled', dispatch: 'dispatch_uncertain' });
+    expect(stopped.attempts.at(-1)).toMatchObject({ outcome: reason === 'stop' ? 'cancelled' : 'failed', dispatch: 'dispatch_uncertain' });
     expect(stopped.totals).toMatchObject({ dispatched: 1, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
 
   } finally {
