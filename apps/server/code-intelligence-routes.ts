@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type { Service } from '../../packages/core/service.ts';
@@ -24,7 +24,7 @@ import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV
 import { readBoundFile } from '../../packages/core/file-access.ts';
 import { canonical, inside } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -42,13 +42,23 @@ const APPROVED_SERVERS: Record<string, { executable: string; argv: string[] }> =
 };
 
 function installedExecutable(name: string): string | null {
-  try {
-    const out = process.platform === 'win32'
-      ? execFileSync('where', [name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-      : execFileSync('sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
-    const first = out.split(/\r?\n/).find(line => line.trim());
-    return first?.trim() || null;
-  } catch { return null; }
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync('where', [name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const first = out.split(/\r?\n/).find(line => line.trim());
+      return first?.trim() || null;
+    } catch { return null; }
+  }
+  for (const directory of (process.env.PATH ?? '').split(':')) {
+    if (!directory) continue;
+    const candidate = join(directory, name);
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, fsConstants.X_OK);
+      return candidate;
+    } catch { /* try the next PATH entry */ }
+  }
+  return null;
 }
 
 function languageServerDescriptor(language: string): LanguageServerDescriptor {
