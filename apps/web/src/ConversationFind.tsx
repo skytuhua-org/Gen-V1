@@ -3,7 +3,7 @@ import {ArrowDown,ArrowUp,Search,X} from 'lucide-react';
 import {usableFocusable} from '../../../packages/ui-shell/focus-retention';
 import {coalescedTranscriptScan,conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
 import {Select} from '../../../packages/ui-shell/Select';
-import {chordFor} from './keyboard-bindings';
+import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
 import './conversation-find.css';
 export interface ConversationFindProps {
@@ -145,7 +145,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   scan();const stopScan=coalescedTranscriptScan(root,()=>Boolean(query),scan);
   return()=>{stopScan();highlightConversation(root.ownerDocument,id,[],-1);};
  },[open,active,query,includeSurfaces,ownerKey,transcript,id,jump]);
- const triggerButton=active?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} title={empty?'No messages to search':'Find in conversation (Ctrl+F)'} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:null;
+ const triggerButton=active?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} aria-keyshortcuts={empty?undefined:ariaKeyShortcuts(['find-in-conversation'])} title={empty?'No messages to search':`Find in conversation (${shortcutKeys('Ctrl+F')})`} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:null;
  const bar=active?<div className={`conversation-find${frameMounted?' conversation-find-frame':''}`} style={barMax?{maxWidth:barMax}:undefined} role="search" aria-label="Find in conversation" onKeyDown={event=>{
   if(event.nativeEvent.isComposing||event.keyCode===229)return;
   if(matchesShortcut(event,chordFor('close-find'))){event.preventDefault();event.stopPropagation();close();}
