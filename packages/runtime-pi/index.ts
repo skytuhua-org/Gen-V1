@@ -30,7 +30,7 @@ const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
   attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, measurementRef: true,
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
-export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }): RuntimeAdapter {
+export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean }): RuntimeAdapter {
   const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
@@ -243,7 +243,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         const worker = await prepare(authority);
         worker.input=original;worker.sessionPath=original.sessionPath??undefined;
         assertAuthority(authority);
-        await request(worker, command, { input: original }, timeoutMs);
+        await request(worker, command, { input: original, ...(modelOnly && projectSemanticInput === true && command === "start" ? { projectSemanticInput: true } : {}) }, timeoutMs);
         if (authority.settled) return;
         assertAuthority(authority);
       } catch (error) {

@@ -1,12 +1,15 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { isDeepStrictEqual } from "node:util";
 import type { StartRun } from "../contracts/index.ts";
 import { encodeInput } from "./input-envelope.ts";
 
 /** Preflight acknowledges scheduling only. history() is the durable-delivery authority. */
-export function dispatchInput(session: Pick<AgentSession, "prompt">, input: StartRun, onFailure: (error: unknown) => void): Promise<void> {
+export function dispatchInput(session: Pick<AgentSession, "prompt">, input: StartRun, onFailure: (error: unknown) => void, stage?: (wire: string) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     let accepted = false;
-    void session.prompt(encodeInput(input), {
+    const wire = encodeInput(input);
+    stage?.(wire);
+    void session.prompt(wire, {
       expandPromptTemplates: false, streamingBehavior: "followUp", source: "rpc",
       preflightResult(disposition) {
         if (disposition === "handled") { reject(new Error("Pi unexpectedly consumed the application input.")); return; }
@@ -16,4 +19,49 @@ export function dispatchInput(session: Pick<AgentSession, "prompt">, input: Star
       if (!accepted) reject(new Error("Pi did not accept the application input."));
     }, error => { if (accepted) onFailure(error); else reject(error); });
   });
+}
+
+type Transform = NonNullable<AgentSession["agent"]["transformContext"]>;
+type AgentMessage = Parameters<Transform>[0][number];
+type UserMessage = Extract<AgentMessage, { role: "user" }>;
+
+function leadingText(message: UserMessage): string | undefined {
+  if (typeof message.content === "string") return message.content;
+  const leading = message.content?.[0];
+  return leading?.type === "text" ? leading.text : undefined;
+}
+
+/** Project only new messages that entered from this worker's exact staged wire.
+ * The original objects remain the SDK/history authority; imported context and
+ * the separately serialized native summarization lane keep their existing form. */
+export function installInputProjection(session: AgentSession, current: () => boolean) {
+  const staged = new Set<string>();
+  const owned = new WeakMap<AgentMessage, { wire: string; semantic: string }>();
+  const agent = session.agent;
+  const originalTransform = agent.transformContext;
+  agent.transformContext = async (messages, signal) => {
+    const transformed = originalTransform ? await originalTransform.call(agent, messages, signal) : messages;
+    if (!current() || signal?.aborted || transformed.length !== messages.length) return transformed;
+    return transformed.map((message, index) => {
+      const source = messages[index];
+      const admission = owned.get(source);
+      // The SDK's previous transform clones its outputs. Check the exact
+      // canonical input object and equivalent projected counterpart together.
+      if (!admission || source.role !== "user" || message.role !== "user" ||
+          leadingText(source) !== admission.wire || !isDeepStrictEqual(source, message)) return message;
+      const content = typeof message.content === "string" ? admission.semantic : message.content.map((block, index) =>
+        index === 0 && block.type === "text" ? { ...block, text: admission.semantic } : block);
+      return { ...message, content };
+    });
+  };
+  return {
+    stage(wire: string) { staged.add(wire); },
+    observe(message: AgentMessage) {
+      if (!current() || message.role !== "user") return;
+      const wire = leadingText(message);
+      if (wire === undefined || !staged.delete(wire)) return;
+      // This delimiter comes from encodeInput's exact admitted wire.
+      owned.set(message, { wire, semantic: wire.slice(wire.indexOf("\n") + 1) });
+    },
+  };
 }
