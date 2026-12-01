@@ -376,11 +376,13 @@ async function cleanOwnedCache(cache:OwnedCache){
  if((await readdir(cache.path)).join('\0')!=='installer.exe'||!sameIdentity(await identity(join(cache.path,'installer.exe')),cache.file))throw Error('Installer cache content changed; it is retained.');
  await unlink(join(cache.path,'installer.exe'));await rmdir(cache.path);return {status:'removed-owned-exact-file',sha256:cache.file.sha256};
 }
-export async function waitForOwnedExit(child:Pick<ChildProcess,'exitCode'|'signalCode'>&{once(event:'exit',listener:()=>void):unknown;off(event:'exit',listener:()=>void):unknown},timeoutMs=30000){
+export async function waitForOwnedExit(child:Pick<ChildProcess,'exitCode'|'signalCode'>&{once(event:'exit',listener:()=>void):unknown;off(event:'exit',listener:()=>void):unknown},timeoutMs=75000){
  if(child.exitCode!==null||child.signalCode!==null)return;
- // Real host/runtime teardown continues after the last window and includes the
- // backend's own 11-second graceful-stop budget; keep the verifier bounded
- // without mistaking that shutdown for a hung application.
+ // Real host/runtime teardown continues after the last window. Close can include
+ // two bounded 15-second layout acknowledgements, a bounded update-preparation
+ // probe, and the backend's own 11-second graceful-stop budget before taskkill;
+ // keep the verifier inside that production envelope without mistaking it for a
+ // hung application.
  // The process can exit before inherited diagnostic pipes finish closing.
  let timer:ReturnType<typeof setTimeout>|undefined,onExit:(()=>void)|undefined;
  try{await new Promise<void>((resolve,reject)=>{
