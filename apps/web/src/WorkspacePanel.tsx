@@ -59,7 +59,9 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const [handoffError,setHandoffError]=useState('');
   useEffect(()=>setHandoffError(''),[threadId,workspace.activeTab]);
   const tabStrip=useRef<HTMLDivElement>(null);
-  const [overflowStart,setOverflowStart]=useState(false),[overflowEnd,setOverflowEnd]=useState(false);
+  const userScrolled=useRef(false),programmaticScroll=useRef(false),programmaticTimer=useRef<ReturnType<typeof setTimeout>|null>(null),panelWidth=useRef(-1),revealKey=useRef('');
+  useEffect(()=>()=>{if(programmaticTimer.current)clearTimeout(programmaticTimer.current);},[]);
+  const [overflowStart,setOverflowStart]=useState(false),[overflowEnd,setOverflowEnd]=useState(false),[stripMetrics,setStripMetrics]=useState({clientWidth:0,scrollWidth:0});
   const tabLabels: Record<WorkspaceTab, string> = {artifact:'Artifact',plan:'Plan',diff:'Diff',files:'Files',terminal:'Terminal','pull-request':'Pull request','linked-pull-requests':'Linked pull requests',notes:'Memory',output:'Executor output',usage:'Usage'};
   const openTabs = workspace.openTabs ?? layout.openTabs;
   const closeSurfaceTab=(id:WorkspaceTab)=>{
@@ -73,29 +75,40 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   useLayoutEffect(()=>{
     const strip=tabStrip.current;if(!strip)return;
     const mark=()=>{
+      const width=strip.parentElement?.clientWidth??0;
+      if(panelWidth.current!==width){panelWidth.current=width;userScrolled.current=false;}
       const end=strip.scrollLeft+strip.clientWidth<strip.scrollWidth-1,start=strip.scrollLeft>1;
       strip.dataset.overflowEnd=String(end);strip.dataset.overflowStart=String(start);
       setOverflowEnd(value=>value===end?value:end);setOverflowStart(value=>value===start?value:start);
+      setStripMetrics(value=>value.clientWidth===strip.clientWidth&&value.scrollWidth===strip.scrollWidth?value:{clientWidth:strip.clientWidth,scrollWidth:strip.scrollWidth});
     };
+    const scrolled=()=>{if(!programmaticScroll.current)userScrolled.current=true;mark();};
     const wheel=(event:WheelEvent)=>{
-      if(strip.scrollWidth>strip.clientWidth&&Math.abs(event.deltaY)>Math.abs(event.deltaX))strip.scrollLeft+=event.deltaY;
+      if(strip.scrollWidth>strip.clientWidth&&Math.abs(event.deltaY)>Math.abs(event.deltaX)){userScrolled.current=true;strip.scrollLeft+=event.deltaY;}
     };
-    mark();strip.addEventListener('scroll',mark);strip.addEventListener('wheel',wheel);const observer=new ResizeObserver(mark);observer.observe(strip);
-    return()=>{strip.removeEventListener('scroll',mark);strip.removeEventListener('wheel',wheel);observer.disconnect();};
+    mark();strip.addEventListener('scroll',scrolled);strip.addEventListener('wheel',wheel);const observer=new ResizeObserver(mark);observer.observe(strip);
+    return()=>{strip.removeEventListener('scroll',scrolled);strip.removeEventListener('wheel',wheel);observer.disconnect();};
   },[openTabs.length]);
   const scrollStrip=(direction:number)=>{
     const strip=tabStrip.current;if(!strip)return;
+    userScrolled.current=true;
     strip.scrollBy({left:direction*160,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   };
   // T01 (#1741): reveal the active tab whenever selection or tab count changes.
   useLayoutEffect(()=>{
     const strip=tabStrip.current;if(!strip)return;
+    const key=workspace.activeTab+':'+openTabs.length;
+    if(revealKey.current!==key){revealKey.current=key;userScrolled.current=false;}
+    if(userScrolled.current)return;
     const tab=strip.querySelector<HTMLElement>(`#workspace-tab-${workspace.activeTab}`);if(!tab)return;
     const item=tab.closest<HTMLElement>('.workspace-tab-item')??tab;
     const tr=item.getBoundingClientRect(),sr=strip.getBoundingClientRect();
     if(tr.left>=sr.left&&tr.right<=sr.right)return;
+    programmaticScroll.current=true;
+    if(programmaticTimer.current)clearTimeout(programmaticTimer.current);
+    programmaticTimer.current=setTimeout(()=>{programmaticScroll.current=false;programmaticTimer.current=null;},700);
     item.scrollIntoView({block:'nearest',inline:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-  },[workspace.activeTab,openTabs.length,overflowStart,overflowEnd]);
+  },[workspace.activeTab,openTabs.length,stripMetrics.clientWidth,stripMetrics.scrollWidth]);
   // T02 (#1741): APG tablist arrow-key navigation (automatic activation).
   const onStripKeyDown=(event:React.KeyboardEvent<HTMLDivElement>)=>{
     const index=openTabs.indexOf(workspace.activeTab);if(index<0)return;
