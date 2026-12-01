@@ -40,6 +40,7 @@ describe('Workspace tab strip (#1741)', () => {
   const active = () => page.locator('[role=tab][aria-selected="true"]');
 
   it('scrolls an activated offscreen tab into view', async () => {
+    const smoothScrollTimeout = {timeout: 5000};
     expect(await strip().evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
     const before = await strip().evaluate(el => el.scrollLeft);
     await page.evaluate(() => window.setTab!('usage'));
@@ -48,13 +49,13 @@ describe('Workspace tab strip (#1741)', () => {
       const tr = await tab.evaluate(el => el.getBoundingClientRect());
       const sr = await strip().evaluate(el => el.getBoundingClientRect());
       return tr.right <= sr.right + 1;
-    }).toBe(true);
+    },smoothScrollTimeout).toBe(true);
     await expect.poll(async () => {
       const close = page.getByRole('button', {name: 'Close Usage tab', exact: true});
       const tr = await close.evaluate(el => el.getBoundingClientRect());
       const sr = await strip().evaluate(el => el.getBoundingClientRect());
       return tr.right <= sr.right + 1;
-    }).toBe(true);
+    },smoothScrollTimeout).toBe(true);
     expect(await strip().evaluate(el => el.scrollLeft)).toBeGreaterThan(before);
   });
 
