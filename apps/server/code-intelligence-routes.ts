@@ -618,19 +618,26 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             })).max(256),
           }).parse(raw);
           const entries = [];
+          const canonicalRoot = await canonical(bound.root);
           for (const record of journal.entries) {
             if (!inside(bound.root, record.path))
               throw new HarnessError('CAPABILITY_DENIED', 'The recovery journal targets a file outside the project root.');
             let disposition = record.disposition, detail: string | undefined;
-            if (disposition === 'Unchanged') {
-              const current = await readBoundFile(record.path, 32 * 1024 * 1024).catch(() => null);
-              const currentDigest = current ? sha(current) : null;
-              if (record.postimage !== null && currentDigest === record.postimage) {
+            if (!journal.resolved && disposition === 'Unchanged') {
+              const resolvedTarget = await canonical(record.path).catch(() => null);
+              if (!resolvedTarget || !inside(canonicalRoot, resolvedTarget)) {
                 disposition = 'Conflict';
-                detail = 'The durable journal did not record completion; current bytes match the postimage. Run recovery to reconcile.';
-              } else if (currentDigest !== record.preimage) {
-                disposition = 'Conflict';
-                detail = currentDigest === null ? 'The file is missing.' : 'The file matches neither recorded image; manual recovery is required.';
+                detail = resolvedTarget ? 'The file resolves outside the project root; manual recovery is required.' : 'The file is missing.';
+              } else {
+                const current = await readBoundFile(resolvedTarget, 32 * 1024 * 1024).catch(() => null);
+                const currentDigest = current ? sha(current) : null;
+                if (record.postimage !== null && currentDigest === record.postimage) {
+                  disposition = 'Conflict';
+                  detail = 'The durable journal did not record completion; current bytes match the postimage. Run recovery to reconcile.';
+                } else if (currentDigest !== record.preimage) {
+                  disposition = 'Conflict';
+                  detail = currentDigest === null ? 'The file is missing.' : 'The file matches neither recorded image; manual recovery is required.';
+                }
               }
             }
             entries.push({ path: record.path, disposition, ...(detail ? { detail } : {}) });

@@ -125,6 +125,12 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  await writeFile(journalPath,JSON.stringify(journal));
  const restored=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
  expect(restored.json().state).toBe('RECOVERED');
+ journal.entries[0].disposition='Unchanged';
+ await writeFile(journalPath,JSON.stringify(journal));
+ await writeFile(path,'const externalEdit = 1;\n');
+ const finalReceipt=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(finalReceipt.json().state).toBe('APPLIED');
+ expect(finalReceipt.json().entries).toEqual([{path,disposition:'Unchanged'}]);
  const controlled=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',position:{line:0,character:6},newName:'gamma',command:'plan'}});
  expect(controlled.statusCode).not.toBe(200);
 });
