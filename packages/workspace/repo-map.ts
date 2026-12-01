@@ -102,18 +102,15 @@ const MAX_SNIPPET_SOURCE_BYTES = 64 * 1024;
 
 function lineSpan(source: string, { startLine, endLine }: Extract<RepoMapSelection, { kind: 'lines' }>): SourceSpan | null {
   if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) || startLine < 1 || endLine < startLine) return null;
-  const lines = source.split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  if (endLine > lines.length) return null;
-  let offset = 0, start = 0;
-  for (let index = 0; index < endLine; index++) {
-    if (index === startLine - 1) start = offset;
-    offset += lines[index].length + 1;
+  let line = 1, lineStart = 0, start = 0;
+  // Match TypeScript's line breaks without parsing source for an explicit range.
+  for (const delimiter of source.matchAll(/\r\n|[\r\n\u2028\u2029]/g)) {
+    if (line === endLine) return { start, end: delimiter.index, startLine, endLine };
+    lineStart = delimiter.index + delimiter[0].length;
+    if (++line === startLine) start = lineStart;
   }
-  // Exclude the last line terminator and preserve the delimiters inside the selection.
-  const last = offset - 1;
-  const end = source[last] === '\n' && source[last - 1] === '\r' ? last - 1 : last;
-  return { start, end, startLine, endLine };
+  // A final terminator closes the preceding line, without adding a source line.
+  return line === endLine && lineStart < source.length ? { start, end: source.length, startLine, endLine } : null;
 }
 
 function symbolSpan(path: string, source: string, name: string): SourceSpan | null {
@@ -143,7 +140,7 @@ export function readRepoMapSnippet(expected: RepoMapSource, current: (RepoMapSou
 
   const span = selection.kind === 'lines' ? lineSpan(source, selection)
     : selection.kind === 'symbol' ? symbolSpan(expected.path, source, selection.name) : null;
-  if (!span || span.start >= span.end) return null;
+  if (!span) return null;
   const text = source.slice(span.start, span.end);
   const startByte = Buffer.byteLength(source.slice(0, span.start));
   const utf8Bytes = Buffer.byteLength(text);

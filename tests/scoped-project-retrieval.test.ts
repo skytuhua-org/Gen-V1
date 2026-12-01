@@ -85,6 +85,22 @@ describe('exact repository snippets from separately authorized current bytes', (
     expect(readRepoMapSnippet(source, current, { kind: 'symbol', name: 'untouched' })).toBeNull();
   });
 
+  it.each([['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r'], ['LS', '\u2028'], ['PS', '\u2029']])(
+    'agrees with parser line numbering, including a known empty %s line', (_name, separator) => {
+      const declaration = 'export const wanted = 1;';
+      const contents = ['// first', declaration, '', '// last', ''].join(separator);
+      const observed = { ...source, bytes: Buffer.from(contents), sha256: hash(contents) };
+      expect(readRepoMapSnippet(observed, observed, { kind: 'lines', startLine: 1, endLine: 1 }))
+        .toMatchObject({ text: '// first', utf8Bytes: 8 });
+      const symbol = readRepoMapSnippet(observed, observed, { kind: 'symbol', name: 'wanted' });
+      expect(symbol).toMatchObject({ startLine: 2, endLine: 2, text: declaration });
+      expect(readRepoMapSnippet(observed, observed, { kind: 'lines', startLine: 2, endLine: 2 })).toEqual(symbol);
+      expect(readRepoMapSnippet(observed, observed, { kind: 'lines', startLine: 3, endLine: 3 }))
+        .toMatchObject({ startLine: 3, endLine: 3, text: '', utf8Bytes: 0, digest: hash('') });
+      expect(readRepoMapSnippet(observed, observed, { kind: 'lines', startLine: 5, endLine: 5 })).toBeNull();
+    },
+  );
+
   it('rejects unavailable, cancelled, moved, edited, stale and mismatched raw source observations', () => {
     const selection = { kind: 'lines', startLine: 2, endLine: 3 } as const;
     expect(readRepoMapSnippet(source, null, selection)).toBeNull();
