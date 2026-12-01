@@ -3626,6 +3626,7 @@
     "tests/ci-plan-scope.test.ts",
     "tests/ci-queue-guard.test.ts",
     "tests/ci-queue-verified.test.ts",
+    "tests/claude-usage-evidence.test.ts",
     "tests/code-intelligence-integration.test.ts",
     "tests/code-intelligence-preview.test.ts",
     "tests/code-review-unit.test.ts",
