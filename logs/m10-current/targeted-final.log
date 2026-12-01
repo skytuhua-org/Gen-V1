@@ -158,3 +158,64 @@
  ✓ tests/background-work-v3.test.ts > M10 review regressions > an auto-resumed schedule keeps an operator pause 717ms
  ✓ tests/background-work-v3.test.ts > M10 review regressions > a scheduled firing during an in-flight manual start waits instead of blocking 434ms
  ✓ tests/background-work-v3.test.ts > M10 review regressions > a direct start on a revoked owner blocks instead of launching 39ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > an answer after the owner run changed is denied before any follow-up 62ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > host-event wakeups deliver when the host publishes an allowlisted event 2323ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > clears unused timeout handles after idle shutdown 45ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > drain prevents new admission, cancels eligible work and records uncertainty 34ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > clears the lease for a drained uncertain occurrence without replaying it after restart 57ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > wall-clock jumps preserve occurrence identity and timezone stays display metadata 36ms
+ ✓ tests/background-work-v3.test.ts > M10-G03 rollback > pauses wakeups, preserves receipts and quarantines uncertain work 31ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > reconciles an uncertain COMMAND through Service without replacing its work or effect 105ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > retries a proven undispatched COMMAND under the original Service admission 91ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > revalidates COMMAND ownership after a shared pending Service execution gate 83ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > preserves the approved EXTERNAL_TASK input identity through persistence cut 67ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > preserves the approved EXTERNAL_TASK input identity through normal runtime delivery 50ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > admits background work through Service.command with host-derived ownership 35ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > rejects unsupported schedule shapes through Service without writes or dispatch and preserves UTC identity 75ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > routes human respond/decline and intake configuration through the same command path 57ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S04: account mismatch and host authority revalidation block delivery without retry 33ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S04: injected grant/budget authority hook blocks delivery 31ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S01: one tick inspects at most 50 due records across wakeups and expired claims 437ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > does not spend the recovery batch on expired claims whose schedules are paused 282ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > records an older interval delivery without clearing a newer block 46ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S11: every missed occurrence is persisted, not only a bounded sample 33ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > accounts for all skipped slots after a 100002 interval jump with bounded projection writes 4807ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > accounts for all skipped slots after a 100005 interval jump with bounded projection writes 4683ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > keeps interval identity exact when elapsed time exceeds safe integer precision 46ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > rolls back a failed skipped batch and resumes exactly after Store restart and cancellation 87ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > retains a legacy skipped-count shortfall without creating historical admissions or guessed rows 52ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > keeps an occurrence behind the persisted cadence ineligible while its skipped row is pending 61ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > rotates unfinished skipped ranges after admitting a newly due live schedule 89ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S08: a confirmed successful idle teardown releases its permit 72ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S07: a new parent turn invalidates actionable fork output while history remains 33ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > admission rejects malformed command specs and non-read-only idle kinds 37ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > G03: rollback stops owned running commands and preserves their receipts 385ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > does not retry a transient read after its wakeup is cancelled during backoff 40ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > holds a paused backoff firing and resumes it with the original admission 55ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > does not retry an older claim generation after backoff 44ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > issues a canonical M04 handle that context_result_read accepts and custody resolves 409ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > preserves multi-byte scalars split across chunk boundaries with interleaved stderr 646ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > round-trips complete multi-byte scalars delivered in aligned chunks (control) 376ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > bounds the retained window in bytes, not UTF-16 units 377ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > bounds the retained ASCII window at the byte limit (control) 403ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > mints the published digest over the final close-tail bytes 411ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > denies output reads once the owner binding drifts (run, epoch, account) 632ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > mints a canonical custody record through the host publication seam (T02) 67ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > denies live output after workspace-only drift through the production Service 660ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > approved process → bounded byte drawer window → canonical handle → context_result_read range 473ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > delays first publication until close inside a later authorized parent turn 460ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > run drift keeps the authorized historical drawer read but revokes the model handle; account drift denies both 2343ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > transfers the original child without replay and adopts it into durable background work 403ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > keeps the noisy process output tail available after foreground transfer 427ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > enforces the approved runtime deadline after foreground adoption 374ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > admits the original process through Service and records a durable continue choice 435ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > continues the same child through the real approved repository.test service path 4958ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > legacy bindings without the approved hard runtime never transfer and preserve timeout termination 142ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > a process exit during the pending choice supersedes the button and refuses a late click 425ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > decline stops the exact transferred child and stale/foreign choices cannot resume it 446ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > keeps decline semantics as exact teardown rather than transfer 94ms
+
+ Test Files  7 passed (7)
+      Tests  213 passed (213)
+   Start at  07:01:09
+   Duration  48.53s (tests 93%, import 5%, transform 2%)
