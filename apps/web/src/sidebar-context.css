@@ -294,6 +294,9 @@
 .app-shell .sidebar .sidebar-thread-row .thread-item-title,
 .sidebar .sidebar-thread-row .thread-item-title {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
   font-size: 13.5px;
   font-weight: 500;
@@ -302,6 +305,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar .thread-item-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar .thread-pin-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.sidebar .sidebar-thread-row.active .thread-pin-badge {
+  color: var(--accent);
+}
+
+.sidebar .sidebar-thread-row:hover .thread-pin-badge,
+.sidebar .sidebar-thread-row:focus-within .thread-pin-badge {
+  visibility: hidden;
 }
 
 .sidebar .sidebar-thread-row .thread-item-context .thread-item-meta {
