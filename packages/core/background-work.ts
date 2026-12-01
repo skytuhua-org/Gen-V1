@@ -763,6 +763,10 @@ export class BackgroundWorkCoordinator {
     // A human hold must not be bypassed by a scheduled firing; the parked
     // schedule is released only when respondHumanStep resumes it.
     if (work.state === "WAITING_HUMAN") return { ok: false, blockedReason: "WAITING_HUMAN" };
+    if (work.idleProfileId && work.projectId) {
+      const optIn = this.store.get<{ enabled: boolean }>("backgroundIdleOptIn", JSON.stringify([work.projectId, work.idleProfileId]));
+      if (!optIn?.enabled) return { ok: false, blockedReason: "IDLE_OPT_IN_REQUIRED" };
+    }
     const owner = this.revalidateOwner(work);
     if (!owner.ok) return owner;
     if (this.now() > work.deadlineMs) return { ok: false, blockedReason: "DEADLINE_EXCEEDED" };

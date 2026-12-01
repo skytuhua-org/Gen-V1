@@ -30,7 +30,7 @@ export function createHermesIdleExecutor(input: {
   return async (work, signal) => {
     const parentThreadId = work.parentThreadId ?? work.owner.threadId;
     const parent = input.store.get<Thread>('thread', parentThreadId);
-    if (signal.aborted) throw new HarnessError('MODEL_REQUEST_CANCELLED', 'The idle review was cancelled before dispatch.');
+    if (signal.aborted) return { outcome: 'CANCELLED', teardownConfirmed: true, advisory: null };
     const unavailable = (error: string) => ({ outcome: 'FAILED' as const, teardownConfirmed: true, error, advisory: null });
     if (!parent?.modelId || !parent.sessionPath) return unavailable('Idle review requires a parent native conversation.');
     if (!input.runtime.nativeHistoryDigest) return unavailable('The pinned runtime cannot snapshot parent source history.');
@@ -45,7 +45,7 @@ export function createHermesIdleExecutor(input: {
       return unavailable(`The exact parent source cut is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     if (!snapshot) return unavailable('The exact parent source cut is unavailable; idle review remains blocked.');
-    if (signal.aborted) throw new HarnessError('MODEL_REQUEST_CANCELLED', 'The idle review was cancelled before dispatch.');
+    if (signal.aborted) return { outcome: 'CANCELLED', teardownConfirmed: true, advisory: null };
     let admitted: ReturnType<ReturnType<typeof input.service>['backgroundWork']['admitReviewFork']>;
     try {
       admitted = input.service().backgroundWork.admitReviewFork({
@@ -87,7 +87,7 @@ export function createHermesIdleExecutor(input: {
     signal.addEventListener('abort', abort, { once: true });
     let outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED' = 'FAILED';
     let error: string | undefined;
-    if (signal.aborted) throw new HarnessError('MODEL_REQUEST_CANCELLED', 'The idle review was cancelled before dispatch.');
+    if (signal.aborted) return { outcome: 'CANCELLED', teardownConfirmed: true, advisory: null };
     try {
       await child.start({
         ...ctx,
