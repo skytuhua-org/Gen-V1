@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import type { ResourceGrant, StartRun } from '../packages/contracts/index.ts';
+import type { ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 import { projectContextGrantDigest } from '../packages/core/approved-project-context.ts';
 import { discoverCapabilities } from '../packages/core/discovery.ts';
 import { PLAN_RUNTIME_GUIDANCE } from '../packages/core/planning-tools.ts';
@@ -83,7 +83,7 @@ it('selects software and database details from current same-owner grants and dro
   const available = await hermesSettings(store, admitted, optedIn);
   expect(available.systemPrompt).toContain(software);
   expect(available.systemPrompt).toContain(database);
-  expect(available.systemPrompt).toContain('exact native operation approval');
+  expect(available.systemPrompt).toContain('current write grant and exact native operation approval');
   expect(available.systemPrompt).not.toContain(visual);
   store.internal('fixture.revoke', input.threadId, () => store.remove('resource', sqlite.id));
   const revoked = await hermesSettings(store, admitted, optedIn);
@@ -137,6 +137,27 @@ it('preserves Plan read-only policy and the original prefix for stale or side ow
   const side = await hermesSettings(store, input, optedIn);
   expect(side.skillPolicy?.allowWrites).toBe(false);
   expect(createHash('sha256').update(side.systemPrompt!).digest('hex')).toBe(controlDigest);
+});
+
+it('rechecks run ownership after awaiting the installed tool catalog', async () => {
+  const { store } = host();
+  const capture = hermesSettings(store, input, optedIn);
+  store.internal('fixture.switchOwner', input.threadId, () => store.put('thread', input.threadId, input.threadId, {
+    ...store.get<Thread>('thread', input.threadId), runId: 'replacement-run', epoch: input.epoch + 1,
+  }));
+  const result = await capture;
+  expect(createHash('sha256').update(result.systemPrompt!).digest('hex')).toBe(controlDigest);
+});
+
+it('rechecks explicit learning settings after awaiting the installed tool catalog', async () => {
+  const { store } = host();
+  const setLearning = (learningEnabled: boolean) => store.internal('fixture.preferences', null, () => store.put('settings', 'global', null, {
+    preferences: { learningEnabled },
+  }));
+  setLearning(true);
+  const capture = hermesSettings(store, input, optedIn);
+  setLearning(false);
+  expect((await capture).systemPrompt).not.toContain(authoring);
 });
 
 it('keeps untrusted notes before the validated native project instruction block', async () => {

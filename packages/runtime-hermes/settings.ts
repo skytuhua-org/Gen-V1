@@ -42,9 +42,12 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
  {name:'worktree_git',description:'Confined Git execution is currently unavailable; calling it returns an explicit unsupported error rather than falling back to host Git.',parameters:{type:'object',properties:{grantId:{type:'string'}},required:['grantId'],additionalProperties:false}},
 ];
 
-function currentPromptModules(store: Store, input: StartRun | undefined, thread: Thread | null,
-  tools: NonNullable<HermesSettings['hostTools']>, explicitLearning: boolean): HostPromptModules | undefined {
-  if (!input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+function currentPromptModules(store: Store, input: StartRun | undefined,
+  tools: NonNullable<HermesSettings['hostTools']>): HostPromptModules | undefined {
+  if (!input) return undefined;
+  // Catalog realization awaits, so candidate selection must use the current stored owner and preferences.
+  const thread = store.get<Thread>('thread', input.threadId);
+  if (!thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
     || (thread.status !== 'working' && thread.status !== 'awaiting_input')
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || !Array.isArray(input.resources)
@@ -57,6 +60,7 @@ function currentPromptModules(store: Store, input: StartRun | undefined, thread:
     AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.kind') IN ('structured','widget')
     AND json_extract(body,'$.lifecycle')='active' LIMIT 1`).get(thread.id, thread.id);
   const build = thread.mode !== 'plan';
+  const explicitLearning = store.get<Snapshot['settings']>('settings', 'global')?.preferences?.learningEnabled === true;
   return {
     software: hasTool('repository_read') && currentGrant('project'),
     interactions: hasTool('ui_discover') && hasTool('ui_present') && Boolean(activeArtifact),
@@ -82,8 +86,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
   {name:'agent_progress',description:'Acknowledge progress on this assigned child work.',parameters:{type:'object',properties:{message:{type:'string',maxLength:2000}},additionalProperties:false}},
   {name:'agent_result',description:'Submit the assigned work result against both its declared output contract and role schema.',parameters:{type:'object',properties:{output:{allOf:[embedSchema(work.expectedOutputSchema,'/properties/output/allOf/0'),embedSchema(z.toJSONSchema(agentResultSchemaFor(work.role)),'/properties/output/allOf/1')]}},required:['output'],additionalProperties:false}},
  ]:hostTools;
- const modules=options?.promptModules===true&&!work
-  ?currentPromptModules(store,input,thread,hostTools,saved?.preferences?.learningEnabled===true):undefined;
+ const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false}},
   skillPolicy:{enabled:true,allowWrites:!readOnly,disabledNames:disabled,protectedNames},

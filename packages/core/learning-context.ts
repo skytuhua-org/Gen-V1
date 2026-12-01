@@ -7,7 +7,7 @@ const SKILL_USE = 'Use skills_list to find relevant reusable procedures and skil
 const SKILL_AUTHORING = 'Improve an existing matching skill before creating another. Save concise class-level procedures and verified pitfalls, not task diaries, transient setup failures, secrets or unverified claims.';
 const SKILL_AUTHORITY = 'Use skill_manage for actual persistence; a pending approval is not an applied update. Skill loading never runs scripts or installs dependencies. Read-only sessions cannot modify the library.';
 export function skillLearningPolicy(authoring: boolean): string {
- return [SKILL_USE, authoring ? SKILL_AUTHORING : 'Reuse matching skills and save only verified reusable procedures. Exclude task diaries, transient failures, secrets and unverified claims.', SKILL_AUTHORITY].join(' ');
+ return [SKILL_USE, authoring ? SKILL_AUTHORING : 'Reuse matching skills. Save reusable procedures and verified pitfalls. Exclude task diaries, transient failures, secrets and unverified claims.', SKILL_AUTHORITY].join(' ');
 }
 export const SKILL_LEARNING_POLICY=skillLearningPolicy(true);
 export const LEARN_REQUEST='The user invoked /learn. Distill the current successful workflow or explicitly supplied/granted sources into a reusable skill. Inspect existing skills first and extend a matching procedure. Use references for reusable detail. Preserve provenance and limitations. Do not invent access to URLs/files, silently install anything, or turn unresolved failures into reliable instructions. If nothing reusable is established, say so.';
