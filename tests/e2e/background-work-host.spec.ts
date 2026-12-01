@@ -8,11 +8,12 @@ import { __setCapabilityFlagForTests } from '../../packages/core/capability-flag
 const SCHEMA = { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] };
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
-async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`) {
+async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`, requiredAction: 'answer' | 'credential' = 'answer') {
   __setCapabilityFlagForTests('jobs.backgroundV1', true);
   const thread = (await host.service.command(command('thread.create', { title: 'M10 human handoff' }))).result as Thread;
   const work = (await host.service.command(command('background.work.admit', { kind: 'EXTERNAL_TASK', title: 'Blocked host step' }, thread.id))).result as BackgroundWorkRecord;
-  await host.service.command(command('background.human.request', { requestId, questionRevision: 1, responseSchema: SCHEMA, requiredAction: 'answer', workId: work.workId }, thread.id));
+  const responseSchema = requiredAction === 'credential' ? {} : SCHEMA;
+  await host.service.command(command('background.human.request', { requestId, questionRevision: 1, responseSchema, requiredAction, workId: work.workId }, thread.id));
   return { thread, work, requestId };
 }
 
@@ -139,4 +140,65 @@ test('actual App cancel settles live human work without approval or follow-up', 
   expect(host.store.all('outbox')).toHaveLength(0);
   expect(host.store.all('approval')).toHaveLength(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
+});
+
+
+test('actual App keeps a same-owner same-revision draft across refresh', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  const answer = owned.getByLabel('Answer');
+  await answer.fill('retain this exact draft');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(answer).toHaveValue('retain this exact draft');
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
+});
+
+test('actual App exposes a stale response error and recovery without completing work', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  let rejecting = true;
+  await page.route('**/api/commands', async route => {
+    const body = route.request().postDataJSON() as { type?: string };
+    if (rejecting && body.type === 'background.human.respond') {
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'STALE_REQUEST', message: 'This question revision is no longer pending.' } }) });
+      return;
+    }
+    await route.continue();
+  });
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  await owned.getByLabel('Answer').fill('late answer');
+  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await expect(owned.locator('.error-text')).toContainText('no longer pending');
+  await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+  expect(host.store.all('outbox')).toHaveLength(0);
+  rejecting = false;
+  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(1);
+  expect(host.store.all('outbox')).toHaveLength(1);
+});
+
+test('actual App credential steps use the secure surface rather than plaintext entry', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host, `cred-${randomUUID()}`, 'credential');
+  await openBackgroundWork(page);
+  const human = card(page, seeded.work.workId).locator('.background-human');
+  await expect(human).toContainText('secure credential surface');
+  await expect(human.locator('input')).toHaveCount(0);
+  await expect(human.getByRole('button', { name: 'Respond', exact: true })).toHaveCount(0);
+});
+
+test('actual App loading state is distinct before real host data arrives', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let first = true;
+  await page.route(/\/api\/background(\?.*)?$/, async route => {
+    if (first) { first = false; await gate; }
+    await route.continue();
+  });
+  await openBackgroundWork(page);
+  await expect(page.getByText('Loading background work', { exact: false })).toBeVisible();
+  await expect(card(page, seeded.work.workId)).toHaveCount(0);
+  release();
+  await expect(card(page, seeded.work.workId)).toBeVisible();
 });

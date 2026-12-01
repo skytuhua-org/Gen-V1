@@ -2,4 +2,4 @@
 > gen-v1@0.6.5 typecheck <checkout>
 > bun check --no-script
 
-✓ No type errors in 1,836 files [835.21ms]
+✓ No type errors in 1,836 files [797.42ms]

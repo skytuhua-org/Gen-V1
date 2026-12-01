@@ -2748,9 +2748,29 @@
           "evidence": "t05-actual-host-r10-browser.log"
         },
         {
-          "id": "R10-M10-01/02/03/07/08 complete actual App exposed-state, denial, unavailable, cancellation and focus matrix",
+          "id": "R10-M10-01 actual App loading state remains distinct while real host data is gated",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-04 actual App same-owner same-revision refresh retains a dirty draft without submitting it",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual App stale response error is exposed without completing work and recovery submits once",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-09 actual App credential handoff exposes only the secure credential surface and no plaintext input",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-03 denied/foreign replay fault matrix and R10-M10-08 complete cross-control focus matrix",
           "status": "NOT_RUN",
-          "evidence": "outside this focused deterministic slice"
+          "evidence": "installed/native delivery plus the remaining denial and full focus matrix are outside the completed deterministic actual-App slice"
         },
         {
           "id": "installed OS IME and native human-delivery receipts",
@@ -2854,13 +2874,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:52:08.125Z",
-          "endedAt": "2026-12-01T17:52:09.456Z",
+          "startedAt": "2026-12-01T17:54:43.736Z",
+          "endedAt": "2026-12-01T17:54:45.120Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-typecheck.log",
-          "logDigest": "c562995f63a38fe3d9ef2eedfdf6e00c3dd998ae7da9297d22b10d755b974658"
+          "logDigest": "d1a40238d9db842907567c6266e77bd91aadb2514d25317eff0d3be8d6517ed2"
         },
         {
           "argv": [
@@ -2876,13 +2896,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:52:09.473Z",
-          "endedAt": "2026-12-01T17:52:24.218Z",
+          "startedAt": "2026-12-01T17:54:45.135Z",
+          "endedAt": "2026-12-01T17:55:06.370Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-browser.log",
-          "logDigest": "5a2e3878b6b03057036905ec78c134e43a85643445fb1ed00e3c627ae38f0c4a"
+          "logDigest": "b20b762d32e550db9248a7dca1a938775db0fc116037b3aa1958e7497ee9e409"
         },
         {
           "argv": [
@@ -2895,13 +2915,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:52:55.564Z",
-          "endedAt": "2026-12-01T17:53:00.318Z",
+          "startedAt": "2026-12-01T17:55:06.384Z",
+          "endedAt": "2026-12-01T17:55:10.999Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-public-source.log",
-          "logDigest": "e58fd586dbd4f9b9f467268d55bc6ae0f733aef0e08f17c922fc9735fd11789a"
+          "logDigest": "fd4ebd99915f746f83461a53d671ab1fc673fe74c127bba4f1eb440f53fca2c8"
         }
       ],
       "artifactRefs": [
