@@ -50,6 +50,7 @@ function Fixture() {
       : params.has('aria') ? open && <section ref={region} role="dialog" aria-modal="true" aria-label="Picker owner" className="dialog">{content}</section>
       : params.has('desktop') ? <DesktopProvider bridge={stubBridge} context={stubContext}><section>{content}</section></DesktopProvider>
       : <section>{content}</section>}
+    <button type="button" style={{ position: 'absolute', right: 8, bottom: 8 }}>After picker</button>
   </main>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);
