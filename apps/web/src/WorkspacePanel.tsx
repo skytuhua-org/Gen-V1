@@ -70,7 +70,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     const remaining=openTabs.filter(tab=>tab!==id);
     const next=workspace.activeTab===id?(remaining.length?remaining[remaining.length-1]:'artifact'):workspace.activeTab;
     workspace.closeTab(id);
-    if(!remaining.length){workspace.setActiveTab('artifact');workspace.openTab?.('artifact');}
+    if(!remaining.length){close?.();return;}
     requestAnimationFrame(()=>document.getElementById(`workspace-tab-${next}`)?.focus());
   };
   const openTabMenu=(id:WorkspaceTab,element:HTMLElement,point?:{x:number;y:number})=>{

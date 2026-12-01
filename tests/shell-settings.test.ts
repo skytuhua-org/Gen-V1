@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { matchesShortcut, readShellLayout } from '../apps/web/src/shell-layout';
+import { matchesShortcut, pinWorkspaceTab, readShellLayout, type ShellLayout } from '../apps/web/src/shell-layout';
 import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability } from '../apps/web/src/Settings';
 import { T3_SETTINGS_ROWS } from '../apps/web/src/settings-inventory';
 import { contextSegments } from '../apps/web/src/ContextMeter';
@@ -26,6 +26,17 @@ describe('recoverable browser shell layout', () => {
   it('uses a usable layout when browser storage is corrupt or unavailable', () => {
     vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(218);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('Unavailable'); } }); expect(readShellLayout().rightPanelOpen).toBe(false);
+  });
+  it('restores pinned workspace tabs before unpinned tabs from persisted layout', () => {
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ activeTab: 'artifact', openTabs: ['plan', 'artifact', 'files'], pinnedTabs: ['artifact', 'files'] }) });
+    expect(readShellLayout().openTabs).toEqual(['artifact', 'files', 'plan']);
+  });
+  it('moves newly pinned tabs to the pinned group and unpinned tabs to the front of unpinned tabs', () => {
+    const layout: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: true, rightPanelWidth: 500, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
+    const pinned = pinWorkspaceTab(layout, 'files', true);
+    expect(pinned.pinnedTabs).toEqual(['artifact', 'files']); expect(pinned.openTabs).toEqual(['artifact', 'files', 'plan', 'diff']);
+    const unpinned = pinWorkspaceTab({ ...pinned, pinnedTabs: ['artifact', 'files', 'plan'], openTabs: ['artifact', 'files', 'plan', 'diff'] }, 'files', false);
+    expect(unpinned.pinnedTabs).toEqual(['artifact', 'plan']); expect(unpinned.openTabs).toEqual(['artifact', 'plan', 'files', 'diff']);
   });
   it('matches Escape and platform shortcuts while preserving Shift and Alt distinctions', () => {
     const event = { key: 'Escape', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };

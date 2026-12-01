@@ -10,6 +10,13 @@ export function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: Workspa
   const pinned = [...new Set(pinnedTabs.filter(tab => open.includes(tab)))];
   return [...pinned, ...open.filter(tab => !pinned.includes(tab))];
 }
+export function pinWorkspaceTab(layout: ShellLayout, tab: WorkspaceTab, pinned: boolean): ShellLayout {
+  if(!layout.openTabs.includes(tab))return layout;
+  const pinnedTabs=pinned?[...layout.pinnedTabs.filter(item=>item!==tab),tab]:layout.pinnedTabs.filter(item=>item!==tab);
+  const without=layout.openTabs.filter(item=>item!==tab),pinnedOpen=without.filter(item=>pinnedTabs.includes(item)),unpinned=without.filter(item=>!pinnedTabs.includes(item));
+  const openTabs=pinned?orderWorkspaceTabs(layout.openTabs,pinnedTabs):[...pinnedOpen,tab,...unpinned];
+  return {...layout,pinnedTabs,openTabs};
+}
 export function readShellLayout(): ShellLayout {
   try {
     const saved = readJson<unknown>(storageKeys.shellLayoutV1, null);

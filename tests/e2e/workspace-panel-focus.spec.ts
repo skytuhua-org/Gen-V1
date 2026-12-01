@@ -10,7 +10,7 @@ async function fixture(page: Page, width = 1280, height = 800, layoutPatch: Reco
   await page.addInitScript(layoutPatch => {
     localStorage.setItem('harness:workspace-mode:v3', 'chat');
     localStorage.setItem('harness:selected-thread', 'task-thread');
-    localStorage.setItem('harness:shell-layout:v1', JSON.stringify({sidebarCollapsed: true, rightPanelOpen: false, activeTab: 'artifact', activeArtifactId: null, ...layoutPatch}));
+    if(!localStorage.getItem('harness:shell-layout:v1'))localStorage.setItem('harness:shell-layout:v1', JSON.stringify({sidebarCollapsed: true, rightPanelOpen: false, activeTab: 'artifact', activeArtifactId: null, ...layoutPatch}));
     const context = {windowId: 'main', nativeTitleBar: true, surface: {kind: 'main'}, windows: [{id: 'main', surface: {kind: 'main'}, ready: true, minimized: false}]};
     Object.assign(window, {harnessDesktop: {getContext: async () => context, ready: async () => context, setTheme: async () => {}, onState: () => () => {}, onCloseRequested: () => () => {}, browser: async () => {}, focus: async () => {}, list: async () => context.windows}});
   }, layoutPatch);
@@ -65,7 +65,7 @@ test('stacked narrow layout delivers and rescues focus identically', async ({pag
 
 
 test('workspace tab context menu pins, bulk closes, and persists view state', async ({page}) => {
-  await fixture(page, 1280, 800, {rightPanelOpen: true, activeTab: 'plan', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact']});
+  await fixture(page, 1280, 800, {rightPanelOpen: true, activeTab: 'plan', openTabs: ['artifact', 'plan', 'files', 'diff', 'notes'], pinnedTabs: ['artifact']});
   const files = panel(page).locator('#workspace-tab-files');
   await files.click({button: 'right'});
   const menu = page.getByRole('menu', {name: 'Files view actions', exact: true});
@@ -75,12 +75,21 @@ test('workspace tab context menu pins, bulk closes, and persists view state', as
   await menu.getByRole('menuitem', {name: 'Pin view', exact: true}).click();
   await expect(files).toHaveAttribute('aria-description', 'Pinned workspace tab');
   await expect(panel(page).getByRole('button', {name: 'Close Files tab', exact: true})).toHaveCount(0);
-  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files', 'Plan', 'Diff']);
+  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files', 'Plan', 'Diff', 'Memory']);
+  await files.click({button: 'middle'});
+  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files', 'Plan', 'Diff', 'Memory']);
   await files.press('Delete');
-  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files', 'Plan', 'Diff']);
+  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files', 'Plan', 'Diff', 'Memory']);
 
   await files.click({button: 'right'});
   await page.getByRole('menuitem', {name: 'Close views to the right', exact: true}).click();
+  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files']);
+  await expect(files).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', {name: 'Add surface', exact: true}).click();
+  await page.getByRole('menuitemcheckbox', {name: 'Plan', exact: true}).click();
+  expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files', 'Plan']);
+  await files.click({button: 'right'});
+  await page.getByRole('menuitem', {name: 'Close other views', exact: true}).click();
   expect(await panel(page).getByRole('tab').evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(['Artifact', 'Files']);
   await files.click({button: 'right'});
   await expect(page.getByRole('menuitem', {name: 'Close other views', exact: true})).toHaveAttribute('aria-disabled', 'true');
@@ -113,4 +122,12 @@ test('workspace tab menu is keyboard reachable and pinned close actions are disa
   await expect(page.getByRole('menu', {name: 'Plan view actions', exact: true})).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(plan).toBeFocused();
+});
+
+test('closing the final unpinned workspace tab closes the panel', async ({page}) => {
+  await fixture(page, 1280, 800, {rightPanelOpen: true, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: []});
+  await panel(page).locator('#workspace-tab-artifact').click({button: 'right'});
+  await page.getByRole('menuitem', {name: 'Close', exact: true}).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(toggle(page)).toBeVisible();
 });
