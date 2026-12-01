@@ -4475,6 +4475,7 @@
     "tests/workspace-layout.test.ts",
     "tests/workspace-link-validation.test.ts",
     "tests/workspace-linked-pr.test.ts",
+    "tests/workspace-m08-routes.test.ts",
     "tests/workspace-native-browser.test.ts",
     "tests/workspace-native-layout.test.ts",
     "tests/workspace-native-panels.test.ts",
