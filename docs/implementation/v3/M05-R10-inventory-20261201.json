@@ -15,9 +15,9 @@
     },
     {
       "case": "R10-M05-02 empty",
-      "appStatus": "PARTIAL",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "PARTIAL",
-      "existing": "per-tab empty copy, roving tabs, installed empty source-consent guard",
+      "existing": "per-tab empty copy, roving tabs, installed empty source-consent guard; new actual App browser test covers all four empty tabs and roving focus/aria assertions",
       "missing": "all four empty tabs, empty source matrix, keyboard/focus assertions, installed receipt"
     },
     {
@@ -43,9 +43,9 @@
     },
     {
       "case": "R10-M05-06 cancelled",
-      "appStatus": "MISSING",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "PARTIAL",
-      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only",
+      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only; new actual App browser test proves close source/cancel edit/cancel forget make zero mutation and preserve composer draft",
       "missing": "cancel detail/forget/edit/export, late detail negative, draft/focus restore, installed cancelled export"
     },
     {
@@ -53,24 +53,25 @@
       "appStatus": "MISSING",
       "installedStatus": "MISSING",
       "existing": "mutation API reuses exact command envelope on transport retry",
-      "missing": "owned transport failure/retry actual App, draft preservation, idempotency proof, installed receipt"
+      "missing": "owned transport failure/retry actual App, draft preservation, idempotency proof, installed receipt; active reproducer shows same-owner unsent editor text is lost across host stop/restart, so this row is a confirmed product gap and remains NOT_RUN"
     },
     {
       "case": "R10-M05-08 IME/drafts",
-      "appStatus": "MISSING",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "tab keyboard ignores composition; editor draft is React state",
+      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival",
       "missing": "non-Latin composition negatives in editor/composer, draft survival, UTF-8 bound, installed receipt"
     },
     {
       "case": "R10-M05-09 focus/identity",
-      "appStatus": "PARTIAL",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist",
+      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together",
       "missing": "keyboard-only journey, fallback focus, logical identity, read-only, ContextInspector reopen proof, installed receipt"
     }
   ],
   "notes": [
     "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App."
-  ]
+  ],
+  "updatedAt": "2026-12-01T11:55:00Z"
 }

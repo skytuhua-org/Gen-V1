@@ -91,6 +91,100 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   return { thread, proposed };
 }
 
+test('R10-M05 empty review tabs, composition guard and composer draft use the actual App surface', async ({page, memoryHost}, info) => {
+  const thread = await connectMemoryProject(page, memoryHost);
+  const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
+  if (await expand.isVisible()) {
+    await expand.focus(); await expect(expand).toBeFocused(); await expand.press('Enter');
+  }
+  const open = page.getByRole('button', {name: 'Project memory', exact: true});
+  await expect(open).toBeEnabled(); await open.press('Enter');
+  await expect(review(page)).toBeVisible();
+  await expect(review(page)).toContainText('Not enabled for this project');
+  await expect(review(page).getByRole('button', {name: 'Enable for this project', exact: true})).toBeDisabled();
+
+  const tab = (name: 'Accepted' | 'Proposals' | 'Conflicts' | 'Deleted history') => review(page).getByRole('tab', {name, exact: true});
+  const expectTab = async (name: 'Accepted' | 'Proposals' | 'Conflicts' | 'Deleted history', empty: string) => {
+    await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(name)).toBeFocused();
+    await expect(review(page).getByRole('tabpanel')).toContainText(empty);
+  };
+  await tab('Accepted').focus();
+  await expectTab('Accepted', 'No accepted memories.');
+  await page.keyboard.press('ArrowRight'); await expectTab('Proposals', 'No proposals memories.');
+  await page.keyboard.press('End'); await expectTab('Deleted history', 'No deleted memories.');
+  await page.keyboard.press('ArrowLeft'); await expectTab('Conflicts', 'No conflicts memories.');
+  await page.keyboard.press('Home'); await expectTab('Accepted', 'No accepted memories.');
+
+  await page.evaluate(() => {
+    const element = document.activeElement;
+    if (!element) throw new Error('The memory tab lost focus before composition.');
+    element.dispatchEvent(new CompositionEvent('compositionstart', {data: 'あ', bubbles: true, cancelable: true}));
+    element.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', isComposing: true, bubbles: true, cancelable: true}));
+  });
+  await expectTab('Accepted', 'No accepted memories.');
+  await page.evaluate(() => document.activeElement?.dispatchEvent(new CompositionEvent('compositionend', {data: 'あ', bubbles: true, cancelable: true})));
+  await page.keyboard.press('ArrowRight'); await expectTab('Proposals', 'No proposals memories.');
+
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  const draft = 'メモリ 保存ドラフト';
+  await writeDraft(page, draft);
+  await openReview(page);
+  await expect(tab('Accepted')).toHaveAttribute('aria-selected', 'true');
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await expect(composer(page)).toHaveValue(draft);
+  const image = info.outputPath('memory-r10-empty-keyboard-composition.png');
+  await page.screenshot({path: image, fullPage: true});
+  await info.attach('memory-r10-empty-keyboard-composition-receipt', {body: Buffer.from(JSON.stringify({
+    cases: ['R10-M05-02 partial', 'R10-M05-08 partial', 'R10-M05-09 partial'],
+    threadId: thread.id,
+    observed: ['all four empty memory tab states', 'roving tab aria-selected and focus together', 'composition keydown did not navigate', 'ordinary composer draft survived review open/close'],
+    scope: 'Actual browser App through the real memory host fixture. This receipt does not close the complete R10 rows and does not claim installed Windows coverage.'
+  }, null, 2)), contentType: 'application/json'});
+});
+
+test('R10-M05 cancel controls do not mutate memory or discard the composer draft', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const initialWriteCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
+  await review(page).getByRole('button', {name: 'Close source', exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
+
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const cancelledEdit = 'This cancelled edit must never be saved.';
+  await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(cancelledEdit);
+  await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
+  await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveCount(0);
+  expect((await memoryHost.memory(thread.id)).items[0]!.item.text).toBe(MEMORY_CLAIM);
+
+  await row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Forget preview', exact: true})).toBeVisible();
+  await review(page).getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Forget preview', exact: true})).toHaveCount(0);
+  expect((await memoryHost.memory(thread.id)).tombstones).toEqual([]);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(initialWriteCount);
+
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  const draft = 'Composer text survives memory cancellation.';
+  await writeDraft(page, draft);
+  await openReview(page);
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await expect(composer(page)).toHaveValue(draft);
+  const image = info.outputPath('memory-r10-cancel-controls.png');
+  await page.screenshot({path: image, fullPage: true});
+  await info.attach('memory-r10-cancel-controls-receipt', {body: Buffer.from(JSON.stringify({
+    cases: ['R10-M05-06 partial'],
+    itemId: proposed.id,
+    observed: ['source close cancelled detail display', 'cancelled edit made zero mutation', 'cancelled forget preview made zero tombstone', 'ordinary composer draft survived review close/reopen'],
+    unexecuted: ['held late detail after dialog close', 'cancelled native export', 'installed Windows row'],
+    scope: 'Actual browser App and real memory host fixture with scripted runtime. No installed/native export cancellation claim.'
+  }, null, 2)), contentType: 'application/json'});
+});
+
 test('keeps the project defaults catalog across same-thread snapshot updates', async ({page, memoryHost}) => {
   const thread = await connectMemoryProject(page, memoryHost);
   const scopedModelPath = `/api/models?threadId=${encodeURIComponent(thread.id)}`;
