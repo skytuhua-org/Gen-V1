@@ -102,14 +102,16 @@ export async function managedChildExecutionProfile(options:ManagedChildWorkspace
  * backend. A Git worktree alone never satisfies this proof. */
 export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHooksOptions){
  return{
-  async prove(ctx:RunContext,target:{workId:string;childThreadId:string;approvalId?:string}){
-   if(!target.approvalId)throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation requires an exact parent approval.');
+  async prove(ctx:RunContext,target:{workId:string;childThreadId:string;approvalId?:string;allocationOperationId?:string}){
+   let approvalId=target.approvalId;
+   if(!approvalId&&target.allocationOperationId)approvalId=options.store.all<{approvalId:string;operationId:string;issuedAt:string}>('approval').filter(item=>item.operationId===target.allocationOperationId).sort((a,b)=>b.issuedAt.localeCompare(a.issuedAt))[0]?.approvalId;
+   if(!approvalId)throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation requires an exact parent approval.');
    const proven=await loadProvenBackend(options);
    if(!proven)return null;
    const parent=options.store.get<Thread>('thread',ctx.threadId);
    if(!parent?.projectId||parent.kind==='delegate')throw new HarnessError('CAPABILITY_DENIED','Managed child allocation requires a project-bound parent thread.');
    const owner={threadId:parent.id,runId:parent.runId,epoch:parent.epoch,projectId:parent.projectId,workspaceId:parent.workspaceId??null,accountBinding:parent.accountId??null};
-   const allocation=await options.projects.allocateManagedChildWorkspace({workId:target.workId,parentThreadId:parent.id,childThreadId:target.childThreadId,projectId:parent.projectId,owner,approvalId:target.approvalId,backendProofRef:proven.backendProofRef,profileDigest:proven.profileDigest});
+   const allocation=await options.projects.allocateManagedChildWorkspace({workId:target.workId,parentThreadId:parent.id,childThreadId:target.childThreadId,projectId:parent.projectId,owner,approvalId,backendProofRef:proven.backendProofRef,profileDigest:proven.profileDigest});
    return{worktreeId:allocation.workspaceId,path:allocation.path,profileDigest:proven.profileDigest,allocationId:allocation.allocationId,backendProofRef:proven.backendProofRef};
   },
   async handle(call:ToolCall,work:AgentWorkV1){

@@ -227,7 +227,10 @@ export class ProjectTools{
      const current=this.store.get('approval',input.approvalId);
      const exact=approvalSchema.parse(current);
      if(digest(exact.owner)!==digest(input.owner)||exact.remainingUses<1||exact.expiresAt<=new Date().toISOString()||exact.actionCommitment!==approval.actionCommitment)throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation approval changed before allocation.');
+     const currentOperation=this.store.get<Operation>('operation',approval.operationId);
+     if(!currentOperation||currentOperation.status!=='prepared'||!currentOperation.approved||digest(currentOperation.args)!==digest(operation!.args))throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation operation changed before allocation.');
      this.store.put('approval',input.approvalId,input.parentThreadId,{...exact,remainingUses:0});
+     this.store.put('operation',currentOperation.id,input.parentThreadId,{...currentOperation,status:'succeeded',result:{managedChildAllocationId:allocationId,workspaceId}});
      this.store.put('workspaceBinding',workspaceId,input.childThreadId,binding);
      this.store.put('managedChildWorkspace',allocationId,input.parentThreadId,allocation);
     });

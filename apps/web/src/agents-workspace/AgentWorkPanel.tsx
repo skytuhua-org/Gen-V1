@@ -113,6 +113,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     void createAgentWork(threadId, {
       role: create.role, prompt, grantSubset,
       budget: {tokens, ms}, workId: ids.workId, childThreadId: ids.childThreadId,
+      ...(ids.allocationOperationId ? {allocationOperationId: ids.allocationOperationId} : {}),
     }, ids.commandId)
       .then(() => {
         setCreate(current => current.prompt === prompt ? {...current, prompt: ''} : current);

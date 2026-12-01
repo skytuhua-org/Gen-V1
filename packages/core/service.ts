@@ -1127,6 +1127,7 @@ export class Service {
   private managedChildProfileCache:{at:number;available:boolean}|undefined;
   async managedChildProofAvailable():Promise<boolean>{
    if(this.managedChildProfileCache&&Date.now()-this.managedChildProfileCache.at<15_000)return this.managedChildProfileCache.available;
+   if(!this.effectFlags.enabled('security.authorityV1'))return false;
    const available=this.options.managedChildProfile?await this.options.managedChildProfile().then(value=>value!==null,()=>false):false;
    this.managedChildProfileCache={at:Date.now(),available};
    return available;
@@ -1139,10 +1140,12 @@ export class Service {
     const run = async (): Promise<unknown> => {
       switch (command.type) {
         case 'agentWork.prepareChildAllocation': {
+          if(!this.effectFlags.enabled('security.authorityV1'))throw new HarnessError('CAPABILITY_UNAVAILABLE','Exact managed child approval requires security.authorityV1.');
           if(!this.options.managedChildProfile)throw new HarnessError('CAPABILITY_UNAVAILABLE','Managed child allocation is unavailable on this host.');
           const profile=await this.options.managedChildProfile();
           if(!profile)throw new HarnessError('PLATFORM_PROOF_REQUIRED','Managed child execution proof is unavailable.');
           const thread=this.thread(ctx.threadId);
+          if(!thread.runId)throw new HarnessError('APPROVAL_REQUIRED','Start or resume the parent task before approving managed child allocation.');
           if(!thread.projectId||thread.kind==='delegate'||thread.kind==='side'||thread.sideParentId)throw new HarnessError('CAPABILITY_DENIED','Select a project-bound parent task.');
           const owner={threadId:thread.id,runId:thread.runId,epoch:thread.epoch,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null,accountBinding:thread.accountId??null};
           const input={workId:text(p,'workId',160),parentThreadId:thread.id,childThreadId:text(p,'childThreadId',160),projectId:thread.projectId,owner,backendProofRef:profile.backendProofRef,profileDigest:profile.profileDigest};
@@ -1152,11 +1155,6 @@ export class Service {
         }
         case 'agentWork.admit':
           if (p.commandId !== command.id) throw new HarnessError('INVALID_INPUT', 'Admission commandId must match the admitted command');
-          if(typeof p.allocationOperationId==='string'&&typeof p.approvalId!=='string'){
-           const approval=this.store.all<import('../contracts/tool-effects.ts').ApprovalV1>('approval').filter(item=>item.operationId===p.allocationOperationId).sort((a,b)=>b.issuedAt.localeCompare(a.issuedAt))[0];
-           if(!approval)throw new HarnessError('APPROVAL_REQUIRED','Approve the exact managed child allocation operation first.');
-           p={...p,approvalId:approval.approvalId};
-          }
           return this.agentWork.admit(ctx, p, new AbortController().signal);
         case 'agentWork.input':
           return this.agentWork.sendInput(ctx, {
