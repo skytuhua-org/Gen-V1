@@ -8,12 +8,15 @@ import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import type { ClaudeSdk } from '../packages/runtime-official/claude.ts';
 import { claudeHistoryReceipts } from '../packages/runtime-official/history-command.ts';
 import { createOfficialRuntime } from '../packages/runtime-official/index.ts';
-import { asyncQueue } from '../packages/runtime-official/internal.ts';
+import { asyncQueue, type DriverContext, type WireInput } from '../packages/runtime-official/internal.ts';
 import { openManifest, readManifest, reconstructClaudeInput, saveManifest } from '../packages/runtime-official/manifest.ts';
 import { encodeInput } from '../packages/runtime-pi/input-envelope.ts';
 import { deferred } from './fixtures/deferred.ts';
 
 const manifestHook = vi.hoisted(() => ({ beforeProjectionRename: undefined as undefined | (() => Promise<void>) }));
+const legacySubmit = vi.hoisted(() => vi.fn<(input: WireInput) => Promise<void>>());
+vi.mock('../packages/runtime-official/gemini.ts', () => ({ openGemini: openLegacyDriver }));
+vi.mock('../packages/runtime-official/cursor.ts', () => ({ openCursor: openLegacyDriver }));
 vi.mock('node:fs/promises', async original => {
   const fs = await original<typeof import('node:fs/promises')>();
   return {
@@ -27,6 +30,12 @@ vi.mock('node:fs/promises', async original => {
     },
   };
 });
+
+async function openLegacyDriver(context: DriverContext) {
+  const driver = { models: [], submit: legacySubmit, compact: async () => {}, close: async () => {} };
+  context.ready(driver);
+  return driver;
+}
 
 const directories: string[] = [];
 const cleanups: (() => Promise<void>)[] = [];
@@ -89,6 +98,10 @@ it('uses distinct host UUIDs and identical exact Claude semantic bodies only aft
   await runtime.followUp(run('second'));
   await expect.poll(() => fake.sent.length).toBe(2);
   expect(fake.sent.map(message => message.message.content)).toEqual([semantic, semantic]);
+  const appended = { ...run('third'), prompt: `${prompt}\nAppend a separate request.` };
+  await runtime.followUp(appended);
+  await expect.poll(() => fake.sent.length).toBe(3);
+  expect(fake.sent[2].message.content).toBe(semantic.replace('0040.', '0040.\\nAppend a separate request.'));
   expect(fake.sent[0].uuid).toBeTruthy();
   expect(fake.sent[1].uuid).toBeTruthy();
   expect(fake.sent[0].uuid).not.toBe(fake.sent[1].uuid);
@@ -121,6 +134,24 @@ it('continues sending the canonical marker when projection has not been selected
   runtime.configure({ onEvent: () => {}, onTool: async () => null });
   await runtime.start(run());
   await expect.poll(() => fake.sent[0]?.message.content).toBe(encodeInput(run()).replace(/@/g, '\\u0040'));
+});
+
+it.each(['gemini-cli', 'cursor-sdk'])('keeps the canonical predispatch envelope for unsupported %s projection', async provider => {
+  const dataDir = await directory();
+  legacySubmit.mockReset().mockResolvedValue(undefined);
+  const runtime = createOfficialRuntime({ dataDir, modelOnly: true, projectClaudeModelOnlyPrompt: true });
+  cleanups.push(() => runtime.dispose());
+  const events: RuntimeEvent[] = [];
+  runtime.configure({ onEvent: event => events.push(event), onTool: async () => null });
+  const input = { ...run(), modelId: `${provider}/fixture-model` };
+  await runtime.start(input);
+  expect(legacySubmit).toHaveBeenCalledOnce();
+  const wire = legacySubmit.mock.calls[0][0];
+  expect(wire).toEqual({ uuid: expect.any(String), text: encodeInput(input), inputIds: input.inputIds });
+  const path = String(events.find(event => event.type === 'session')?.sessionPath);
+  expect((await readManifest(dataDir, path)).value.inputs[wire.uuid]).toEqual({
+    inputIds: input.inputIds, runId: input.runId, epoch: input.epoch, observed: false,
+  });
 });
 
 it('preserves the captured account for same-context projected follow-ups', async () => {
