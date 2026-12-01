@@ -180,12 +180,21 @@ export class MemoryHostFixture {
   dropNextMemoryActionResponse = false;
   droppedMemoryActionResponses = 0;
   private memoryReadHold?: { promise: Promise<void>; release: () => void };
+  private memoryResponseHold?: { promise: Promise<void>; release: () => void };
+  memoryResponseHoldEntered = 0;
   holdMemoryReads() {
     if (this.memoryReadHold) throw new Error('Memory reads are already held.');
     let release!: () => void;
     const promise = new Promise<void>(resolve => { release = resolve; });
     this.memoryReadHold = { promise, release };
     return () => { this.memoryReadHold = undefined; release(); };
+  }
+  holdMemoryResponses() {
+    if (this.memoryResponseHold) throw new Error('Memory responses are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryResponseHold = { promise, release };
+    return () => { this.memoryResponseHold = undefined; release(); };
   }
   readonly projectPath: string;
   constructor(readonly folder: string, readonly protectedCompaction = false, readonly compilerObservation = false,
@@ -212,6 +221,10 @@ export class MemoryHostFixture {
           if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) await this.memoryReadHold.promise;
         });
         app.addHook('onSend', async (request, reply, payload) => {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold) {
+            this.memoryResponseHoldEntered++;
+            await this.memoryResponseHold.promise;
+          }
           if (request.method === 'POST' && request.url.endsWith('/memory/actions') && this.dropNextMemoryActionResponse) {
             this.dropNextMemoryActionResponse = false; this.droppedMemoryActionResponses++;
             reply.raw.socket?.destroy();

@@ -10,8 +10,8 @@
       "case": "R10-M05-01 loading",
       "appStatus": "EXECUTED",
       "installedStatus": "MISSING",
-      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist; new held-response actual App tests prove refresh loading/disabled mutation controls/keyboard traversal/second-refresh invalidation and held pinned-source detail non-publication; held list and detail reads are both covered, and the disabled refresh control is now asserted to prevent a double submit",
-      "missing": "foreign-owner/binding-change late response; installed Windows row"
+      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist; new held-response actual App tests prove refresh loading/disabled mutation controls/keyboard traversal/second-refresh invalidation and held pinned-source detail non-publication; held list and detail reads are both covered, and the disabled refresh control is now asserted to prevent a double submit; post-serialization held response test proves a real host-owned foreground binding change cannot authorize a stale mutation and explicit refresh reloads the fresh scope",
+      "missing": "foreign-project row replacement matrix; installed Windows row"
     },
     {
       "case": "R10-M05-02 empty",
@@ -31,8 +31,8 @@
       "case": "R10-M05-04 stale",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention; concurrent-correction regression was rerun in the extended 10/10 local browser validation batch; actual App test proves an external same-owner revision advancing during an edit, refresh preserving the captured-revision draft, and exactly one admitted conflict revision rather than overwrite; actual same-project owner/thread change test proves unsent correction drafts do not transfer and each owner restores only its own draft",
-      "missing": "host-owned ownership/binding change while a modal read is pending; late export owner-crossing probe; installed Windows row"
+      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention; concurrent-correction regression was rerun in the extended 10/10 local browser validation batch; actual App test proves an external same-owner revision advancing during an edit, refresh preserving the captured-revision draft, and exactly one admitted conflict revision rather than overwrite; actual same-project owner/thread change test proves unsent correction drafts do not transfer and each owner restores only its own draft; host-owned binding change during a post-serialization held refresh rejects stale accept with zero revision advance and fresh refresh succeeds",
+      "missing": "foreign-project row replacement/late export matrix; installed Windows row"
     },
     {
       "case": "R10-M05-05 unavailable",
@@ -82,7 +82,8 @@
     "R10-M05-07 App coverage now includes both halves of uncertainty: stopped-host retry preserves same-owner unsent memory and source-selection drafts, while post-commit response loss reuses the exact idempotency receipt without a second revision.",
     "R10-M05-09 read-only coverage is the production SourceWorkbench path, not a component mock: the M05 evidence module opens ProjectMemoryReview with readOnly=true.",
     "R10 browser reconciliation: the review is keyed by the exact MemoryOwner and unmounting aborts in-flight reads/details, so ordinary thread/project owner switches cannot leave a live modal response pending. Remaining owner-crossing risk is a host-owned binding/project identity change during an open modal; that narrower case is still unexecuted and rows are not closed on that evidence.",
-    "Browser fallback export has no cancellation control: it returns download-started with admitted=false. Native cancelled-export proof therefore belongs to the installed Windows surface and remains unexecuted, not substituted by browser coverage."
+    "Browser fallback export has no cancellation control: it returns download-started with admitted=false. Native cancelled-export proof therefore belongs to the installed Windows surface and remains unexecuted, not substituted by browser coverage.",
+    "R10-M05 binding-change coverage uses a post-serialization host-owned response hold, then a real foreground message command to change epoch/binding. It proves mutation safety and fresh recovery; it does not claim foreign-project visual row replacement evidence."
   ],
-  "updatedAt": "2026-12-01T14:58:00Z"
+  "updatedAt": "2026-12-01T15:38:00Z"
 }

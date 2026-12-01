@@ -17954,7 +17954,8 @@
         "docs/implementation/v3/m05-logs/m05-r10-offline-source-choice-20261201.log",
         "docs/implementation/v3/m05-logs/m05-project-memory-browser-full-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-final-focused-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-binding-change-20261201.log"
       ]
     }
   ],
@@ -19734,6 +19735,7 @@
     "docs/implementation/v3/m05-logs/m05-project-memory-browser-full-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-extended-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-partial-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-binding-change-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-final-focused-20261201.log",

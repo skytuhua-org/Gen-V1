@@ -1176,3 +1176,35 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && (request.body as {operation?: {action?: string}})?.operation?.action === 'edit')).toHaveLength(0);
   await info.attach('memory-r10-owner-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-04 partial'],itemId:proposed.id,ownerThreadIds:[thread.id,second.id],observed:['same-project owner/thread change did not transfer the unsent correction draft','the second owner editor opened from committed memory text','returning to the first owner restored only that owner draft','explicit cancel produced zero edit mutation'],unexecuted:['late owner-crossing list/detail/export response matrix','installed Windows row'],scope:'Actual browser App and real memory host. Owner change means a different same-project thread/account owner key; no foreign project access was admitted.'},null,2)),contentType:'application/json'});
 });
+
+test('R10-M05 a host-owned binding change during a held refresh cannot admit a stale mutation', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  await expect(row).toContainText('Proposed · revision 1');
+  const release = memoryHost.holdMemoryResponses();
+  try {
+    await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+    await expect.poll(() => memoryHost.memoryResponseHoldEntered).toBe(1);
+    await memoryHost.service.command({
+      id: `binding-change-${thread.id}`,
+      type: 'message.send',
+      threadId: thread.id,
+      payload: {content: 'Ordinary host-owned binding change while memory refresh is pending.', modelId: 'fixture/project-memory'},
+    });
+    expect(memoryHost.service.thread(thread.id).epoch).toBeGreaterThan(1);
+  } finally {
+    release();
+  }
+  await expect(row).toContainText('Proposed · revision 1');
+  const mutationCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept').length;
+  await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await expect(review(page)).toContainText('The reviewed project, account or conversation changed.');
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 1, state: 'PROPOSED'});
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept')).toHaveLength(mutationCount);
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(row).toContainText('Proposed · revision 1');
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(1);
+  await info.attach('memory-r10-binding-change-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial','R10-M05-04 partial'],itemId:proposed.id,threadId:thread.id,observed:['held response was serialized before a real host-owned foreground binding change','the late pre-change response could not authorize a stale accept','host boundary rejected the stale mutation with zero revision advance','explicit refresh reloaded the fresh binding scope'],unexecuted:['foreign-project row replacement matrix','late export owner-crossing proof','installed Windows row'],scope:'Actual browser App and real memory host. Fault timing is host-owned post-serialization response hold; the binding change is a real foreground command, not direct Store editing.'},null,2)),contentType:'application/json'});
+});
