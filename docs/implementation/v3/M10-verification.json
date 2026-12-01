@@ -2768,7 +2768,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-human-response-public-source.log",
-          "logDigest": "c4e64ca825d12c03b5e2985f19f492a26585968b74230d96836ee63bdbf44300"
+          "logDigest": "82f06ff5e4195669a00c13ddffb019b6c3bea6e49dfdabea6e67e260cb6145d6"
         }
       ],
       "artifactRefs": [
