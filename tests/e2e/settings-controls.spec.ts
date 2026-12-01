@@ -201,7 +201,7 @@ test('runtime search reveals one environment controls target and keeps focus in 
 
 test('nested settings search reaches collapsed disclosures and labeled controls',async({page})=>{
   const {dialog,search,nav}=await openSettings(page);
-  for(const [query,name] of [['save rules','Save rules'],['runtime','Runtime and setup details'],['variable','Variable name']] as const){
+  for(const [query,name] of [['save rules','Save rules'],['runtime','Runtime and setup details'],['variable','Variable name'],['automatic learning reviews','Automatic learning reviews'],['blue accent','blue accent'],['environment variables and advanced runtime settings','Environment variables and advanced runtime settings']] as const){
     await search.fill(query);
     await expect(dialog.getByRole('button',{name:new RegExp('^'+name)})).toBeVisible();
   }
