@@ -1,4 +1,5 @@
 .composer-toolbar .model-picker-trigger{max-width:240px;gap:6px;padding:5px 8px;font-size:13px;font-weight:550;border-radius:8px;color:var(--text)}
+.composer-toolbar .model-picker-trigger[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
 .model-picker-trigger-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-picker-trigger-effort{flex:none;color:var(--muted);font-weight:450}
 .composer-toolbar .model-picker-trigger>svg{width:13px;height:13px;flex:none}
