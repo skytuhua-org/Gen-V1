@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import {displayThreadTitle} from './thread-title';
+import {threadSearchTitleParts} from './thread-search';
 import {threadNavigationRevision,type ThreadNavigationRow as Thread} from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
@@ -326,6 +327,7 @@ export function ShellSidebar({
         data-reorder-locked={locked || undefined}
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
+        style={{ '--project-color': projectColor({ kind: 'local' }, item.projectId, preferences.projectColors) } as CSSProperties}
       >
         <ThreadHoverCard facts={{scope,title:displayThreadTitle(item),project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:displayThreadTitle(matching.find(parent=>parent.id===item.parentThreadId), '')||undefined}:undefined}}
           cache={hoverCache} loadFacts={copy&&scope.projectId?loadPersonalThreadHover:undefined} projectColors={preferences.projectColors} onOpenPR={onOpenThreadPR} preferredSide="right"
@@ -365,7 +367,7 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                <span className="thread-item-title-text">{displayThreadTitle(item)}</span>
+                <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
               </span>
               <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
                 {isWorking && <span className="thread-run-badge" aria-hidden="true" />}
@@ -394,7 +396,7 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                <span className="thread-item-title-text">{displayThreadTitle(item)}</span>
+                <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
                 {item.presentation?.pinned && <span className="thread-pin-badge"><Pin size={11} aria-hidden="true" /></span>}
               </span>
               {(branch || item.kind === 'delegate') && (

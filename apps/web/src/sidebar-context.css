@@ -307,6 +307,13 @@
   white-space: nowrap;
 }
 
+.sidebar .thread-search-hit {
+  background: color-mix(in srgb, var(--project-color) 22%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
 .sidebar .thread-item-title-text {
   flex: 1 1 auto;
   min-width: 0;
