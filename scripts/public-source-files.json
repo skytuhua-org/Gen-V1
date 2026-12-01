@@ -4220,6 +4220,7 @@
     "tests/network-proxy-settings.test.ts",
     "tests/network-proxy-transport.test.ts",
     "tests/notes-delete-confirm.test.ts",
+    "tests/notes-duplicate-key.test.ts",
     "tests/notes-field-errors.test.ts",
     "tests/notes-save-feedback.test.ts",
     "tests/notes-visible-limits.test.ts",
