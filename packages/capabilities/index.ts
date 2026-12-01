@@ -84,13 +84,36 @@ async function git(ctx: DomainContext, resourceId: string, args: string[]) {
   const result = await gitExec(ctx, resourceId, args);
   return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
 }
-function assertDiffPathsAllowed(ctx: DomainContext, nameStatus: string): void {
-  const parts = nameStatus.split("\0").filter(Boolean);
-  for (let index = 0; index < parts.length;) {
-    const status = parts[index++]!;
-    const paths = [parts[index++]!];
-    if (status.startsWith("R") || status.startsWith("C")) paths.push(parts[index++]!);
-    if (paths.some(path => path && ctx.denyFilePath?.(path))) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+function unquoteGitPath(raw: string): string {
+  if (!raw.startsWith('"')) return raw;
+  const bytes: number[] = [], backslash = String.fromCharCode(92);
+  let index = 1;
+  while (index < raw.length && raw[index] !== '"') {
+    const ch = raw[index++]!;
+    if (ch !== backslash) { bytes.push(...Buffer.from(ch, "utf8")); continue; }
+    const escaped = raw[index++];
+    if (escaped === undefined) break;
+    const simple: Record<string, string> = { a: String.fromCharCode(7), b: String.fromCharCode(8), f: String.fromCharCode(12), n: String.fromCharCode(10), r: String.fromCharCode(13), t: String.fromCharCode(9), v: String.fromCharCode(11) };
+    if (escaped === backslash || escaped === '"') bytes.push(...Buffer.from(escaped, "utf8"));
+    else if (simple[escaped] !== undefined) bytes.push(...Buffer.from(simple[escaped], "utf8"));
+    else if (/[0-7]/.test(escaped)) {
+      const octal = escaped + raw.slice(index, index + 2);
+      if (/^[0-7]{3}$/.test(octal)) { bytes.push(parseInt(octal, 8)); index += 2; }
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+function diffPath(line: string): string | null {
+  const raw = unquoteGitPath(line.slice(4).split(String.fromCharCode(9))[0]!);
+  if (raw === "/dev/null") return null;
+  const prefix = raw.startsWith("a/") ? "a/" : raw.startsWith("b/") ? "b/" : null;
+  return prefix ? raw.slice(2) : null;
+}
+function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
+  for (const line of patch.split(String.fromCharCode(10))) {
+    if (!line.startsWith("--- ") && !line.startsWith("+++ ")) continue;
+    const path = diffPath(line);
+    if (path && ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
   }
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
@@ -131,12 +154,9 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("repository_diff", rawArgs), base = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : [])];
       const selectors = ["--", ...(a.path ? [a.path] : [])];
       if (a.path) await ctx.resolveResource(a.resourceId, a.path, false);
-      if (ctx.denyFilePath) {
-        const names = await gitExec(ctx, a.resourceId, [...base, "--name-status", "-z", ...selectors]);
-        if (names.truncated) throw new HarnessError("RESOURCE_LIMIT", "The repository diff path manifest exceeds its bounded output window");
-        if (names.exitCode === 0 && !names.cancelled && !names.timedOut) assertDiffPathsAllowed(ctx, names.stdout);
-      }
-      return git(ctx, a.resourceId, [...base, ...selectors]);
+      const result = await gitExec(ctx, a.resourceId, [...base, ...selectors]);
+      if (ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut) assertDiffPatchAllowed(ctx, result.stdout);
+      return publish(ctx, result, `resource:${a.resourceId}; git diff; actual exit:${result.exitCode}`);
     }
     case "repository_log": { const a = parse("repository_log", rawArgs); return git(ctx, a.resourceId, ["log", `-n${a.limit ?? 10}`, "--format=%H%x09%aI%x09%s", "--no-decorate"]); }
     case "file_replace_prepare": {
