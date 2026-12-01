@@ -46,7 +46,7 @@ describe('installed app exit wait',()=>{
  it('retries close after a transient renderer refusal without treating the first refusal as success',async()=>{
   const child=Object.assign(new EventEmitter(),{exitCode:null as number|null,signalCode:null as NodeJS.Signals|null});
   let calls=0,closed=false;
-  const page={isClosed:()=>closed,evaluate:async(fn:()=>void)=>{calls++;if(calls===2){closed=true;child.exitCode=0;}}};
+  const page={isClosed:()=>closed,evaluate:async<T>()=>{calls++;if(calls===2){closed=true;child.exitCode=0;}return undefined as T}};
   await installedVerification.closeInstalledApplication(page,child,1000,1);
   expect(calls).toBe(2);
  });
