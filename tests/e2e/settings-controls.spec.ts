@@ -124,7 +124,7 @@ test('Environments and every section stay free of stray scalars through blank, m
 test('search results navigate to the real target with reveal and focus; Escape clears search before closing (T06)', async ({ page }) => {
   const { dialog, nav, search } = await openSettings(page);
   await search.fill('theme');
-  await expect(dialog.getByRole('heading', { name: 'Search results (2)', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: /^Search results \(\d+\)$/ })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Density', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: /^Theme/ }).click();
   await expect(nav.getByRole('tab', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');

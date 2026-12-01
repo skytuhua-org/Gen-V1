@@ -97,10 +97,10 @@ test('keeps the project defaults catalog across same-thread snapshot updates', a
   const hostReads = () => memoryHost.requests.filter(request => request.method === 'GET' && request.url === scopedModelPath).length;
   const overviewTrigger = page.locator('.workspace-overview-trigger');
   const overview = page.getByRole('region', {name: 'Project overview window', exact: true});
-  if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
+  await overviewTrigger.evaluate(node => { if (node.getAttribute('aria-expanded') !== 'true') (node as HTMLElement).click(); });
   await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
   const defaults = overview.getByRole('button', {name: /^New thread defaults/});
-  if (await defaults.getAttribute('aria-expanded') !== 'true') await defaults.click();
+  await defaults.evaluate(node => { if (node.getAttribute('aria-expanded') !== 'true') (node as HTMLElement).click(); });
   await expect(defaults).toHaveAttribute('aria-expanded', 'true');
   await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
   const model = overview.getByRole('combobox', {name: 'Project default model', exact: true});

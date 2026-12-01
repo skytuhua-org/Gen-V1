@@ -15,7 +15,8 @@
 .model-picker-popover[data-state=closed]{pointer-events:none;animation:model-picker-out var(--ui-motion-popup-exit) var(--ui-ease-move) both}
 .model-picker-popover :focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 .model-picker-rail{grid-area:rail;display:flex;flex-direction:column;gap:2px;min-height:0;padding:8px;overflow:auto;overscroll-behavior:contain;border-right:1px solid var(--border);scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
-.model-picker-rail-item{flex:none;width:100%;min-height:32px;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.model-picker-rail-item{flex:none;width:100%;min-height:32px;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:opacity var(--ui-motion-hover) var(--ui-ease-enter)}
+.model-picker-rail-item[data-empty]{opacity:.45}
 .model-picker-rail-item:hover{background:var(--hover)}
 .model-picker-rail-item[aria-pressed=true]{background:var(--selection-bg);font-weight:550}
 .model-picker-rail-item>svg{flex:none;color:var(--muted)}
@@ -112,6 +113,7 @@
  .model-picker-popover[data-state=closed]{animation:model-picker-fade-out var(--ui-motion-press) var(--ui-ease-move) both}
  .model-picker-check{animation:model-picker-fade-in var(--ui-motion-press) var(--ui-ease-enter)}
  .model-picker-effort-dot{transition:none}
+ .model-picker-rail-item{transition:none}
  @keyframes model-picker-fade-in{from{opacity:0}to{opacity:1}}
  @keyframes model-picker-fade-out{to{opacity:0}}
 }

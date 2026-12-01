@@ -39,7 +39,7 @@ export function SavedLayoutChooser({rows,arrangement,loading=false,error='',disa
  const apply=(row:SavedLayoutRow)=>{if(current(row))return;void run(async()=>{const accepted=await onApply(row);if(alive.current)setSelection(accepted??null);},close);};
  const blocked=busy||loading||disabled;
  const items=[...rows.map(row=>({label:row.name,disabled:blocked})),{label:'Save current layout',disabled:blocked||!onSave}];
- const showEntry=(value:Entry)=>{setFailure('');setNameError('');setOverflow(null);setName(value.type==='rename'?value.row.name:'');setEntry(value);};
+ const showEntry=(value:Entry)=>{setFailure('');setNameError('');setOverflow(null);setOpen(false);anchor.current?.focus();setName(value.type==='rename'?value.row.name:'');setEntry(value);};
  const navigation=useListNavigation(items,index=>index<rows.length?apply(rows[index]):showEntry({type:'save'}),close);
  const row=(item:SavedLayoutRow,index:number):ReactNode=><div key={keyOf(item)} className="saved-layout-row" data-layout-key={keyOf(item)} data-selected={selection?.key===keyOf(item)}>
   <button type="button" className="saved-layout-apply" ref={node=>{navigation.rows.current[index]=node;}} disabled={blocked} aria-label={`${item.source!=='split'?'Recover':'Apply'} ${item.name}`} aria-current={current(item)?'true':undefined} onFocus={()=>navigation.onFocus(index)} onClick={()=>apply(item)}>
