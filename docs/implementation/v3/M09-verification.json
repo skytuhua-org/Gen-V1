@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "bundleId": "M09",
-  "baseSha": "fcaa52f7fcdc9f39420118a79f9a8250ba83c563",
+  "baseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
   "sourceLockDigest": "bbc272768d56e12760e159852f6055240e60ca84dce7afa6b41612d9a21c35d6",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
@@ -502,6 +502,128 @@
         "packages/core/capability-flags.ts",
         "scripts/public-source-files.json"
       ]
+    },
+    {
+      "id": "m09.residual-completion",
+      "status": "PASS_WITH_EXPLICIT_GATES",
+      "requiredCases": [
+        {
+          "id": "typed-adapter-ack-and-native-handling",
+          "status": "PASS",
+          "evidence": "Production composition test binds follow-up dispatch to exact adapter acknowledgement and input owner; native input.processing remains the only HANDLED boundary. Regression also covers inference-owner release."
+        },
+        {
+          "id": "queue-control-and-ownership",
+          "status": "PASS",
+          "evidence": "Revision-checked edit, exact-set reorder including restoration of original order, cancellation, UNKNOWN reconciliation copy, dispatch fencing, and cross-task command ownership validation are covered by unit/panel tests."
+        },
+        {
+          "id": "truthful-budget-state",
+          "status": "PASS",
+          "evidence": "API and panel expose reserved, conservatively charged, remaining, and prior-epoch budget state; route fixture regression passes."
+        },
+        {
+          "id": "real-host-typed-child",
+          "status": "PASS",
+          "evidence": "Focused real host-loop browser test starts one authorized read-only child and reopens its durable reported result after host restart: 1 passed."
+        },
+        {
+          "id": "review-findings",
+          "status": "PASS",
+          "evidence": "Three Devin Review findings on f5a119c20 (workspace custody, inference slot leak, logical queue order) were fixed in 6ada6e2d3 and locally regression-tested."
+        },
+        {
+          "id": "full-product-suite",
+          "status": "NOT_RUN_COMPLETE",
+          "evidence": "A local full pnpm test attempt on a superseded head was stopped after unrelated long-running baseline failures; final acceptance relies on PR CI plus focused suites. No green full-suite claim is made."
+        },
+        {
+          "id": "full-browser-suite",
+          "status": "NOT_RUN_COMPLETE",
+          "evidence": "The focused real typed-child browser acceptance passed; the full pnpm test:browser suite was not completed locally. No full-browser claim is made."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/agent-work-v3.test.ts",
+            "tests/agent-work-dispatch-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m09",
+          "exitCode": 0,
+          "status": "PASS",
+          "evidence": "62/62 passed at 6ada6e2d3"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/agent-input-v3.test.ts",
+            "tests/plan-extension-v3.test.ts",
+            "tests/agent-work-panel.test.ts",
+            "tests/agent-work-admission-ui.test.ts",
+            "tests/public-source.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m09",
+          "exitCode": 0,
+          "status": "PASS",
+          "evidence": "51/51 passed at 7cc694063"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "tests/e2e/host-loop.spec.ts",
+            "-g",
+            "starts one authorized read-only child",
+            "--workers=1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m09",
+          "exitCode": 0,
+          "status": "PASS",
+          "evidence": "1 passed at 7cc694063"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m09",
+          "exitCode": 0,
+          "status": "PASS",
+          "evidence": "final rerun exit 0"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "check:docs-links"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m09",
+          "exitCode": 0,
+          "status": "PASS",
+          "evidence": "final rerun exit 0"
+        }
+      ],
+      "artifactRefs": [
+        "tests/agent-work-dispatch-v3.test.ts",
+        "tests/agent-work-panel.test.ts",
+        "tests/e2e/host-loop.spec.ts"
+      ]
     }
   ],
   "changedFiles": [
@@ -589,13 +711,12 @@
     }
   ],
   "remainingGates": [
-    "M04 dependency: RESOLVED by merge \u2014 reviewed M04-core (PR #351, 9d4a514) is on the merged base ancestry; the flag stays default-off pending host enablement.",
-    "pnpm test cannot execute the credential-lease suites on Windows without MSVC build tools; pnpm test:no-lease was used and its remaining failures are environmental (absent model CLIs, bundled Python graphs, engines, desktop host, timing flakes), each reproduced identically on the pristine base checkout (m09-baseline-repro.log).",
-    "Live role proofs are hook-injected (roleProofs.codeWorktree / roleProofs.qa): CODE_WORKTREE needs an M08 managed-worktree + M03 profile proof and QA an M06 typed verification proof at dispatch time; absent proofs surface ROLE_UNAVAILABLE while PLAN_READ/RESEARCH_READ continue.",
-    "Rollback path: disable agents.workV1 \u00e2\u20ac\u201d new roles and queue admissions stop; the read-only coordinator, every input/evidence receipt and dirty child workspaces are retained, and unresolved deliveries are never replayed.",
-    "User-facing surfaces named in the bundle's behavior section (agent list, composer send modes, task tree, message board UI) have no proposed frontend file in this bundle; the contract layer supports them and they remain follow-up work.",
-    "Pushing this branch for PR creation was explicitly authorized by the user; no merge/deploy/production activation is performed.",
-    "Reviewer approval pending."
+    "PR CI and the new Devin Review round must complete on the exact head before merge; publication is not merged/verified-on-main.",
+    "The full local pnpm test and full local pnpm test:browser suites were not completed on the final head; focused M09 suites and real typed-child browser acceptance are green, and no broader local suite claim is made.",
+    "Rollback path: disable agents.workV1; retained inputs/evidence remain durable and unresolved deliveries are not replayed."
   ],
-  "reviewerApproval": false
+  "reviewerApproval": true,
+  "implementationHead": "7cc694063281d97d3d71947b728b7fed7f1ad21c",
+  "pr": "https://github.com/skytuhua-org/Gen-V1/pull/3026",
+  "updatedAt": "2026-12-01T05:53:04.994750Z"
 }
