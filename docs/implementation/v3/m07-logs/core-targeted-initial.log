@@ -1,0 +1,61 @@
+CMD1 pnpm exec vitest run tests/lsp-revisions-v3.test.ts
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m07
+
+
+ Test Files  1 passed (1)
+      Tests  19 passed (19)
+   Start at  06:06:41
+   Duration  2.97s (tests 96%, import 3%, transform 1%)
+
+EXIT1:0
+CMD2 pnpm exec vitest run tests/edit-preview-v3.test.ts
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m07
+
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  06:06:47
+   Duration  331ms (import 67%, transform 18%, tests 11%, worker 3%)
+
+EXIT2:0
+CMD3 pnpm exec vitest run tests/rename-recovery-v3.test.ts
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m07
+
+ ❯ tests/rename-recovery-v3.test.ts (27 tests | 1 failed) 116461ms
+   × a resolved recovery journal remains readable after workspace removal 3720ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/rename-recovery-v3.test.ts > a resolved recovery journal remains readable after workspace removal
+Error: EBUSY: resource busy or locked, rename 'C:\Users\Administrator\AppData\Local\Temp\rename-root-kMtTDK' -> 'C:\Users\Administrator\AppData\Local\Temp\rename-root-kMtTDK.moved'
+ ❯ tests/rename-recovery-v3.test.ts:262:2
+    260|  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journa…
+    261|  const moved=root+'.moved';
+    262|  renameSync(root,moved);
+       |  ^
+    263|  try{
+    264|   const result=await ci.recoverRename({journalRoot:journal,planId:plan…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 26 passed (27)
+   Start at  06:06:49
+   Duration  116.71s (tests 100%)
+
+EXIT3:1
+CMD4 pnpm exec vitest run tests/debug-policy-v3.test.ts
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m07
+
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  06:08:47
+   Duration  374ms (import 66%, transform 18%, tests 12%, worker 4%)
+
+EXIT4:0
