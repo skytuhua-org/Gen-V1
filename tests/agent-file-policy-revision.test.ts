@@ -10,12 +10,17 @@ import { withApprovedProjectContext } from '../packages/core/approved-project-co
 import { ProjectTools } from '../packages/workspace/tools.ts';
 import { ProjectSearch } from '../packages/workspace/project-search.ts';
 import { FILE_POLICY_DENIED } from '../packages/contracts/agent-file-policy.ts';
-import { withPathGuard } from '../packages/core/file-access.ts';
+import { withPathGuard, withResourceGrant } from '../packages/core/file-access.ts';
+import { resolveGrant } from '../packages/core/security.ts';
 import type { ResourceGrant, RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
 
 vi.mock('../packages/core/file-access.ts', async original => ({
 	...await original<typeof import('../packages/core/file-access.ts')>(),
 	withPathGuard: vi.fn<typeof withPathGuard>(async (_paths, signal, action) => { signal.throwIfAborted(); return action([]); }),
+	withResourceGrant: vi.fn<typeof withResourceGrant>(async (grant, dataDir, relativePath, write, signal, action) => {
+		signal.throwIfAborted();
+		return action(await resolveGrant(grant, relativePath, write, dataDir));
+	}),
 }));
 
 const cleanup: (() => Promise<void>)[] = [];
