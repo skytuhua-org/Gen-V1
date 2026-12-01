@@ -4114,6 +4114,7 @@
     "tests/floating-layout.test.ts",
     "tests/floating-order.test.ts",
     "tests/frontend-schema-validator.test.ts",
+    "tests/gemini-usage-evidence.test.ts",
     "tests/generated-ui-endurance-v3.test.ts",
     "tests/gesture-cleanup.test.ts",
     "tests/git-history-ui.test.tsx",
