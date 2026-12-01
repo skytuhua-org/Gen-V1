@@ -182,6 +182,7 @@ it("provisions only manifest-pinned non-secret files", async () => {
   const target = join(root, "target");
   await mkdir(source);
   await mkdir(target);
+  await writeFile(join(target, "example.json"), Buffer.alloc(1024 * 1024 + 1, 65));
   await writeFile(join(source, "example.json"), '{ "ok": true }\n');
   const { createHash } = await import("node:crypto");
   const digest = createHash("sha256").update(await readFile(join(source, "example.json"))).digest("hex");

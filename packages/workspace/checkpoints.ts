@@ -1,5 +1,6 @@
 import { isUtf8 } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
@@ -46,6 +47,14 @@ const SECRET_NAME = /(^|\.)(env|secrets?|credentials?|tokens?|keys?|id_rsa|id_ds
 const SECRET_EXT = /\.(env|pem|key|p12|pfx|jks|keystore|ppk|der|crt|kdbx|asc|gpg)$/i;
 
 const now = () => new Date().toISOString();
+
+async function digestGuardedFile(path: string, signal: AbortSignal): Promise<string> {
+  const hash = createHash("sha256");
+  await withPathGuard([{ path, leaf: true, readOnly: true }], signal, async () => {
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+  });
+  return hash.digest("hex");
+}
 
 export interface StoredCheckpoint extends CheckpointV1 {
   label: string;
@@ -800,7 +809,7 @@ export class CheckpointService {
     }
   }
 
-  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | null, signal: AbortSignal): Promise<void> {
+  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal): Promise<void> {
     const directory = dirname(absolute);
     const temp = join(directory, `.gen-restore-${randomUUID()}.tmp`);
     await mkdir(directory, { recursive: true });
@@ -834,7 +843,7 @@ export class CheckpointService {
           }
           // identity names the verified temp source; the destination preimage is
           // re-verified against the preview digest on a single opened handle.
-          await replaceOwnedFile(temp, absolute, tempIdentity, sha256hex(bytes), signal, sha256hex(before));
+          await replaceOwnedFile(temp, absolute, tempIdentity, sha256hex(bytes), signal, typeof before === "string" ? before : sha256hex(before));
         } finally {
           // A successful link leaves the temp name as a second hardlink, and a
           // successful replace consumes it via rename — rm covers both plus
@@ -915,11 +924,11 @@ export class CheckpointService {
         // A freshly allocated child may already contain the approved path as a
         // tracked repository file. Provisioning may replace that exact observed
         // image, but never a symlink, directory or racing edit.
-        let before: Buffer | null = null;
+        let before: string | null = null;
         try {
           const targetInfo = await lstat(item.destination);
           if (targetInfo.isSymbolicLink() || !targetInfo.isFile()) throw new HarnessError("CAPABILITY_DENIED", `Provisioned target ${item.path} must be a regular file when it exists.`);
-          before = await withPathGuard([{ path: item.destination, leaf: true, readOnly: true }], signal, async () => readBoundFile(item.destination, 1024 * 1024));
+          before = await digestGuardedFile(item.destination, signal);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
