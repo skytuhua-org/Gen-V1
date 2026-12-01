@@ -378,15 +378,17 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       if(containerId===null)backendError('VERIFICATION_BACKEND_FAILED','Docker container create failed.');
       if(!/^[a-f0-9]{64}$/.test(containerId))backendError('INVALID_PROCESS_EVIDENCE','Docker did not return a container identity.');
       const id=containerId;
-      // A created container has not entered the confined workload yet. Repeat
-      // the scan once more before start so mutation during create cannot carry
-      // a host alias into the first process launch.
-      await assertSingleLinkMounts(mounts);
+      // A created container has not entered the confined workload yet.
       // Recheck the exact Docker CLI/daemon/image custody after create and
       // before start. As with cleanup, separate CLI invocations cannot make
       // endpoint continuity atomic; observable drift fails closed.
       await assertObservedConfiguration();
+      // The configuration probe is asynchronous, so the final mount scan must
+      // follow it. Only synchronous request/cancellation checks remain before
+      // the start invocation.
+      await assertSingleLinkMounts(mounts);
       request.assertCurrent();
+      if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
       if(started.exitCode!==0){
         const state=await docker(['inspect','--format','{{.State.Status}}',id]);

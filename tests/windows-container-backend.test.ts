@@ -123,6 +123,19 @@ describe('Windows Docker container backend',()=>{
    expect(calls.some(args=>args[2]==='create')).toBe(true);
    expect(calls.some(args=>args[2]==='start')).toBe(false);
  });
+ it.skipIf(process.platform!=='win32')('rejects a hardlink introduced during the second configuration probe before start',async()=>{
+   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let versionCalls=0;
+   const protectedSource=join(f.root,'protected-outside.txt'),alias=join(f.workspace,'second-probe-alias.txt');
+   await writeFile(protectedSource,'protected host bytes');
+   const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+     if(args[2]==='version'&&++versionCalls===2)await link(protectedSource,alias);
+     return base(file,args,options);
+   }});
+   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+   expect(calls.some(args=>args[2]==='create')).toBe(true);
+   expect(calls.some(args=>args[2]==='start')).toBe(false);
+   expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
+ });
  it('rejects a different approved isolation before any Docker call',async()=>{
    const f=await fixture(),calls:string[][]=[];
    const configuration=approvedConfiguration(f.dockerPath,f.dockerSha256,{isolation:'process'});
