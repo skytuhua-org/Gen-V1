@@ -67,6 +67,20 @@ async function fixture(beforeGit?: (worktree: string, args: string[]) => Promise
   } as unknown as ProjectTools;
   const scope = checkpointScope({ projectId: "project", threadId: "thread", workingCopyId: binding.id, binding: { path: worktree, gitDirectory: binding.gitDirectory, identity: binding.identity } });
   const service = new SelectiveCommitService(projects, journal);
+  // These staged-index regressions exercise commit mechanics, not the approval
+  // prompt itself (covered in selective-commit-v3). Approve the exact current
+  // selection immediately before invoking the commit path under test.
+  const commit = service.commit.bind(service);
+  service.commit = async (projectId, threadId, input) => {
+    const approval = await service.approve(projectId, threadId, {
+      expectedHead: input.expectedHead,
+      branch: git(worktree, "branch", "--show-current").trim(),
+      selectedHunks: input.selectedHunks,
+      message: input.message,
+      ...(input.scope ? { scope: input.scope } : {}),
+    });
+    return commit(projectId, threadId, { ...input, approvalId: approval.approvalId });
+  };
   return { root, worktree, store, journal, scope, service };
 }
 
