@@ -33,15 +33,36 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     // Observability cannot interrupt process cleanup or replace its outcome.
     const report = (message: string) => { try { progress(message); } catch { /* Progress is best-effort. */ } };
     const outputEvents: { stream: 0 | 1; bytes: Uint8Array }[] = [];
+    // Foreground text is a bounded head sample for the executor receipt, but
+    // durable background custody needs the stream tail. Keep a rolling byte
+    // window large enough for the coordinator's retained output window without
+    // letting a noisy child grow host memory without bound.
+    const outputEventsByteLimit = 512 * 1024;
+    let outputEventsBytes = 0;
+    const pushOutputEvent = (streamIndex: 0 | 1, data: Buffer) => {
+      if (!data.length) return;
+      outputEvents.push({ stream: streamIndex, bytes: new Uint8Array(data) });
+      outputEventsBytes += data.length;
+      while (outputEventsBytes > outputEventsByteLimit && outputEvents.length) {
+        const excess = outputEventsBytes - outputEventsByteLimit, first = outputEvents[0]!;
+        if (first.bytes.length <= excess) {
+          outputEventsBytes -= first.bytes.length;
+          outputEvents.shift();
+        } else {
+          first.bytes = first.bytes.subarray(excess);
+          outputEventsBytes = outputEventsByteLimit;
+        }
+      }
+    };
     const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1) => {
       let text = '', bytes = 0, full = false;
       const decoder = new StringDecoder('utf8');
       stream.on('data', (data: Buffer) => {
+        pushOutputEvent(streamIndex, data);
         if (full) return;
         const remaining = outputLimit - bytes;
         if (data.length > remaining) { truncated = true; full = true; data = data.subarray(0, remaining); }
         if (!data.length) return;
-        outputEvents.push({ stream: streamIndex, bytes: new Uint8Array(data) });
         bytes += data.length;
         text += decoder.write(data);
       });

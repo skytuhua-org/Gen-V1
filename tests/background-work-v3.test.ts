@@ -1876,6 +1876,30 @@ describe("foreground process transfer runner foundation", () => {
     expect(f.coordinator.readOutput(work.workId, f.thread.id, 0).output).toContain("transferred-exit");
   });
 
+  it("keeps the noisy process output tail available after foreground transfer", async () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    let offered: ForegroundProcessTimeoutOffer | undefined;
+    const script = "process.stdout.write('x'.repeat(600*1024));setTimeout(()=>process.stdout.write('final-tail-marker'),100)";
+    const foreground = await runProcess(process.execPath, ["-e", script], f.root, new AbortController().signal, () => {}, 25, {}, 128, undefined, offer => {
+      offered = offer;
+      return Promise.resolve({ action: "continue" });
+    });
+    expect(foreground.transferred).toBe(true);
+    const work = f.coordinator.admit(command("background.work.admit"), {
+      owner: f.owner, kind: "COMMAND", title: "noisy-transfer",
+      command: { executable: process.execPath, argv: ["-e", script], cwd: f.root, profileId: "direct-test-profile" },
+    });
+    await f.coordinator.adoptCommandProcess(work.workId, offered!.process, {
+      backendId: "foreground-original", backendConfigurationDigest: null, platformProofRef: null,
+      profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64),
+      argv: ["-e", script], cwd: f.root, admittedAt: new Date().toISOString(),
+    });
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+    expect(f.coordinator.readOutput(work.workId, f.thread.id, 0).output).toContain("final-tail-marker");
+  });
+
   it("enforces the approved runtime deadline after foreground adoption", async () => {
     const f = fixture();
     enable("jobs.backgroundV1");
