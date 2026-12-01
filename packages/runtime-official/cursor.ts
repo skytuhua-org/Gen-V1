@@ -10,9 +10,15 @@ import { bounded, finite, type DriverContext, type HistoryReceipt, type Official
 import { saveManifest, secureDirectory, type ManifestState } from './manifest.ts';
 import { leadingReceipts } from './receipts.ts';
 import { assertCursorLoginUrl, cursorAuthPath } from './cursor-credentials.ts';
-import { cursorSafeError, type CursorWorkerEvent, type CursorWorkerInit } from './cursor-worker.ts';
+import { cursorSafeError, cursorUsageCounters, type CursorWorkerEvent, type CursorWorkerInit } from './cursor-worker.ts';
 import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import type { AccountIdentity } from '../contracts/authentication.ts';
+import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
+
+export type CursorAttemptUsageObservation = Pick<AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'
+> & { wireId: string };
+type CursorUsageObserver = (receipt: CursorAttemptUsageObservation) => void | Promise<void>;
 
 const aborted = () => new HarnessError('OFFICIAL_RUN_ABORTED', 'Official Cursor run authority was revoked.');
 const protocol = () => new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Cursor returned invalid session or run evidence.');
@@ -55,7 +61,7 @@ function startWorker(dataDir: string, cwd: string, spawnChild: typeof spawn, own
   };
 }
 
-export async function openCursor(context: DriverContext, spawnChild: typeof spawn, modelId?: string, maintenance = false): Promise<OfficialDriver> {
+export async function openCursor(context: DriverContext, spawnChild: typeof spawn, modelId?: string, maintenance = false, onAttemptUsage?: CursorUsageObserver): Promise<OfficialDriver> {
   const purpose=context.purpose;
   if(purpose==='memory-extraction')throw new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.');
   if(purpose==='context-auxiliary')throw new HarnessError('CONTEXT_AUXILIARY_UNSUPPORTED','This external adapter cannot provide an ephemeral context auxiliary session.');
@@ -65,6 +71,7 @@ export async function openCursor(context: DriverContext, spawnChild: typeof spaw
   const startup = deferred<void>(); let closed = false; let settled = false; let initialized = false;
   let closeWork: Promise<void> | undefined;
   let failure: Error | undefined; let processing = Promise.resolve(); const submitted = new Map<string, WireInput>();
+  const usageObserved = new Set<string>();
   const assert = () => { if (closed || settled || !context.current()) throw aborted(); if (failure) throw failure; };
   const driver: OfficialDriver = {
     models: [],
@@ -109,6 +116,24 @@ export async function openCursor(context: DriverContext, spawnChild: typeof spaw
       } else if (frame.type === 'usage') {
         if (!submitted.has(frame.uuid)) throw protocol();
         context.event('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(frame.inputTokens), outputTokens: finite(frame.outputTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: 'idle' } });
+      } else if (frame.type === 'usage-evidence') {
+        const wire = submitted.get(frame.uuid);
+        if (!onAttemptUsage || !wire || usageObserved.has(frame.uuid) || frame.sessionId !== context.manifest.value.sessionId) return;
+        if (!['completed', 'failed', 'cancelled'].includes(frame.outcome)
+          || !['sdk_session_aggregate', 'unavailable'].includes(frame.source)) return;
+
+        usageObserved.add(frame.uuid);
+        try {
+          const observedIds = context.inputIds([frame.uuid]);
+          const canonical = observedIds.length > 0 && observedIds.length === wire.inputIds.length && wire.inputIds.every(id => observedIds.includes(id));
+          const source = canonical ? frame.source : 'unavailable';
+          const counters = cursorUsageCounters(source === 'sdk_session_aggregate' ? frame.raw : null);
+          void Promise.resolve(onAttemptUsage({
+            wireId: frame.uuid, attemptId: randomUUID(), phase: purpose === 'prediction' ? 'prediction' : context.modelOnly ? 'unknown' : 'foreground',
+            attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', outcome: frame.outcome, source, format: 'unknown',
+            raw: { ...counters, reportedCost: null }, measurementRef: 'cursor-sdk@1.0.38:run.wait.usage',
+          })).catch(() => {});
+        } catch { /* Usage observation cannot prevent normal settlement. */ }
       } else if (frame.type === 'settled') {
         settled = true; context.event('settled', { aborted: false });
       } else if (frame.type !== 'closed') throw protocol();
@@ -116,7 +141,7 @@ export async function openCursor(context: DriverContext, spawnChild: typeof spaw
   });
   void worker.exited.then(() => { if (!closed && !settled) fail(protocol()); }, fail);
   try {
-    const initialize = worker.send({ type: 'initialize', init: { mode: 'run', dataDir: context.dataDir, taskDir: context.taskDir, sessionId: context.manifest.value.sessionId, modelId, thinkingLevel: context.thinkingLevel, systemPrompt: context.modelOnly?modelOnlySystemPrompt(purpose):hostSystemPrompt(context.memory),...(context.modelOnly?{modelOnly:true,...(purpose?{purpose}:{})}:{}), mcp: { url: context.mcp.url, headers: context.mcp.headers, names: [...context.mcp.names] } } satisfies CursorWorkerInit });
+    const initialize = worker.send({ type: 'initialize', init: { mode: 'run', dataDir: context.dataDir, taskDir: context.taskDir, sessionId: context.manifest.value.sessionId, modelId, thinkingLevel: context.thinkingLevel, systemPrompt: context.modelOnly?modelOnlySystemPrompt(purpose):hostSystemPrompt(context.memory),...(context.modelOnly?{modelOnly:true,...(purpose?{purpose}:{})}:{}), ...(onAttemptUsage ? { observeUsage: true } : {}), mcp: { url: context.mcp.url, headers: context.mcp.headers, names: [...context.mcp.names] } } satisfies CursorWorkerInit });
     // Cancellation and the startup deadline also cover a pending IPC write.
     await bounded(Promise.all([initialize, startup.promise]), 30_000, 'Official Cursor initialization timed out.'); assert(); return driver;
   } catch (error) { await driver.close(); throw safeError(error); }
