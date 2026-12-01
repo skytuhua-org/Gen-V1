@@ -234,7 +234,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
             <button type="button" onClick={() => saveInputEdit(input)}>Save</button>
             <button type="button" onClick={() => setEditingInput(null)}>Keep original</button>
           </> : <span className="agents-input-text">{input.text}</span>}
-          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}{input.error ? `: ${input.error}` : ''}</span>
+          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}{input.delivery === 'UNKNOWN' ? ' — awaiting native receipt reconciliation' : ''}{input.error ? `: ${input.error}` : ''}</span>
           {input.editable && editingInput?.inputId !== input.inputId && <>
             <button type="button" className="agents-icon" aria-label="Move input earlier" onClick={() => moveInput(input, -1)}><ArrowUp size={13}/></button>
             <button type="button" className="agents-icon" aria-label="Move input later" onClick={() => moveInput(input, 1)}><ArrowDown size={13}/></button>

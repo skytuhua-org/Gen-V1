@@ -16,7 +16,7 @@ const work = (over) => ({
   repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z', revision: 1,
   ...over,
 });
-window.__works = [];if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
+window.__works = [];window.__inputs = [];if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
 window.__sent = [];
 window.__failList = false;
 window.fetch = async (url, init) => {
@@ -25,7 +25,7 @@ window.fetch = async (url, init) => {
   if (path.startsWith('/api/bootstrap')) return json({csrfToken: 't', seq: 1, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: {}, activeThreadId: null});
   if (path.startsWith('/api/agent-work/plan')) return json({extension: false, planId: 'p1'});
   if (path.startsWith('/api/agent-work/messages')) return json({messages: []});
-  if (path.startsWith('/api/agent-work/inputs')) return json({inputs: []});
+  if (path.startsWith('/api/agent-work/inputs')) return json({inputs: window.__inputs});
   if (path.startsWith('/api/agent-work/output')) return json({workId: 'w1', output: {result: 'done'}, lateArtifacts: 0});
   if (path.startsWith('/api/agent-work')) {
     if (window.__failList) return new Response(JSON.stringify({error: {code: 'UNAVAILABLE'}}), {status: 503, headers: {'Content-Type': 'application/json'}});
@@ -88,6 +88,30 @@ describe('AgentWorkPanel', () => {
     await page.getByLabel('Message work w1').fill('later');
     await page.getByRole('button', {name: 'Queue next'}).click();
     await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.kind}`))).toContain('agentWork.input:FOLLOW_UP');
+  });
+
+  it('shows actual queue states and posts revision-checked edit, reorder, and cancel commands', async () => {
+    const page = await open();
+    await page.evaluate(() => { window.__works = [{workId: 'w-queue', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: 5000, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; (window as unknown as {__inputs: unknown[]}).__inputs = [
+      {inputId: 'in-1', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 1, delivery: 'ACCEPTED', text: 'first queued', editable: true, createdAt: 'x', revision: 1},
+      {inputId: 'in-2', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 2, delivery: 'ACCEPTED', text: 'second queued', editable: true, createdAt: 'x', revision: 1},
+      {inputId: 'in-3', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 3, delivery: 'ENTERED_RUNTIME', text: 'already entered', editable: false, createdAt: 'x', revision: 1},
+      {inputId: 'in-4', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 4, delivery: 'UNKNOWN', error: 'acknowledgment lost', text: 'ambiguous', editable: false, createdAt: 'x', revision: 1},
+    ]; });
+    await page.locator('.agents-disclosure').click();
+    const first = page.locator('.agents-work-input').filter({hasText: 'first queued'});
+    await expect(first).toContainText('#1');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'already entered'})).toContainText('entered runtime');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'ambiguous'})).toContainText('unknown — awaiting native receipt reconciliation: acknowledgment lost');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'already entered'}).getByLabel('Edit input')).toHaveCount(0);
+    await first.getByLabel('Move input later').click();
+    await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${(entry.payload?.orderedIds as string[] | undefined)?.join(',')}`))).toContain('agentWork.input.reorder:in-2,in-1');
+    await first.getByLabel('Edit input').click();
+    await page.getByLabel('Edit input in-1').fill('first revised');
+    await page.getByRole('button', {name: 'Save', exact: true}).click();
+    await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.inputId}:${entry.payload?.text}:${entry.payload?.expectedRevision}`))).toContain('agentWork.input.edit:in-1:first revised:1');
+    await first.getByLabel('Cancel input').click();
+    await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.inputId}`))).toContain('agentWork.input.cancel:in-1');
   });
 
   it('offers Resume for INTERRUPTED work and disables the send row for finished work', async () => {
