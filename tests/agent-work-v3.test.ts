@@ -10,6 +10,10 @@ import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../
 import {agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {AgentWorkAdmissionV1, AgentWorkV1} from '../packages/contracts/agent-work.ts';
+import type {AttemptUsageInputV1} from '../packages/contracts/token-efficiency.ts';
+import {TaskAttemptEvidenceLog, modelAttemptDigest} from '../packages/runtime/request-metrics.ts';
+
+type ChildFactory = NonNullable<ConstructorParameters<typeof AgentWorkCoordinator>[0]['runtimeFactory']>;
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -46,14 +50,15 @@ function fixture(options: {
   roleHandlers?: ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleHandlers'];
   resourceResolver?: ConstructorParameters<typeof AgentWorkCoordinator>[0]['resourceResolver'];
   globalBudget?: {tokens: number | null; ms: number | null};
+  captureAttemptUsage?: boolean;
   onSend?: (input: AgentWorkSend) => Promise<void> | void;
   grants?: Partial<ResourceGrant>[];
-  runtimeFactory?: () => Promise<AgentWorkChild> | AgentWorkChild;
+  runtimeFactory?: ChildFactory;
 } = {}) {
   const base = realpathSync(tmpdir()), directory = mkdtempSync(join(base, 'agent-work-')), store = new Store(directory);
   const children: FakeChild[] = [];
   for (const [key, value] of Object.entries(options.flags ?? {'agents.workV1': true})) __setCapabilityFlagForTests(key as never, value as never);
-  const coordinator = new AgentWorkCoordinator({
+  const hooks: ConstructorParameters<typeof AgentWorkCoordinator>[0] = {
     store,
     assertRun: () => {},
     isEnabled: capabilityEnabled,
@@ -61,8 +66,10 @@ function fixture(options: {
     roleHandlers: options.roleHandlers,
     resourceResolver: options.resourceResolver,
     globalBudget: options.globalBudget,
+    captureAttemptUsage: options.captureAttemptUsage,
     runtimeFactory: options.runtimeFactory ?? (() => { const child = new FakeChild(options.steer ?? false, options.onSend); children.push(child); return child; }),
-  });
+  };
+  const coordinator = new AgentWorkCoordinator(hooks);
   const parentThread: Thread = {id: 'parent-1', title: 'Parent', projectName: 'proj', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: 'working', epoch: 1, runId: 'run-1', modelId: 'test/model', sessionPath: null, accountId: 'acct-1', projectId: 'proj-1', workspaceId: 'ws-1'};
   const grants: ResourceGrant[] = (options.grants ?? [{}]).map((grant, i) => ({id: 'grant-' + i, threadId: parentThread.id, kind: 'project', path: 'C:/work/wt-' + i, label: 'g' + i, writable: true, createdAt: new Date().toISOString(), ...grant}));
   store.internal('fixture', parentThread.id, () => {
@@ -80,7 +87,7 @@ function fixture(options: {
     if (value.role === 'CODE_WORKTREE' && value.approvalId === undefined) value.approvalId = 'approval-fixture';
     return value as AgentWorkAdmissionV1;
   };
-  return {store, coordinator, children, ctx, parentThread, grants, admission};
+  return {store, coordinator, hooks, children, ctx, parentThread, grants, admission};
 }
 
 const validOutput = {outcome: 'COMPLETED', summary: 'done', evidenceRefs: [], requirementIds: ['r1']};
@@ -181,6 +188,198 @@ describe('AgentWorkV1 admission and role gates', () => {
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
     expect(dispatched.find(grant => grant.id === f.grants[0].id)).toMatchObject({writable: true});
     expect(dispatched.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+  });
+});
+
+function childUsageFixture(options: Parameters<typeof fixture>[0] = {}) {
+  type Spec = Parameters<ChildFactory>[1];
+  const runtimes: (Spec & {usage: NonNullable<Spec['usage']>})[] = [];
+  const children: FakeChild[] = [];
+  const f = fixture({...options, captureAttemptUsage: true, runtimeFactory: (_work, spec) => {
+    if (!spec.usage) throw Error('Scripted usage requires explicit host qualification');
+    runtimes.push({...spec, usage: spec.usage});
+    const child = new FakeChild(false);
+    children.push(child);
+    return child;
+  }});
+  return {...f, children, runtimes};
+}
+
+function childUsageReceipt(owner: RunContext, attemptId: string, patch: Partial<AttemptUsageInputV1> = {}): AttemptUsageInputV1 {
+  return {
+    version: 1, taskKey: owner.threadId, owner, requestId: `request:${attemptId}`, attemptId, parentAttemptId: null,
+    binding: {providerId: 'test', modelId: 'test/model', accountId: 'acct-1', configDigest: 'a'.repeat(64)},
+    phase: 'foreground', attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'completed',
+    source: 'provider_response', format: 'openai-responses',
+    raw: {input: 18, output: 12, cacheRead: 6, cacheWrite: null, reasoning: 3, reportedCost: null},
+    reportedCurrency: null, pricing: null, estimate: null, measurementRef: null, ...patch,
+  };
+}
+
+describe('T26 owned child spend', () => {
+  it('leaves existing factories and conservative lifetime charges unchanged without explicit qualification', async () => {
+    const factory = vi.fn<ChildFactory>(() => new FakeChild(false));
+    const f = fixture({runtimeFactory: factory});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    expect(factory.mock.calls[0][1]).not.toHaveProperty('usage');
+    await f.coordinator.stop(f.ctx, work.workId);
+    expect(f.coordinator.childUsage(work.workId, work.childOwner.epoch)).toBeNull();
+    expect(f.coordinator.budgetLedger()).toMatchObject({reservedTokens: 0, spentTokens: 100});
+  });
+
+  it('settles measured input and output once under the parent task while preserving conservative budget custody', async () => {
+    const f = childUsageFixture({globalBudget: {tokens: 130, ms: 15000}});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const runtime = f.runtimes[0];
+    const owner = runtime.ctx();
+    const log = new TaskAttemptEvidenceLog(f.store);
+    const parent = childUsageReceipt(f.ctx, 'parent-attempt');
+    expect(log.record(f.ctx.threadId, parent)).toBe('inserted');
+    const receipt = childUsageReceipt(owner, 'child-attempt', {parentAttemptId: parent.attemptId});
+    const sequence = f.store.sequence;
+    expect(runtime.usage.record(receipt)).toBe(true);
+    expect(runtime.usage.record(receipt)).toBe(true);
+    expect(runtime.usage.record({...receipt, attemptId: parent.attemptId})).toBe(false);
+    expect(runtime.usage.record({...receipt, binding: {...receipt.binding, accountId: 'forged'}})).toBe(false);
+    expect(f.store.sequence).toBe(sequence);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({
+      requestedTokens: 100, reservedTokens: 100, knownTokens: 30, actualTokens: null, chargedTokens: 0, releasedTokens: 0,
+    });
+    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    await f.coordinator.submitResult(work.workId, owner, validOutput);
+    await f.coordinator.stop(f.ctx, work.workId);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({
+      parentOwner: f.ctx, childOwner: owner, requestedTokens: 100, reservedTokens: 0, knownTokens: 30,
+      actualTokens: 30, chargedTokens: 100, releasedTokens: 0, settlement: 'COMPLETED_REPORTED',
+    });
+    expect(f.coordinator.budgetLedger()).toMatchObject({reservedTokens: 0, spentTokens: 100, spentMs: 5000});
+    const report = log.report(f.ctx.threadId);
+    expect(report.missingLineage).toBe(0);
+    expect(report.totals.logicalTokens.knownSubtotal).toBe(60);
+    expect(report.attempts.map(row => [row.attemptDigest, row.phase])).toEqual([
+      [modelAttemptDigest(parent.attemptId), 'foreground'], [modelAttemptDigest(receipt.attemptId), 'child'],
+    ]);
+    expect(f.children[0].disposed).toBe(true);
+    await expect(f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 40, ms: null}}, 2), new AbortController().signal)).rejects.toMatchObject({code: 'AGENT_BUDGET_EXHAUSTED'});
+    await expect(f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 30, ms: null}}, 3), new AbortController().signal)).resolves.toMatchObject({state: 'RUNNING'});
+  });
+
+  it.each(['failed', 'cancelled', 'timeout'] as const)('retains conservative custody for %s usage with incomplete coverage', async outcome => {
+    const f = childUsageFixture({globalBudget: {tokens: 150, ms: null}});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const runtime = f.runtimes[0];
+    const owner = runtime.ctx();
+    const receipt = childUsageReceipt(owner, `${outcome}-attempt`, {outcome,
+      dispatch: outcome === 'timeout' ? 'dispatch_uncertain' : 'dispatched',
+      source: 'unavailable', format: 'unknown', raw: {input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null},
+    });
+    expect(runtime.usage.record(receipt)).toBe(true);
+    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    if (outcome !== 'cancelled') f.coordinator.onChildEvent(work.workId, {...owner, type: 'error', message: 'scripted failure'});
+    await f.coordinator.stop(f.ctx, work.workId);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: null, actualTokens: null, chargedTokens: 100, releasedTokens: 0});
+    expect(f.coordinator.budgetLedger()).toMatchObject({reservedTokens: 0, spentTokens: 100});
+    expect(new TaskAttemptEvidenceLog(f.store).report(f.ctx.threadId).attempts).toMatchObject([{phase: 'child', outcome}]);
+    await expect(f.coordinator.admit(f.ctx, f.admission({}, 2), new AbortController().signal)).rejects.toMatchObject({code: 'AGENT_BUDGET_EXHAUSTED'});
+  });
+
+  it('accepts a late receipt only for the interrupted epoch after a fresh epoch reserves', async () => {
+    const f = childUsageFixture({globalBudget: {tokens: 250, ms: null}});
+    const initial = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const oldRuntime = f.runtimes[0];
+    const oldOwner = oldRuntime.ctx();
+    await f.coordinator.dispose();
+    const recovered = new AgentWorkCoordinator(f.hooks);
+    cleanups.push(() => recovered.dispose());
+    recovered.recover();
+    expect(recovered.inspect(initial.workId)?.state).toBe('INTERRUPTED');
+    const resumedParent = {...f.ctx, runId: 'resumed-parent', epoch: 2};
+    await recovered.resume(resumedParent, initial.workId);
+    const fresh = f.runtimes[1];
+    const freshOwner = fresh.ctx();
+    const receipt = childUsageReceipt(oldOwner, 'old-attempt', {outcome: 'failed'});
+    expect(fresh.usage.record(receipt)).toBe(false);
+    expect(oldRuntime.usage.seal(freshOwner, [receipt.attemptId])).toBe(false);
+    expect(oldRuntime.usage.seal(oldOwner, [receipt.attemptId])).toBe(true);
+    expect(recovered.budgetLedger()).toMatchObject({reservedTokens: 100, spentTokens: 100});
+    expect(oldRuntime.usage.record(receipt)).toBe(true);
+    expect(oldRuntime.usage.record(receipt)).toBe(true);
+    expect(recovered.childUsage(initial.workId, oldOwner.epoch)).toMatchObject({parentOwner: f.ctx, childOwner: oldOwner, actualTokens: 30, chargedTokens: 100, releasedTokens: 0, settlement: 'INTERRUPTED'});
+    expect(recovered.childUsage(initial.workId, freshOwner.epoch)).toMatchObject({parentOwner: resumedParent, childOwner: freshOwner, reservedTokens: 100, knownTokens: null, actualTokens: null});
+    expect(recovered.budgetLedger()).toMatchObject({reservedTokens: 100, spentTokens: 100});
+  });
+
+  it('charges a known overrun, blocks further reservations, and keeps teardown separate', async () => {
+    const f = childUsageFixture({globalBudget: {tokens: 150, ms: null}});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const receipt = childUsageReceipt(owner, 'overrun', {raw: {input: 120, output: 60, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null}});
+    let confirmDispose!: () => void;
+    const pending = new Promise<void>(resolve => { confirmDispose = resolve; });
+    expect(runtime.usage.record(receipt)).toBe(true);
+    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    expect(f.coordinator.budgetLedger()).toMatchObject({reservedTokens: 100, spentTokens: 80});
+    vi.spyOn(f.children[0], 'dispose').mockImplementationOnce(() => pending);
+    const stopping = f.coordinator.stop(f.ctx, work.workId);
+    try {
+      expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: 180, actualTokens: null, chargedTokens: 180, releasedTokens: 0});
+      expect(f.coordinator.budgetLedger()).toMatchObject({spentTokens: 180});
+      await expect(f.coordinator.admit(f.ctx, f.admission({}, 2), new AbortController().signal)).rejects.toMatchObject({code: 'AGENT_BUDGET_EXHAUSTED'});
+    } finally {
+      confirmDispose();
+      await stopping;
+    }
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({actualTokens: 180, chargedTokens: 180, releasedTokens: 0});
+  });
+
+  it('never admits work on credit that a late contradiction could invalidate', async () => {
+    const f = childUsageFixture({globalBudget: {tokens: 150, ms: null}});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const receipt = childUsageReceipt(owner, 'only-observed-attempt');
+    expect(runtime.usage.record(receipt)).toBe(true);
+    await f.coordinator.stop(f.ctx, work.workId);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: 30, actualTokens: null, chargedTokens: 100});
+    expect(runtime.usage.seal(owner, [receipt.attemptId, receipt.attemptId])).toBe(false);
+    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({actualTokens: 30});
+    const admission = f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 60, ms: null}}, 2), new AbortController().signal);
+    await expect(admission).rejects.toMatchObject({code: 'AGENT_BUDGET_EXHAUSTED'});
+    const amended = {...receipt, raw: {...receipt.raw, input: 48}};
+    expect(runtime.usage.record(amended)).toBe(true);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: 60, actualTokens: 60, chargedTokens: 100});
+    const late = childUsageReceipt(owner, 'outside-census', {outcome: 'failed'});
+    expect(runtime.usage.record(late)).toBe(true);
+    expect(runtime.usage.seal(owner, [receipt.attemptId, late.attemptId])).toBe(false);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: 90, actualTokens: null, chargedTokens: 100, releasedTokens: 0});
+    expect(f.coordinator.budgetLedger()).toMatchObject({reservedTokens: 0, spentTokens: 100});
+  });
+
+  it('keeps availability and a conservative charge when diagnostic projection fails during settlement', async () => {
+    const f = childUsageFixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const receipt = childUsageReceipt(owner, 'projection-failure');
+    expect(runtime.usage.record(receipt)).toBe(true);
+    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    const diagnostic = vi.spyOn(TaskAttemptEvidenceLog.prototype, 'report').mockImplementation(() => { throw Error('scripted read failure'); });
+    try {
+      await expect(f.coordinator.stop(f.ctx, work.workId)).resolves.toMatchObject({state: 'CANCELLED'});
+      expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: 30, actualTokens: null, chargedTokens: 100, releasedTokens: 0});
+    } finally { diagnostic.mockRestore(); }
+    expect(f.children[0].disposed).toBe(true);
+  });
+
+  it('does not turn opaque SDK aggregate values into exact measured child spend', async () => {
+    const f = childUsageFixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const receipt = childUsageReceipt(owner, 'opaque', {attemptScope: 'unresolved', source: 'sdk_session_aggregate'});
+    expect(runtime.usage.record(receipt)).toBe(true);
+    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    await f.coordinator.stop(f.ctx, work.workId);
+    expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: null, actualTokens: null, chargedTokens: 100});
+    expect(new TaskAttemptEvidenceLog(f.store).report(f.ctx.threadId).totals).toMatchObject({dispatched: 0, unknownAttemptCoverage: 1});
   });
 });
 
