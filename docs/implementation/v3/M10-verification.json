@@ -2433,6 +2433,21 @@
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/public-final.log",
      "logDigest": "80e84bb9714a2b3ac6eff45f98e0a07ced92cb0ff57c26de2db2d3343315ecf3"
+    },
+    {
+     "argv": [
+      "pnpm",
+      "build"
+     ],
+     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
+     "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+     "startedAt": "2026-12-01T06:56:53.342019Z",
+     "endedAt": "2026-12-01T08:06:23.297997Z",
+     "exitCode": 0,
+     "termination": "NONE",
+     "status": "PASS",
+     "boundedLogRef": "logs/m10-current/build-final.log",
+     "logDigest": "6b882ba9e989c56bda90ea0594c80d7b3290d94012536ad3629c891e9953db09"
     }
    ],
    "artifactRefs": [
@@ -2440,6 +2455,7 @@
     "logs/m10-current/typecheck-final.log",
     "logs/m10-current/lint-final.log",
     "logs/m10-current/public-final.log",
+    "logs/m10-current/build-final.log",
     "docs/implementation/v6/M10/review-fork-source-lock-sha256:893469ceb2efb6fdc34750bf0ad951f1c60ee93f3a157d4948a26bc3ec7851d0"
    ]
   }
@@ -2584,12 +2600,11 @@
   "Windows x64 native vitest (83/83) and background-work browser (12/12) PASS on ff38c62c; installed-desktop lane UNSUPPORTED on WIN-M0N0V07LGM1 â€” declared prerequisites recovered via pinned hash-verified inputs (Hermes 33/33, wheels 91/91, git/gh 386 files), but packaging stalls inside its own powershell.exe Expand-Archive spawn (box defect, UNSUPPORTED_ENV_STALL); no Setup.exe/win-unpacked produced; verify-installed-desktop NOT RUN. CI-artifact follow-up: no downloadable exact-cut pair exists (CI uploads receipts only â€” named ARTIFACT_GAP); the installed-memory CI job 134984166865 at the same cut ran the declared installed verifier with its own lane flags and PASSED (install/owned launches/payload custody/provider verify/uninstall all green, sha-bound Setup.exe afa42167â€¦7753) â€” provenance receipts committed under logs-pm/ci-installed-lane/; not an M10 no-flag invocation on the target box, and the box's ENV_STALL record stands.",
   "Dispatch 44414623739 at f8a4ac69: job 135191550723 installed-memory completed success including additive step 'Verify installed default-off acceptance'; flag-less verifier receipt passed (install/2 owned default-off launches/custody/provider/uninstall all green, Setup.exe sha256 476b2a6eâ€¦43fcc, artifact 14482448945) â€” qualifies generic default-off installed lifecycle only; M10 installed supervisor, reconnect/cancel and native fork remain held.",
   "Issue #2017: native process qualification (#2048) and native accepted-input acknowledgement (#2042) were NOT_RUN by the offline occurrence-accounting phase. Independent installed supervisor and authenticated intake evidence does not transfer from these fixtures.",
-  "Current branch 3d846a77: deterministic foreground transfer/runtime-deadline gates pass (157/157 targeted), typecheck/lint/build pass, focused background browser passes 13/13. Full pnpm test did not complete on this Windows host and was terminated after long-running environment-bound non-M10 failures; no green full-repository gate is claimed.",
   "#2016 residual: actual App installed-native browser acceptance of the foreground-transfer decision surface is NOT_RUN; synthetic background drawer coverage does not prove the integrated operation panel.",
   "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
   "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
   "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
-  "Current branch eff65f8b20923b79091f1e6b213b71c22cd258d1: focused fork/background/executor lane 193/193 PASS, typecheck PASS, lint PASS, public-source lane 13/13 PASS. CI and Devin Review are still settling; no full-repo green gate or merge completion is claimed."
+  "Current branch evidence supplement: build PASS on the post-review cut; focused fork/background/executor lane 193/193 PASS, typecheck PASS, lint PASS, public-source lane 13/13 PASS. CI and Devin Review are still settling; no full-repo green gate or merge completion is claimed."
  ],
  "reviewerApproval": false
 }
