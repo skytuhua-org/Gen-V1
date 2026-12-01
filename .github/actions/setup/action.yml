@@ -25,15 +25,16 @@ runs:
         node-version: 24.22.2
         cache: pnpm
 
-    - name: Install locked dependencies
+    - name: Keep Windows package files local to the workspace
+      if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        $installArgs = @('install', '--frozen-lockfile')
-        if ($env:RUNNER_OS -eq 'Windows') {
-          # Give Vite a workspace-local package file when Windows resolves its real path.
-          $installArgs += '--config.package-import-method=copy'
-        }
-        pnpm @installArgs
+        # Apply this to the workspace install and subsequent standalone plug-in installs.
+        'npm_config_package_import_method=copy' >> $env:GITHUB_ENV
+
+    - name: Install locked dependencies
+      shell: pwsh
+      run: pnpm install --frozen-lockfile
 
     - name: Install Python
       if: inputs.python == 'true'
