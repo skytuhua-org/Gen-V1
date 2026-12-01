@@ -6,7 +6,7 @@ import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment } from './environment.ts';
 import { asyncQueue, bounded, finite, textContent, type DriverContext, type OfficialDriver } from './internal.ts';
-import { saveManifest } from './manifest.ts';
+import { reconstructClaudeInput, reconstructClaudeUserInput, saveManifest } from './manifest.ts';
 import {modelOnlySystemPrompt} from '../runtime/model-only.ts';
 import { bindOfficialIdentity, claudeIdentity } from './account-identity.ts';
 
@@ -171,8 +171,17 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
       authority();
       // accountInfo() is cached by the SDK. This process was checked before
       // any input; the account lease prevents harness sign-in during its run.
+      const receipt = context.manifest.value.inputs[wire.uuid];
+      const projection = receipt?.claudeProjection;
+      const projected = wire.claudeProjectionText;
+      if (projection || projected !== undefined) {
+        if (!context.modelOnly || !projection || projected === undefined || reconstructClaudeInput(projection, projected) !== wire.text ||
+            JSON.stringify(receipt.inputIds) !== JSON.stringify(wire.inputIds)) {
+          throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'The Claude model transport input does not match its owned projection receipt.');
+        }
+      }
       pending.add(wire.uuid);
-      input.push({ type: 'user', uuid: wire.uuid as `${string}-${string}-${string}-${string}-${string}`, parent_tool_use_id: null, client_composed: true, message: { role: 'user', content: wire.text.replace(/@/g, '\\u0040') } });
+      input.push({ type: 'user', uuid: wire.uuid as `${string}-${string}-${string}-${string}-${string}`, parent_tool_use_id: null, client_composed: true, message: { role: 'user', content: projected ?? wire.text.replace(/@/g, '\\u0040') } });
     },
     async compact() {
       authority();
@@ -204,7 +213,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
         if (!context.current() || closed || failed) continue;
         const frame = message as {
           type?: string; subtype?: string; is_error?: boolean; isReplay?: boolean;
-          uuid?: unknown; session_id?: unknown; parent_tool_use_id?: unknown;
+          uuid?: unknown; session_id?: unknown; parent_tool_use_id?: unknown; agent_id?: unknown; isSynthetic?: unknown;
           startup_failure_reason?: unknown; user_message_uuids?: unknown; user_message_uuid?: unknown;
           queued_turn_count?: number; error?: unknown; result?: unknown;
           message?: { content?: unknown };
@@ -231,7 +240,12 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
           }
         }
         // Error-result single UUIDs also label failed delivery and are not receipts.
-        const uuids: string[] = frame.startup_failure_reason ? [] : Array.isArray(frame.user_message_uuids) ? frame.user_message_uuids.filter((id: unknown) => typeof id === 'string') : typeof frame.user_message_uuid === 'string' && (frame.type !== 'result' || (frame.subtype === 'success' && !frame.is_error)) ? [frame.user_message_uuid] : [];
+        const receivedUuids: string[] = frame.startup_failure_reason ? [] : Array.isArray(frame.user_message_uuids) ? frame.user_message_uuids.filter((id: unknown) => typeof id === 'string') : typeof frame.user_message_uuid === 'string' && (frame.type !== 'result' || (frame.subtype === 'success' && !frame.is_error)) ? [frame.user_message_uuid] : [];
+        const ownedProjectedFrame = typeof frame.session_id === 'string' && frame.session_id === context.manifest.value.sessionId &&
+          !frame.isReplay && !frame.agent_id && !frame.isSynthetic;
+        const projectedTurnReceipt = ownedProjectedFrame && (frame.type === 'assistant' || frame.type === 'stream_event' ||
+          (frame.type === 'result' && frame.subtype === 'success' && !frame.is_error));
+        const uuids = receivedUuids.filter(uuid => !context.manifest.value.inputs[uuid]?.claudeProjection || (projectedTurnReceipt && pending.has(uuid)));
         if (uuids.length) {
           const candidate = usageCapture && uuids.length === 1 && (uuids[0] === usageWireUuid || pending.has(uuids[0]!)) ? uuids[0] : undefined;
           for (const uuid of uuids) { await context.observed(uuid); pending.delete(uuid); }
@@ -255,7 +269,10 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
             } else usageCapture.frame(message.event, usageWireUuid);
           }
         }
-        if (frame.type === 'user' && typeof frame.uuid === 'string' && !frame.isReplay) await context.observed(frame.uuid);
+        if (frame.type === 'user' && typeof frame.uuid === 'string' && !frame.isReplay) {
+          const projection = context.manifest.value.inputs[frame.uuid]?.claudeProjection;
+          if (!projection || (ownedProjectedFrame && pending.has(frame.uuid) && reconstructClaudeUserInput(projection, frame.message) !== null)) await context.observed(frame.uuid);
+        }
         if (frame.type === 'stream_event' && frame.event?.type === 'content_block_delta' && frame.event.delta?.type === 'text_delta') context.event('assistant.delta', { messageId, delta: frame.event.delta.text });
         if (frame.type === 'assistant') {
           const content = frame.error ? '' : textContent(frame.message?.content);
