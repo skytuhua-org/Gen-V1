@@ -70,6 +70,11 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
   try{setRecovery(await post<RenameRecoveryResult>(base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'recover'}));}
   catch(cause){setError(errorText(cause));}finally{setBusy(false);}
  };
+ const inspectJournal=async()=>{
+  if(!recoveryId.trim())return;setBusy(true);setError('');
+  try{setRecovery(await post<RenameRecoveryResult>(base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'inspect'}));}
+  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+ };
  const planRename=async()=>{
   setBusy(true);setError('');setRenamePlan(null);setRenameReview([]);setPreparedRename(null);
   try{
@@ -116,10 +121,10 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
      <button type="button" disabled={busy||!!preparedRename} onClick={()=>void prepareRename()}>{preparedRename?'Approval prepared':'Prepare one rename approval'}</button>
      {preparedRename&&<p className="panel-note">Approve operation {preparedRename.id} in the conversation to apply this exact plan. Changed preimages stop the write before the first edit.</p>}
     </section>}
-    <p className="panel-note">Recovery is effectful: it restores only files whose current bytes exactly match the recorded postimage and preserves external edits as conflicts.</p>
-    <div className="code-intelligence-recovery"><label>Recovery plan ID <input value={recoveryId} onChange={event=>setRecoveryId(event.target.value)} placeholder="Only recover a plan ID you already reviewed"/></label><button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void recover()}>Run recovery</button></div>
    </>}
-   {recovery&&<ul aria-label="Rename recovery result">{recovery.entries.map(entry=><li key={entry.path} data-disposition={entry.disposition}><span>{entry.path}</span><strong>{entry.disposition}</strong>{entry.detail&&<small>{entry.detail}</small>}</li>)}</ul>}
+   <p className="panel-note">Journal inspection is read-only and remains available when rename admission is disabled. Recovery is effectful: it restores only files whose current bytes exactly match the recorded postimage and preserves external edits as conflicts.</p>
+   <div className="code-intelligence-recovery"><label>Rename plan ID <input value={recoveryId} onChange={event=>setRecoveryId(event.target.value)} placeholder="Inspect or recover a reviewed plan ID"/></label><button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void inspectJournal()}>Inspect journal</button>{capability.rename&&<button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void recover()}>Run recovery</button>}</div>
+   {recovery&&<ul aria-label="Rename journal result">{recovery.entries.map(entry=><li key={entry.path} data-disposition={entry.disposition}><span>{entry.path}</span><strong>{entry.disposition}</strong>{entry.detail&&<small>{entry.detail}</small>}</li>)}</ul>}
   </section>
   <section aria-label="Semantic navigation"><h4>Semantic navigation</h4>
    <div className="rename-form"><span>Kind {(['definition','references','implementation','hover'] as const).map(kind=><button key={kind} type="button" aria-pressed={navigateKind===kind} onClick={()=>setNavigateKind(kind)}>{kind}</button>)}</span><button type="button" disabled={busy||!renamePath.trim()||!capability.intelligence||serverMissing.includes(/\.py$/i.test(renamePath)?'python':/\.(js|jsx|mjs|cjs)$/i.test(renamePath)?'javascript':'typescript')} title={serverMissing.length?'The approved confined language server is unavailable':'Navigate without writing'} onClick={()=>void navigate()}>Navigate using the file and position above</button></div>

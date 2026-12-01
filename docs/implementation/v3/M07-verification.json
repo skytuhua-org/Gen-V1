@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M07",
   "baseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
-  "sourceLockDigest": "5aff69e5d15fccc2448a86c333e693db363c56351f473edf50520a228e83c55d",
+  "sourceLockDigest": "e1bebae987d7ad9bcd2e3ec52c1c4e87381ec70fec29045fa32dcbf637986db7",
   "platform": "win32-x64 local Windows VM; Linux CI used for cross-platform selected validation",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -152,6 +152,11 @@
           "id": "supported-browser-surface",
           "status": "PASS",
           "evidence": "tests/e2e/code-intelligence.spec.ts passes inside workspace browser suite"
+        },
+        {
+          "id": "read-only-rename-journal-review",
+          "status": "PASS",
+          "evidence": "inspect remains available with coding.renameV1 disabled while plan control is denied; integration 7/7 and focused browser spec pass"
         }
       ],
       "commands": [
@@ -191,11 +196,53 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
           "logDigest": "ffceb12a7491794f0d55d111a57edad99ee59c18c64715cf46015ebae9dbb3c4"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/code-intelligence-integration.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-12-01T06:38:25Z",
+          "endedAt": "2026-12-01T06:38:35Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m07-logs/integration-final.log",
+          "logDigest": "422e3734b14f876f81eb545846ebdbcd20b77b91788f92abe33dae638482bc9b"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "tests/e2e/code-intelligence.spec.ts",
+            "--config",
+            "tests/e2e/workspace.playwright.config.ts",
+            "--reporter=list"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-12-01T06:39:10Z",
+          "endedAt": "2026-12-01T06:39:23Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
+          "logDigest": "defe5d2cb2d11dec904a3c049dd3c50aa84e446be352c317983b6d833594da61"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/m07-logs/static-validation.log",
-        "docs/implementation/v3/m07-logs/browser-workspace-clean.log"
+        "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
+        "docs/implementation/v3/m07-logs/integration-final.log",
+        "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log"
       ]
     },
     {
@@ -385,14 +432,17 @@
     "docs/implementation/v3/M07-verification.json",
     "docs/implementation/v3/m07-logs/base-browser-workspace.log",
     "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
+    "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
     "docs/implementation/v3/m07-logs/core-targeted-initial.log",
     "docs/implementation/v3/m07-logs/full-test-terminated.log",
+    "docs/implementation/v3/m07-logs/integration-final.log",
     "docs/implementation/v3/m07-logs/lint-final.log",
     "docs/implementation/v3/m07-logs/live-host-startup.log",
     "docs/implementation/v3/m07-logs/platform-probe.log",
     "docs/implementation/v3/m07-logs/public-source.log",
     "docs/implementation/v3/m07-logs/rename-recovery-final.log",
     "docs/implementation/v3/m07-logs/static-validation.log",
+    "docs/implementation/v3/m07-logs/typecheck-final.log",
     "packages/capabilities/index.ts",
     "packages/core/code-intelligence.ts",
     "packages/core/service.ts",

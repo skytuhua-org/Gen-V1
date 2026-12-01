@@ -20,9 +20,9 @@ import type { CheckObservationV1 } from '../../packages/contracts/verification.t
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
 import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
-import { canonical } from '../../packages/core/security.ts';
+import { canonical, inside } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
@@ -371,7 +371,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     threadId: identifier.optional(), language: z.string().min(1).max(64).optional(), path: z.string().max(4096).optional(),
     text: z.string().max(4 * 1024 * 1024).optional(), position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }).optional(),
     newName: z.string().max(512).optional(), approvalId: z.string().min(1).max(256).optional(), plan: z.unknown().optional(), planId: renamePlanIdSchema.optional(),
-    command: z.enum(['plan', 'prepare', 'apply', 'recover']),
+    command: z.enum(['plan', 'prepare', 'apply', 'recover', 'inspect']),
   });
   const debugSchema = z.strictObject({
     threadId: identifier.optional(), sessionId: z.string().max(128).optional(), approvalId: z.string().min(1).max(256).optional(),
@@ -549,9 +549,9 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     });
 
     scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async request => {
-      gate('coding.renameV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = renameSchema.parse(request.body);
+      gate(input.command === 'inspect' ? 'coding.intelligenceV1' : 'coding.renameV1');
       const bound = await binding(projectId, input.threadId);
       switch (input.command) {
         case 'plan': {
@@ -600,6 +600,29 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
             'code-intelligence.rename.apply', { plan, workspaceIdentity: bound.workspaceIdentity, exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root] });
           return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
+        }
+        case 'inspect': {
+          if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
+          const journalPath = resolve(journalRoot, 'code-intelligence', 'rename', input.planId, 'journal.json');
+          let raw: unknown;
+          try { raw = JSON.parse(readFileSync(journalPath, 'utf8')); }
+          catch { throw new HarnessError('NOT_FOUND', 'No rename journal exists for this plan.'); }
+          const journal = z.object({
+            planId: renamePlanIdSchema,
+            resolved: z.boolean(),
+            entries: z.array(z.object({
+              path: z.string().min(1).max(4096),
+              disposition: z.enum(['Applied', 'Restored', 'Unchanged', 'Conflict']),
+            })).max(256),
+          }).parse(raw);
+          for (const record of journal.entries)
+            if (!inside(bound.root, record.path))
+              throw new HarnessError('CAPABILITY_DENIED', 'The recovery journal targets a file outside the project root.');
+          return renameRecoveryResultSchema.parse({
+            planId: journal.planId,
+            state: journal.resolved && !journal.entries.some(record => record.disposition === 'Conflict') ? 'APPLIED' : 'PARTIAL_RECOVERY_REQUIRED',
+            entries: journal.entries,
+          });
         }
         case 'recover': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Recover requires a planId.');

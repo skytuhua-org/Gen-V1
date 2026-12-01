@@ -19,6 +19,7 @@ window.fetch=async(input,options)=>{
   const body=JSON.parse(String(options?.body??'{}'));
   if(body.command==='plan')return Response.json({plan,review:[{path:'/project/a.ts',beforeDigest:hex('a'),hunks:[{range,beforeText:'alpha',afterText:'beta'}]}]});
   if(body.command==='prepare')return Response.json({id:'operation-one',threadId:'thread-a',revision:1,kind:'code-intelligence.rename.apply',args:{},resourceIds:[],preconditions:{},description:'Apply reviewed rename',status:'prepared',approved:false,createdAt:'2026-01-01T00:00:00Z'});
+  if(body.command==='inspect')return Response.json({version:1,planId:plan.planId,state:'PARTIAL_RECOVERY_REQUIRED',entries:[{path:'/project/a.ts',disposition:'Unchanged'}]});
   if(body.command==='recover')return Response.json({version:1,planId:plan.planId,state:'PARTIAL_RECOVERY_REQUIRED',entries:[{path:'/project/a.ts',disposition:'Conflict',detail:'External edit preserved'}]});
  }
  throw Error('Unexpected fixture request: '+url.pathname);

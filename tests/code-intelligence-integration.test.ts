@@ -24,7 +24,7 @@ const wait=async(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 async function fixture(){
  const dir=await mkdtemp(join(tmpdir(),'m07-integration-'));dirs.push(dir);
  const bin=join(dir,'bin');await mkdir(bin);
- await writeFile(join(bin,process.platform==='win32'?'typescript-language-server.cmd':'typescript-language-server'),'@echo off\n');
+ await writeFile(join(bin,process.platform==='win32'?'typescript-language-server.cmd':'typescript-language-server'),process.platform==='win32'?'@echo off\n':'#!/bin/sh\nexit 0\n',{mode:0o755});
  process.env.PATH=bin+(process.platform==='win32'?';':':')+(originalPath??'');
  const app=Fastify(),store=new Store(join(dir,'store')),service=new Service(store,runtime);
  const root=await realpath(dir),info=await lstat(root,{bigint:true}),stamp=new Date().toISOString(),identity={dev:String(info.dev),ino:String(info.ino)};
@@ -35,8 +35,9 @@ async function fixture(){
   store.put('workspaceBinding','workspace-a','thread-a',{id:'workspace-a',threadId:'thread-a',projectId:'project-1',path:root,branch:'gen/test',gitDirectory:join(root,'.git'),commonDirectory:join(root,'.git'),identity,gitDirectoryIdentity:identity,commonDirectoryIdentity:identity});
  });
  cleanups.push(async()=>{let failure:unknown;try{await app.close()}catch(error){failure??=error}try{await service.dispose()}catch(error){failure??=error}try{store.close()}catch(error){failure??=error}process.env.PATH=originalPath;if(failure)throw failure});
- registerCodeIntelligenceRoutes(app,service,{env:{HARNESS_FLAG_CODING_INTELLIGENCE_V1:'1',HARNESS_FLAG_CODING_RENAME_V1:'1'},adapterFactory:()=>adapter});
- return{app,service,root,dir,identity};
+ const env={HARNESS_FLAG_CODING_INTELLIGENCE_V1:'1',HARNESS_FLAG_CODING_RENAME_V1:'1'};
+ registerCodeIntelligenceRoutes(app,service,{env,adapterFactory:()=>adapter});
+ return{app,service,root,dir,identity,env};
 }
 afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
 
@@ -106,6 +107,12 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  expect(current?.status).toBe('succeeded');
  expect((current?.result as {state?:string}|undefined)?.state).toBe('APPLIED');
  expect(await readFile(path,'utf8')).toBe('const beta = 1;\n');
+ f.env.HARNESS_FLAG_CODING_RENAME_V1='0';
+ const inspected=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(inspected.statusCode).toBe(200);
+ expect(inspected.json().entries).toEqual([{path,disposition:'Applied'}]);
+ const controlled=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',position:{line:0,character:6},newName:'gamma',command:'plan'}});
+ expect(controlled.statusCode).not.toBe(200);
 });
 
 
