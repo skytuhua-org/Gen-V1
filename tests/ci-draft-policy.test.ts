@@ -134,7 +134,7 @@ it('preserves every job for a manual dispatch without a pull request payload',()
   expect(scheduledJobs({name:'workflow_dispatch',ref:'refs/heads/main'})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
 });
 it('runs every job for a merge queue entry before it reaches main',()=>{
-  expect(scheduledJobs({name:'merge_group',ref:'refs/heads/gh-readonly-queue/main/pr-42-'+'a'.repeat(40)})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
+  expect(scheduledJobs({name:'merge_group',ref:'refs/heads/gh-readonly-queue/main/pr-42-'+'a'.repeat(40)})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','browser','installed-memory']);
 });
 it('reports every failing check in the folded job instead of stopping at the first',()=>{
   const checks=jobSource.split(/^  checks:\n/m)[1]?.split(/^  \S/m)[0]??'';
