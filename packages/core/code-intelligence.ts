@@ -877,10 +877,11 @@ export class CodeIntelligence {
    * its current bytes match the bundle's written postimage; an external edit
    * stops recovery with PARTIAL_RECOVERY_REQUIRED — never a silent overwrite. */
   async recoverRename(input: { journalRoot: string; planId: string; grantedRoots: readonly string[]; signal: AbortSignal }): Promise<RenameRecoveryResult> {
-    const planId = renamePlanIdSchema.safeParse(input.planId);
-    if (!planId.success)
+    const parsedPlanId = renamePlanIdSchema.safeParse(input.planId);
+    const planIdText = parsedPlanId.success ? parsedPlanId.data.toLowerCase() : '';
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
-    const journalDir = join(input.journalRoot, "code-intelligence", "rename", planId.data);
+    const journalDir = join(input.journalRoot, "code-intelligence", "rename", planIdText);
     const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
       .catch(() => { throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan."); })) as {
       planId: string; resolved: boolean; workspaceIdentity?: string;
@@ -900,7 +901,7 @@ export class CodeIntelligence {
     // Recovery shares the workspace mutation lock with apply: a restore and
     // a live rename must never interleave on the same paths. Journals written
     // before workspaceIdentity was recorded lock on the plan id instead.
-    return this.underLock(journal.workspaceIdentity ?? planId.data, async () => {
+    return this.underLock(journal.workspaceIdentity ?? planIdText, async () => {
       // The journal may have been resolved while this call waited on the
       // lock; reconcile the durable record, not a stale snapshot.
       const live = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")) as typeof journal;
