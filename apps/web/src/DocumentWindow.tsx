@@ -16,6 +16,16 @@ import {ErrorState} from '../../../packages/ui-shell/Feedback';
 
 const MAX_BYTES=256*1024,MAX_CHARS=100_000;
 type Draft={text:string;baseHash?:string;baseText?:string;sourceId:string};
+type DocumentFrame={left:number;top:number;width:number;height:number};
+function documentFrame(panel:HTMLElement|null):DocumentFrame{
+ const parent=panel?.offsetParent;
+ if(!(parent instanceof HTMLElement))return {left:0,top:0,width:innerWidth,height:innerHeight};
+ const rect=parent.getBoundingClientRect();
+ return {left:rect.left+parent.clientLeft,top:rect.top+parent.clientTop,width:parent.clientWidth,height:parent.clientHeight};
+}
+function constrainDocumentPosition(frame:DocumentFrame,x:number,y:number){
+ return {x:Math.max(8,Math.min(frame.width-80,x)),y:Math.max(8,Math.min(frame.height-80,y))};
+}
 function bounded(text:string){if(text.length>MAX_CHARS||new TextEncoder().encode(text).byteLength>MAX_BYTES)throw new Error('This document exceeds the editable preview limit.');if(text.includes('\0'))throw new Error('This file has no text preview.');return text;}
 function draftValue(value:unknown):Draft|null{if(!value||typeof value!=='object'||Array.isArray(value))return null;const draft=value as Partial<Draft>;if(typeof draft.sourceId!=='string'||typeof draft.text!=='string'||!(typeof draft.baseHash==='string'&&/^[a-f0-9]{64}$/.test(draft.baseHash)||typeof draft.baseText==='string'))return null;try{bounded(draft.text);if(draft.baseText!==undefined)bounded(draft.baseText);}catch{return null;}return draft as Draft;}
 export function documentDraftForSubmission(binding:string, source:unknown, saved:unknown){
@@ -101,16 +111,21 @@ export function WindowDocument({props,text}:{props:Record<string,unknown>;text?:
   const animation=animateTask(windowRef.current,[{opacity:0,transform:'scale(.95)',transformOrigin:origin},{opacity:1,transform:'scale(1)',transformOrigin:origin}],180,{duration:'--ui-motion-popup-enter',easing:'--ui-ease-enter'});
   return()=>animation?.cancel();
  },[embedded,open,portalRoot]);
- useEffect(()=>{if(!open)return;const resize=()=>setPosition(before=>before?{x:Math.max(8,Math.min(innerWidth-80,before.x)),y:Math.max(8,Math.min(innerHeight-80,before.y))}:before);window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[open]);
+ useEffect(()=>{if(!open)return;const resize=()=>setPosition(before=>before?constrainDocumentPosition(documentFrame(windowRef.current),before.x,before.y):before);window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[open]);
+ const moveTo=(x:number,y:number)=>{
+  const frame=documentFrame(windowRef.current);
+  place('floating');
+  setPosition(constrainDocumentPosition(frame,x-frame.left,y-frame.top));
+ };
  const move=(event:PointerEvent<HTMLButtonElement>)=>{
   if(event.button!==0||dragPointer.current!==null)return;event.preventDefault();const box=windowRef.current!.getBoundingClientRect(),origin={x:event.clientX,y:event.clientY},pointerId=event.pointerId;dragPointer.current=pointerId;let started=false;
-  const update=(next:globalThis.PointerEvent)=>{if(next.pointerId!==pointerId)return;if(!started&&Math.hypot(next.clientX-origin.x,next.clientY-origin.y)<4)return;started=true;place('floating');setPosition({x:Math.max(8,Math.min(innerWidth-80,box.left+next.clientX-origin.x)),y:Math.max(8,Math.min(innerHeight-80,box.top+next.clientY-origin.y))});};
+  const update=(next:globalThis.PointerEvent)=>{if(next.pointerId!==pointerId)return;if(!started&&Math.hypot(next.clientX-origin.x,next.clientY-origin.y)<4)return;started=true;moveTo(box.left+next.clientX-origin.x,box.top+next.clientY-origin.y);};
   const finish=(ending?:Event)=>{if(ending instanceof globalThis.PointerEvent&&ending.pointerId!==pointerId)return;dragPointer.current=null;window.removeEventListener('pointermove',update);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',finish);window.removeEventListener('blur',finish);};stopDrag.current=finish;window.addEventListener('pointermove',update);window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);window.addEventListener('blur',finish);
  };
  const style:CSSProperties=placement==='floating'&&position?{left:position.x,top:position.y,right:'auto',bottom:'auto'}:{};
  const unavailable=!allowed?'Access to this document is no longer available.':sourceError||error;
  const panel=(open||rendered)&&<section ref={windowRef} role="region" aria-label={`${title} document window`} className="document-text-window" data-escape-scope={placement!=='embedded'?'':undefined} data-placement={placement} data-native-owner={nativeOwner} inert={!open} aria-hidden={!open} style={style} onScrollCapture={rememberView} onKeyDown={event=>{if(placement!=='embedded'&&event.key==='Escape'&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.stopPropagation();close();}}}>
-  <header>{placement==='embedded'?<div className="document-window-heading"><FileText size={14}/><strong>{title}</strong></div>:<button className="document-window-move" aria-label={`Move ${title}`} onPointerDown={move} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const box=windowRef.current!.getBoundingClientRect();place('floating');setPosition({x:Math.max(8,Math.min(innerWidth-80,box.left+(event.key==='ArrowRight'?12:event.key==='ArrowLeft'?-12:0))),y:Math.max(8,Math.min(innerHeight-80,box.top+(event.key==='ArrowDown'?12:event.key==='ArrowUp'?-12:0)))});}}><GripVertical size={14}/><strong>{title}</strong></button>}
+  <header>{placement==='embedded'?<div className="document-window-heading"><FileText size={14}/><strong>{title}</strong></div>:<button className="document-window-move" aria-label={`Move ${title}`} onPointerDown={move} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const box=windowRef.current!.getBoundingClientRect();moveTo(box.left+(event.key==='ArrowRight'?12:event.key==='ArrowLeft'?-12:0),box.top+(event.key==='ArrowDown'?12:event.key==='ArrowUp'?-12:0));}}><GripVertical size={14}/><strong>{title}</strong></button>}
    {embedded&&typeof props.editableStateKey==='string'&&<button ref={editToggle} type="button" className="quiet document-edit-toggle" disabled={!editing&&(!sourceHash||foreignDraft)} onClick={()=>setEditing(value=>!value)}>{editing?'Preview draft':'Edit draft'}</button>}
    <button className="icon-button" aria-label={placement==='docked'?'Float document':'Dock document'} onClick={()=>{setPosition(null);if(placement==='embedded')launch();else place(placement==='docked'?'floating':'docked');}}>{placement==='docked'?<PanelRightClose size={15}/>:<PanelRightOpen size={15}/>}</button>
    {placement!=='embedded'&&<button className="icon-button document-window-close" aria-label={embedded?'Return to handoff':'Close document'} onClick={close}><X size={15}/></button>}

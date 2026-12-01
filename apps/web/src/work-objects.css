@@ -126,6 +126,20 @@
 .trace-evidence-layout .trace-collapse { top:10px }
 .trace-evidence-layout .trace-bar { top:14px }
 .trace-evidence-layout .trace-duration { top:15px }
+.trace-linked-controls { display:grid; gap:8px; margin-bottom:8px }
+.trace-waterfall .trace-linked-controls :is(.work-object-heading,.trace-toolbar) { margin:0 }
+.trace-linked-controls .trace-filter { padding-block:3px }
+.trace-linked-controls .trace-filter input { min-height:30px }
+.trace-waterfall[data-workflow-linked=true] .work-object-footer { margin-top:8px }
+@container work-object (min-width:600px) {
+  .trace-linked-controls { grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); align-items:center; gap:14px }
+  .trace-linked-controls .trace-filter { flex-basis:auto; min-width:100px }
+  .trace-waterfall[data-workflow-linked=true] .trace-evidence-layout { grid-template-columns:minmax(0,1fr) minmax(182px,26%) }
+  .trace-waterfall[data-workflow-linked=true] :is(.trace-span,.trace-track) { min-height:40px }
+  .trace-waterfall[data-workflow-linked=true] .trace-collapse { top:8px }
+  .trace-waterfall[data-workflow-linked=true] .trace-bar { top:12px }
+  .trace-waterfall[data-workflow-linked=true] .trace-duration { top:13px }
+}
 @container work-object (min-width:651px) {
   .architecture-canvas[data-presentation=compact] .architecture-detail { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr) }
   .architecture-canvas[data-presentation=compact] .architecture-connections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 10px }

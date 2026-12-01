@@ -56,11 +56,14 @@
 .disclosure-children>.disclosure-node:nth-child(3) { animation-delay:calc(var(--ui-motion-stagger) * 4); }
 @keyframes task-status-in { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }
 @keyframes task-branch-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@keyframes handoff-message-in { from { opacity:0; } to { opacity:1; } }
 @keyframes workspace-surface-in { from { opacity:0; transform:translateY(4px) scale(.988); } to { opacity:1; transform:none; } }
 @keyframes workspace-pill-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 
 /* Unified token-driven workspace micro-interactions */
 .message-user { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
+/* A transformed message would become the containing block of its document window. */
+.message-user:has(.document-embedded) { animation-name:handoff-message-in; }
 .split-surface-float { animation:workspace-surface-in var(--ui-motion-panel-enter) var(--ui-ease-enter) both; }
 .jump-latest { animation:workspace-pill-in var(--ui-motion-tab) var(--ui-ease-enter) both; }
 .composer { transition:border-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }

@@ -27,7 +27,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
+import { inputPath, LinkedWorkflowTrace, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -58,6 +58,7 @@ function useData(props: Record<string, unknown>) {
 export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
 const SavedMigrationGraph = createContext<ReactNode>(null);
+const WorkflowTraceTab = createContext(-1);
 function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
   return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
 }
@@ -78,6 +79,15 @@ function changedRecordsWithSource(element: SurfaceSpec['elements'][string] | und
     if (code?.type === 'Code') return { records: primary, code };
   }
 }
+function linkedTraceTab(board: SurfaceSpec['elements'][string] | undefined, tabs: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
+  if (board?.type !== 'WorkflowBoard' || tabs?.type !== 'Tabs') return -1;
+  const related = obj(board.props.related), target = obj(related.trace);
+  if (typeof related.inspectorStateKey !== 'string' || tabs.props.stateKey !== related.inspectorStateKey ||
+    typeof target.tabLabel !== 'string' || typeof target.stateKey !== 'string' || typeof target.dataBinding !== 'string') return -1;
+  const index = list(tabs.props.labels).indexOf(target.tabLabel);
+  const trace = elements[tabs.children?.[index] ?? ''];
+  return trace?.type === 'TraceWaterfall' && trace.props.dataBinding === target.dataBinding && trace.props.stateKey === target.stateKey ? index : -1;
+}
 function Layout({ element, children }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
   if (element.type === "Stack" && props.presentation === "question-navigation") return <QuestionNavigation element={element} elements={elements}>{children}</QuestionNavigation>;
@@ -89,6 +99,14 @@ function Layout({ element, children }: ComponentRenderProps) {
     for (let index = 0; index < nodes.length; index++) {
       const pair = [types[index], types[index + 1]];
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
+      if (element.type === 'Stack' && types.length === nodes.length) {
+        const traceIndex = linkedTraceTab(first, second, elements);
+        if (traceIndex >= 0) {
+          grouped.push(nodes[index], <WorkflowTraceTab.Provider key={element.children?.[index + 1]} value={traceIndex}>{nodes[index + 1]}</WorkflowTraceTab.Provider>);
+          index++;
+          continue;
+        }
+      }
       const recordsWithSource = changedRecordsWithSource(second, elements);
       // A saved migration review can put its schema before the records. The
       // linked record view leads, while the same graph and table keep their state.
@@ -207,6 +225,7 @@ function Evidence({ element: { props } }: ComponentRenderProps) { const data = u
 function Notice({ element: { props }, children }: ComponentRenderProps) { return <div className={`notice tone-${string(props.tone)}`}><AlertTriangle size={15} /><div>{props.title ? <strong>{string(props.title)}</strong> : null}{props.text ? <p>{string(props.text)}</p> : null}{children}</div></div>; }
 function Tabs({ element, children, bindings }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
+  const workflowTraceTab = useContext(WorkflowTraceTab);
   const recordViews = isChangedRecordTabs(element, elements);
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
@@ -251,7 +270,7 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
     })}</div>
     {Children.toArray(children).map((child, i) => {
       const label = labels[i];
-      return active === label || visited.has(label) ? <div ref={active === label ? currentPanel : undefined} role="tabpanel" id={`${tabId}-view-${i}`} aria-labelledby={`${tabId}-tab-${i}`} className="task-tab-panel" key={i} hidden={active !== label}>{child}</div> : null;
+      return active === label || visited.has(label) ? <div ref={active === label ? currentPanel : undefined} role="tabpanel" id={`${tabId}-view-${i}`} aria-labelledby={`${tabId}-tab-${i}`} className="task-tab-panel" key={i} hidden={active !== label}>{workflowTraceTab === i ? <LinkedWorkflowTrace.Provider value>{child}</LinkedWorkflowTrace.Provider> : child}</div> : null;
     })}
     {source?.footer && <footer className="task-tabs-operation-footer"><span>{source.footer.label}</span>{' '}<div>{(selected?.code ?? source.footer.code) && <code>{selected?.code ?? source.footer.code}</code>}{(selected?.detail ?? source.footer.detail) && <small>{' '}{selected?.detail ?? source.footer.detail}</small>}</div></footer>}
     {typeof props.statusBinding === 'string' && !parsed.success && <small className="muted">Operation details unavailable.</small>}

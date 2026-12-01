@@ -1,6 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
 import {taskFixture,serveTaskFixture,type TaskSpec} from './task-interface-fixture';
 
 async function choose(page:Page,name:string,label:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();}
@@ -165,6 +166,52 @@ test('a linked board leaves short lanes compact and keeps move controls with the
  await page.setViewportSize({width:390,height:844});
  await expect(selected.getByRole('combobox',{name:'Move selected card',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('desktop linked workflow keeps its proposed move and selected trace in view together', async ({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ const scene=taskDesignScenes().find(scene=>scene.id==='work-objects')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,{trace:{query:'Parse',status:'error',collapsedIds:['request'],zoom:2}});
+ snapshot.artifacts[0].actions.proposeMove={kind:'agent'};
+ snapshot.artifacts[0].actions.inspectSpan={kind:'agent'};
+ const host=await serveTaskFixture(page,snapshot);
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ await page.goto('/');
+ expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+ const grant=page.getByRole('button',{name:'Bound document grants',exact:true});
+ await grant.press('Enter');
+ await page.getByRole('button',{name:'Inspect architecture: Bounded parser',exact:true}).press('Enter');
+ await expect(page.getByRole('button',{name:'Bounded parser',exact:true})).toHaveAttribute('aria-pressed','true');
+ await grant.press('Alt+ArrowRight');
+ await expect(grant).toBeFocused();
+ await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Bound document grants');
+ const proposal=page.getByRole('region',{name:'Proposed lane changes',exact:true});
+ await expect(proposal).toContainText('Ready → In review');
+ const follow=page.getByRole('button',{name:'Inspect trace: Validate grant',exact:true});
+ await follow.press('Enter');
+ await expect(follow).toBeFocused();
+ const trace=page.getByRole('tabpanel',{name:'Trace',exact:true});
+ const span=trace.getByRole('treeitem',{name:'Validate grant',exact:true});
+ await expect(span).toHaveAttribute('aria-selected','true');
+ await expect(span).toHaveAttribute('tabindex','0');
+ await expect(trace.getByRole('treeitem',{name:'Import request',exact:true})).toHaveAttribute('aria-expanded','true');
+ await expect(trace.getByRole('searchbox',{name:'Filter spans',exact:true})).toHaveValue('');
+ await expect(trace.locator('.trace-detail')).toContainText('32 ms');
+ await expect(trace.locator('.trace-detail')).toContainText('12 ms');
+ await page.waitForTimeout(300);
+ const boardTop=await page.locator('.workflow-lanes').evaluate(node=>node.getBoundingClientRect().top);
+ const titleBottom=await page.locator('.artifact-header').evaluate(node=>node.getBoundingClientRect().bottom);
+ expect(boardTop).toBeGreaterThanOrEqual(titleBottom);
+ await expect(proposal).toBeInViewport({ratio:1});
+ await expect(span).toBeInViewport({ratio:1});
+ await expect(trace.locator('.trace-detail')).toBeInViewport({ratio:1});
+ const timeline=(await trace.locator('.trace-scroll').boundingBox())!;
+ const detail=(await trace.locator('.trace-detail').boundingBox())!;
+ expect(detail.x).toBeGreaterThan(timeline.x+timeline.width);
+ await expect.poll(()=>host.snapshot.userStates[0].values.trace).toMatchObject({selectedId:'grant',sourceRevision:'review-trace-1',zoom:2});
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ await proposal.getByRole('button',{name:'Send move proposal',exact:true}).click();
+ await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({sourceRevision:'review-board-1',moves:[{cardId:'grant',fromLaneId:'ready',toLaneId:'review'}]});
 });
 
 const navigationTrace={revision:'navigation-1',spans:[{id:'parent',name:'Parent',status:'ok'},{id:'branch',parentId:'parent',name:'Branch',status:'ok'},{id:'leaf',parentId:'branch',name:'Leaf',status:'error'},{id:'other',name:'Other root',status:'unknown'}]};
