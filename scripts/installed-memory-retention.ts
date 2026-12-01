@@ -170,6 +170,8 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     await page.getByRole('combobox', {name: 'Model'}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await page.getByRole('searchbox', {name: 'Search models'}).fill(modelName);
     await page.getByRole('option', {name: 'Local ' + modelName}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', {name: 'Model and reasoning', exact: true})).toHaveCount(0);
     const prompt = INSTALLED_MEMORY_LIVE_PROMPT;
     const composer = page.getByRole('textbox', {name: 'Message', exact: true});
     await composer.fill(prompt);
@@ -360,7 +362,11 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           completion: {status: 'saved', admitted: true, filename: 'project-memory-' + seed.projectId + '.json', bytes: exportBytes.length, sha256: exportDigest}}});
       if (mode === 'enabled') {
         await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+        if (await overviewTrigger.getAttribute('aria-expanded') === 'true') await overviewTrigger.click();
+        await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'false');
         await verifyInstalledLiveMemoryForeground(page, seed, observations, directory);
+        await overviewTrigger.click();
+        await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
         await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
         await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
         await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
