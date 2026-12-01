@@ -3413,6 +3413,7 @@
     "packages/workspace/secret-scan.ts",
     "packages/workspace/selective-commit.ts",
     "packages/workspace/terminal.ts",
+    "packages/workspace/managed-child.ts",
     "packages/workspace/tools.ts",
     "patches/node-pty-1.1.0.patch",
     "playwright.config.ts",
@@ -5829,6 +5830,7 @@
     "packages/workspace/secret-scan.ts",
     "packages/workspace/selective-commit.ts",
     "packages/workspace/terminal.ts",
+    "packages/workspace/managed-child.ts",
     "packages/workspace/tools.ts",
     "tests/skill-materialize.test.ts"
   ]
