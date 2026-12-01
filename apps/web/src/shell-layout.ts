@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { storageKeys, readJson, writeJson } from './local-store';
+import { throttleLatest } from './coalesced-updates';
 import type { WorkspaceTab } from './workspace-context';
 
 export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; rightPanelMaximized: boolean; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
@@ -33,9 +34,16 @@ export function readShellLayout(): ShellLayout {
       folded: value.folded && typeof value.folded === 'object' ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean')) : {} };
   } catch { return defaults; }
 }
+export function createShellLayoutWriter(write:(layout:ShellLayout)=>void) {
+ let latest=defaults;
+ const throttled=throttleLatest(150,()=>write(latest));
+ return {queue(layout:ShellLayout){latest=layout;throttled.queue();},flush(){throttled.flush();}};
+}
 export function useShellLayout() {
   const [layout, setLayout] = useState(readShellLayout);
-  useEffect(() => { writeJson(storageKeys.shellLayoutV1, layout); /* Panel layout remains usable without local storage. */ }, [layout]);
+  const writer=useMemo(()=>createShellLayoutWriter(value=>writeJson(storageKeys.shellLayoutV1,value)),[]);
+  useEffect(() => { writer.queue(layout); /* Panel layout remains usable without local storage. */ }, [layout,writer]);
+  useEffect(() => () => writer.flush(), [writer]);
   return [layout, setLayout] as const;
 }
 export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, shortcut: string) {
