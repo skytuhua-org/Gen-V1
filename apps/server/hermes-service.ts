@@ -4,6 +4,7 @@ import {accountResolver} from '../../packages/core/accounts.ts';
 import type {Store} from '../../packages/storage/store.ts';
 import {HarnessError,type Message,type RuntimeAdapter,type Thread} from '../../packages/contracts/index.ts';
 import {createHermesRuntime} from '../../packages/runtime-hermes/index.ts';
+import {createHermesIdleExecutor} from './hermes-idle-executor.ts';
 import {HermesSourceLibrary} from '../../packages/runtime-hermes/library.ts';
 import {hermesSettings} from '../../packages/runtime-hermes/settings.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
@@ -53,6 +54,8 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
    const decision=await evaluateExecution({profile,request:{kind:'executable',executable:spec.executable,argv:spec.argv,cwd:spec.cwd},trust:trustEntry?.record??null,trustRootPath:trustEntry?.record.root.canonicalPath,approvedBackendId:effectOptions.approvedBackendId??null,backends:effectOptions.backends??[],env:process.env});
    return decision.status==='ALLOW'&&decision.backend?{allowed:true,launch:decision.launch,backend:decision.backend}:{allowed:false,reason:decision.status==='BLOCKED'?decision.code:'HOLD_EXECUTION_PROFILE'};
   },
+  forkApi:request=>runtime.fork(request),
+  idleExecutor:createHermesIdleExecutor({store,runtime,service:()=>service!}),
   intakeAuth:{token:()=>backgroundAuth.token()}},memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction'});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary'});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
     // Typed child over the task runtime: START opens the run, STEER/FOLLOW_UP
     // continue it; no demonstrated live-steer channel is claimed. ctx() is
