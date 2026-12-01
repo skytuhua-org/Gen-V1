@@ -41,17 +41,17 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  const levels=[...new Set(selected?.thinkingLevels?.filter(level=>typeof level==='string'&&level.length>0)??[])];
  const selectedEffort=levels.includes(thinkingLevel)?thinkingLevel:'';
  const providers=[...new Set(models.map(model=>model.provider))];
- const favoriteCount=models.filter(model=>favorites.includes(model.id)).length;
+ const filtered=useMemo(()=>{
+  const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return models.filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+providerLabel(model.provider)).toLowerCase().includes(token)));
+ },[models,query]);
+ const favoriteCount=filtered.filter(model=>favorites.includes(model.id)).length,totalFavoriteCount=models.filter(model=>favorites.includes(model.id)).length;
  const groups=useMemo(()=>{
-  const scoped=filter.kind==='provider'?models.filter(model=>model.provider===filter.provider):filter.kind==='favorites'?models.filter(model=>favorites.includes(model.id)):models;
-  const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean),result=new Map<string,ModelInfo[]>();
-  for(const model of scoped){
-   const source=(model.name+' '+model.id+' '+providerLabel(model.provider)).toLowerCase();
-   if(!tokens.every(token=>source.includes(token)))continue;
-   const group=result.get(model.provider)??[];group.push(model);result.set(model.provider,group);
-  }
+  const scoped=filter.kind==='provider'?filtered.filter(model=>model.provider===filter.provider):filter.kind==='favorites'?filtered.filter(model=>favorites.includes(model.id)):filtered;
+  const result=new Map<string,ModelInfo[]>();
+  for(const model of scoped){const group=result.get(model.provider)??[];group.push(model);result.set(model.provider,group);}
   return [...result.entries()];
- },[models,query,filter,favorites]);
+ },[filtered,filter,favorites]);
  const visible=groups.flatMap(([,group])=>group),active=visible.find(model=>model.id===activeId)??visible[0];
  const optionId=(model:ModelInfo)=>id+'-option-'+models.indexOf(model);
  const name=source==='project-unavailable'?'Choose a model':selected?.name??(modelId||'Select model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
@@ -121,10 +121,10 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
    }}>
    <div className="model-picker-grid" data-combined={combined}>
    <div className="model-picker-rail" role="group" aria-label="Model filters">
-    <button type="button" className="model-picker-rail-item" aria-pressed={filter.kind==='all'} aria-label={'All models, '+models.length+(models.length===1?' model':' models')} onClick={()=>applyFilter({kind:'all'})}><LayoutGrid size={15} aria-hidden="true"/><span className="model-picker-rail-label">All models</span><small aria-hidden="true">{models.length}</small></button>
+    <button type="button" className="model-picker-rail-item" aria-pressed={filter.kind==='all'} aria-label={'All models, '+filtered.length+(filtered.length===1?' model':' models')} onClick={()=>applyFilter({kind:'all'})}><LayoutGrid size={15} aria-hidden="true"/><span className="model-picker-rail-label">All models</span><small aria-hidden="true">{filtered.length}</small></button>
     <button type="button" className="model-picker-rail-item" aria-pressed={filter.kind==='favorites'} aria-label={'Favorites, '+favoriteCount+(favoriteCount===1?' model':' models')} onClick={()=>applyFilter({kind:'favorites'})}><Star size={15} aria-hidden="true"/><span className="model-picker-rail-label">Favorites</span><small aria-hidden="true">{favoriteCount}</small></button>
     <div className="model-picker-rail-sep" aria-hidden="true"/>
-    {providers.map(provider=>{const count=models.filter(model=>model.provider===provider).length;return <button type="button" key={provider} className="model-picker-rail-item" aria-pressed={filter.kind==='provider'&&filter.provider===provider} aria-label={providerLabel(provider)+', '+count+(count===1?' model':' models')} onClick={()=>applyFilter({kind:'provider',provider})}><span className="model-picker-rail-mark" aria-hidden="true">{providerLabel(provider).charAt(0)}</span><span className="model-picker-rail-label">{providerLabel(provider)}</span><small aria-hidden="true">{count}</small></button>;})}
+    {providers.map(provider=>{const count=filtered.filter(model=>model.provider===provider).length;return <button type="button" key={provider} className="model-picker-rail-item" data-empty={query.trim()&&count===0?true:undefined} aria-pressed={filter.kind==='provider'&&filter.provider===provider} aria-label={providerLabel(provider)+', '+count+(count===1?' model':' models')} onClick={()=>applyFilter({kind:'provider',provider})}><span className="model-picker-rail-mark" aria-hidden="true">{providerLabel(provider).charAt(0)}</span><span className="model-picker-rail-label">{providerLabel(provider)}</span><small aria-hidden="true">{count}</small></button>;})}
    </div>
    <div className="model-picker-main">
     <div className="model-picker-search"><Search size={16} aria-hidden="true"/><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={active?optionId(active):undefined} onChange={event=>{setQuery(event.target.value);setActiveId(modelId);setKeyboard(false);}} onKeyDown={navigate}/><kbd aria-hidden="true">Esc</kbd></div>
@@ -136,7 +136,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
        <button type="button" className="model-picker-favorite" aria-pressed={favorite} aria-label={(favorite?'Remove ':'Add ')+model.id+(favorite?' from favorites':' to favorites')} tabIndex={model.id===active?.id?0:-1} onClick={event=>{event.stopPropagation();toggleFavorite(model);}}><Star size={14} aria-hidden="true" fill={favorite?'currentColor':'none'}/></button>
       </div>;
      })}</div>)}
-     {!visible.length&&(filter.kind==='favorites'&&favoriteCount===0
+     {!visible.length&&(filter.kind==='favorites'&&totalFavoriteCount===0
       ?<p className="model-picker-empty" role="status">No favorites yet<span>Star a model to keep it here.</span></p>
       :<p className="model-picker-empty" role="status">No models found<span>Try another model or provider name.</span></p>)}
     </div>
