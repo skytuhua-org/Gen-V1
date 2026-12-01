@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 // Same bounded identifier/revision/OID domains as workspace-action-outcomes.ts.
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const revision = z.string().regex(/^[a-f0-9]{64}$/),
+const revision = Sha256Hex,
   oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
 const repo = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
 const branchName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9/_-]{0,150}$/);
