@@ -3722,6 +3722,7 @@
     "tests/e2e/artifact-settle.spec.ts",
     "tests/e2e/artifact-settle.vite.config.ts",
     "tests/e2e/artifact-style.spec.ts",
+    "tests/e2e/background-work-host.spec.ts",
     "tests/e2e/background-work.playwright.config.ts",
     "tests/e2e/background-work.spec.ts",
     "tests/e2e/background-work.vite.config.ts",
