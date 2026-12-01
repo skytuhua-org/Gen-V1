@@ -46,10 +46,10 @@ async function initialize(command: Command) {
     if(bounded&&(event.type==='assistant.delta'||event.type==='assistant.message')){
       const bytes=Buffer.byteLength(String(event.type==='assistant.delta'?event.delta??'':event.content??''));
       if(event.type==='assistant.delta')outputBytes+=bytes;
-      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:extraction?'MEMORY_EXTRACTION_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:extraction?'Memory extraction exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
+      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;projection?.clearPending();void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:extraction?'MEMORY_EXTRACTION_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:extraction?'Memory extraction exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
     }
     // Revoke locally before the host can observe settlement and clear its active run.
-    if (event.type === "settled") { settled = true; session?.clearQueue(); }
+    if (event.type === "settled") { settled = true; projection?.clearPending(); session?.clearQueue(); }
     send({ type: "event", event, ctx: context });
   });
   const paths = taskPaths(command.dataDir, input.threadId);
@@ -132,11 +132,16 @@ async function handle(command: Command) {
       // prompt() can cross an async input preflight and start a new run after settlement.
       // Queue-only delivery cannot restart this context, even if settlement wins that race.
       const wire = encodeInput(command.input!);
-      projection?.stage(wire);
-      const disposition = await session.followUp(wire, undefined, { source: "rpc" });
-      try { assertInputAuthority(); }
-      catch (error) { session.clearQueue(); throw error; }
-      if (disposition === "handled") throw new Error("Pi unexpectedly consumed the application input.");
+      const discard = projection?.stage(wire);
+      try {
+        const disposition = await session.followUp(wire, undefined, { source: "rpc" });
+        try { assertInputAuthority(); }
+        catch (error) { projection?.clearPending(); session.clearQueue(); throw error; }
+        if (disposition === "handled") throw new Error("Pi unexpectedly consumed the application input.");
+      } catch (error) {
+        discard?.();
+        throw error;
+      }
     } else {
       await dispatchInput(session, command.input!, error => {
         normalizer!.emit("error", { message: safeError(error) });
@@ -162,7 +167,7 @@ process.on("message", (message: Command | ToolReply | CheckpointReply) => {
   if (message.type !== "command") return;
   if (message.command === "abort") {
     if (context && !sameContext(message.ctx, context)) return;
-    shuttingDown = true; bridge?.close();checkpointBridge?.close();
+    shuttingDown = true; projection?.clearPending(); bridge?.close();checkpointBridge?.close();
     void (session?.abort() ?? Promise.resolve()).then(() => send({ type: "response", requestId: message.requestId, value: null }), () => send({ type: "response", requestId: message.requestId, value: null }));
     return;
   }
