@@ -4476,6 +4476,7 @@
     "tests/thread-search.test.ts",
     "tests/time-format.test.ts",
     "tests/toast-composer-clearance.test.ts",
+    "tests/token-efficiency-accounting.test.ts",
     "tests/token-efficiency-adapter-join.test.ts",
     "tests/token-efficiency-evals.test.ts",
     "tests/token-usage-normalization.test.ts",
