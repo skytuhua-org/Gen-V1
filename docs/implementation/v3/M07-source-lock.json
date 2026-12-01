@@ -5,7 +5,7 @@
   "inspectedPaths": [
     {
       "path": "apps/server/code-intelligence-routes.ts",
-      "blobSha": "28363f139505d5fdc2029e948f5f30cb3f852c55"
+      "blobSha": "6a3c21cf4b832f60e3f111be2593f36a8b0d885e"
     },
     {
       "path": "apps/web/src/CodeIntelligencePanel.tsx",
@@ -25,11 +25,11 @@
     },
     {
       "path": "packages/contracts/code-intelligence.ts",
-      "blobSha": "a78ef0d8d6da30d4568c5c974ce6e730a77eb730"
+      "blobSha": "b7f83c167f7f18ee94736e29f5a71b04f637b1da"
     },
     {
       "path": "packages/core/code-intelligence.ts",
-      "blobSha": "6a04d029da5fefeb5990aa3cb485613a8c95b286"
+      "blobSha": "8fbc80bd339dd4b8c201245d7e64871ddbb81bd1"
     },
     {
       "path": "packages/core/debug-session.ts",
@@ -57,7 +57,7 @@
     },
     {
       "path": "packages/core/service.ts",
-      "blobSha": "e5b58015c314a178f741b5e3dbbb253bdfe15629"
+      "blobSha": "00a7f7aaa2ccce94daab0039158be8fbbed19828"
     },
     {
       "path": "packages/storage/store.ts",
@@ -73,7 +73,7 @@
     },
     {
       "path": "tests/code-intelligence-integration.test.ts",
-      "blobSha": "b0f6a6f73f0bc7deda5ee2d173b616bd376c860c"
+      "blobSha": "678961c5054222c7e5b5c91949a6571e4e11678f"
     },
     {
       "path": "tests/debug-policy-v3.test.ts",
@@ -102,6 +102,10 @@
     {
       "path": "tests/rename-recovery-v3.test.ts",
       "blobSha": "81ff07059558e8a35cdbee43214780c785e0af50"
+    },
+    {
+      "path": "vitest.linux.config.ts",
+      "blobSha": "fe1695c5258c6a7a5d10f9ac5da08ece3db190eb"
     }
   ],
   "publicContracts": [
@@ -146,7 +150,7 @@
     },
     {
       "name": "M07.CodeIntelligenceContracts",
-      "version": "a78ef0d8d6da30d4568c5c974ce6e730a77eb730",
+      "version": "b7f83c167f7f18ee94736e29f5a71b04f637b1da",
       "testIds": [
         "tests/lsp-revisions-v3.test.ts",
         "tests/edit-preview-v3.test.ts",

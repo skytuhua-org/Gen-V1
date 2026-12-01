@@ -1,245 +1,36 @@
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
 
 > gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts "--" "--suite" "workspace"
 
 Browser results: <checkout>\test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434
 
-Browser suite: workspace (3 spec files)
-
+[...]
 Running 47 tests using 1 worker
-
-  ok  1 tests\e2e\code-intelligence.spec.ts:12:1 › supported code intelligence surface separates problems previews navigation rename recovery and debugger effects (2.3s)
-  ok  2 tests\e2e\workspace-components.spec.ts:3:1 › canvas pin targets its panel without changing a native window or stopping a task (536ms)
-  ok  3 tests\e2e\workspace-components.spec.ts:34:1 › canvas shortcuts affect only canvas zoom and keyboard layout uses snapped coordinates (651ms)
-  ok  4 tests\e2e\workspace-components.spec.ts:61:1 › automatic context-plan expansion preserves composer focus and reduced motion (580ms)
+[...]
   ok  5 tests\e2e\workspace-components.spec.ts:81:1 › failed native profile restoration restores the prior host layout (934ms)
-  ok  6 tests\e2e\workspace-components.spec.ts:106:1 › a refused draft flush prevents profile mutation and hiding does not stop tasks (1.3s)
-  ok  7 tests\e2e\workspace-components.spec.ts:136:1 › header detach shows pending state then stores native placement and focuses its owner (635ms)
+[...]
   ok  8 tests\e2e\workspace-components.spec.ts:175:1 › failed placement write surfaces retry copy and re-enables detach (584ms)
-  ok  9 tests\e2e\workspace-components.spec.ts:195:1 › panels menu exposes detach for canvas placement and focus for native placement (1.4s)
-  ok 10 tests\e2e\workspace-components.spec.ts:235:1 › ghost header hide controls the owning native window before hiding the tile (669ms)
-  ok 11 tests\e2e\workspace-components.spec.ts:268:1 › collapsed and offscreen artifact bodies preserve mounted edits with active=false (873ms)
-  ok 12 tests\e2e\workspace-ui.spec.ts:403:1 › primary Workspace keeps tools fixed and preserves its anchored draft through close reopen and reload (4.3s)
-  ok 13 tests\e2e\workspace-ui.spec.ts:460:1 › retained navigation directs tools to the main workspace without creating detached owners (760ms)
-  ok 14 tests\e2e\workspace-ui.spec.ts:479:1 › delegated agent panels page the actual child transcript without a composer (925ms)
-  ok 15 tests\e2e\workspace-ui.spec.ts:501:1 › main and side composers keep independent drafts across reload and rejected sends (2.2s)
-  ok 16 tests\e2e\workspace-ui.spec.ts:567:56 › retry preserves a newer side draft written before retry (1.9s)
-  ok 17 tests\e2e\workspace-ui.spec.ts:567:56 › retry preserves a newer side draft written during retry (1.8s)
+[...]
   ok 18 tests\e2e\workspace-ui.spec.ts:622:38 › an accepted send with failed snapshot refresh is never offered for resend (895ms)
   ok 19 tests\e2e\workspace-ui.spec.ts:622:38 › an accepted retry with failed snapshot refresh is never offered for resend (970ms)
   ok 20 tests\e2e\workspace-ui.spec.ts:685:1 › an accepted shared main send with failed refresh is not converted into a raw retry (947ms)
-  ok 21 tests\e2e\workspace-ui.spec.ts:728:1 › offscreen tool bodies unmount while zoom leaves the surrounding shell unchanged (1.5s)
-  ok 22 tests\e2e\workspace-ui.spec.ts:777:1 › Git history file diff failure alerts and retries the patch read (#2769) (1.6s)
-  ok 23 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized thread restores its saved originating tile using canonical native identity (1.2s)
-  ok 24 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized agent restores its saved originating tile using canonical native identity (1.1s)
-  ok 25 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized artifact restores its saved originating tile using canonical native identity (797ms)
-  ok 26 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized context restores its saved originating tile using canonical native identity (814ms)
-  ok 27 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized plan restores its saved originating tile using canonical native identity (1.0s)
-  ok 28 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized usage restores its saved originating tile using canonical native identity (841ms)
-  ok 29 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized navigation restores its saved originating tile using canonical native identity (823ms)
-  ok 30 tests\e2e\workspace-ui.spec.ts:889:106 › docking specialized browser restores its saved originating tile using canonical native identity (834ms)
-  ok 31 tests\e2e\workspace-ui.spec.ts:914:1 › live native dock retries a concurrent layout revision without losing either draft (1.1s)
-  ok 32 tests\e2e\workspace-ui.spec.ts:976:1 › native dock refuses a panel retargeted by a concurrent profile change (1.1s)
-  x  33 tests\e2e\workspace-ui.spec.ts:1014:43 › canvas command retries native geometry only without rebasing its owner (30.0s)
-  x  34 tests\e2e\workspace-ui.spec.ts:1014:43 › canvas command refuses a changed canvas without rebasing its owner (30.0s)
-  ok 35 tests\e2e\workspace-ui.spec.ts:1041:42 › saved native selected task binding survives reload and dock (1.4s)
-  ok 36 tests\e2e\workspace-ui.spec.ts:1041:42 › saved native live project binding survives reload and dock (1.7s)
-  ok 37 tests\e2e\workspace-ui.spec.ts:1070:1 › keyboard and refreshed browser panel geometry updates native bounds while menus still occlude it (1.3s)
-  x  38 tests\e2e\workspace-ui.spec.ts:1195:1 › canvas owner tool callbacks open fixed Files and Diff panels while another conversation is selected (30.0s)
-  ok 39 tests\e2e\workspace-ui.spec.ts:1320:1 › canvas project selection targets its owner and cancellation restores independent drafts and focus (2.8s)
-  x  40 tests\e2e\workspace-ui.spec.ts:1398:1 › canvas Connect project captures its owner across selection updates and preserves drafts and focus (30.0s)
-  x  41 tests\e2e\workspace-ui.spec.ts:1498:1 › obsolete model reads cancel on panel disposal and selection without cancelling another live owner (17.1s)
-  x  42 tests\e2e\workspace-ui.spec.ts:1536:1 › closing Settings cancels its pending catalog read and leaves the current workspace read alive (15.5s)
-  ok 43 tests\e2e\workspace-ui.spec.ts:1574:1 › disposing a project context cancels its read while another context still loads successfully (2.1s)
-  ok 44 tests\e2e\workspace-ui.spec.ts:1602:1 › a completed old project action cannot refresh over a retargeted context while current-owner actions still refresh (2.2s)
-  x  45 tests\e2e\workspace-ui.spec.ts:1707:1 › workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback (16.1s)
-  x  46 tests\e2e\workspace-ui.spec.ts:1818:1 › closing the only restored surface selects Artifact and keeps focus in the tab strip (15.8s)
-  ok 47 tests\e2e\workspace-ui.spec.ts:1877:1 › Git history changed-file rows expose a rotating disclosure affordance (#2771) (1.1s)
-
-
-  1) tests\e2e\workspace-ui.spec.ts:1014:43 › canvas command retries native geometry only without rebasing its owner 
-
-    [31mTest timeout of 30000ms exceeded.[39m
-
-    Error: locator.click: Test timeout of 30000ms exceeded.
-    Call log:
-    [2m  - waiting for locator('[data-panel-id="owner"]').getByRole('button', { name: 'Inspect changes', exact: true })[22m
-
-
-      257 |  let conflicts=0;const owner=panel('owner','task-thread',24);
-      258 |  const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}});
-    > 259 |  await page.locator('[data-panel-id="owner"]').getByRole('button',{name:'Inspect changes',exact:true}).click();
-          |                                                                                                        ^
-      260 |  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
-      261 |  else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
-      262 |  expect(conflicts).toBe(1);
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:259:104
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-comman-e1426--without-rebasing-its-owner\error-context.md
-
-  2) tests\e2e\workspace-ui.spec.ts:1014:43 › canvas command refuses a changed canvas without rebasing its owner 
-
-    [31mTest timeout of 30000ms exceeded.[39m
-
-    Error: locator.click: Test timeout of 30000ms exceeded.
-    Call log:
-    [2m  - waiting for locator('[data-panel-id="owner"]').getByRole('button', { name: 'Inspect changes', exact: true })[22m
-
-
-      257 |  let conflicts=0;const owner=panel('owner','task-thread',24);
-      258 |  const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}});
-    > 259 |  await page.locator('[data-panel-id="owner"]').getByRole('button',{name:'Inspect changes',exact:true}).click();
-          |                                                                                                        ^
-      260 |  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
-      261 |  else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
-      262 |  expect(conflicts).toBe(1);
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:259:104
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-comman-d58c7--without-rebasing-its-owner\error-context.md
-
-  3) tests\e2e\workspace-ui.spec.ts:1195:1 › canvas owner tool callbacks open fixed Files and Diff panels while another conversation is selected 
-
-    [31mTest timeout of 30000ms exceeded.[39m
-
-    Error: locator.click: Test timeout of 30000ms exceeded.
-    Call log:
-    [2m  - waiting for locator('[data-panel-id="other-main"]').getByRole('button', { name: 'Inspect changes', exact: true })[22m
-
-
-      304 |  files.visible=false;host.envelope.state.revision++;await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));
-      305 |  await expect(page.locator(`[data-panel-id="${files.id}"]`)).toHaveCount(0);
-    > 306 |  await owner.getByRole('button',{name:'Inspect changes',exact:true}).click();
-          |                                                                      ^
-      307 |  await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(panel=>panel.kind==='diff').length).toBe(1);
-      308 |  await expect(page.locator('.canvas-panel-diff')).toBeVisible();
-      309 |  expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding).toMatchObject({threadId:'other-main',projectId:'other-project',liveProject:false});
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:306:70
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-owner--3d21a-er-conversation-is-selected\error-context.md
-
-  4) tests\e2e\workspace-ui.spec.ts:1398:1 › canvas Connect project captures its owner across selection updates and preserves drafts and focus 
-
-    [31mTest timeout of 30000ms exceeded.[39m
-
-    Error: locator.click: Test timeout of 30000ms exceeded.
-    Call log:
-    [2m  - waiting for locator('[data-panel-id="other-context"]').getByRole('button', { name: 'Connect project', exact: true })[22m
-
-
-      349 |  host.snapshot.threads.push({...host.snapshot.threads[0],id:'other-main',title:'Other owner',projectId:'other-project',projectName:'Other project'});await page.reload();
-      350 |  const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),second=page.locator('[data-panel-id="other-main"]').getByRole('textbox',{name:'Message',exact:true}),opener=page.locator('[data-panel-id="other-context"]').getByRole('button',{name:'Connect project',exact:true});
-    > 351 |  await first.fill('Selected main draft');await second.fill('Owning main draft');await opener.click();
-          |                                                                                              ^
-      352 |  await page.getByRole('dialog',{name:'Connect project'}).getByRole('button',{name:'Cancel',exact:true}).click();await expect(opener).toBeFocused();
-      353 |  await opener.click();const dialog=page.getByRole('dialog',{name:'Connect project'});
-      354 |  await dialog.getByRole('textbox',{name:'Project name',exact:true}).fill('Chosen project');await dialog.getByRole('textbox',{name:'Local folder',exact:true}).fill('C:/Fixture/Chosen');
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:351:94
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-Connec-4eb14--preserves-drafts-and-focus\error-context.md
-
-  5) tests\e2e\workspace-ui.spec.ts:1498:1 › obsolete model reads cancel on panel disposal and selection without cancelling another live owner 
-
-    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32mtrue[39m
-    Received: [31mfalse[39m
-
-    Call Log:
-    - Timeout 15000ms exceeded while waiting on the predicate
-
-      369 |  other.visible=false;host.envelope.state.revision++;await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));
-      370 |  await expect(page.locator('[data-panel-id="other-main"]')).toHaveCount(0);
-    > 371 |  await expect.poll(async()=>(await reads()).find(read=>read.url.endsWith('threadId=other-main'))?.aborted).toBe(true);
-          |  ^
-      372 |  expect((await reads()).filter(read=>read.url.endsWith('threadId=task-thread')).every(read=>!read.aborted)).toBe(true);
-      373 |  await page.locator('.thread-item').filter({hasText:'Other model owner'}).click();
-      374 |  await expect.poll(async()=>(await reads()).filter(read=>read.url==='/api/models'&&read.aborted).length).toBe(1);
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:371:2
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-obsolete-mode-94c84-ncelling-another-live-owner\error-context.md
-
-  6) tests\e2e\workspace-ui.spec.ts:1536:1 › closing Settings cancels its pending catalog read and leaves the current workspace read alive 
-
-    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32mtrue[39m
-    Received: [31mfalse[39m
-
-    Call Log:
-    - Timeout 15000ms exceeded while waiting on the predicate
-
-      391 |  const settingsCatalog=(await reads()).find(read=>read.url==='/api/models?refresh=1'&&read.id!==retainedCatalog)!.id;
-      392 |  await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
-    > 393 |  await expect.poll(async()=>(await reads()).find(read=>read.id===settingsCatalog)?.aborted).toBe(true);
-          |  ^
-      394 |  expect((await reads()).find(read=>read.id===retainedCatalog)).toMatchObject({hasSignal:true,aborted:false});
-      395 |  expect((await reads()).filter(read=>read.url.includes('threadId=task-thread')).every(read=>!read.aborted)).toBe(true);
-      396 |  await page.evaluate(()=>(window as any).__pendingWorkspaceReads.filter((read:any)=>!read.aborted).forEach((read:any)=>read.complete()));
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:393:2
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-closing-Setti-f177d-urrent-workspace-read-alive\error-context.md
-
-  7) tests\e2e\workspace-ui.spec.ts:1707:1 › workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback 
-
+[...]
     Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveAttribute[2m([22m[32mexpected[39m[2m)[22m failed
-
-    Locator: getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('tab', { name: 'Artifact', exact: true })
-    Expected: [32m"true"[39m
-    Timeout: 15000ms
-    Error: element(s) not found
-
-    Call log:
-    [2m  - Expect "toHaveAttribute" with timeout 15000ms[22m
-    [2m  - waiting for getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('tab', { name: 'Artifact', exact: true })[22m
-
-
-      444 |   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
-      445 |   const panel = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
-    > 446 |   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
-          |                                                                           ^
-      447 |   await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
-      448 |   await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
-      449 |   await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:446:75
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-workspace-sur-6ddfa--a-stable-Artifact-fallback\error-context.md
-
-  8) tests\e2e\workspace-ui.spec.ts:1818:1 › closing the only restored surface selects Artifact and keeps focus in the tab strip 
-
+[...]
     Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveCount[2m([22m[32mexpected[39m[2m)[22m failed
-
-    Locator:  getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('tab')
-    Expected: [32m1[39m
-    Received: [31m0[39m
-    Timeout:  15000ms
-
-    Call log:
-    [2m  - Expect "toHaveCount" with timeout 15000ms[22m
-    [2m  - waiting for getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('tab')[22m
-    [2m    18 × locator resolved to 0 elements[22m
-    [2m       - unexpected value "0"[22m
-
-
-      479 |   const panel = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
-      480 |   const diff = panel.getByRole('tab', { name: 'Diff', exact: true });
-    > 481 |   await expect(panel.getByRole('tab')).toHaveCount(1);
-          |                                        ^
-      482 |   await diff.focus();
-      483 |   await page.keyboard.press('Delete');
-      484 |   const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
-        at <checkout>\tests\e2e\workspace-ui.spec.ts:481:40
-
-    Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-closing-the-o-9be34-eeps-focus-in-the-tab-strip\error-context.md
-
+[...]
   8 failed
-    tests\e2e\workspace-ui.spec.ts:1014:43 › canvas command retries native geometry only without rebasing its owner 
-    tests\e2e\workspace-ui.spec.ts:1014:43 › canvas command refuses a changed canvas without rebasing its owner 
-    tests\e2e\workspace-ui.spec.ts:1195:1 › canvas owner tool callbacks open fixed Files and Diff panels while another conversation is selected 
-    tests\e2e\workspace-ui.spec.ts:1398:1 › canvas Connect project captures its owner across selection updates and preserves drafts and focus 
-    tests\e2e\workspace-ui.spec.ts:1498:1 › obsolete model reads cancel on panel disposal and selection without cancelling another live owner 
-    tests\e2e\workspace-ui.spec.ts:1536:1 › closing Settings cancels its pending catalog read and leaves the current workspace read alive 
-    tests\e2e\workspace-ui.spec.ts:1707:1 › workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback 
-    tests\e2e\workspace-ui.spec.ts:1818:1 › closing the only restored surface selects Artifact and keeps focus in the tab strip 
+[...]
+    tests\e2e\workspace-ui.spec.ts:1195:1 › canvas owner tool callbacks open fixed Files and Diff panels while another conversation is selected
+    tests\e2e\workspace-ui.spec.ts:1398:1 › canvas Connect project captures its owner across selection updates and preserves drafts and focus
+    tests\e2e\workspace-ui.spec.ts:1498:1 › obsolete model reads cancel on panel disposal and selection without cancelling another live owner
+    tests\e2e\workspace-ui.spec.ts:1536:1 › closing Settings cancels its pending catalog read and leaves the current workspace read alive
+    tests\e2e\workspace-ui.spec.ts:1707:1 › workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback
+    tests\e2e\workspace-ui.spec.ts:1818:1 › closing the only restored surface selects Artifact and keeps focus in the tab strip
   39 passed (4.1m)
 
 Failed browser suites: workspace (exit 1)

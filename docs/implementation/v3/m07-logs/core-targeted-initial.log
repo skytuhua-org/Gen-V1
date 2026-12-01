@@ -1,0 +1,4 @@
+Bounded operator-curated evidence extract (not raw runner output)
+Command group: four exact M07 core Vitest commands run concurrently
+Observed failed attempt: lsp-revisions 19/19 PASS, edit-preview 12/12 PASS, debug-policy 14/14 PASS; rename-recovery 26/27 with one EBUSY temp-root rename under concurrent load.
+Disposition: preserved failure evidence only. The exact commands were rerun sequentially after the final source stabilized; see core-targeted-final.log for 72/72 PASS.

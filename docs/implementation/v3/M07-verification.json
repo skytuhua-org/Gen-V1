@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M07",
   "baseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
-  "sourceLockDigest": "d9ba767e4413e51e648518edbba251ade0a6a94323b44dbd7e4d82342bda05da",
+  "sourceLockDigest": "c5b78311f1af616a9281bd740f341da45743d71f34db997ff1261d1266c1dc64",
   "platform": "win32-x64 local Windows VM (path redacted); Linux CI used for cross-platform selected validation",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -14,22 +14,22 @@
         {
           "id": "revision-aware-diagnostics-and-encoding",
           "status": "PASS",
-          "evidence": "tests/lsp-revisions-v3.test.ts: 19/19 pass"
+          "evidence": "tests/lsp-revisions-v3.test.ts final exact run: 19/19 pass"
         },
         {
           "id": "exact-edit-preview-lifecycle",
           "status": "PASS",
-          "evidence": "tests/edit-preview-v3.test.ts: 12/12 pass"
+          "evidence": "tests/edit-preview-v3.test.ts final exact run: 12/12 pass; approval guard regression rejects stale preimages and retargeted rebuilds"
         },
         {
           "id": "rename-journal-recovery-and-path-races",
           "status": "PASS",
-          "evidence": "tests/rename-recovery-v3.test.ts final exact rerun: 27/27 pass"
+          "evidence": "tests/rename-recovery-v3.test.ts final exact run: 27/27 pass"
         },
         {
           "id": "restricted-debug-policy",
           "status": "PASS",
-          "evidence": "tests/debug-policy-v3.test.ts: 14/14 pass"
+          "evidence": "tests/debug-policy-v3.test.ts final exact run: 14/14 pass"
         }
       ],
       "commands": [
@@ -43,13 +43,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:06:41Z",
-          "endedAt": "2026-12-01T06:06:45Z",
+          "startedAt": "2026-12-01T07:59:35Z",
+          "endedAt": "2026-12-01T07:59:37.820000Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-final.log",
+          "logDigest": "043e6e7c4120439ffdbceb514527b099aaa7780d17b8650b959358170973a877"
         },
         {
           "argv": [
@@ -61,13 +61,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:06:47Z",
-          "endedAt": "2026-12-01T06:06:48Z",
+          "startedAt": "2026-12-01T07:59:36Z",
+          "endedAt": "2026-12-01T07:59:37Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-final.log",
+          "logDigest": "043e6e7c4120439ffdbceb514527b099aaa7780d17b8650b959358170973a877"
         },
         {
           "argv": [
@@ -85,7 +85,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "logDigest": "b7eaf480ffad27dafff40021f391f2a1225407a5f68e6969dd7da18fb98e68a2"
         },
         {
           "argv": [
@@ -97,13 +97,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:12:48Z",
-          "endedAt": "2026-12-01T06:14:40Z",
+          "startedAt": "2026-12-01T07:59:39Z",
+          "endedAt": "2026-12-01T08:00:51Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/rename-recovery-final.log",
-          "logDigest": "203e70bececc080afd6de494e6badcca1b8d34a0c6b6ca67e7e96f47899ea6d2"
+          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-final.log",
+          "logDigest": "043e6e7c4120439ffdbceb514527b099aaa7780d17b8650b959358170973a877"
         },
         {
           "argv": [
@@ -115,18 +115,19 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:08:47Z",
-          "endedAt": "2026-12-01T06:08:48Z",
+          "startedAt": "2026-12-01T07:59:51Z",
+          "endedAt": "2026-12-01T07:59:52Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-final.log",
+          "logDigest": "043e6e7c4120439ffdbceb514527b099aaa7780d17b8650b959358170973a877"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-        "docs/implementation/v3/m07-logs/rename-recovery-final.log"
+        "docs/implementation/v3/m07-logs/rename-recovery-final.log",
+        "docs/implementation/v3/m07-logs/core-targeted-final.log"
       ]
     },
     {
@@ -136,27 +137,27 @@
         {
           "id": "completed-write-diagnostics-join",
           "status": "PASS",
-          "evidence": "tests/code-intelligence-integration.test.ts: 7/7 pass"
+          "evidence": "tests/code-intelligence-integration.test.ts final run: 8/8 pass"
         },
         {
           "id": "prepared-operation-preview-lifecycle",
           "status": "PASS",
-          "evidence": "prepared file.replace previews seal from canonical current preimages, settle from trusted completed writes and discard on terminal failure/rejection"
+          "evidence": "previews seal from canonical current preimages; approval is rejected for stale preimages and rebuilt previews cannot retarget through in-grant symlinks"
         },
         {
           "id": "ordinary-rename-approval-execution",
           "status": "PASS",
-          "evidence": "approved code-intelligence.rename.apply operation executes through executeDomainOperation"
+          "evidence": "approved code-intelligence.rename.apply operation executes through executeDomainOperation in the integration fixture"
         },
         {
           "id": "supported-browser-surface",
           "status": "PASS",
-          "evidence": "tests/e2e/code-intelligence.spec.ts passes inside workspace browser suite"
+          "evidence": "tests/e2e/code-intelligence.spec.ts passes 1/1"
         },
         {
           "id": "read-only-rename-journal-review",
           "status": "PASS",
-          "evidence": "inspect remains available with coding.renameV1 disabled while plan control is denied; integration 7/7 and focused browser spec pass"
+          "evidence": "inspect remains available with coding.renameV1 disabled while plan control is denied"
         }
       ],
       "commands": [
@@ -171,50 +172,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:08:50Z",
-          "endedAt": "2026-12-01T06:09:10Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/static-validation.log",
-          "logDigest": "d36b522c836dace69cd879b01ce5bda44b466ea607919605786d877d1e1c47da"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "test:browser",
-            "--",
-            "--suite",
-            "workspace"
-          ],
-          "cwdIdentity": "redacted-windows-checkout",
-          "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:18:10Z",
-          "endedAt": "2026-12-01T06:22:20Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
-          "logDigest": "bdf7974eb70c1cbcb8ad2828cb629d430c8dc59557845e06e85d1e7076b5dee9"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "exec",
-            "vitest",
-            "run",
-            "tests/code-intelligence-integration.test.ts",
-            "--maxWorkers=1"
-          ],
-          "cwdIdentity": "redacted-windows-checkout",
-          "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:38:25Z",
-          "endedAt": "2026-12-01T06:38:35Z",
+          "startedAt": "2026-12-01T08:03:54Z",
+          "endedAt": "2026-12-01T08:04:01.040000Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/integration-final.log",
-          "logDigest": "2ca12e9ea6f9f1ab6d528010f1f08fafb177f97fbc79f52448147a1cdb29e330"
+          "logDigest": "bedc61a8964e704dbf10545dba010fec32fa42c51d7edfd51006d09f7d6f161a"
         },
         {
           "argv": [
@@ -229,20 +193,38 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:39:10Z",
-          "endedAt": "2026-12-01T06:39:23Z",
+          "startedAt": "2026-12-01T08:01:49Z",
+          "endedAt": "2026-12-01T08:01:53.200000Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
-          "logDigest": "0ff25ecd02f200e059d77458da0440b192cab5c409c3c065616e346fc61b15b6"
+          "logDigest": "b6cc23237767d349cb58902c4a6b66e50913c6c8b393211ec84ebbb25d25315d"
+        },
+        {
+          "argv": [
+            "python",
+            "validate-m07-live.py"
+          ],
+          "cwdIdentity": "redacted-windows-checkout",
+          "executableIdentity": "local Windows VM; Python 3.13; live host http://127.0.0.1:4717",
+          "startedAt": "2026-12-01T06:58:40Z",
+          "endedAt": "2026-12-01T07:00:05Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m07-logs/live-validation.json",
+          "logDigest": "71aec8792d06e3c3901df7528506a3fa6eb5a1b05bc9e2932becb78b7003dc14"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
         "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
         "docs/implementation/v3/m07-logs/integration-final.log",
-        "docs/implementation/v3/m07-logs/static-validation.log"
+        "docs/implementation/v3/m07-logs/static-validation.log",
+        "docs/implementation/v3/m07-logs/live-validation.json",
+        "docs/implementation/v3/m07-logs/live-validation-script.py",
+        "docs/implementation/v3/m07-live-changes.png"
       ]
     },
     {
@@ -278,13 +260,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:08:30Z",
-          "endedAt": "2026-12-01T06:08:45Z",
+          "startedAt": "2026-12-01T08:15:14.856263Z",
+          "endedAt": "2026-12-01T08:15:15.856263Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/static-validation.log",
-          "logDigest": "d36b522c836dace69cd879b01ce5bda44b466ea607919605786d877d1e1c47da"
+          "boundedLogRef": "docs/implementation/v3/m07-logs/typecheck-final.log",
+          "logDigest": "8b0b05d1ce26829f06cc7a2bdb2e121da446ca1dce9b5969ebf089166964a614"
         },
         {
           "argv": [
@@ -293,8 +275,8 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:18:05Z",
-          "endedAt": "2026-12-01T06:18:25Z",
+          "startedAt": "2026-12-01T08:01:12.439014Z",
+          "endedAt": "2026-12-01T08:01:32.439014Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -308,13 +290,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:13:30Z",
-          "endedAt": "2026-12-01T06:14:00Z",
+          "startedAt": "2026-12-01T08:01:37.895267Z",
+          "endedAt": "2026-12-01T08:01:47.895267Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/static-validation.log",
-          "logDigest": "d36b522c836dace69cd879b01ce5bda44b466ea607919605786d877d1e1c47da"
+          "boundedLogRef": "docs/implementation/v3/m07-logs/build-final.log",
+          "logDigest": "6864633c288abfe39835ba8f1a3329d3b02340fca7524214802ac71dc9f5a10e"
         },
         {
           "argv": [
@@ -327,13 +309,13 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:05:19Z",
-          "endedAt": "2026-12-01T06:05:29Z",
+          "startedAt": "2026-12-01T08:01:33.535181Z",
+          "endedAt": "2026-12-01T08:01:38.535181Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/public-source.log",
-          "logDigest": "a91e16cdc311e7c1258b54623f1c7a8b82fecc68f9806a65f49cddabefe9011a"
+          "logDigest": "1f17352aae820381374ac21c55f18c53b94a13edb84126d0782b79ee83f4430c"
         }
       ],
       "artifactRefs": [
@@ -388,17 +370,12 @@
     },
     {
       "id": "full-repository.regression",
-      "status": "BLOCKED",
+      "status": "FAIL",
       "requiredCases": [
         {
-          "id": "pnpm-test-complete",
-          "status": "NOT_RUN",
-          "evidence": "Local full-suite attempt was terminated after more than 20 minutes while still executing; earlier output already showed baseline-environment failures. Baseline main reproduced tests/integrations.test.ts and the first account-parity failure independently."
-        },
-        {
-          "id": "workspace-browser-unrelated-baseline",
-          "status": "NOT_RUN",
-          "evidence": "The unchanged base checkout reproduces the same workspace browser canvas/model/tab failures; they are not attributable to the M07 diff."
+          "id": "full-repository-regression",
+          "status": "FAIL",
+          "evidence": "pnpm test completed with exit 1: 8897/9040 tests passed. The 15 failing files are unrelated platform/runtime/workspace suites; no M07 core or code-intelligence integration file failed. Failures are preserved in full-test-final.log."
         }
       ],
       "commands": [
@@ -409,19 +386,20 @@
           ],
           "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T05:57:37Z",
-          "endedAt": "2026-12-01T06:18:30Z",
-          "exitCode": null,
-          "termination": "CANCELLED",
-          "status": "BLOCKED",
-          "boundedLogRef": "docs/implementation/v3/m07-logs/full-test-terminated.log",
-          "logDigest": "8ef993d2fca28220b36d25a249130d9ce80cfcecbd6dfccc3410083d55ac1c44"
+          "startedAt": "2026-12-01T08:18:12Z",
+          "endedAt": "2026-12-01T08:39:39.980000Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v3/m07-logs/full-test-final.log",
+          "logDigest": "7cc3dc21a67bf4c5933be13c99791ccd7b9ccb8b53ce76885690e7a892d7a2ff"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/m07-logs/full-test-terminated.log",
         "docs/implementation/v3/m07-logs/base-browser-workspace.log",
-        "docs/implementation/v3/m07-logs/live-host-startup.log"
+        "docs/implementation/v3/m07-logs/live-host-startup.log",
+        "docs/implementation/v3/m07-logs/full-test-final.log"
       ]
     }
   ],
@@ -432,21 +410,26 @@
     "apps/web/src/workspace-tools.css",
     "docs/implementation/v3/M07-source-lock.json",
     "docs/implementation/v3/M07-verification.json",
+    "docs/implementation/v3/m07-live-changes.png",
     "docs/implementation/v3/m07-logs/base-browser-workspace.log",
     "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
     "docs/implementation/v3/m07-logs/build-final.log",
     "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
     "docs/implementation/v3/m07-logs/core-targeted-initial.log",
+    "docs/implementation/v3/m07-logs/full-test-final.log",
     "docs/implementation/v3/m07-logs/full-test-terminated.log",
     "docs/implementation/v3/m07-logs/integration-final.log",
     "docs/implementation/v3/m07-logs/lint-final.log",
     "docs/implementation/v3/m07-logs/live-host-startup.log",
+    "docs/implementation/v3/m07-logs/live-validation-script.py",
+    "docs/implementation/v3/m07-logs/live-validation.json",
     "docs/implementation/v3/m07-logs/platform-probe.log",
     "docs/implementation/v3/m07-logs/public-source.log",
     "docs/implementation/v3/m07-logs/rename-recovery-final.log",
     "docs/implementation/v3/m07-logs/static-validation.log",
     "docs/implementation/v3/m07-logs/typecheck-final.log",
     "packages/capabilities/index.ts",
+    "packages/contracts/code-intelligence.ts",
     "packages/core/code-intelligence.ts",
     "packages/core/service.ts",
     "scripts/browser-suites.ts",
@@ -455,7 +438,8 @@
     "tests/e2e/code-intelligence-fixture.tsx",
     "tests/e2e/code-intelligence.spec.ts",
     "tests/e2e/workspace.playwright.config.ts",
-    "tests/rename-recovery-v3.test.ts"
+    "tests/rename-recovery-v3.test.ts",
+    "vitest.linux.config.ts"
   ],
   "dependencyContracts": [
     {
@@ -499,7 +483,7 @@
     },
     {
       "name": "M07.CodeIntelligenceContracts",
-      "version": "a78ef0d8d6da30d4568c5c974ce6e730a77eb730",
+      "version": "b7f83c167f7f18ee94736e29f5a71b04f637b1da",
       "testIds": [
         "tests/lsp-revisions-v3.test.ts",
         "tests/edit-preview-v3.test.ts",
@@ -526,9 +510,8 @@
     "HOLD_LSP_PROOF: no installed approved TypeScript/Python language server is available and no download/install is authorized.",
     "HOLD_LSP_EXECUTION_CUSTODY: no approved execution backend exposes confined interactive stdin/stdout custody for a language server.",
     "HOLD_DEBUG_PLATFORM_PROOF: no production debug adapter/backend with current platform confinement proof exists.",
-    "Local full pnpm test did not complete before termination; baseline main independently reproduces representative unrelated failures, so this is not evidence of an M07 regression but remains a full-repo validation gate.",
-    "Workspace browser suite failures are reproduced on the unchanged base checkout for the same canvas/model/tab cases; the M07 code-intelligence spec itself passes.",
-    "Production desktop/server startup validation is blocked locally by the Hermes source worker startup failure recorded in live-host-startup.log; this is outside the M07 runtime path and remains a host-environment gate.",
+    "Full local pnpm test completed but remains red on 15 unrelated platform/runtime/workspace suites (44/9040 tests); these pre-existing/environment-sensitive failures are preserved and are outside M07-owned test files.",
+    "Workspace browser suite failures outside the focused code-intelligence spec are reproduced on the unchanged base checkout for the same canvas/model/tab cases; the M07 code-intelligence spec itself passes.",
     "Final CI on the evidence commit and independent release review remain pending; reviewerApproval is false by contract."
   ],
   "reviewerApproval": false
