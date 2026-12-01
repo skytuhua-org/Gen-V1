@@ -56,8 +56,8 @@ describe('structure-matched first-load feedback', () => {
     await page.evaluate(view => {(window as unknown as FixtureWindow).view = view;}, view);
     await page.addScriptTag({content: script});
     await page.locator('.loading-state-skeleton').waitFor({state: 'attached'});
-    // Flush mount-dependent :has() styles before CDP measures the hidden layout.
-    await page.locator('#root').evaluate(node => node.getBoundingClientRect());
+    // Wait for mount-dependent :has() host geometry before CDP measures the hidden layout.
+    await expect.poll(()=>page.locator('#root').evaluate(node=>getComputedStyle(node).paddingLeft)).toBe('0px');
     return page;
   }
 
@@ -105,7 +105,7 @@ describe('structure-matched first-load feedback', () => {
       expect(await skeleton.count()).toBe(0);
       expect(await input.inputValue()).toBe('Unsent edits');
       expect(await input.evaluate((node: HTMLInputElement) => node === (window as unknown as FixtureWindow).retained && document.activeElement === node && node.selectionStart === 2 && node.selectionEnd === 7)).toBe(true);
-      await expect.poll(() => input.evaluate(node => ({width: getComputedStyle(node).outlineWidth, style: getComputedStyle(node).outlineStyle}))).toEqual({width: '2px', style: 'solid'});
+      await expect.poll(() => input.evaluate(node => ({focused: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle}))).toEqual({focused: true, outline: 'none'});
       await page.evaluate(() => (window as unknown as FixtureWindow).finish());
       await page.getByRole('status').waitFor({state: 'detached'});
       await expectStableBox(region, loadedRegion); await expectStableBox(input, loadedInput);

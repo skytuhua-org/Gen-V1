@@ -46,7 +46,7 @@ test('native settings contain no idle browser caption or Pi-only runtime claims'
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog.locator('.settings-save-state')).toBeEmpty();
-  await page.getByRole('button', { name: 'Models & Accounts', exact: true }).click();
+  await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await expect(dialog.locator('[data-setting-id="harness-local-models"]')).toContainText('4 models');
   await expect(dialog.locator('[data-setting-id="harness-local-models"]')).not.toContainText('Pi runtime');
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
@@ -145,7 +145,7 @@ test('native settings own Escape without collapsing an expanded artifact or losi
   await page.keyboard.press('Control+,');
   const dialog = page.getByRole('dialog',{name:'Settings',exact:true}); await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(element => (element as HTMLElement).inert)).toBe(false);
-  await page.getByRole('button', { name: 'Models & Accounts', exact: true }).click();
+  await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeVisible();
   await expect(note).toHaveValue('Keep the expanded edit.'); await expect(note).toHaveAttribute('data-retained', 'yes');

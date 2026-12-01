@@ -11,8 +11,8 @@ const makeRun=()=>({id:501,name:'CI',path:'.github/workflows/ci.yml',event:'pull
 const makePull=()=>({number:42,state:'open',draft:true as boolean|undefined,base:{ref:'stack/base',repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}});
 type Run=ReturnType<typeof makeRun>;
 type Pull=ReturnType<typeof makePull>;
-type Options={run?:Run;pull?:Pull;pulls?:Pull[];source?:Partial<Run>|null;readRun?:(index:number,run:Run)=>Run;readPull?:(index:number,pull:Pull)=>Pull;cancelStatus?:number;eventName?:string;action?:string;ref?:string;queued?:Run[];running?:Run[]};
-function makeContext(options:Options={}){return {repo:{owner:'owner',repo:'repo'},runId:900,eventName:options.eventName??'workflow_run',ref:options.ref??'refs/heads/main',payload:{action:options.action??'requested',repository:{id:71,default_branch:'main'},workflow_run:options.source===null?undefined:{...makeRun(),...options.source}}};}
+type Options={run?:Run;pull?:Pull;pulls?:Pull[];source?:Partial<Run>|null;readRun?:(index:number,run:Run)=>Run;readPull?:(index:number,pull:Pull)=>Pull;readCommits?:(index:number,commits:{sha:string}[])=>{sha:string}[];cancelStatus?:number;eventName?:string;action?:string;ref?:string;queued?:Run[];running?:Run[];commits?:{sha:string}[];commitStatus?:number};
+function makeContext(options:Options={}){return {repo:{owner:'owner',repo:'repo'},runId:900,eventName:options.eventName??'schedule',ref:options.ref??'refs/heads/main',payload:{action:options.action??'requested',repository:{id:71,default_branch:'main'},workflow_run:options.source===null?undefined:{...makeRun(),...options.source}}};}
 function admitted(options:Options={}){
   const context=makeContext(options),github={event_name:context.eventName,run_id:String(context.runId),ref:context.ref,event:{...context.payload,workflow_run:context.payload.workflow_run??{}}};
   // Boolean/string/numeric comparisons agree with Actions for these fixtures.
@@ -20,14 +20,14 @@ function admitted(options:Options={}){
 }
 async function execute(options:Options={}){
   const requests:{method:string;id?:number;status?:string;page?:number;per_page?:number}[]=[],cancelled:number[]=[],logs:string[]=[];
-  let runReads=0,pullReads=0;
+  let runReads=0,pullReads=0,commitReads=0;
   const check=(args:{owner:string;repo:string})=>{expect(args.owner).toBe('owner');expect(args.repo).toBe('repo');};
   const github={rest:{actions:{
     listWorkflowRuns:async(args:{owner:string;repo:string;workflow_id:string;event:string;status:string;page:number;per_page:number})=>{
       check(args);expect(args.workflow_id).toBe('ci.yml');expect(args.event).toBe('pull_request');
       requests.push({method:'list',status:args.status,page:args.page,per_page:args.per_page});
       const runs=args.status==='queued'?(options.queued??[options.run??makeRun()]):(options.running??[]);
-      return {data:{total_count:runs.length,workflow_runs:runs.slice(0,args.per_page)}};
+      return {data:{total_count:runs.length,workflow_runs:runs.slice((args.page-1)*args.per_page,args.page*args.per_page)}};
     },
     getWorkflowRun:async(args:{owner:string;repo:string;run_id:number})=>{
       check(args);requests.push({method:'run',id:args.run_id});
@@ -40,7 +40,13 @@ async function execute(options:Options={}){
       if(options.cancelStatus&&options.cancelStatus!==202)throw Object.assign(Error('cancel failed'),{status:options.cancelStatus});
       cancelled.push(args.run_id);return {status:202};
     }
-  },pulls:{get:async(args:{owner:string;repo:string;pull_number:number})=>{
+  },pulls:{listCommits:async(args:{owner:string;repo:string;pull_number:number;page:number;per_page:number})=>{
+    check(args);expect(args.pull_number).toBe(42);expect(args.per_page).toBe(100);
+    requests.push({method:'commits',id:args.pull_number,page:args.page,per_page:args.per_page});
+    if(options.commitStatus)throw Object.assign(Error('commit lookup failed'),{status:options.commitStatus});
+    const commits=(options.commits??[]).slice((args.page-1)*args.per_page,args.page*args.per_page);
+    return {data:options.readCommits?.(++commitReads,commits)??commits};
+  },get:async(args:{owner:string;repo:string;pull_number:number})=>{
     check(args);requests.push({method:'pull',id:args.pull_number});
     const pull=structuredClone(options.pulls?.find(pull=>pull.number===args.pull_number)??options.pull??makePull());
     return {data:options.readPull?.(++pullReads,pull)??pull};
@@ -55,27 +61,32 @@ it.each(['draft','closed','superseded'])('cancels a proven %s PR run from a stac
   const result=await execute({pull});expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
   expect(result.requests.map(request=>request.method)).toEqual(['list','list','run','pull','run','pull','cancel']);
 });
-it('coalesces all guard events into one constant group without interrupting the active sweep',()=>{
-  expect(workflow).not.toMatch(/^concurrency:/m);
-  expect(workflow.split('\n    concurrency:\n')[1]?.split('\n    runs-on:')[0].trim()).toBe('group: ci-queue-guard\n      cancel-in-progress: false');
+it('uses periodic sweeps without a pending-replacing concurrency group',()=>{
+  expect(workflow).toContain("    - cron: '7,27,47 * * * *'");
+  expect(workflow).toMatch(/^  workflow_dispatch:$/m);
+  expect(workflow).toMatch(/^    paths: \[\.github\/workflows\/ci-queue-guard\.yml\]$/m);
+  expect(workflow).not.toMatch(/^  workflow_run:$/m);
+  expect(workflow).not.toMatch(/^(?:concurrency:|    concurrency:)/m);
 });
-it('rejects non-PR and wrong-path notifications before shared job group admission',()=>{
-  for(const source of [{event:'push'},{event:'workflow_dispatch'},{path:'.github/workflows/other.yml'},{name:'CI queue guard'},{repository:{id:99}},{id:0},{id:900},null])expect(admitted({source})).toBe(false);
-  for(const options of [{action:'completed'},{eventName:'workflow_dispatch'},{eventName:'push',ref:'refs/heads/feature'}])expect(admitted(options)).toBe(false);
+it('rejects legacy notifications, unsupported events and nondefault branch sweeps at admission',()=>{
+  for(const eventName of ['workflow_run','pull_request','push','schedule','workflow_dispatch']){
+    expect(admitted({eventName,ref:'refs/heads/feature'})).toBe(false);
+  }
+  for(const action of ['requested','in_progress','completed'])expect(admitted({eventName:'workflow_run',action})).toBe(false);
 });
-it('admits requested, in-progress, completed-source notifications and the main bootstrap',()=>{
-  for(const options of [{},{action:'in_progress'},{source:{status:'completed'}},{eventName:'push'}])expect(admitted(options)).toBe(true);
+it('admits scheduled, manual and workflow-file main pushes without trusting legacy payloads',()=>{
+  for(const options of [{eventName:'schedule',source:null},{eventName:'workflow_dispatch',source:{event:'push'}},{eventName:'push',action:'completed'}])expect(admitted(options)).toBe(true);
 });
-it('handles in-progress reruns without trusting the event run metadata',async()=>{
+it('handles in-progress runs from live metadata, not event payload',async()=>{
   const run=makeRun();run.status='in_progress';expect((await execute({run,action:'in_progress',source:{head_sha:newSha,pull_requests:[]}})).cancelled).toEqual([501]);
 });
-it.each(['requested','in_progress'])('uses a ready source %s event to clean another queued draft while preserving ready work',async action=>{
+it.each(['schedule','workflow_dispatch'])('uses a %s sweep to clean queued drafts while preserving ready work',async eventName=>{
   const draft=makeRun(),ready=makeRun();ready.id=502;ready.pull_requests[0].number=43;
   const readyPull=makePull();readyPull.number=43;readyPull.draft=false;
-  const result=await execute({action,source:ready,queued:[ready,draft],pulls:[readyPull,makePull()]});
+  const result=await execute({eventName,source:ready,queued:[ready,draft],pulls:[readyPull,makePull()]});
   expect(result.cancelled).toEqual([501]);expect(result.result.checked).toBe(2);expect(result.result.preserved).toBe(1);
 });
-it('sweeps queued work even when the valid source event has already completed',async()=>{
+it('sweeps queued work independently of stale notification payload',async()=>{
   const source=makeRun();source.id=502;source.status='completed';source.pull_requests=[];
   const result=await execute({source,queued:[makeRun()]});expect(result.cancelled).toEqual([501]);
   expect(result.requests.filter(request=>request.method==='run').map(request=>request.id)).toEqual([501,501]);
@@ -96,9 +107,39 @@ const preservedRuns:[string,(run:Run)=>void][]=[
 it.each(preservedRuns)('preserves %s runs without requesting cancellation',async(_name,change)=>{
   const run=makeRun();change(run);const result=await execute({run});expect(result.cancelled).toEqual([]);expect(result.requests.some(request=>request.method==='pull')).toBe(false);
 });
-it('preserves ready work when the run SHA is not proven to be the recorded PR head',async()=>{
+it('preserves ready work when the run SHA is not proven to be the recorded PR head or a prior source commit',async()=>{
   const run=makeRun();run.pull_requests[0].head.sha=newSha;const pull=makePull();pull.draft=false;pull.head.sha=newSha;
   expect((await execute({run,pull})).cancelled).toEqual([]);
+});
+it('cancels an older run when GitHub refreshes its association to the current PR head and commit membership proves the old source',async()=>{
+  const run=makeRun();run.pull_requests[0].head.sha=newSha;
+  const pull=makePull();pull.draft=false;pull.head.sha=newSha;
+  const result=await execute({run,pull,commits:[{sha:oldSha},{sha:newSha}]});
+  expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
+});
+it('finds a proven superseded revision beyond the first discovery page before spending the sweep on current work',async()=>{
+  const queued=Array.from({length:150},(_,index)=>{const run=makeRun();run.id=1000+index;run.head_sha=newSha;run.pull_requests[0].head.sha=newSha;return run;});
+  const stale=makeRun();stale.id=4000;stale.pull_requests[0].head.sha=newSha;queued.push(stale);
+  const pull=makePull();pull.draft=false;pull.head.sha=newSha;
+  const result=await execute({queued,pull,commits:[{sha:oldSha},{sha:newSha}]});
+  expect(result.cancelled).toEqual([4000]);expect(result.result.checked).toBeLessThanOrEqual(100);
+});
+it('checks later PR commit pages while preserving current ready runs',async()=>{
+  const run=makeRun();run.pull_requests[0].head.sha=newSha;
+  const pull=makePull();pull.draft=false;pull.head.sha=newSha;
+  const commits=[...Array.from({length:100},()=>({sha:'c'.repeat(40)})),{sha:oldSha},{sha:newSha}];
+  expect((await execute({run,pull,commits})).cancelled).toEqual([501]);
+  run.head_sha=newSha;expect((await execute({run,pull,commits})).cancelled).toEqual([]);
+});
+it('preserves a run when a changed PR head would require proof after the final authority read',async()=>{
+  const run=makeRun();run.pull_requests[0].head.sha=newSha;
+  const pull=makePull();pull.draft=false;
+  let liveHead=newSha;
+  const result=await execute({run,pull,commits:[{sha:oldSha},{sha:newSha}],readPull:(index,pr)=>{
+    if(index===2)liveHead='c'.repeat(40);
+    return {...pr,head:{...pr.head,sha:liveHead}};
+  }});
+  expect(result.cancelled).toEqual([]);expect(result.result.raced).toBe(1);
 });
 it('preserves a PR whose fetched identity does not match the run association',async()=>{
   const pull=makePull();pull.head.repo.id=99;expect((await execute({pull})).cancelled).toEqual([]);
@@ -125,13 +166,27 @@ it('preserves a run whose association disappears or changes during the fresh che
 it('exposes a permission failure instead of claiming the queue was cleared',async()=>{
   await expect(execute({cancelStatus:403})).rejects.toMatchObject({status:403});
 });
-it.each(['push','requested','in_progress'])('bounds the %s sweep to two discovery pages and 100 distinct candidates',async event=>{
+it.each(['push','schedule','workflow_dispatch'])('paginates the %s discovery before inspecting at most 100 distinct candidates',async eventName=>{
   const queued=Array.from({length:101},(_,index)=>({...makeRun(),id:501+index}));
   const running=[queued[0],{...makeRun(),id:1000}];
-  const result=await execute({...(event==='push'?{eventName:event}:{action:event}),queued,running});
-  expect(result.requests.slice(0,2)).toEqual([{method:'list',status:'queued',page:1,per_page:100},{method:'list',status:'in_progress',page:1,per_page:100}]);
-  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(2);
+  const result=await execute({eventName,queued,running});
+  expect(result.requests.slice(0,3)).toEqual([{method:'list',status:'queued',page:1,per_page:100},{method:'list',status:'queued',page:2,per_page:100},{method:'list',status:'in_progress',page:1,per_page:100}]);
+  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(3);
   expect(result.cancelled).toHaveLength(100);expect(new Set(result.cancelled).size).toBe(100);expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);
+});
+it('reports a truncated discovery without reading an unbounded backlog',async()=>{
+  const queued=Array.from({length:1100},(_,index)=>({...makeRun(),id:1000+index}));
+  const pull=makePull();pull.draft=false;
+  const result=await execute({queued,pull});
+  const lists=result.requests.filter(request=>request.method==='list');
+  expect(lists).toHaveLength(11);expect(lists.every(request=>request.page!<=10)).toBe(true);
+  expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);expect(result.cancelled).toEqual([]);
+});
+it.each([404,403])('preserves a run when commit proof lookup fails with HTTP %s',async commitStatus=>{
+  const run=makeRun();run.pull_requests[0].head.sha=newSha;
+  const pull=makePull();pull.draft=false;pull.head.sha=newSha;
+  if(commitStatus===403)await expect(execute({run,pull,commitStatus})).rejects.toMatchObject({status:403});
+  else expect((await execute({run,pull,commitStatus})).cancelled).toEqual([]);
 });
 it('keeps in-progress runs in the sweep when the queued page is full',async()=>{
   const queued=Array.from({length:100},(_,index)=>({...makeRun(),id:501+index}));
@@ -140,9 +195,12 @@ it('keeps in-progress runs in the sweep when the queued page is full',async()=>{
   expect(result.requests).toContainEqual({method:'run',id:9000});
   expect(result.cancelled).toContain(9000);
 });
-it('does not sweep on pushes outside the default branch or unsupported events',async()=>{
-  for(const options of [{eventName:'push',ref:'refs/heads/feature'},{eventName:'workflow_dispatch'},{action:'completed'}])expect((await execute(options)).requests).toEqual([]);
+it('does not sweep on feature branches or unsupported events',async()=>{
+  for(const eventName of ['push','schedule','workflow_dispatch']){
+    expect((await execute({eventName,ref:'refs/heads/feature'})).requests).toEqual([]);
+  }
+  for(const eventName of ['workflow_run','pull_request'])expect((await execute({eventName})).requests).toEqual([]);
 });
-it.each([null,{id:0},{id:1.5},{id:900},{event:'push'},{event:'workflow_dispatch'},{name:'CI queue guard'},{path:'.github/workflows/other.yml'},{repository:{id:99}}])('rejects an invalid source event before scanning: %j',async source=>{
-  expect((await execute({source})).requests).toEqual([]);
+it.each([null,{id:0},{id:1.5},{id:900},{event:'push'},{event:'workflow_dispatch'},{name:'CI queue guard'},{path:'.github/workflows/other.yml'},{repository:{id:99}}])('ignores unsupported workflow_run notifications before scanning: %j',async source=>{
+  expect((await execute({eventName:'workflow_run',source})).requests).toEqual([]);
 });

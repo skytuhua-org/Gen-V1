@@ -100,7 +100,7 @@ test('the duration line stays out of Conversation Find and Copy message', async 
   await page.locator('.composer textarea').focus();
   await page.keyboard.press('Control+f');
   await page.getByRole('textbox', { name: 'Find phrase' }).fill('Worked');
-  await expect(page.getByRole('status').filter({ hasText: '0 results' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No matches' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('.message[data-message-id="r-a"]').getByRole('button', { name: 'Copy message', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Run A reply text.');

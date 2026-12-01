@@ -61,6 +61,38 @@ test('Escape dismisses a pointer-opened thread card without moving keyboard focu
   await expect(outside).toBeFocused();
 });
 
+test('Escape that dismisses the card is consumed for global stop/sidebar handlers', async ({page}) => {
+  await fixture(page);
+  // Mirror of App.tsx: an Escape that reaches window unprevented would stop the run/close the sidebar.
+  await page.evaluate(() => {
+    (window as unknown as {globalEscapes: number}).globalEscapes = 0;
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.defaultPrevented) (window as unknown as {globalEscapes: number}).globalEscapes++;
+    });
+  });
+  await open(page);
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as {globalEscapes: number}).globalEscapes)).toBe(0);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (window as unknown as {globalEscapes: number}).globalEscapes)).toBe(1);
+});
+
+test('modified Escape chords pass through a pointer-opened card to rebound shortcuts', async ({page}) => {
+  await fixture(page);
+  await page.evaluate(() => {
+    (window as unknown as {globalEscapes: number}).globalEscapes = 0;
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.defaultPrevented) (window as unknown as {globalEscapes: number}).globalEscapes++;
+    });
+  });
+  await open(page);
+  // A rebound stop chord (e.g. Shift+Escape) must reach global handlers; the card ignores it.
+  await page.keyboard.press('Shift+Escape');
+  expect(await page.evaluate(() => (window as unknown as {globalEscapes: number}).globalEscapes)).toBe(1);
+  await expect(card(page)).toBeVisible();
+});
+
 test('pointer exit dismisses after transfer grace and outside focus dismisses immediately', async ({page}) => {
   await fixture(page); await page.clock.install(); await page.clock.pauseAt(new Date()); await trigger(page).hover();
   await page.clock.runFor(350); await expect(card(page)).toBeVisible();
@@ -136,9 +168,9 @@ for (const [theme, width, height, zoom, edge] of [
     await open(page);
     const geometry = await card(page).evaluate(node => {const r = node.getBoundingClientRect(), style = getComputedStyle(node), title = getComputedStyle(node.querySelector('h2')!), facts = getComputedStyle(node.querySelector('dl')!); return {left:r.left, top:r.top, right:r.right, bottom:r.bottom, width:r.width, height:r.height, padding:style.padding, title:title.fontSize, facts:facts.fontSize, gap:getComputedStyle(node.querySelector('.thread-hover-body')!).gap, animation:style.animationName, overflow:node.scrollWidth > node.clientWidth + 1};});
     expect(geometry.left).toBeGreaterThanOrEqual(7); expect(geometry.top).toBeGreaterThanOrEqual(49); expect(geometry.right).toBeLessThanOrEqual(width - 7); expect(geometry.bottom).toBeLessThanOrEqual(height - 7); expect(geometry.overflow).toBe(false);
-    expect(geometry.padding).toBe('12px'); expect(geometry.title).toBe('16px'); expect(geometry.facts).toBe('12px'); expect(geometry.gap).toBe('8px'); expect(geometry.animation).toBe('none');
+    expect(geometry.padding).toBe('12px 14px'); expect(geometry.title).toBe('14px'); expect(geometry.facts).toBe('12px'); expect(geometry.gap).toBe('8px'); expect(geometry.animation).toBe('none');
     if (width === 1120) {
-      expect(geometry.width).toBe(304);
+      expect(geometry.width).toBe(320);
       expect(await card(page).evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
     }
     const last = card(page).getByRole('button', {name: /Open PR/}); await last.scrollIntoViewIfNeeded(); await expect(last).toBeVisible();
