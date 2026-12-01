@@ -117,6 +117,7 @@ describe('Notes delete confirmation interaction',()=>{
    await page.waitForSelector('.memory-delete-confirm');
    await page.waitForSelector(trash,{timeout:6500});
    expect(await page.locator('.memory-delete-confirm').count()).toBe(0);
+   expect(await page.locator('.task-memory > span[role=status]').innerText()).toBe('Forget cancelled; the note is unchanged.');
   }finally{await page.close();}
  });
 });
