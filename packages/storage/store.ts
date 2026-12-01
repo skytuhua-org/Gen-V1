@@ -341,6 +341,28 @@ export class Store {
    * a command write through the open transaction instead of opening a nested
    * one (Store rejects nested commits). */
   get inTransaction(): boolean { return this.transactionOpen; }
+  /** Multi-statement projections need one committed view: a second
+   * connection can commit between the archived-set read and the entity scan.
+   * Inside a command transaction the write txn already pins the view. */
+  private readConsistent<T>(read: () => T): T {
+    if (this.transactionOpen) return read();
+    this.reconcileIfNeeded();
+    try { this.connection.exec("BEGIN DEFERRED"); }
+    catch (error) { throw Store.transactionError(error); }
+    try {
+      const value = read();
+      this.connection.exec("COMMIT");
+      return value;
+    } catch (error) {
+      try { this.connection.exec("ROLLBACK"); } catch { /* Preserve the read failure. */ }
+      throw Store.transactionError(error);
+    } finally {
+      // A still-open transaction here means rollback failed after the read
+      // transaction was abandoned. Reconcile before any later read so that
+      // uncommitted residue cannot become a stale committed view.
+      if (this.connection.isTransaction) this.reconcileRequired = true;
+    }
+  }
   private visibleEntities() {
     const archivedRows = this.connection.prepare("SELECT id,body FROM entities WHERE kind=?").all("archivedThread") as { id: string; body: string }[];
     const archived = new Set(archivedRows.filter(row => JSON.parse(row.body)).map(row => row.id));
@@ -351,16 +373,19 @@ export class Store {
   }
   /** Inbox and desktop notification polling need no transcripts or artifact history. */
   attentionProjection(): Pick<Snapshot, "threads" | "requests" | "operations"> {
-    this.reconcileIfNeeded();
-    const {archived, visible} = this.visibleEntities();
-    return {
-      threads: this.all<Snapshot["threads"][number]>("thread").filter(thread => !archived.has(thread.id)),
-      requests: visible("request"),
-      operations: visible("operation"),
-    };
+    return this.readConsistent(() => {
+      const {archived, visible} = this.visibleEntities();
+      return {
+        threads: this.all<Snapshot["threads"][number]>("thread").filter(thread => !archived.has(thread.id)),
+        requests: visible("request"),
+        operations: visible("operation"),
+      };
+    });
   }
   snapshot(): Snapshot {
-    this.reconcileIfNeeded();
+    return this.readConsistent(() => this.buildSnapshot());
+  }
+  private buildSnapshot(): Snapshot {
     const allThreads = this.all<Snapshot["threads"][number]>("thread");
     const {archived, archivedIds, visible} = this.visibleEntities();
     const threads = allThreads.filter(thread => !archived.has(thread.id));
