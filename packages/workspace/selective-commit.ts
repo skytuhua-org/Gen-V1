@@ -236,10 +236,14 @@ export class SelectiveCommitService {
           return false;
         }
       };
+      const attribute = (await git(["check-attr", "-z", "working-tree-encoding", "--", path], readOnlyGit)).split(" ");
+      const transcoded = !!attribute[2] && attribute[2] !== "unspecified" && attribute[2] !== "unset";
       // Git emits tracked text patches as raw bytes. If either image is not
       // exact UTF-8, the decoded patch has already replaced bytes and cannot
-      // be approved or applied safely.
-      if (!exactUtf8(post) || !exactUtf8(head)) continue;
+      // be approved or applied safely. A declared working-tree-encoding is
+      // different: Git transcodes that file before diffing, so the patch is
+      // exact UTF-8 even though the working-copy bytes are not.
+      if (!exactUtf8(head) || (!transcoded && !exactUtf8(post))) continue;
       sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;

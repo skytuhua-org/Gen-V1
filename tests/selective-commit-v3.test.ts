@@ -237,11 +237,25 @@ it("commits an untracked UTF-8 file without dropping its BOM", async () => {
   expect(git(f.workspace.path, "show", "HEAD:bom.txt")).toBe("\uFEFFcaf\u00e9\n");
 });
 
-it("does not offer a tracked non-UTF-8 file for selective commit", async () => {
+it("does not offer an untranscoded tracked non-UTF-8 file for selective commit", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  git(f.workspace.path, "add", "latin.txt");
+  git(f.workspace.path, "commit", "-qm", "track latin");
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xfe, 0x62, 0x0a]));
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(false);
+});
+
+it("offers a declared working-tree-encoding file because Git emits an exact UTF-8 patch", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, ".gitattributes"), "latin.txt working-tree-encoding=cp1251\n");
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  git(f.workspace.path, "add", ".gitattributes", "latin.txt");
+  git(f.workspace.path, "commit", "-qm", "track transcoded latin");
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xfe, 0x62, 0x0a]));
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(true);
 });
 it("rejects approval when the reviewed branch no longer owns the worktree", async () => {
   const f = await fixture();
