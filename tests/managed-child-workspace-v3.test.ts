@@ -90,16 +90,18 @@ it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires 
 
 it.runIf(process.platform==='win32')('copies only the exact approved non-secret provisioning manifest and refuses secret entries with zero allocation',async()=>{
  const f=await fixture();
- const text='{"node":"24"}'+String.fromCharCode(10)+'',bytes=Buffer.byteLength(text),sha=createHash('sha256').update(text).digest('hex');
+ const text='{"node":"24"}'+String.fromCharCode(10)+'',tracked='provisioned tracked bytes'+String.fromCharCode(10),bytes=Buffer.byteLength(text),trackedBytes=Buffer.byteLength(tracked),sha=createHash('sha256').update(text).digest('hex'),trackedSha=createHash('sha256').update(tracked).digest('hex');
  await writeFile(join(f.parentBinding.path,'toolchain.json'),text);
+ await writeFile(join(f.parentBinding.path,'one.txt'),tracked);
  await writeFile(join(f.parentBinding.path,'.env'),'SECRET=1'+String.fromCharCode(10));
- const manifest={version:1 as const,id:'setup-manifest',entries:[{path:'toolchain.json',digest:sha,bytes}],approvedBy:'parent'};
+ const manifest={version:1 as const,id:'setup-manifest',entries:[{path:'toolchain.json',digest:sha,bytes},{path:'one.txt',digest:trackedSha,bytes:trackedBytes}],approvedBy:'parent'};
  const input={...f.inputBase,approvalId:'approval-provision',provisionManifest:manifest};
  insertApproval(f.store,input,input.approvalId);
  const allocation=await f.projects.allocateManagedChildWorkspace(input);
- expect(allocation.provisioning).toMatchObject({manifestId:'setup-manifest',copied:['toolchain.json']});
+ expect(allocation.provisioning).toMatchObject({manifestId:'setup-manifest',copied:['toolchain.json','one.txt']});
  const copied=await import('node:fs/promises').then(fs=>fs.readFile(join(allocation.path,'toolchain.json'),'utf8'));
  expect(copied).toBe(text);
+ expect(await import('node:fs/promises').then(fs=>fs.readFile(join(allocation.path,'one.txt'),'utf8'))).toBe(tracked);
 
  const denied={...f.inputBase,workId:'work-denied',childThreadId:'child-denied',approvalId:'approval-denied',provisionManifest:{...manifest,entries:[{path:'.env',digest:sha,bytes}]}};
  insertApproval(f.store,denied,denied.approvalId);

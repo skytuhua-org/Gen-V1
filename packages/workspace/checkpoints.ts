@@ -912,7 +912,18 @@ export class CheckpointService {
     const entries: { path: string; copied: boolean; error?: string }[] = [];
     for (const item of staged) {
       try {
-        await this.writeRestored(item.destination, item.data, null, signal);
+        // A freshly allocated child may already contain the approved path as a
+        // tracked repository file. Provisioning may replace that exact observed
+        // image, but never a symlink, directory or racing edit.
+        let before: Buffer | null = null;
+        try {
+          const targetInfo = await lstat(item.destination);
+          if (targetInfo.isSymbolicLink() || !targetInfo.isFile()) throw new HarnessError("CAPABILITY_DENIED", `Provisioned target ${item.path} must be a regular file when it exists.`);
+          before = await withPathGuard([{ path: item.destination, leaf: true, readOnly: true }], signal, async () => readBoundFile(item.destination, 1024 * 1024));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        await this.writeRestored(item.destination, item.data, before, signal);
         copied.push(item.path);
         entries.push({ path: item.path, copied: true });
       } catch (error) {
