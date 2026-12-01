@@ -93,8 +93,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
         ownerThreadId: work.childOwner.threadId,
         ownerKind: childThread?.kind ?? 'missing',
         retained: ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(work.state) && binding !== null,
-        allocationState: allocation?.state ?? null,
-        allocationRevision: allocation?.revision ?? null,
+        ...(allocation ? {allocationState: allocation.state, allocationRevision: allocation.revision} : {}),
       },
       grants: grants.map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
       budget: work.budget, outputRef: work.outputRef, repairAttempts: work.repairAttempts,
@@ -110,7 +109,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     taskThread(taskId);
     return {
       enabled: true,
-      roles: Object.fromEntries(await Promise.all(roles.map(async role => [role, role === 'CODE_WORKTREE' && !await service.managedChildProofAvailable() ? {available: false, reason: 'managed child execution proof unavailable'} : service.agentWork.roleAvailability({threadId: taskId, runId: '', epoch: 0}, role)]))),
+      roles: Object.fromEntries(await Promise.all(roles.map(async role => [role, role === 'CODE_WORKTREE' && !(service.managedChildProofAvailable ? await service.managedChildProofAvailable() : false) ? {available: false, reason: 'managed child execution proof unavailable'} : service.agentWork.roleAvailability({threadId: taskId, runId: '', epoch: 0}, role)]))),
       works: service.agentWork.listForParent(taskId).map(workRow),
       budget: {...service.agentWork.budgetLedger(), limits: service.agentWork.budgetLimits()},
       resources: store.all<{id: string; label: string; writable: boolean}>('resource', taskId).map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
