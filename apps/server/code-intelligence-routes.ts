@@ -417,7 +417,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     const path = await realpath(evidence.path).catch(() => null);
     if (!root || !path || (path !== root && !path.startsWith(root + sep))) return;
     const args = operation.args as { expectedSha256?: unknown };
-    const beforeDigest = typeof args.expectedSha256 === 'string' && /^[a-f0-9]{64}$/.test(args.expectedSha256) ? args.expectedSha256 : operation.preconditions.sha256 ?? null;
+    const beforeDigest = Sha256Hex.safeParse(args.expectedSha256).success ? args.expectedSha256 as string : operation.preconditions.sha256 ?? null;
     let observation: DiagnosticObservationV1;
     let descriptor: LanguageServerDescriptor | null = null;
     try {
@@ -706,8 +706,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             resolved: z.boolean(),
             entries: z.array(z.object({
               path: z.string().min(1).max(4096),
-              preimage: z.string().regex(/^[a-f0-9]{64}$/),
-              postimage: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+              preimage: Sha256Hex,
+              postimage: Sha256Hex.nullable(),
               disposition: z.enum(['Applied', 'Restored', 'Unchanged', 'Conflict']),
             })).max(256),
           }).parse(raw);

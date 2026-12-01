@@ -124,7 +124,7 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:operation.revision}});
  let current:Operation|null|undefined;
  for(let i=0;i<400;i++){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;await wait(25)}
- expect(current?.status).toBe('succeeded');
+ expect(current?.status,current?.error ?? '').toBe('succeeded');
  expect((current?.result as {state?:string}|undefined)?.state).toBe('APPLIED');
  expect(await readFile(path,'utf8')).toBe('const beta = 1;\n');
  f.env.HARNESS_FLAG_CODING_RENAME_V1='0';
@@ -207,7 +207,7 @@ it('an approved completed replacement reaches Problems with the succeeded operat
  for(let attempt=0;attempt<120;attempt++){
   if(f.service.store.get<Operation>('operation',operation.id)?.status==='succeeded')break;await wait(25);
  }
- expect(f.service.store.get<Operation>('operation',operation.id)?.status).toBe('succeeded');
+ const terminal=f.service.store.get<Operation>('operation',operation.id);expect(terminal?.status,terminal?.error ?? '').toBe('succeeded');
  for(let attempt=0;attempt<120;attempt++){
   const problems=(await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'})).json().problems;
   if(problems[0]?.operationId===operation.id)break;await wait(25);
