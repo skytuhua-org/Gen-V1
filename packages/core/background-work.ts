@@ -476,11 +476,21 @@ export class BackgroundWorkCoordinator {
     const collectOutput = async (force: boolean, flush = false) => {
       let changed = false;
       if (processHandle.outputEvents) {
-        const events = await processHandle.outputEvents();
-        while (session.outputCursor < events.length) {
-          const event = events[session.outputCursor++]!;
-          session.output += session.decoders[event.stream]!.decode(Buffer.from(event.bytes), { stream: true });
-          changed = true;
+        const observed = await processHandle.outputEvents();
+        if (observed.start > session.outputCursor) {
+          session.start += observed.start - session.outputCursor;
+          session.outputCursor = observed.start;
+        }
+        let position = observed.start;
+        for (const event of observed.events) {
+          const end = position + event.bytes.length;
+          if (end > session.outputCursor) {
+            const offset = Math.max(0, session.outputCursor - position);
+            session.output += session.decoders[event.stream]!.decode(Buffer.from(event.bytes.subarray(offset)), { stream: true });
+            session.outputCursor = end;
+            changed = true;
+          }
+          position = end;
         }
         if (flush) for (const decoder of session.decoders) {
           const tail = decoder.decode();

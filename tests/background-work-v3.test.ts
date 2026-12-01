@@ -55,7 +55,7 @@ function directObservedBackend() {
         terminate: async () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); },
         log: async () => ({ text, truncated: false }),
         stdioClosed: closed,
-        outputEvents: async () => outputEvents,
+        outputEvents: async () => ({ start: 0, events: outputEvents }),
       };
     },
   };
@@ -414,7 +414,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
       let resolveWait!: (value: { exitCode: number | null; termination: "NONE" }) => void;
       const waiting = new Promise<{ exitCode: number | null; termination: "NONE" }>(resolve => { resolveWait = resolve; });
       setTimeout(() => resolveWait({ exitCode: 0, termination: "NONE" }), 10).unref();
-      return { pid: 4_000_000, tree: async () => [4_000_000], wait: () => waiting, terminate: async () => {}, log: async () => ({ text: "fast exit", truncated: false }), stdioClosed: waiting.then(() => {}), outputEvents: async () => [] };
+      return { pid: 4_000_000, tree: async () => [4_000_000], wait: () => waiting, terminate: async () => {}, log: async () => ({ text: "fast exit", truncated: false }), stdioClosed: waiting.then(() => {}), outputEvents: async () => ({ start: 0, events: [] }) };
     };
     const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
     enable("jobs.backgroundV1");
@@ -1897,7 +1897,10 @@ describe("foreground process transfer runner foundation", () => {
     });
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
     expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
-    expect(f.coordinator.readOutput(work.workId, f.thread.id, 0).output).toContain("final-tail-marker");
+    const output = f.coordinator.readOutput(work.workId, f.thread.id, 0);
+    expect(output.output).toContain("final-tail-marker");
+    expect(output.start).toBeGreaterThan(0);
+    expect(output.truncated).toBe(true);
   });
 
   it("enforces the approved runtime deadline after foreground adoption", async () => {

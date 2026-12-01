@@ -64,9 +64,11 @@ export interface LaunchedProcess {
   /** Resolves when inherited output streams can no longer produce a tail;
    * absent for backends whose wait/log custody is already atomic. */
   stdioClosed?: Promise<void>;
-  /** Cumulative ordered stdout/stderr byte observations when the backend can
-   * preserve stream boundaries; 0 is stdout, 1 is stderr. */
-  outputEvents?: () => Promise<readonly { stream: 0 | 1; bytes: Uint8Array }[]>;
+  /** Retained ordered stdout/stderr byte observations when the backend can
+   * preserve stream boundaries; 0 is stdout, 1 is stderr. `start` is the
+   * absolute combined byte offset of the first retained byte, so eviction
+   * cannot be mistaken for a complete log. */
+  outputEvents?: () => Promise<{ start: number; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
 }
 
 /** The authorized launcher: the only execution path. The host composes it from

@@ -38,7 +38,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     // window large enough for the coordinator's retained output window without
     // letting a noisy child grow host memory without bound.
     const outputEventsByteLimit = 512 * 1024;
-    let outputEventsBytes = 0;
+    let outputEventsBytes = 0, outputEventsStart = 0;
     const pushOutputEvent = (streamIndex: 0 | 1, data: Buffer) => {
       if (!data.length) return;
       outputEvents.push({ stream: streamIndex, bytes: new Uint8Array(data) });
@@ -47,10 +47,12 @@ export async function runProcess(command: string, args: string[], cwd: string, s
         const excess = outputEventsBytes - outputEventsByteLimit, first = outputEvents[0]!;
         if (first.bytes.length <= excess) {
           outputEventsBytes -= first.bytes.length;
+          outputEventsStart += first.bytes.length;
           outputEvents.shift();
         } else {
           first.bytes = first.bytes.subarray(excess);
           outputEventsBytes = outputEventsByteLimit;
+          outputEventsStart += excess;
         }
       }
     };
@@ -109,7 +111,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       terminate: async () => { explicitTermination = true; stop(); await treeKill; },
       log: async () => ({ text: stdout.current() + stderr.current(), truncated }),
       stdioClosed: closed,
-      outputEvents: async () => outputEvents,
+      outputEvents: async () => ({ start: outputEventsStart, events: outputEvents }),
     };
     const timer = setTimeout(() => {
       if (settled) return;
