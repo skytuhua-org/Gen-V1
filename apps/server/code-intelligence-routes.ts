@@ -444,7 +444,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const input = navigateSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
       const resolved = resolve(bound.root, input.path);
-      const canonicalTarget = await realpath(resolved).catch(() => null);
+      const canonicalTarget = await canonical(resolved).catch(() => null);
       if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
         throw new HarnessError('CAPABILITY_DENIED', 'Navigation requires an existing file inside the project.');
       const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
@@ -558,7 +558,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           if (!input.language || !input.path || !input.position || !input.newName)
             throw new HarnessError('INVALID_INPUT', 'Plan requires language, path, position and newName.');
           const resolved = resolve(bound.root, input.path);
-          const canonicalTarget = await realpath(resolved).catch(() => null);
+          const canonicalTarget = await canonical(resolved).catch(() => null);
           if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
             throw new HarnessError('CAPABILITY_DENIED', 'Rename planning requires an existing file inside the project.');
           const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
