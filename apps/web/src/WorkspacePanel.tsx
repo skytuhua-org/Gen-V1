@@ -62,15 +62,34 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const userScrolled=useRef(false),programmaticScroll=useRef(false),programmaticTimer=useRef<ReturnType<typeof setTimeout>|null>(null),panelWidth=useRef(-1),revealKey=useRef('');
   useEffect(()=>()=>{if(programmaticTimer.current)clearTimeout(programmaticTimer.current);},[]);
   const [overflowStart,setOverflowStart]=useState(false),[overflowEnd,setOverflowEnd]=useState(false),[stripMetrics,setStripMetrics]=useState({clientWidth:0,scrollWidth:0});
+  const pinnedTabs=workspace.pinnedTabs??['artifact'];
+  const [tabMenu,setTabMenu]=useState<{id:WorkspaceTab;x?:number;y?:number}|null>(null);
+  const tabMenuAnchor=useRef<HTMLElement|null>(null);
   const tabLabels: Record<WorkspaceTab, string> = {artifact:'Artifact',plan:'Plan',diff:'Diff',files:'Files',terminal:'Terminal','pull-request':'Pull request','linked-pull-requests':'Linked pull requests',notes:'Memory',output:'Executor output',usage:'Usage'};
   const openTabs = workspace.openTabs ?? layout.openTabs;
   const closeSurfaceTab=(id:WorkspaceTab)=>{
-    if(id==='artifact'||!workspace.closeTab)return;
+    if(pinnedTabs.includes(id)||!workspace.closeTab)return;
     const remaining=openTabs.filter(tab=>tab!==id);
     const next=workspace.activeTab===id?(remaining.length?remaining[remaining.length-1]:'artifact'):workspace.activeTab;
     workspace.closeTab(id);
-    if(!remaining.length){workspace.setActiveTab('artifact');workspace.openTab?.('artifact');}
+    if(!remaining.length){close?.();return;}
     requestAnimationFrame(()=>document.getElementById(`workspace-tab-${next}`)?.focus());
+  };
+  const openTabMenu=(id:WorkspaceTab,element:HTMLElement,point?:{x:number;y:number})=>{
+    tabMenuAnchor.current=element;
+    setTabMenu({id,...point});
+  };
+  const closeMany=(tabs:WorkspaceTab[],focusTab:WorkspaceTab)=>{
+    if(!workspace.closeTab)return;
+    const activeClosed=tabs.includes(workspace.activeTab);
+    tabs.forEach(tab=>workspace.closeTab?.(tab));
+    if(activeClosed)workspace.setActiveTab(focusTab);
+    requestAnimationFrame(()=>document.getElementById(`workspace-tab-${focusTab}`)?.focus());
+  };
+  const closeOtherTabs=(id:WorkspaceTab)=>closeMany(openTabs.filter(tab=>tab!==id&&!pinnedTabs.includes(tab)),id);
+  const closeTabsAfter=(id:WorkspaceTab)=>{
+    const index=openTabs.indexOf(id);
+    closeMany(openTabs.slice(index+1).filter(tab=>!pinnedTabs.includes(tab)),id);
   };
   useLayoutEffect(()=>{
     const strip=tabStrip.current;if(!strip)return;
@@ -111,6 +130,14 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   },[workspace.activeTab,openTabs.length,stripMetrics.clientWidth,stripMetrics.scrollWidth]);
   // T02 (#1741): APG tablist arrow-key navigation (automatic activation).
   const onStripKeyDown=(event:React.KeyboardEvent<HTMLDivElement>)=>{
+    const tabElement=(event.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
+    const tabId=tabElement?.id.startsWith('workspace-tab-')?tabElement.id.slice(14) as WorkspaceTab:undefined;
+    if(tabId&&openTabs.includes(tabId)&&((event.key==='F10'&&event.shiftKey)||event.key==='ContextMenu'||event.key==='Menu')){
+      event.preventDefault();openTabMenu(tabId,tabElement!);return;
+    }
+    if(tabId&&event.key==='Delete'&&!pinnedTabs.includes(tabId)){
+      event.preventDefault();closeSurfaceTab(tabId);return;
+    }
     const index=openTabs.indexOf(workspace.activeTab);if(index<0)return;
     let next=-1;
     if(event.key==='ArrowRight')next=(index+1)%openTabs.length;
@@ -155,11 +182,21 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     {!standalone && !resizeBounds?.stacked && <ResizeHandle label="Resize workspace panel" value={resizeBounds?.width ?? layout.rightPanelWidth} minimum={resizeBounds?.minimum ?? 280} maximum={resizeBounds?.maximum ?? 720} side="right" change={setWidth} />}
     <header className="workspace-right-header">
       {overflowStart&&<button type="button" className="workspace-tab-scroll" tabIndex={-1} aria-label="Scroll workspace views backward" onMouseDown={event=>event.preventDefault()} onClick={()=>scrollStrip(-1)}><ChevronLeft size={14} aria-hidden="true"/></button>}
-      <div ref={tabStrip} role="tablist" aria-label="Workspace views" onKeyDown={onStripKeyDown}>{openTabs.map(id => <div role="presentation" className="workspace-tab-item" key={id}><button role="tab" id={`workspace-tab-${id}`} tabIndex={workspace.activeTab === id ? 0 : -1} aria-selected={workspace.activeTab === id} aria-controls={workspace.activeTab===id?`workspace-view-${id}`:undefined} onClick={() => workspace.setActiveTab(id)} onMouseDown={event=>{if(event.button===1&&id!=='artifact'){event.preventDefault();closeSurfaceTab(id);}}} onKeyDown={event=>{if(event.key==='Delete'&&id!=='artifact'&&event.target===event.currentTarget){event.preventDefault();closeSurfaceTab(id);}}} title={id!=='artifact'?tabLabels[id]:undefined} aria-description={id==='artifact'?'Pinned workspace tab':`${tabLabels[id]} tab — press Delete to close`}>{tabLabels[id]}{id==='artifact'&&<Pin size={14} className="workspace-tab-pin" aria-hidden="true"/>}</button>{id!=='artifact'&&<button type="button" className="workspace-tab-close" tabIndex={workspace.activeTab === id ? 0 : -1} title={`Close ${tabLabels[id]} tab`} aria-label={`Close ${tabLabels[id]} tab`} onClick={event=>{event.stopPropagation();closeSurfaceTab(id);}}><X size={14} aria-hidden="true"/></button>}</div>)}</div>
+      <div ref={tabStrip} role="tablist" aria-label="Workspace views" onKeyDown={onStripKeyDown}>{openTabs.map(id => {const pinned=pinnedTabs.includes(id);return <div role="presentation" className="workspace-tab-item" key={id}><button role="tab" id={`workspace-tab-${id}`} tabIndex={workspace.activeTab === id ? 0 : -1} aria-selected={workspace.activeTab === id} aria-controls={workspace.activeTab===id?`workspace-view-${id}`:undefined} onClick={() => workspace.setActiveTab(id)} onContextMenu={event=>{event.preventDefault();openTabMenu(id,event.currentTarget,{x:event.clientX,y:event.clientY});}} onMouseDown={event=>{if(event.button===1&&!pinned){event.preventDefault();closeSurfaceTab(id);}}} title={tabLabels[id]} aria-description={pinned?'Pinned workspace tab':`${tabLabels[id]} tab — press Delete to close`}>{tabLabels[id]}{pinned&&<Pin size={14} className="workspace-tab-pin" aria-hidden="true"/>}</button>{!pinned&&<button type="button" className="workspace-tab-close" tabIndex={workspace.activeTab === id ? 0 : -1} title={`Close ${tabLabels[id]} tab`} aria-label={`Close ${tabLabels[id]} tab`} onClick={event=>{event.stopPropagation();closeSurfaceTab(id);}}><X size={14} aria-hidden="true"/></button>}</div>;})}</div>
       {overflowEnd&&<button type="button" className="workspace-tab-scroll" tabIndex={-1} aria-label="Scroll workspace views forward" onMouseDown={event=>event.preventDefault()} onClick={()=>scrollStrip(1)}><ChevronRight size={14} aria-hidden="true"/></button>}
       <ActionMenu label="Add surface" icon={<Plus size={14} aria-hidden="true"/>} iconOnly menuClassName="workspace-add-menu" open={addOpen} onOpenChange={setAddOpen} items={addItems}/>
       {standalone&&close&&<button className="icon-button" aria-label="Close workspace panel" onClick={close}><X size={15} /></button>}
     </header>
+    {tabMenu&&(()=>{const id=tabMenu.id,pinned=pinnedTabs.includes(id),index=openTabs.indexOf(id),others=openTabs.filter(tab=>tab!==id&&!pinnedTabs.includes(tab)),after=openTabs.slice(index+1).filter(tab=>!pinnedTabs.includes(tab));return <ActionMenu label={`${tabLabels[id]} view actions`} hideTrigger anchorRef={tabMenuAnchor} getAnchorRect={()=>{
+      if(tabMenu.x!==undefined&&tabMenu.y!==undefined)return {left:tabMenu.x,right:tabMenu.x,top:tabMenu.y,bottom:tabMenu.y};
+      const rect=tabMenuAnchor.current?.getBoundingClientRect();
+      return rect?{left:rect.right,right:rect.right,top:rect.top,bottom:rect.bottom}:{left:0,right:0,top:0,bottom:0};
+    }} open onOpenChange={next=>{if(!next)setTabMenu(null);}} items={[
+      {id:'close',label:'Close',disabled:pinned,title:pinned?'Unpin this view before closing it':undefined,onSelect:()=>closeSurfaceTab(id)},
+      {id:'pin',label:pinned?'Unpin view':'Pin view',onSelect:()=>requestAnimationFrame(()=>workspace.setTabPinned?.(id,!pinned))},
+      {id:'close-others',label:'Close other views',disabled:!others.length,title:!others.length?'No closable views remain':undefined,onSelect:()=>closeOtherTabs(id)},
+      {id:'close-right',label:'Close views to the right',disabled:!after.length,title:!after.length?'No closable views to the right':undefined,onSelect:()=>closeTabsAfter(id)},
+    ]} menuClassName="workspace-tab-menu" menuWidth={220}/>;})()}
     {handoffError&&<p role="status" className="error-text">{handoffError}</p>}
     <div ref={content} className="workspace-panel-content" role="tabpanel" id={`workspace-view-${workspace.activeTab}`} aria-labelledby={`workspace-tab-${workspace.activeTab}`}>
       {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div>{!activeArtifact && <WorkspaceLauncher />}</>}
