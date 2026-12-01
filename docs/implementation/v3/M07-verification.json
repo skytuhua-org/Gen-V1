@@ -214,7 +214,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/integration-final.log",
-          "logDigest": "60b462f790691058310066f2fe32fc1b2d237590b691b40fef76186e3ebd4546"
+          "logDigest": "2ca12e9ea6f9f1ab6d528010f1f08fafb177f97fbc79f52448147a1cdb29e330"
         },
         {
           "argv": [
@@ -415,7 +415,7 @@
           "termination": "CANCELLED",
           "status": "BLOCKED",
           "boundedLogRef": "docs/implementation/v3/m07-logs/full-test-terminated.log",
-          "logDigest": "9c1baefcc710f24ea5f3cdbf5cb49a3ed963368819e17fd57bc8086be667b88c"
+          "logDigest": "8ef993d2fca28220b36d25a249130d9ce80cfcecbd6dfccc3410083d55ac1c44"
         }
       ],
       "artifactRefs": [

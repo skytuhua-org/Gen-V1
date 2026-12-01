@@ -27,10 +27,10 @@ warning: in the working copy of 'compatibility..snapshot.ts', LF will be replace
 (node:1972) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-PAApby\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<temp>"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<temp>
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
