@@ -108,7 +108,7 @@ export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHo
    if(!proven)return null;
    const parent=options.store.get<Thread>('thread',ctx.threadId);
    if(!parent?.projectId||parent.kind==='delegate')throw new HarnessError('CAPABILITY_DENIED','Managed child allocation requires a project-bound parent thread.');
-   const owner={threadId:parent.id,runId:ctx.runId,epoch:ctx.epoch,projectId:parent.projectId,workspaceId:parent.workspaceId??null,accountBinding:parent.accountId??null};
+   const owner={threadId:parent.id,runId:parent.runId,epoch:parent.epoch,projectId:parent.projectId,workspaceId:parent.workspaceId??null,accountBinding:parent.accountId??null};
    const allocation=await options.projects.allocateManagedChildWorkspace({workId:target.workId,parentThreadId:parent.id,childThreadId:target.childThreadId,projectId:parent.projectId,owner,approvalId:target.approvalId,backendProofRef:proven.backendProofRef,profileDigest:proven.profileDigest});
    return{worktreeId:allocation.workspaceId,path:allocation.path,profileDigest:proven.profileDigest,allocationId:allocation.allocationId,backendProofRef:proven.backendProofRef};
   },

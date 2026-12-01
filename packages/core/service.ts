@@ -10,6 +10,7 @@ import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind} from '../contracts/managed-child-workspace.ts';
 import { mkdir, readFile, writeFile, stat, open } from "node:fs/promises";
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
@@ -125,6 +126,8 @@ export interface ServiceOptions {
   /** Host-composed managed child proof/effect bindings. Never accepted from UI commands. */
   agentWorkRoleProofs?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleProofs'];
   agentWorkRoleHandlers?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleHandlers'];
+  /** Host-only proof lookup used to prepare exact managed-child allocation operations. */
+  managedChildProfile?:()=>Promise<{profileDigest:string;backendProofRef:string}|null>;
   predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
   /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
@@ -1121,15 +1124,39 @@ export class Service {
       progress: (message: string, counts?: Record<string, number>) => domain.progress(message, counts),
     };
   }
+  private managedChildProfileCache:{at:number;available:boolean}|undefined;
+  async managedChildProofAvailable():Promise<boolean>{
+   if(this.managedChildProfileCache&&Date.now()-this.managedChildProfileCache.at<15_000)return this.managedChildProfileCache.available;
+   const available=this.options.managedChildProfile?await this.options.managedChildProfile().then(value=>value!==null,()=>false):false;
+   this.managedChildProfileCache={at:Date.now(),available};
+   return available;
+  }
   private async agentWorkCommand(ctx: RunContext, command: HostCommand): Promise<CommandReceipt> {
-    const p = command.payload;
+    let p = command.payload;
     // Execute first, then record the receipt: a crash before the receipt
     // leaves the command retryable; the durable ids (inputId/dedupeKey,
     // workId, messageId) dedupe a retried op itself.
     const run = async (): Promise<unknown> => {
       switch (command.type) {
+        case 'agentWork.prepareChildAllocation': {
+          if(!this.options.managedChildProfile)throw new HarnessError('CAPABILITY_UNAVAILABLE','Managed child allocation is unavailable on this host.');
+          const profile=await this.options.managedChildProfile();
+          if(!profile)throw new HarnessError('PLATFORM_PROOF_REQUIRED','Managed child execution proof is unavailable.');
+          const thread=this.thread(ctx.threadId);
+          if(!thread.projectId||thread.kind==='delegate'||thread.kind==='side'||thread.sideParentId)throw new HarnessError('CAPABILITY_DENIED','Select a project-bound parent task.');
+          const owner={threadId:thread.id,runId:thread.runId,epoch:thread.epoch,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null,accountBinding:thread.accountId??null};
+          const input={workId:text(p,'workId',160),parentThreadId:thread.id,childThreadId:text(p,'childThreadId',160),projectId:thread.projectId,owner,backendProofRef:profile.backendProofRef,profileDigest:profile.profileDigest};
+          const operation:Operation={id:randomUUID(),threadId:thread.id,revision:1,kind:managedChildAllocationOperationKind,args:managedChildAllocationOperationArgs(input),resourceIds:[],preconditions:{owner:digest(owner)},description:'Allocate one confined managed child worktree for '+input.childThreadId,status:'prepared',approved:false,createdAt:now()};
+          this.store.internal('operation.prepared',thread.id,()=>{this.store.put('operation',operation.id,thread.id,operation);this.projectTrust.markPrepared(operation);this.operationData(operation);return operation;});
+          return {operationId:operation.id,revision:operation.revision,profileDigest:profile.profileDigest};
+        }
         case 'agentWork.admit':
           if (p.commandId !== command.id) throw new HarnessError('INVALID_INPUT', 'Admission commandId must match the admitted command');
+          if(typeof p.allocationOperationId==='string'&&typeof p.approvalId!=='string'){
+           const approval=this.store.all<import('../contracts/tool-effects.ts').ApprovalV1>('approval').filter(item=>item.operationId===p.allocationOperationId).sort((a,b)=>b.issuedAt.localeCompare(a.issuedAt))[0];
+           if(!approval)throw new HarnessError('APPROVAL_REQUIRED','Approve the exact managed child allocation operation first.');
+           p={...p,approvalId:approval.approvalId};
+          }
           return this.agentWork.admit(ctx, p, new AbortController().signal);
         case 'agentWork.input':
           return this.agentWork.sendInput(ctx, {
@@ -2503,7 +2530,7 @@ export class Service {
   private dispatchApprovedPrepared(threadId: string): void {
     const thread = this.store.get<Thread>("thread", threadId);
     if (!thread || thread.mode === "plan" || ["stopped", "interrupted"].includes(thread.status) || this.store.get("archivedThread", threadId) || this.hasGate(threadId) || this.effects.admissionsDisabled()) return;
-    for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared")) this.background(this.dispatchOperation(op.id));
+    for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared" && o.kind!==managedChildAllocationOperationKind)) this.background(this.dispatchOperation(op.id));
   }
   async dispatchOperation(id: string): Promise<unknown> {
     const requested = this.store.get<Operation>('operation', id);

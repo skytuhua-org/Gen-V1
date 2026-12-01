@@ -5,7 +5,7 @@ import {Select} from '../../../../packages/ui-shell/Select';
 import {Modal} from '../../../../packages/ui-shell/Modal';
 import {
   getAgentWork, getAgentWorkInputs, getAgentWorkMessages, getAgentWorkOutput, getAgentWorkPlan,
-  createAgentWork, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, postAgentMessage,
+  createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, postAgentMessage,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 
@@ -26,7 +26,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [posting, setPosting] = useState(false);
   const [open, setOpen] = useState(false);
   const [create, setCreate] = useState({role: 'PLAN_READ' as AgentWorkRow['role'], prompt: '', tokens: '', minutes: ''});
-  const [createIds, setCreateIds] = useState<{payloadKey: string; commandId: string; workId: string; childThreadId: string} | null>(null);
+  const [createIds, setCreateIds] = useState<{payloadKey: string; commandId: string; workId: string; childThreadId: string; allocationOperationId?: string} | null>(null);
   const [selectedGrants, setSelectedGrants] = useState<ReadonlySet<string>>(() => new Set());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -100,6 +100,16 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     const ids = createIds?.payloadKey === payloadKey ? createIds : {payloadKey, commandId: crypto.randomUUID(), workId: crypto.randomUUID(), childThreadId: crypto.randomUUID()};
     setCreateIds(ids);
     setCreating(true);
+    if (create.role === 'CODE_WORKTREE' && !ids.allocationOperationId) {
+      void prepareAgentChildAllocation(threadId, {workId: ids.workId, childThreadId: ids.childThreadId})
+        .then(result => {
+          setCreateIds(current => current?.payloadKey === payloadKey ? {...current, allocationOperationId: (result.result as {operationId: string}).operationId} : current);
+          setCreateError('Review and approve the exact managed worktree allocation operation, then admit this work again.');
+        })
+        .catch(e => setCreateError(e instanceof Error ? e.message : 'Allocation approval preparation failed'))
+        .finally(() => setCreating(false));
+      return;
+    }
     void createAgentWork(threadId, {
       role: create.role, prompt, grantSubset,
       budget: {tokens, ms}, workId: ids.workId, childThreadId: ids.childThreadId,

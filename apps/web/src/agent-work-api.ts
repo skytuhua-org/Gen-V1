@@ -54,7 +54,9 @@ export const getAgentWorkMessages = (taskId: string) => get<{messages: AgentMess
 export const getAgentWorkOutput = (taskId: string, workId: string) => get<{workId: string; output: unknown; lateArtifacts: number; reportedOutcome: AgentWorkRow['reportedOutcome']; verification: AgentWorkVerification; outputStatus: AgentWorkRow['outputStatus']; evidence: AgentWorkEvidenceDetail[]}>(`/api/agent-work/output?taskId=${encodeURIComponent(taskId)}&workId=${encodeURIComponent(workId)}`);
 export const getAgentWorkPlan = (taskId: string) => get<PlanProgress>(`/api/agent-work/plan?taskId=${encodeURIComponent(taskId)}`);
 
-export const createAgentWork = (threadId: string, args: {role: AgentWorkRow['role']; prompt: string; grantSubset: string[]; budget: {tokens: number | null; ms: number | null}; workId?: string; childThreadId?: string; expectedOutputSchema?: Record<string, unknown>}, commandId: string = crypto.randomUUID()) =>
+export const prepareAgentChildAllocation = (threadId: string, args: {workId: string; childThreadId: string}) =>
+  command('agentWork.prepareChildAllocation', args, threadId);
+export const createAgentWork = (threadId: string, args: {role: AgentWorkRow['role']; prompt: string; grantSubset: string[]; budget: {tokens: number | null; ms: number | null}; workId?: string; childThreadId?: string; allocationOperationId?: string; expectedOutputSchema?: Record<string, unknown>}, commandId: string = crypto.randomUUID()) =>
   command('agentWork.admit', {
     ...args,
     commandId,
