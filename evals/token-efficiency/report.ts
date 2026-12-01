@@ -145,6 +145,9 @@ type PriceBasis = { currency: string; pricingVersion: string };
 
 const allocationId = z.string().min(1).max(200);
 const ablationRecordingSchema = replayInputSchema.extend({
+  designDigest: digest,
+  overheadCoverage: z.enum(['complete', 'partial', 'unknown']).default('unknown'),
+  cacheReceipts: z.array(z.strictObject({ slotId: allocationId, condition: z.enum(['cold', 'warm']), receipt: allocationId })).default([]),
   overhead: z.array(z.strictObject({ id: allocationId, usage: z.array(redactedUsageSchema).optional(),
     usageCoverage: z.enum(['complete', 'partial', 'unknown']).optional() })).default([]),
 });
@@ -157,6 +160,12 @@ const ablationDesignSchema = z.strictObject({
   overhead: z.array(z.strictObject({ id: allocationId, slotId: allocationId, phase: z.enum(['setup', 'warmup']) })).default([]),
 });
 type Design = z.infer<typeof ablationDesignSchema>;
+
+/** Bind recorded synthetic rows to this exact declaration. A digest cannot
+ * authenticate operator approval or establish when the declaration was made. */
+export function ablationDesignDigest(design: unknown): string {
+  return sha256(JSON.stringify(ablationDesignSchema.parse(design)));
+}
 
 const emptyMetrics = (): Metrics => Object.fromEntries(metricNames.map(metric => [metric, { known: 0, unknown: 0 }])) as Metrics;
 const unavailableTotals = (metrics: Metrics) => {
@@ -215,6 +224,7 @@ interface SlotEvidence {
   status: SlotStatus;
   validStart: boolean;
   critical: ReturnType<typeof criticalOutcome> | null;
+  cacheProtocol: 'verified' | 'unknown' | 'mismatch' | null;
   elapsedMs: number | undefined;
   hasOverhead: boolean;
   withoutOverhead: number | null;
@@ -311,7 +321,8 @@ function singleAblation(config: Manifest['options']['config'], flag: string | nu
   const keys = new Set([...Object.keys(baseline.flags), ...Object.keys(candidate.flags)]);
   const changes = [...keys].filter(key => baseline.flags[key] !== candidate.flags[key]);
   return baseline.harness === candidate.harness && baseline.version === candidate.version
-    && isDeepStrictEqual(baseline.driver, candidate.driver) && changes.length === 1 && changes[0] === flag;
+    && baseline.commit === candidate.commit && isDeepStrictEqual(baseline.driver, candidate.driver)
+    && changes.length === 1 && changes[0] === flag;
 }
 
 function syntheticDecision(isolated: boolean, design: Design, matched: boolean, arms: Record<Arm, ReturnType<typeof armSummary>>,
@@ -332,12 +343,18 @@ function syntheticDecision(isolated: boolean, design: Design, matched: boolean, 
  * path can approve live execution, release a candidate, or tune the holdout. */
 export function analyzeAblation(manifest: Manifest, input: unknown, rawDesign: unknown) {
   const design = ablationDesignSchema.parse(rawDesign);
-  const { overhead, ...recording } = ablationRecordingSchema.parse(input);
-  if (design.manifestDigest !== manifest.digest) throw new Error('The ablation design does not match this manifest');
+  const { overhead, overheadCoverage, cacheReceipts, designDigest, ...recording } = ablationRecordingSchema.parse(input);
+  if (design.manifestDigest !== manifest.digest || designDigest !== ablationDesignDigest(design))
+    throw new Error('The recorded evidence does not match the ablation design and manifest');
   const replayed = replay(manifest, recording);
   const rowBySlot = new Map(recording.rows.map(row => [row.slotId, row]));
   const tasks = new Map(cases.map(task => [task.id, task]));
   const scheduled = new Set(manifest.slots.map(slot => slot.id));
+  const cacheBySlot = new Map<typeof cacheReceipts[number]['slotId'], typeof cacheReceipts[number]>();
+  for (const receipt of cacheReceipts) {
+    if (!scheduled.has(receipt.slotId) || cacheBySlot.has(receipt.slotId)) throw new Error('Unexpected or duplicate cache protocol evidence');
+    cacheBySlot.set(receipt.slotId, receipt);
+  }
   const allocatedIds = new Set<string>();
   const overheadBySlot = new Map<string, UsageSlice[]>();
   const observed = new Map<string, UsageSlice>();
@@ -364,10 +381,15 @@ export function analyzeAblation(manifest: Manifest, input: unknown, rawDesign: u
     const withoutOverhead = spent[design.metric].known;
     const allocations = overheadBySlot.get(slot.id) ?? [];
     for (const allocation of allocations) accumulateUsage(spent, allocation, seen, config);
+    if (overheadCoverage !== 'complete' && (validStart || allocations.length)) unavailableTotals(spent);
+    const cache = cacheBySlot.get(slot.id);
+    const expectedReceipt = slot.cache === 'cold' ? config?.cacheProtocol.coldReceipt : config?.cacheProtocol.warmupReceipt;
+    const cacheProtocol = !validStart ? null : !cache || !expectedReceipt ? 'unknown'
+      : cache.condition === slot.cache && cache.receipt === expectedReceipt ? 'verified' : 'mismatch';
     return { slot: manifest.slots[index]!, status: slot.status, validStart,
       elapsedMs: validStart ? row?.elapsedMs : undefined,
       critical: validStart ? criticalOutcome(tasks.get(slot.caseId)!, row?.evidence) : null,
-      hasOverhead: allocations.length > 0, withoutOverhead, metrics: spent };
+      cacheProtocol, hasOverhead: allocations.length > 0, withoutOverhead, metrics: spent };
   });
   const pairs: Pair[] = [];
   for (let index = 0; index < evidence.length; index += 2) {
@@ -378,6 +400,11 @@ export function analyzeAblation(manifest: Manifest, input: unknown, rawDesign: u
   const arms = { baseline: forArm(evidence, 'baseline'), candidate: forArm(evidence, 'candidate') };
   const paired = pairedStatistics(pairs, design.metric, manifest.options.seed, 10_000);
   const matches = pairs.length * 2 === evidence.length;
+  const cacheProtocol = {
+    verified: evidence.filter(row => row.cacheProtocol === 'verified').length,
+    unverified: evidence.filter(row => row.cacheProtocol === 'unknown').length,
+    mismatched: evidence.filter(row => row.cacheProtocol === 'mismatch').length,
+  };
   const strata = [...new Set(cases.map(task => task.category))].flatMap(category => (['cold', 'warm'] as const).map(cache => {
     const matchesStratum = (slot: Slot) => slot.cache === cache && tasks.get(slot.caseId)!.category === category;
     const rows = evidence.filter(row => matchesStratum(row.slot));
@@ -390,14 +417,16 @@ export function analyzeAblation(manifest: Manifest, input: unknown, rawDesign: u
   return {
     schemaVersion: 1 as const, status: 'HOLD_LIVE_AUTHORIZATION' as const,
     evidenceClass: 'SYNTHETIC_OFFLINE' as const, manifestDigest: manifest.digest, metric: design.metric,
-    designDigest: sha256(JSON.stringify(design)), bootstrapSeed: manifest.options.seed,
+    designDigest, bootstrapSeed: manifest.options.seed,
     ablation: { flag: design.flag, model: config?.model ?? null, arms: config?.arms ?? null,
       preregistration: design.approval, rollback: design.flag && config ? config.arms.baseline.flags[design.flag] ?? null : null },
-    syntheticDecision: syntheticDecision(singleAblation(config, design.flag), design, matches, arms, paired),
+    syntheticDecision: syntheticDecision(singleAblation(config, design.flag), design,
+      matches && cacheProtocol.verified === evidence.length && overheadCoverage === 'complete', arms, paired),
     availability: { scheduled: evidence.length, matchedPairs: pairs.length, validStarts: replayed.validStarts,
       notRun: replayed.notRun, setupFailures: replayed.setupFailures },
-    arms, paired, strata, slots: replayed.slots,
+    cacheProtocol, arms, paired, strata, slots: replayed.slots,
     sensitivity: { overheadAllocations: design.overhead.length,
+      overheadCoverage,
       withoutOverhead: { baseline: arms.baseline.knownWithoutOverhead, candidate: arms.candidate.knownWithoutOverhead } },
   };
 }
