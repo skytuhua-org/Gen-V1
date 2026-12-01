@@ -70,6 +70,26 @@ describe('focused result projection', () => {
     } } });
   });
 
+  it.each(['terminal', 'git'] as const)('keeps requested stdout for a successful %s result with a stderr warning', kind => {
+    const warning = 'warning: LF will be replaced by CRLF\n';
+    const summary = 'diff --git a/x.ts b/x.ts\n@@ -1 +1 @@\n-old\n+new\n';
+    const value = data({ status: 'succeeded', exitCode: 0, signal: null, cancelled: false, timedOut: false, truncated: false,
+      stdout: summary + padded, stderr: warning });
+    const result = projectToolResult(admitted(value, { kind }, 850));
+    expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: {
+      status: 'succeeded', exitCode: 0, output: { stream: 'stdout', text: expect.stringContaining(summary) },
+    }, omission: { rawBytes: null, outputBytes: { stderr: Buffer.byteLength(warning) } } } });
+    expect(result.utf8Bytes).toBeLessThanOrEqual(850);
+  });
+
+  it('keeps the diagnostic over partial stdout when Git fails', () => {
+    const value = data({ status: 'failed', exitCode: 128, stdout: padded, stderr: 'fatal: unable to read the active worktree\n' });
+    const result = projectToolResult(admitted(value, { kind: 'git' }));
+    expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: { exitCode: 128,
+      output: { stream: 'stderr', text: 'fatal: unable to read the active worktree\n' },
+    }, omission: { rawBytes: null, outputBytes: { stdout: Buffer.byteLength(padded), stderr: 0 } } } });
+  });
+
   it('retains exact requested code lines, path/revision and declines a stale requested revision', () => {
     const source = admitted(data({ path: 'src/example.ts', sha256: 'file-digest', resourceId: 'repo', text: 'line one\nconst α = true;\n' + padded }),
       { kind: 'code', lines: { start: 2, count: 1 }, symbol: 'α' });
@@ -94,6 +114,34 @@ describe('focused result projection', () => {
     expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: { resourceVersion: 'db-r', totalRows: null,
       rowsTruncated: true, rows: [{ id: 0, allowed: false, missing: null }] },
       omission: { rawBytes: null, items: { unit: 'rows', available: 3, included: 1, omitted: 2, offset: 1, nextOffset: 2 }, fields: 1 } } });
+  });
+
+  it.each([null, 0])('pages SQLite schema for an empty sample, preserving totalRows=%s', totalRows => {
+    const schema = Array.from({ length: 300 }, (_, index) => ({
+      type: 'table', name: `table_${index}`, tableName: `table_${index}`,
+      sql: `CREATE TABLE table_${index} (${'column_name_with_padding TEXT, '.repeat(4)} id INTEGER)`,
+    }));
+    const source = data({ resourceVersion: 'db-r', integrity: 'ok', schema, rows: [],
+      totalRows, rowsTruncated: false, journalMode: 'delete' });
+    const result = projectToolResult(admitted(source, { kind: 'database', page: { offset: 1, limit: 1 } }, 1_100));
+    expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: {
+      resourceVersion: 'db-r', integrity: 'ok', totalRows, rows: [], rowsTruncated: false, journalMode: 'delete', schema: [schema[1]],
+    }, omission: { rawBytes: null, fields: 0,
+      items: { unit: 'schema', available: 300, included: 1, omitted: 299, offset: 1, nextOffset: 2 },
+    } } });
+  });
+
+  it('preserves SQLite schema identifiers when an exact definition is too wide', () => {
+    const first = { type: 'table', name: 'orders', tableName: 'orders', sql: 'CREATE TABLE orders (' + padded + ')' };
+    const source = data({ resourceVersion: 'db-r', integrity: 'ok', schema: [first],
+      rows: [], totalRows: null, rowsTruncated: false, journalMode: 'delete' });
+    const result = projectToolResult(admitted(source, { kind: 'database' }));
+    expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: {
+      schema: [{ type: first.type, name: first.name, tableName: first.tableName }],
+    }, omission: { rawBytes: null, fields: 1,
+      items: { unit: 'schema', available: 1, included: 1, omitted: 0, offset: 0, nextOffset: null },
+    } } });
+    expect(JSON.stringify(result.modelValue)).not.toContain('"sql"');
   });
 
   it('selects nested JSON own fields and treats malicious names and content as inert data', () => {
@@ -141,6 +189,45 @@ describe('focused result projection', () => {
     expect(page.text.includes('\ufffd')).toBe(false);
     expect(page.omittedTextBytes).toBe(Buffer.byteLength(text) - Buffer.byteLength(page.text));
     expect(Buffer.byteLength(JSON.stringify(result.modelValue))).toBeLessThanOrEqual(710);
+  });
+
+  it('preserves actionable PDF form names without a field selector, including a blank-text page', () => {
+    const fields = [{ name: 'confirm', type: 'PDFCheckBox', readOnly: false, value: false },
+      { name: 'unsupported-signature', type: 'PDFSignature', readOnly: true, supported: false },
+      { name: 'pick', type: 'PDFRadioGroup', readOnly: false, value: null, options: [padded] }];
+    const source = data({ pageCount: 1, fields, pages: [{ page: 1, width: 720, height: 900, rotation: 0, text: '' }],
+      limitations: ['No OCR'], sha256: 'pdf-digest' });
+    const result = projectToolResult(admitted(source, { kind: 'pdf' }, 1_600));
+    expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: { pages: [{ page: 1, text: '' }],
+      fields: [...fields.slice(0, 2), { name: 'pick', type: 'PDFRadioGroup', readOnly: false, value: null }],
+      omittedFormFields: 0, omittedFormFieldDetails: 1,
+    } } });
+    expect(result.utf8Bytes).toBeLessThanOrEqual(1_600);
+    expect(JSON.stringify(result.modelValue)).not.toContain('"options"');
+  });
+
+  it('keeps exact requested PDF field names and reports unselected fields', () => {
+    const target = { name: 'form.confirm', type: 'PDFCheckBox', readOnly: false, value: false };
+    const fields = [{ name: 'form.confirm-other', type: 'PDFTextField', readOnly: false, value: padded }, target];
+    const source = data({ pageCount: 1, fields, pages: [{ page: 1, text: 'Terms\n' }], limitations: ['No OCR'] });
+    const result = projectToolResult(admitted(source, { kind: 'pdf', fields: [target.name] }, 1_200));
+    expect(result).toMatchObject({ status: 'FOCUSED', modelValue: { data: {
+      fields: [target], omittedFormFields: 1, omittedFormFieldDetails: 0,
+    } } });
+  });
+
+  it('bounds substantially larger PDF form data and reports omissions for all undisplayed identities', () => {
+    const fields = Array.from({ length: 300 }, (_, index) => ({
+      name: `project_form_field_${index}`, type: 'PDFTextField', readOnly: false, value: 'long response '.repeat(8),
+    }));
+    const source = admitted(data({ pageCount: 1, fields, pages: [{ page: 1, text: '' }] }), { kind: 'pdf' }, 1_800);
+    const result = projectToolResult(source);
+    const model = result.modelValue as { data: { fields: { name: string }[]; omittedFormFields: number } };
+    expect(result.status).toBe('FOCUSED');
+    expect(model.data.fields[0]?.name).toBe('project_form_field_0');
+    expect(model.data.omittedFormFields).toBe(300 - model.data.fields.length);
+    expect(model.data.omittedFormFields).toBeGreaterThan(0);
+    expect(result.utf8Bytes).toBeLessThanOrEqual(source.maxBytes);
   });
 
   it('retains UI revision, state/data references and false approval while projecting requested delta', () => {
