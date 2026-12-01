@@ -23,7 +23,7 @@ test('closing the Project overview preserves its draft on reload',async({page})=
  await expect(page.getByRole('tab',{name:'Plan',exact:true})).toHaveCount(0);await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep this composer draft.');
  await expect(panel.getByRole('button',{name:/^Move |^Resize |^Close |^Detach |^Reset /})).toHaveCount(0);
  const trigger=page.locator('.workspace-overview-trigger');await expect(trigger).toHaveAttribute('aria-expanded','false');await expect(page.locator('.project-overview-popover')).toHaveCount(0);
- await page.reload();const restored=page.getByRole('region',{name:'Project overview window',exact:true}),restoredTrigger=page.locator('.workspace-overview-trigger');await expect(restoredTrigger).toBeVisible();if(await restoredTrigger.getAttribute('aria-expanded')!=='true')await restoredTrigger.click();await expect(restoredTrigger).toHaveAttribute('aria-expanded','true');await expect(restored).toBeVisible();await expect(restored.getByText('Repair checkout failures',{exact:true})).toBeVisible();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep this composer draft.');
+ await page.reload();const restored=await openPlan(page);await expect(restored.getByText('Repair checkout failures',{exact:true})).toBeVisible();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep this composer draft.');
 });
 
 test('closing and Escape retain the same task content without a delete control',async({page})=>{

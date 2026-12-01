@@ -17930,7 +17930,7 @@
         {
           "id": "T03-R10-complete-review-state-matrix",
           "status": "NOT_RUN",
-          "evidence": "T03-R10 complete matrix remains NOT_RUN/PARTIAL. Browser validation passes 25/25. Installed matrix9 executed empty, held refresh/detail, missing pinned source, CSRF/foreign denial, IME, cancel Forget, keyboard mutation/focus fallback, offline retry draft, stale conflict, native cancelled export, and all four live-memory observations. The raw verifier top-level flag is false solely because its first post-exit consolidation assertion had wrong project scope; the corrected exact-profile post-exit audit passes. Rows with owner-crossing export/detail, dirty source-choice, uncertain installed idempotency, composer focus restoration, read-only/inspector installed proof remain unexecuted and are not closed."
+          "evidence": "T03-R10 complete matrix remains NOT_RUN/PARTIAL. Browser validation passes 25/25. Installed matrix10 is a clean top-level PASS and executed empty, held refresh/detail, missing pinned source, CSRF/foreign denial, IME, cancel Forget, keyboard mutation/focus fallback, offline retry draft, stale conflict, honestly labeled native cancelled export, and all four live-memory observations. Rows with owner-crossing export/detail, dirty source-choice, uncertain installed idempotency, composer focus restoration, read-only/inspector installed proof remain unexecuted and are not closed."
         }
       ],
       "commands": [],
@@ -17960,7 +17960,10 @@
         "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-installed-matrix-verification-20261201.json",
         "docs/implementation/v3/m05-logs/m05-r10-installed-postexit-corrected-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-focused-validation-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-focused-validation-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix10-clean-20261201.json",
+        "docs/implementation/v3/m05-logs/m05-r10-empty-after-launcher-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-floating-reload-focused-20261201.log"
       ]
     }
   ],
@@ -25217,7 +25220,10 @@
     "third-party/vespin/provenance.json",
     "tsconfig.json",
     "vite.config.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "docs/implementation/v3/m05-logs/m05-r10-empty-after-launcher-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-floating-reload-focused-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-matrix10-clean-20261201.json"
   ],
   "dependencyContracts": [
     {

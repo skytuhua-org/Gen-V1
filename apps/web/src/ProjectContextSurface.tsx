@@ -20,11 +20,15 @@ export interface ProjectContextSurfaceProps {thread?:Thread;snapshot:Snapshot;pl
 
 export function ProjectContextSurface({thread,snapshot,planOpen,onTogglePlan,fullPlanVisible=false,onShowChanges,onSelectThread,onConnect,onContext,onOpenDetailedPlan,defaultPlanOpen=false,composerChangesAvailable=false,refresh,workspaceProjects,modelDefaultsRequest}:ProjectContextSurfaceProps){
  const project=useProjectContext((thread as Thread&{projectId?:string}|undefined)?.projectId,thread?.id,undefined,thread?.epoch),[open,setOpen]=useState(defaultPlanOpen),[memoryOwner,setMemoryOwner]=useState(''),plan=selectPlanRecord(snapshot,thread?.id),memoryLauncher=useRef<HTMLButtonElement>(null);
+ const envelopeProject=thread?.projectId?workspaceProjects?.find(item=>item.id===thread.projectId):undefined;
  const memoryTarget=thread?.projectId&&(!thread.kind||thread.kind==='main')&&!thread.parentThreadId&&!thread.sideParentId&&!thread.jobId?{projectId:thread.projectId,threadId:thread.id,accountId:thread.accountId??null}:undefined;
- const memoryKey=memoryTarget?JSON.stringify(memoryTarget):'',localProject=project.context?.project.authority.kind==='local'&&project.context.project.id===thread?.projectId&&project.context.threadId===thread?.id;
+ const memoryKey=memoryTarget?JSON.stringify(memoryTarget):'';
+ // The memory review has its own owner-bound host admission. Do not make its
+ // launcher wait on unrelated Git/file details; the workspace envelope already
+ // carries the exact project authority needed for local-memory availability.
+ const envelopeLocal=envelopeProject?.authority.kind==='local',contextLocal=project.context?.project.authority.kind==='local'&&project.context.project.id===thread?.projectId&&project.context.threadId===thread?.id,localProject=envelopeProject?envelopeLocal:contextLocal;
  useEffect(()=>{setMemoryOwner('');},[memoryKey]);
  useEffect(()=>{onContext?.(project.context);},[onContext,project.context]);
- const envelopeProject=thread?.projectId?workspaceProjects?.find(item=>item.id===thread.projectId):undefined;
  const preferences=getPreferences(snapshot.settings ?? {});
  const modelDefault=envelopeProject?projectModelDefaultFor(preferences,envelopeProject.authority,envelopeProject.id):null;
  const saveModelDefault=envelopeProject?async(value:{modelId:string;thinkingLevel:string|null}|null)=>{
