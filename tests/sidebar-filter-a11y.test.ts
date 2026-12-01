@@ -31,28 +31,29 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{await browser?.close();if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));});
 
-it('exposes the tri-state filter as a labeled cycle and announces changes',async()=>{
+it('exposes the filter as a labeled radio menu and announces changes',async()=>{
  const page=await browser.newPage();try{
   await page.goto(`${origin}/`);
   const filter=page.locator('button.sidebar-filter');
   await expect.poll(()=>filter.getAttribute('aria-pressed')).toBeNull();
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
+  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Filter threads');
   await filter.click();
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: working');
+  await page.getByRole('menuitemradio',{name:'Working',exact:true}).click();
   const status=page.locator('.sr-only[role="status"]');
   await expect.poll(()=>status.count()).toBe(1); // persistent region, mounted before any change
   expect(await status.getAttribute('aria-atomic')).toBe('true');
-  expect(await status.innerText()).toBe('Showing working threads');
+  await expect.poll(()=>status.innerText()).toBe('Showing working threads');
   await expect.poll(()=>page.locator('.sidebar-filter-chip').count()).toBe(1);
   await filter.click();
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: waiting');
-  expect(await status.innerText()).toBe('No threads waiting for your input.');
+  await page.getByRole('menuitemradio',{name:'Waiting for input',exact:true}).click();
+  await expect.poll(()=>status.innerText()).toBe('No threads waiting for your input.');
   await expect.poll(()=>page.locator('.sidebar-empty').count()).toBe(1);
-  await filter.click(); // clear back to 'all': the return is announced too
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
-  expect(await status.innerText()).toBe('Showing all threads');
+  await filter.click();
+  await page.getByRole('menuitemradio',{name:'All threads',exact:true}).click();
+  await expect.poll(()=>status.innerText()).toBe('Showing all threads');
  }finally{await page.close();}
 });
+
 
 it('renders the decorative pin badge only on pinned rows',async()=>{
  const page=await browser.newPage();try{
