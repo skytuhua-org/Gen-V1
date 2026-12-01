@@ -2337,7 +2337,10 @@ export class Service {
     const teardown=this.teardowns.get(teardownKey(owner));
     const stopping=teardown&&!teardown.failed&&thread.status==='stopped'&&!thread.runId&&
       thread.epoch===owner.epoch+1&&(teardown.stop?.epoch===thread.epoch||this.publishingStops.has(thread.id));
-    if(!current&&!retained&&!stopping)return;
+    const failed=teardown&&!teardown.failed&&thread.status==='interrupted'&&!thread.runId&&thread.epoch===owner.epoch
+      ? this.store.get<RunContext>('runFailure',owner.runId) : null;
+    const failedOwner=failed?.threadId===owner.threadId&&failed.runId===owner.runId&&failed.epoch===owner.epoch;
+    if(!current&&!retained&&!stopping&&!failedOwner)return;
     try{this.modelAttemptEvidence.record(thread.id,receipt);}catch{/* Measurement failure cannot change the owned runtime lifecycle. */}
   }
   private onRuntimeEvent(event: RuntimeEvent): void {
