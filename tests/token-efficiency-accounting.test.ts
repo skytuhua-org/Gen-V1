@@ -134,8 +134,9 @@ it('retains an unknown charge after start fails and denies another optional disp
 it('keeps the account permit after a native timeout until disposal is confirmed', async () => {
   const run = native();
   run.runtime.start = vi.fn(async () => { throw new HarnessError('PI_WORKER_TIMEOUT', 'Synthetic worker deadline.'); });
-  const teardown = Promise.withResolvers<void>();
-  run.runtime.dispose = vi.fn(() => teardown.promise);
+  let confirmTeardown!: () => void;
+  const teardown = new Promise<void>(resolve => { confirmTeardown = resolve; });
+  run.runtime.dispose = vi.fn(() => teardown);
   const attempts: AttemptUsageInputV1[] = [];
   const scheduler = new RequestScheduler(1);
   const broker = await createHermesBroker({ input, createRuntime: () => run.runtime, scheduler, onAttemptUsage: row => attempts.push(row) });
@@ -148,13 +149,13 @@ it('keeps the account permit after a native timeout until disposal is confirmed'
     await vi.waitFor(() => expect(run.runtime.dispose).toHaveBeenCalledOnce());
     const next = scheduler.acquire('openai', input.accountId ?? null);
     expect(scheduler.queueDelays()).toHaveLength(1);
-    teardown.resolve();
+    confirmTeardown();
     expect((await response).status).toBe(400);
     (await next).release();
     expect(scheduler.queueDelays()).toHaveLength(2);
     expect(attempts).toMatchObject([{ dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', raw: { input: null, output: null } }]);
   } finally {
-    teardown.resolve();
+    confirmTeardown();
     await broker.close();
   }
 });
