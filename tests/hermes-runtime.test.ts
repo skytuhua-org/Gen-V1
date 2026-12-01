@@ -646,6 +646,21 @@ it.each([false,true])('keeps cold disabled and typed child tool admission on the
  }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
 });
 
+it('rejects a malformed progressive catalog before acquiring an inference owner and admits a clean retry',async()=>{
+ let parameters=[] as unknown as Record<string,unknown>;
+ const f=await fixture({progressiveSchemaCandidate:true,settings:()=>({hostTools:[{name:'catalog_fixture',description:'Fixture',parameters}]})});
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  await expect(f.runtime.start(run())).rejects.toThrow(/object schema/i);
+  expect(f.source().calls.filter(call=>call.method==='agent.start')).toEqual([]);
+  expect(f.accounts.claimUse).not.toHaveBeenCalled();
+  parameters={type:'object'};
+  await f.runtime.start(run());
+  expect(f.accounts.claimUse).toHaveBeenCalledOnce();
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
+});
+
 it('preserves actual Service grant revocation for a described and visible PDF prepare tool',async()=>{
  const pdf=(await loadDomainTools()).find(tool=>tool.name==='pdf_prepare')!;
  const f=await fixture({hostTools:[pdf],progressiveSchemaCandidate:true});
