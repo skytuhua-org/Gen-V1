@@ -1,0 +1,18 @@
+{
+  "format": "M01.PushCIReceipt.v1",
+  "runId": 46576191595,
+  "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46576191595",
+  "event": "push",
+  "headSha": "a47ca207075dbe8ce01603b118d4a932b057c80d",
+  "status": "completed",
+  "conclusion": "failure",
+  "failingJobs": [
+    {
+      "id": 142399231586,
+      "name": "Linux tests",
+      "conclusion": "failure",
+      "reason": "Playwright chromium_headless_shell executable missing; 65 test files failed, 46 tests failed, exit 1"
+    }
+  ],
+  "note": "Post-merge push lane failure is preserved separately from the exact-base merge-group success. It is a current-source Linux CI/environment failure and is not relabeled or erased."
+}
