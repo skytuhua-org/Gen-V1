@@ -7,11 +7,11 @@ import { HarnessError, type DataRecord, type Operation } from "../contracts/inde
 import { toolSchemas, descriptions, type ToolName, type PdfArgs } from "./schemas.ts";
 import { databaseJob, validateStatements } from "./database.ts";
 import { inspectPdf, renderPdf } from "./pdf.ts";
-import { gitExecutable, runProcess } from "./process.ts";
+import { gitExecutable, runProcess, type ForegroundProcessTimeoutDecision, type ForegroundProcessTimeoutOffer } from "./process.ts";
 import { readBoundFile, removeOwnedFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
-import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding } from './repository-test-binding.ts';
+import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
 import { CodeIntelligence } from '../core/code-intelligence.ts';
 import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
 export interface DomainContext {
@@ -25,6 +25,7 @@ export interface DomainContext {
   prepareOperation(kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string): Operation;
   progress(message: string, counts?: Record<string, number>): void;
   assertRepositoryTestTrust?(operation: Operation, binding: import('./repository-test-binding.ts').RepositoryTestBinding): void;
+  foregroundProcessTimeout?(offer: ForegroundProcessTimeoutOffer): Promise<ForegroundProcessTimeoutDecision>;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
   harnessDataDir?: string;
@@ -70,7 +71,7 @@ function publish(ctx: DomainContext, value: unknown, source: string) {
   return ctx.publishData(JSON.parse(JSON.stringify(value, (_, v) => typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? { base64: Buffer.from(v).toString("base64") } : v)), source);
 }
 const gitPrefix = ["--no-pager", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "diff.external=", "-c", "core.pager=cat", "-c", "core.hooksPath=", "-c", "core.untrackedCache=false", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "mailmap.file=", "-c", "mailmap.blob=", "-c", "log.showSignature=false", "-c", "protocol.allow=never"];
-async function git(ctx: DomainContext, resourceId: string, args: string[]) {
+async function gitExec(ctx: DomainContext, resourceId: string, args: string[]) {
   return access(ctx, resourceId, undefined, false, async cwd => {
   return withGitMetadata(cwd, ctx.signal, async (metadata, worktree,signal) => {
   const prefix = [...gitPrefix, `--git-dir=${metadata}`, `--work-tree=${worktree}`];
@@ -78,10 +79,48 @@ async function git(ctx: DomainContext, resourceId: string, args: string[]) {
   if (top.exitCode !== 0 || top.cancelled || top.timedOut) throw new HarnessError("GIT_ERROR", "Selected resource is not an available repository", top);
   const [grantedRoot, gitRoot] = await Promise.all([realpath(worktree), realpath(top.stdout.trim())]);
   if (relative(grantedRoot, gitRoot) !== "") throw new HarnessError("GRANT_REQUIRED", "Grant the repository root explicitly");
-  const result = await runProcess(gitExecutable(), [...prefix, ...args], worktree, signal, m => ctx.progress(m));
-  return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
+  return runProcess(gitExecutable(), [...prefix, ...args], worktree, signal, m => ctx.progress(m));
   }, await ctx.managedGitFamily?.(cwd));
   });
+}
+async function git(ctx: DomainContext, resourceId: string, args: string[]) {
+  const result = await gitExec(ctx, resourceId, args);
+  return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
+}
+function unquoteGitPath(raw: string): string {
+  if (!raw.startsWith('"')) return raw;
+  const bytes: number[] = [], backslash = String.fromCharCode(92);
+  let index = 1;
+  while (index < raw.length && raw[index] !== '"') {
+    const ch = raw[index++]!;
+    if (ch !== backslash) { bytes.push(...Buffer.from(ch, "utf8")); continue; }
+    const escaped = raw[index++];
+    if (escaped === undefined) break;
+    const simple: Record<string, string> = { a: String.fromCharCode(7), b: String.fromCharCode(8), f: String.fromCharCode(12), n: String.fromCharCode(10), r: String.fromCharCode(13), t: String.fromCharCode(9), v: String.fromCharCode(11) };
+    if (escaped === backslash || escaped === '"') bytes.push(...Buffer.from(escaped, "utf8"));
+    else if (simple[escaped] !== undefined) bytes.push(...Buffer.from(simple[escaped], "utf8"));
+    else if (/[0-7]/.test(escaped)) {
+      const octal = escaped + raw.slice(index, index + 2);
+      if (/^[0-7]{3}$/.test(octal)) { bytes.push(parseInt(octal, 8)); index += 2; }
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+function diffPath(line: string): string | null {
+  const raw = unquoteGitPath(line.slice(4).split(String.fromCharCode(9))[0]!);
+  if (raw === "/dev/null") return null;
+  const prefix = raw.startsWith("a/") ? "a/" : raw.startsWith("b/") ? "b/" : null;
+  return prefix ? raw.slice(2) : null;
+}
+function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
+  let inHunk = false;
+  for (const line of patch.split(String.fromCharCode(10))) {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@ ")) { inHunk = true; continue; }
+    if (inHunk || (!line.startsWith("--- ") && !line.startsWith("+++ "))) continue;
+    const path = diffPath(line);
+    if (path && ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+  }
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
   active(ctx);
@@ -117,7 +156,14 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       return publish(ctx, { title: a.title, value: a.value, sources }, `Derived synthesis; ${sources.map(s => provenance(s.resourceId, s.path, s.sha256)).join("; ")}`);
     }
     case "repository_status": { const a = parse("repository_status", rawArgs); return git(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]); }
-    case "repository_diff": { const a = parse("repository_diff", rawArgs); if (a.path) await ctx.resolveResource(a.resourceId, a.path, false); return git(ctx, a.resourceId, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : []), "--", ...(a.path ? [a.path] : [])]); }
+    case "repository_diff": {
+      const a = parse("repository_diff", rawArgs), base = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : [])];
+      const selectors = ["--", ...(a.path ? [a.path] : [])];
+      if (a.path) await ctx.resolveResource(a.resourceId, a.path, false);
+      const result = await gitExec(ctx, a.resourceId, [...base, ...selectors]);
+      if (ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut) assertDiffPatchAllowed(ctx, result.stdout);
+      return publish(ctx, result, `resource:${a.resourceId}; git diff; actual exit:${result.exitCode}`);
+    }
     case "repository_log": { const a = parse("repository_log", rawArgs); return git(ctx, a.resourceId, ["log", `-n${a.limit ?? 10}`, "--format=%H%x09%aI%x09%s", "--no-decorate"]); }
     case "file_replace_prepare": {
       const a = parse("file_replace_prepare", rawArgs), source = await readResource(ctx, a.resourceId, a.path); utf8(source.bytes);
@@ -131,7 +177,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         const testPath = await ctx.resolveResource(a.resourceId, a.testFile, false);
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async binding =>
           ctx.prepareOperation("repository.test", { ...a, recipe: "node-test", executionBinding: binding }, [a.resourceId],
-            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges`));
+            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges. Foreground waiting ends after ${binding.runtime.foregroundWaitMs / 1000} seconds; total runtime is hard-limited to ${binding.runtime.hardRuntimeMs / 1000} seconds from process start, including any approved background continuation`));
       });
     }
     case "database_inspect": {
@@ -195,7 +241,7 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async (binding, signal) => {
           requireRepositoryTestBinding(a.executionBinding, binding, operation.preconditions.testSha256);
           ctx.assertRepositoryTestTrust?.(operation, binding);
-          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m));
+          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), REPOSITORY_TEST_FOREGROUND_WAIT_MS, {}, 256 * 1024, undefined, ctx.foregroundProcessTimeout);
           publish(ctx, result, `operation:${operation.id}; resource:${a.resourceId}; node --test -- ${a.testFile}; test sha256:${binding.test.sha256}`); return result;
         });
       });

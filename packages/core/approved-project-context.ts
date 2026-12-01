@@ -7,7 +7,7 @@ import { Store, digest } from '../storage/store.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from './instruction-manifest.ts';
-import { agentFilePolicyMatchers } from './agent-file-policy-store.ts';
+import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from './agent-file-policy-store.ts';
 
 const FILENAMES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'] as const;
 const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024 } as const;
@@ -51,7 +51,7 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
     if (rows.length > LIMITS.grants || projectContextGrantDigest(rows.map(row => JSON.parse(row.body) as ResourceGrant)) !== grantDigest)
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction grants changed.');
     return digest([thread.projectId ?? null, thread.workspaceId ?? null, thread.thinkingLevel ?? null, thread.mode ?? null, thread.sideParentId ?? null, thread.kind ?? null,
-      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null]);
+      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null, resolvedAgentFilePolicy(store, thread.projectId ?? null).revision]);
   };
   const binding = currentBinding();
   const assertCurrent = () => { if (currentBinding() !== binding) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction scope changed.'); };

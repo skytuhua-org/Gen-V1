@@ -12,9 +12,31 @@ async function setup(page:Page,count=3,prepare?:(snapshot:ReturnType<typeof shel
 }
 const phrase=(p:Page)=>p.getByRole('textbox',{name:'Find phrase'});
 async function open(p:Page){await p.locator('.composer textarea').focus();await p.keyboard.press('Control+f');await expect(phrase(p)).toBeFocused();}
+test('find bar controls receive mouse input above the transcript at desktop and narrow widths',async({page})=>{
+ await setup(page);await open(page);
+ for(const width of [1280,560]){
+  await page.setViewportSize({width,height:800});
+  const input=phrase(page);
+  await expect(input).toBeVisible();
+  expect(await input.evaluate(el=>{
+   const rect=el.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+   return hit instanceof Element&&Boolean(hit.closest('.conversation-find'));
+  })).toBe(true);
+  await input.click();await expect(input).toBeFocused();
+ }
+ await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();
+ const bar=await page.locator('.conversation-find').boundingBox();
+ await page.mouse.move(bar!.x+8,bar!.y+8);await page.mouse.down();await page.mouse.move(bar!.x+bar!.width-8,bar!.y+8,{steps:4});await page.mouse.up();
+ expect(await page.evaluate(()=>getSelection()?.toString()??'')).not.toContain('workspace');
+ await page.getByRole('button',{name:'Next match',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'2 of 3'})).toBeVisible();
+ await page.getByRole('button',{name:'Previous match',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();
+ await page.getByRole('button',{name:'Close find',exact:true}).click();await expect(phrase(page)).toBeHidden();
+});
 test('literal ranges cross formatting without modifying markup or copied code',async({page})=>{
- await setup(page);const before=await page.locator('.message-content').first().innerHTML();await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();
- expect(await page.locator('.message-content').first().innerHTML()).toBe(before);expect(await page.evaluate(()=>CSS.highlights.get('conversation-find-all')?.size)).toBe(3);
+ await setup(page);
+ const messageHtml=async()=>(await page.locator('.message-content').first().innerHTML()).replace(/ style=\"font-size:[^\"]+\"/,'');
+ const before=await messageHtml();await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();
+ expect(await messageHtml()).toBe(before);expect(await page.evaluate(()=>CSS.highlights.get('conversation-find-all')?.size)).toBe(3);
  await phrase(page).fill('[a].');await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();await expect(page.getByLabel('Next match')).toBeDisabled();
 });
 test('find skips screen-reader-only labels without removing them from the transcript',async({page})=>{

@@ -156,17 +156,31 @@ export interface ReviewForkBudgetV1 {
   maxTokens: number;
 }
 
-/** Request a review/idle fork on the pinned wrapper. The digest pins the source
- * cut; ambient plugins are never enabled and no runtime is copied. */
+export interface ReviewForkSourceCutV1 {
+  /** Exact parent native session path used only as immutable migration input. */
+  sessionPath: string;
+  /** Frozen source messages materialized for the fork; no live parent mutation. */
+  messages: readonly unknown[];
+}
+
+/** Request a review/idle fork on the pinned wrapper. The digest pins the exact
+ * immutable source cut; ambient plugins are never enabled and no runtime is copied. */
 export interface ReviewForkRequestV1 {
   sourceCutDigest: string;
+  sourceCut: ReviewForkSourceCutV1;
   toolList: readonly string[];
   auxiliaryBudget: ReviewForkBudgetV1;
   parentThreadId: string;
 }
 
+/** Disposal resolves only after owned runtime/model-capacity teardown is
+ * confirmed by the adapter. `teardownConfirmed` is false before that proof. */
 export interface ReviewForkHandleV1 {
   forkId: string;
+  deadlineMs: number;
+  readonly teardownConfirmed: boolean;
+  cancel(): Promise<void>;
+  dispose(): Promise<void>;
 }
 
 /** Callable fork API a pinned wrapper may expose. Absent means the host reports

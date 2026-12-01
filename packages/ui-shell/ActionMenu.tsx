@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Popover } from './Popover';
 import { isComposing, useListNavigation } from './list-navigation';
@@ -27,10 +27,14 @@ export interface ActionMenuProps {
   menuClassName?: string;
   menuWidth?: number;
   menuHeight?: number;
+  /** External anchor for context menus; use with hideTrigger when there is no visible menu button. */
+  anchorRef?: RefObject<HTMLElement | null>;
+  hideTrigger?: boolean;
+  getAnchorRect?: () => { left: number; right: number; top: number; bottom: number };
 }
 
-export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, menuWidth = 280, menuHeight }: ActionMenuProps) {
-  const anchor = useRef<HTMLButtonElement>(null), content = useRef<HTMLDivElement>(null);
+export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, menuWidth = 280, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
+  const ownAnchor = useRef<HTMLButtonElement>(null), anchor = anchorRef ?? ownAnchor, content = useRef<HTMLDivElement>(null);
   const id = useId(), start = useRef(false);
   const [fieldsetDisabled, setFieldsetDisabled] = useState(false);
   const effectivelyDisabled = Boolean(disabled || fieldsetDisabled);
@@ -64,7 +68,7 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
   };
   const navigation = useListNavigation(items, choose, close, {focusDisabled: true});
   return <>
-    <button ref={anchor} type="button" className="ui-action-trigger" disabled={disabled} aria-label={iconOnly ? label : undefined}
+    {!hideTrigger&&<button ref={ownAnchor} type="button" className="ui-action-trigger" disabled={disabled} aria-label={iconOnly ? label : undefined}
       aria-haspopup="menu" aria-expanded={open && !effectivelyDisabled} aria-controls={open && !effectivelyDisabled ? id : undefined}
       onClick={() => { start.current = false; navigation.reset(); onOpenChange(!open); }}
       onKeyDown={event => {
@@ -73,8 +77,8 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
           event.preventDefault(); start.current = event.key === 'ArrowUp'; navigation.reset();
           if (open) navigation.focus(navigation.edge(start.current)); else onOpenChange(true);
         }
-      }}>{icon}{!iconOnly && <>{label}<ChevronDown size={12} aria-hidden="true" /></>}</button>
-    <Popover anchor={anchor} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(420, items.length * 36 + 26)} contentSized preferredSide="below"
+      }}>{icon}{!iconOnly && <>{label}<ChevronDown size={12} aria-hidden="true" /></>}</button>}
+    <Popover anchor={anchor} getAnchorRect={getAnchorRect} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(420, items.length * 36 + 26)} contentSized preferredSide="below"
       id={id} role="menu" aria-label={label} tabIndex={-1} className={`ui-control-popup${menuClassName ? ' ' + menuClassName : ''}`}
       onDismiss={() => onOpenChange(false)} onKeyDown={navigation.onKeyDown}
       onReady={() => { content.current?.focus(); navigation.focus(navigation.edge(start.current)); }}>
