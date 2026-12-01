@@ -399,6 +399,11 @@ jobs:
       - name: Check the repository type program
         run: pnpm typecheck
 
+      # The trusted widget receiver is a build artifact; server-importing
+      # tests fail without it, so mirror the Windows lane and build first.
+      - name: Build web application
+        run: pnpm build
+
       # vitest.linux.config.ts excludes tests measured to fail off Windows
       # (see issue #1318); every exclusion carries a reason in that file.
       - name: Run platform-independent tests
