@@ -12,7 +12,7 @@ afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursi
 const IMAGE_ID='sha256:'+'b'.repeat(64);
 const SERVER_VERSION='29.9.2';
 function approvedConfiguration(dockerPath='C:/docker.exe',dockerCliSha256='e'.repeat(64),overrides:Partial<WindowsContainerApprovedBackendConfiguration>={}):WindowsContainerApprovedBackendConfiguration{
- return{backendId:'windows-docker-container-v1',dockerPath,dockerHost:'npipe:////./pipe/docker_m03',dockerCliSha256,serverVersion:SERVER_VERSION,imageReference:IMAGE,imageId:IMAGE_ID,isolation:'hyperv',backendSourceBlobSha256:'c'.repeat(64),proofScriptBlobSha256:'d'.repeat(64),platformProofRef:'unit-container-proof',...overrides};
+ return{backendId:'windows-docker-container-v1',dockerPath,dockerHost:'npipe:////./pipe/docker_m03',dockerCliSha256,serverVersion:SERVER_VERSION,imageReference:IMAGE,imageId:IMAGE_ID,isolation:'hyperv',backendSourceBlobSha:'c'.repeat(64),proofScriptBlobSha:'d'.repeat(64),platformProofRef:'unit-container-proof',...overrides};
 }
 const baseOptions={
  backendId:'windows-docker-container-v1',dockerPath:'C:/docker.exe',dockerHost:'npipe:////./pipe/docker_m03',imageReference:IMAGE,isolation:'hyperv' as const,installed:true,approved:true,proof:null,approvedConfiguration:approvedConfiguration(),

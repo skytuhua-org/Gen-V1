@@ -123,8 +123,8 @@ async function main(){
     approvedConfiguration={
       backendId:'windows-docker-container-v1' as const,dockerPath:DOCKER,dockerHost:DOCKER_HOST,dockerCliSha256:probe.dockerCliSha256,
       serverVersion:probe.serverVersion!,imageReference:IMAGE,imageId:probe.imageId!,isolation:'process' as const,
-      backendSourceBlobSha256:git(['rev-parse','HEAD:packages/core/windows-container-backend.ts']),
-      proofScriptBlobSha256:git(['rev-parse','HEAD:scripts/prove-windows-container-backend.ts']),
+      backendSourceBlobSha:git(['rev-parse','HEAD:packages/core/windows-container-backend.ts']),
+      proofScriptBlobSha:git(['rev-parse','HEAD:scripts/prove-windows-container-backend.ts']),
       platformProofRef:'m03-windows-container-packaged-proof.json',
     };
     const backend=createWindowsContainerBackend({backendId:'windows-docker-container-v1',dockerPath:DOCKER,dockerHost:DOCKER_HOST,imageReference:IMAGE,isolation:'process',stagingRoot:STAGING,installed:true,approved:true,proof:null,approvedConfiguration});
@@ -234,7 +234,7 @@ async function main(){
   const artifact={
     schemaVersion:1,proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK',notNativeTokenProof:true,startedAt,endedAt:now(),
     source:{headSha:git(['rev-parse','HEAD']),proofScriptBlobSha:git(['rev-parse','HEAD:scripts/prove-windows-container-backend.ts']),backendBlobSha:git(['rev-parse','HEAD:packages/core/windows-container-backend.ts']),worktreeCleanBeforeProof:gitStatus.status===0&&!gitStatus.stdout.trim()},
-    backend:{backendId:'windows-docker-container-v1',isolation:'process',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId,configurationSha256:windowsContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha256:approvedConfiguration.backendSourceBlobSha256,proofScriptBlobSha256:approvedConfiguration.proofScriptBlobSha256,platformProofRef:approvedConfiguration.platformProofRef},
+    backend:{backendId:'windows-docker-container-v1',isolation:'process',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId,configurationSha256:windowsContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha:approvedConfiguration.backendSourceBlobSha,proofScriptBlobSha:approvedConfiguration.proofScriptBlobSha,platformProofRef:approvedConfiguration.platformProofRef},
     executable:{path:resolve(EXECUTABLE),sha256:sha256(await readFile(EXECUTABLE)),note:process.env.M03_PROOF_EXECUTABLE?'operator-selected proof executable':'host Node executable; not yet a packaged desktop artifact'},
     limits:['networkPolicy=none only','no browser/network-allowlist proof','container proof is not native restricted-token proof'],
     cases,summary:{total:cases.length,pass:pass('PASS'),fail:pass('FAIL'),blocked:pass('BLOCKED'),cleanupErrors},

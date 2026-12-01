@@ -25,8 +25,8 @@ export interface WindowsContainerApprovedBackendConfiguration{
   imageReference:string;
   imageId:string;
   isolation:'process'|'hyperv';
-  backendSourceBlobSha256:string;
-  proofScriptBlobSha256:string;
+  backendSourceBlobSha:string;
+  proofScriptBlobSha:string;
   platformProofRef:string;
 }
 
@@ -75,8 +75,9 @@ export function windowsContainerConfigurationSha256(configuration:WindowsContain
 function assertApprovedConfiguration(options:WindowsContainerBackendOptions):WindowsContainerApprovedBackendConfiguration{
   const configuration=options.approvedConfiguration;
   if(!configuration)backendError('INVALID_INPUT','Exact operator-approved backend configuration is required.');
-  for(const [field,value] of Object.entries({dockerCliSha256:configuration.dockerCliSha256,backendSourceBlobSha256:configuration.backendSourceBlobSha256,proofScriptBlobSha256:configuration.proofScriptBlobSha256}))
-    if(typeof value!=='string'||!SHA256.test(value))backendError('INVALID_INPUT',`Approved backend configuration ${field} must be a SHA-256 digest.`);
+  if(typeof configuration.dockerCliSha256!=='string'||!SHA256.test(configuration.dockerCliSha256))backendError('INVALID_INPUT','Approved backend configuration dockerCliSha256 must be a SHA-256 digest.');
+  for(const [field,value] of Object.entries({backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha}))
+    if(typeof value!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value))backendError('INVALID_INPUT',`Approved backend configuration ${field} must be a Git object hash.`);
   if(typeof configuration.imageId!=='string'||!/^(?:sha256:)?[a-f0-9]{64}$/i.test(configuration.imageId))backendError('INVALID_INPUT','Approved backend configuration imageId must be a Docker image digest identity.');
   const mismatches=[
     ['backendId',configuration.backendId,options.backendId],
@@ -90,7 +91,7 @@ function assertApprovedConfiguration(options:WindowsContainerBackendOptions):Win
   return Object.freeze({...configuration});
 }
 function assertProofCustody(proof:PlatformProof,configuration:WindowsContainerApprovedBackendConfiguration,configurationSha256:string):void{
-  if(proof.backendId!==configuration.backendId||proof.backendConfigurationSha256!==configurationSha256||proof.backendSourceBlobSha256!==configuration.backendSourceBlobSha256||proof.proofScriptBlobSha256!==configuration.proofScriptBlobSha256||proof.platformProofRef!==configuration.platformProofRef)
+  if(proof.backendId!==configuration.backendId||proof.backendConfigurationSha256!==configurationSha256||proof.backendSourceBlobSha!==configuration.backendSourceBlobSha||proof.proofScriptBlobSha!==configuration.proofScriptBlobSha||proof.platformProofRef!==configuration.platformProofRef)
     backendError('PLATFORM_PROOF_REQUIRED','The supplied platform proof is not bound to the exact approved backend configuration, source, and proof script.');
 }
 function isWindowsAbsolute(value:string):boolean{return WINDOWS_ABSOLUTE.test(value);}

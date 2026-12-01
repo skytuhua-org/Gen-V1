@@ -13,7 +13,7 @@ const IMAGE_ID='sha256:'+'b'.repeat(64);
 const SERVER_VERSION='29.9.2';
 const SOURCE_SHA='c'.repeat(64),PROOF_SHA='d'.repeat(64),PROOF_REF='unit-container-proof';
 function approvedConfiguration(dockerPath='C:/docker.exe',dockerCliSha256='e'.repeat(64),overrides:Partial<WindowsContainerApprovedBackendConfiguration>={}):WindowsContainerApprovedBackendConfiguration{
- return{backendId:'windows-docker-container-v1',dockerPath,dockerHost:'npipe:////./pipe/docker_m03',dockerCliSha256,serverVersion:SERVER_VERSION,imageReference:IMAGE,imageId:IMAGE_ID,isolation:'hyperv',backendSourceBlobSha256:SOURCE_SHA,proofScriptBlobSha256:PROOF_SHA,platformProofRef:PROOF_REF,...overrides};
+ return{backendId:'windows-docker-container-v1',dockerPath,dockerHost:'npipe:////./pipe/docker_m03',dockerCliSha256,serverVersion:SERVER_VERSION,imageReference:IMAGE,imageId:IMAGE_ID,isolation:'hyperv',backendSourceBlobSha:SOURCE_SHA,proofScriptBlobSha:PROOF_SHA,platformProofRef:PROOF_REF,...overrides};
 }
 const baseOptions={
  backendId:'windows-docker-container-v1',dockerPath:'C:/docker.exe',dockerHost:'npipe:////./pipe/docker_m03',imageReference:IMAGE,isolation:'hyperv' as const,installed:true,approved:true,proof:null,approvedConfiguration:approvedConfiguration(),
@@ -126,7 +126,7 @@ describe('Windows Docker container backend',()=>{
    const proof={
      platformProofRef:PROOF_REF,platform:'win32',status:'PASS' as const,recordedAt:'2026-11-30T00:00:00.000Z',
      backendId:'windows-docker-container-v1',backendConfigurationSha256:windowsContainerConfigurationSha256(configuration),
-     backendSourceBlobSha256:SOURCE_SHA,proofScriptBlobSha256:PROOF_SHA,
+     backendSourceBlobSha:SOURCE_SHA,proofScriptBlobSha:PROOF_SHA,
    };
    const positive=createWindowsContainerBackend({...backendOptions(f,{proof}),stagingRoot:f.staging,runner:fakeDocker(calls)});
    expect(positive.configurationDigest).toBe(windowsContainerConfigurationSha256(configuration));
@@ -134,8 +134,8 @@ describe('Windows Docker container backend',()=>{
    expect(hasCurrentPlatformProof({...positive,proof:{...proof,backendConfigurationSha256:'0'.repeat(64)}})).toBe(false);
    for(const mutate of [
      (value:typeof proof)=>{value.platformProofRef='other-proof';},
-     (value:typeof proof)=>{value.backendSourceBlobSha256='0'.repeat(64);},
-     (value:typeof proof)=>{value.proofScriptBlobSha256='0'.repeat(64);},
+     (value:typeof proof)=>{value.backendSourceBlobSha='0'.repeat(64);},
+     (value:typeof proof)=>{value.proofScriptBlobSha='0'.repeat(64);},
      (value:typeof proof)=>{value.backendConfigurationSha256='0'.repeat(64);},
    ]){
      const changed={...proof};mutate(changed);

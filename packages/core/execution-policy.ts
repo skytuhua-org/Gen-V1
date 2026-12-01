@@ -28,8 +28,8 @@ export interface PlatformProof {
   /** Backend-specific immutable custody binding, when the backend exposes one. */
   backendId?: string;
   backendConfigurationSha256?: string;
-  backendSourceBlobSha256?: string;
-  proofScriptBlobSha256?: string;
+  backendSourceBlobSha?: string;
+  proofScriptBlobSha?: string;
 }
 
 interface ExecutionHandle { id: string; terminate(): Promise<void> }
@@ -44,7 +44,7 @@ export interface ExecutionBackend {
   backendId: string;
   platform: string;
   installed: boolean;
-  /** Independently approved by the operator/source lock — not by this code. */
+  /** Independently approved by the operator/source lock â€” not by this code. */
   approved: boolean;
   proof: PlatformProof | null;
   /** Immutable digest of the operator-approved backend configuration, when
@@ -63,7 +63,7 @@ export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
   return true;
 }
 
-/** Every host launch boundary — execution, debugger, language server — needs
+/** Every host launch boundary â€” execution, debugger, language server â€” needs
  * the same admission: one installed, approved backend proven for this host. */
 export function assertProvenBackend(backends: readonly ExecutionBackend[], approvedBackendId: string | null | undefined): void {
   const selection = selectBackend(approvedBackendId, backends);
