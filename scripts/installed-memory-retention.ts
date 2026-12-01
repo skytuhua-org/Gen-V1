@@ -325,6 +325,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
       await row(seed.items.reject.id).scrollIntoViewIfNeeded();
       observations.push({iteration, step: 'rejected-record-retained', screenshot: await screenshot(page, directory, 'installed-memory-rejected.png')});
+      await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
       // connectOverCDP implicitly installs allowAndName. Restore Electron's real Save flow before proof.
       const browser = page.context().browser(); if (!browser) throw Error('The owned installed browser is unavailable.');
       const downloadControl = await browser.newBrowserCDPSession();
