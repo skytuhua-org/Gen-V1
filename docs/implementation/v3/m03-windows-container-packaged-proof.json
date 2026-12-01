@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-12-01T01:14:26.277Z",
-  "endedAt": "2026-12-01T01:17:07.463Z",
+  "startedAt": "2026-12-01T03:02:53.549Z",
+  "endedAt": "2026-12-01T03:05:34.490Z",
   "source": {
-    "headSha": "7c999fb1507e7964cb879b0356053bee4bb13b71",
+    "headSha": "80a52c4a25c9eedb2f323ac08d0cc4b27d4ad692",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
-    "backendBlobSha": "ff059fbfdf48aefaa11c258481bc07f01ea1c9cc",
+    "backendBlobSha": "24b9c6a6ac61a8edcb02a2db2fecf06439e862c2",
     "worktreeCleanBeforeProof": true
   },
   "backend": {
@@ -21,8 +21,8 @@
     "osType": "windows",
     "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd",
     "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00",
-    "configurationSha256": "560ba9993918b0c6a6c51c586145e25295ccfa55637e7b95f9cbca1d3ac58809",
-    "backendSourceBlobSha": "ff059fbfdf48aefaa11c258481bc07f01ea1c9cc",
+    "configurationSha256": "29dbb0fd856d6969d5a37b79f225eaf3ca2dad76470b07d25dcfb4530b3ec44e",
+    "backendSourceBlobSha": "24b9c6a6ac61a8edcb02a2db2fecf06439e862c2",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
     "platformProofRef": "m03-windows-container-packaged-proof.json"
   },
@@ -90,7 +90,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
-      "logSha256": "72b51108ff0534951c56af416a0303002a40772be979ca492783e5d9f0150c55",
+      "logSha256": "556e9ccfe47fcf1becd8768ab916d9026d0bc15c9cf1d1ada032d45271ae6d56",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -124,7 +124,7 @@
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "670fb30daaf3b1fa0526ff72936685e97fc835fef6a68e5d3b4ea247da501f31",
+      "logSha256": "03a747ce7d4647ea9aaca0f6d8dd7d19cb4509e9c85ba124ac498c32f9f6fe44",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
@@ -164,7 +164,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "689b84bece0a06149649fdb3f466cc8c3e0968abda2363df1602b36ff8a05d96",
+      "logSha256": "9a354116d8c048880095f0bd5f8763fe3e98a1dea9ee24b76d66d974e568844b",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -481,32 +481,32 @@
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          5076,
-          6308,
-          7080,
-          2220,
-          5352,
-          1856,
-          3812,
-          5288,
-          7388,
-          4972,
-          3720,
-          2568,
-          5936,
-          7944,
-          8172,
-          8096,
-          2548,
-          1176,
-          5060,
-          1708
+          1844,
+          2780,
+          7768,
+          8012,
+          3704,
+          4400,
+          1560,
+          5092,
+          5032,
+          8080,
+          7508,
+          1188,
+          6416,
+          5040,
+          6968,
+          1084,
+          5292,
+          6420,
+          1872,
+          3564
         ],
         "noneRemaining": true,
         "terminateError": "",
         "stagingLeaks": []
       },
-      "detail": "owned tree observed=5076,6308,7080,2220,5352,1856,3812,5288,7388,4972,3720,2568,5936,7944,8172,8096,2548,1176,5060,1708; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+      "detail": "owned tree observed=1844,2780,7768,8012,3704,4400,1560,5092,5032,8080,7508,1188,6416,5040,6968,1084,5292,6420,1872,3564; container cleanup complete=true; terminateError=none; stagingLeaks=none"
     }
   ],
   "summary": {
