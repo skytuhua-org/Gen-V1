@@ -14,6 +14,8 @@ import {memoryExportSchema, memoryPreparedRequestSchema, projectMemoryViewSchema
 import type {Message, Thread} from '../packages/contracts/index.ts';
 import {prepareInstalledNativeSave, readInstalledNativeSave, saveInstalledMemoryThroughNativeDialog, type InstalledNativeOwner, type InstalledNativeSaveObservation} from './installed-native-save.ts';
 
+export const INSTALLED_MEMORY_LIVE_PROMPT = 'Use ISO 8601 UTC dates for installed retention reports. Keep the installed retention checklist with the project. Remember this project fact: the evidence ledger uses paired UTC dates. Reply only OK.';
+
 export const INSTALLED_MEMORY_CASE = Object.freeze({
   projectId: 'installed-memory-project', threadId: 'installed-memory-thread',
   projectName: 'Installed retention proof', threadTitle: 'Installed memory review',
@@ -168,7 +170,7 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     await page.getByRole('combobox', {name: 'Model'}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await page.getByRole('searchbox', {name: 'Search models'}).fill(modelName);
     await page.getByRole('option', {name: 'Local ' + modelName}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
-    const prompt = 'Use ISO 8601 UTC dates for installed retention reports. Keep the installed retention checklist with the project. Remember this project fact: the evidence ledger uses paired UTC dates. Reply only OK.';
+    const prompt = INSTALLED_MEMORY_LIVE_PROMPT;
     const composer = page.getByRole('textbox', {name: 'Message', exact: true});
     await composer.fill(prompt);
     await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
@@ -320,6 +322,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await expect(row(seed.items.reject.id)).toHaveCount(0);
       await row(seed.items.edit.id).scrollIntoViewIfNeeded();
       observations.push({iteration, step: 'review-edit-accept-reject', editedRevision: 3, acceptedRevision: 2, rejectedState: 'EXPIRED', screenshot: await screenshot(page, directory, 'installed-memory-reviewed.png')});
+      await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
       await row(seed.items.reject.id).scrollIntoViewIfNeeded();
       observations.push({iteration, step: 'rejected-record-retained', screenshot: await screenshot(page, directory, 'installed-memory-rejected.png')});
       // connectOverCDP implicitly installs allowAndName. Restore Electron's real Save flow before proof.
@@ -354,10 +357,13 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         nativeSave: {downloadBehavior: 'default', downloadBehaviorResetAcknowledged: nativeDownloadBehaviorRestored, owner: {pid: nativeOwner.pid, executable: nativeOwner.executable},
           destination: {file: exportName, evidenceRoot: seed.evidenceRoot, absentBeforeDispatch: true, regularFileReadBack: true, identityLeaseHeldThroughReadback: true}, dialog: nativeDialog,
           completion: {status: 'saved', admitted: true, filename: 'project-memory-' + seed.projectId + '.json', bytes: exportBytes.length, sha256: exportDigest}}});
-      await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
-      await verifyInstalledLiveMemoryForeground(page, seed, observations, directory);
-      await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
-      await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+      if (mode === 'enabled') {
+        await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+        await verifyInstalledLiveMemoryForeground(page, seed, observations, directory);
+        await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+      }
       await row(seed.items.forget.id).getByRole('button', {name: 'Forget ' + seed.items.forget.id, exact: true}).click();
       const preview = panel.getByRole('region', {name: 'Forget preview', exact: true});
       await expect(preview).toContainText('immediately excludes the item from retrieval');
@@ -417,8 +423,17 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
     if (liveMemory) expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, accountId: null, modelId: expect.stringContaining('local-openai/')});
     else expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, modelId: null, accountId: null});
     const recordCounts = Object.fromEntries(['outbox', 'modelRequest', 'projectMemoryAuxiliaryUsage', 'projectMemoryRequestUsage', 'projectMemoryExtraction', 'projectMemoryDerived'].map(kind => [kind, store.all(kind).length]));
-    for (const [kind, count] of Object.entries(recordCounts)) if (!['projectMemoryAuxiliaryUsage', 'projectMemoryDerived'].includes(kind) && (kind !== 'modelRequest' || !liveMemory) && (kind !== 'projectMemoryRequestUsage' || !liveMemory)) expect(count).toBe(0);
-    if (!liveMemory) expect(recordCounts.projectMemoryRequestUsage).toBe(0);
+    if (!liveMemory) {
+      for (const [kind, count] of Object.entries(recordCounts)) if (!['projectMemoryAuxiliaryUsage', 'projectMemoryDerived'].includes(kind)) expect(count).toBe(0);
+    } else {
+      const inputs = store.all<{status: string; runId: string | null; content: string}>('outbox');
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]).toMatchObject({status: 'handled', content: INSTALLED_MEMORY_LIVE_PROMPT});
+      expect(inputs[0].runId).toEqual(expect.any(String));
+      expect(recordCounts.modelRequest).toBeGreaterThan(0);
+      expect(recordCounts.projectMemoryRequestUsage).toBe(1);
+      expect(recordCounts.projectMemoryExtraction).toBe(1);
+    }
     const auxiliaryUsage = memory.usage(access), rows = store.all<Omit<MemoryAuxiliaryRecord, 'phase'> & {phase: string; modelId?: string}>('projectMemoryAuxiliaryUsage');
     if (!liveMemory) {
       expect(auxiliaryUsage.extraction).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
