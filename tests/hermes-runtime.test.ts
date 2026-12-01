@@ -804,7 +804,7 @@ it('retries real engine source cleanup without reopening the task pool or releas
 
 
 it('review forks enforce immutable source identity, read-only tools, ownership and confirmed teardown',async()=>{
- const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),sessionPath='C:/parent/session.json';
+ const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),sessionPath=join(process.cwd(),'unused','hermes','sessions','session.json');
  const starts:StartRun[]=[],engineOptions:HermesEngineOptions[]=[];
  const makeEngine=()=>({configure:vi.fn(),models:vi.fn(),start:vi.fn(async(input:StartRun)=>{starts.push(input);}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine);
  const canonical=makeEngine(),forkEngine=makeEngine();
@@ -831,9 +831,10 @@ it('review forks reject mutable tools, digest drift and unbounded budgets before
  const messages=[{role:'user',content:'source'}],digest=hermesSourceCutDigest(messages);
  const create=vi.fn(()=>makeBareHermesEngine());
  const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
- const base={sourceCutDigest:digest,sourceCut:{sessionPath:'C:/parent/session.json',messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ const base={sourceCutDigest:digest,sourceCut:{sessionPath:join(process.cwd(),'unused','hermes','sessions','session.json'),messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
  for(const invalid of [
   {...base,sourceCutDigest:'0'.repeat(64)},
+  {...base,sourceCut:{sessionPath:'C:/outside/session.json',messages}},
   {...base,toolList:['ui_present']},
   {...base,toolList:['repository_files','repository_files']},
   {...base,auxiliaryBudget:{maxCalls:5,maxTokens:1000}},

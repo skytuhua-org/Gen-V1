@@ -6,7 +6,9 @@ import type {HermesEngine,HermesEngineOptions,HermesRuntime,HermesRuntimeDepende
 import type {ReviewForkHandleV1,ReviewForkRequestV1} from '../contracts/background-work.ts';
 import {buildToolRegistry} from '../core/tool-authority.ts';
 import {RequestBudget} from '../runtime/request-scheduler.ts';
-import {freezeSourceCut,hermesSourceCutDigest} from './source-cut.ts';
+import {freezeSourceCut,hermesSourceCutDigest,pythonJsonDumps} from './source-cut.ts';
+import {within} from '../runtime-official/manifest.ts';
+import {MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 
 const readOnlyReviewTools=new Set(buildToolRegistry().filter(entry=>entry.risk==='READ').map(entry=>entry.id));
 
@@ -16,8 +18,11 @@ class ReviewForkRequestBudget extends RequestBudget {
  override reconcile(usage:Parameters<RequestBudget['reconcile']>[0]){super.reconcile(usage);const spent=this.spent;if(spent.inputTokens+spent.outputTokens>this.tokenLimit)throw new HarnessError('MODEL_BUDGET_EXCEEDED','The review fork exhausted its admitted token budget.');}
 }
 
-function validateForkRequest(request:ReviewForkRequestV1):readonly unknown[] {
+function validateForkRequest(request:ReviewForkRequestV1,sessionRoot:string):readonly unknown[] {
  if(!/^[a-f0-9]{64}$/.test(request.sourceCutDigest)||!request.sourceCut||typeof request.sourceCut.sessionPath!=='string'||!request.sourceCut.sessionPath.trim()||!Array.isArray(request.sourceCut.messages))throw new HarnessError('INVALID_INPUT','A review fork requires its exact immutable source cut.');
+ if(!within(sessionRoot,resolve(request.sourceCut.sessionPath)))throw new HarnessError('HERMES_SOURCE_DRIFT','A review fork source cut must come from the owned Hermes session store.');
+ const serialized=pythonJsonDumps(request.sourceCut.messages);
+ if(Buffer.byteLength(serialized)>MODEL_ONLY_MAX_WIRE_BYTES)throw new HarnessError('INVALID_INPUT','The review fork source cut exceeds its bounded input limit.');
  if(hermesSourceCutDigest(request.sourceCut.messages)!==request.sourceCutDigest)throw new HarnessError('HERMES_SOURCE_DRIFT','The review fork source cut no longer matches its admitted digest.');
  if(request.toolList.some((name,index)=>typeof name!=='string'||!readOnlyReviewTools.has(name)||request.toolList.indexOf(name)!==index))throw new HarnessError('HERMES_TOOL_DENIED','A review fork may use only distinct registered read-only tools.');
  if(!Number.isSafeInteger(request.auxiliaryBudget.maxCalls)||request.auxiliaryBudget.maxCalls<1||request.auxiliaryBudget.maxCalls>4||!Number.isSafeInteger(request.auxiliaryBudget.maxTokens)||request.auxiliaryBudget.maxTokens<1)throw new HarnessError('INVALID_INPUT','A review fork requires a bounded auxiliary model budget.');
@@ -59,7 +64,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
   // confirmed only after the engine's owned model/native teardown drains.
   fork(request){
    check();
-   const messages=validateForkRequest(request),forkId=`fork-${request.sourceCutDigest.slice(0,12)}-${randomUUID()}`,deadlineMs=Date.now()+60_000;
+   const messages=validateForkRequest(request,resolve(options.dataDir,'hermes','sessions')),forkId=`fork-${request.sourceCutDigest.slice(0,12)}-${randomUUID()}`,deadlineMs=Date.now()+60_000;
    const engine=secondary(true,{
     toolAllowlist:Object.freeze([...request.toolList]),
     requestBudget:new ReviewForkRequestBudget(request.auxiliaryBudget.maxTokens,request.auxiliaryBudget.maxCalls),

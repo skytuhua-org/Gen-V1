@@ -27,7 +27,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,
-  settings:input=>integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),
+  settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input):integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),
   initialHistory:async input=>{
    const current=new Set((input.inputIds??[input.inputId]).map(id=>store.get<{messageId?:string}>('outbox',id)?.messageId).filter(Boolean));
    return store.all<Message>('message',input.threadId).filter(message=>message.role!=='activity'&&message.content&&!current.has(message.id)&&message.runId!==input.runId).map(message=>({role:message.role,content:message.content}));

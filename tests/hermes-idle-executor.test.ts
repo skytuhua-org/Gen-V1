@@ -57,3 +57,16 @@ it('fails honestly without allocating a fork when exact parent source custody is
  await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('source cut')});
  expect(admission).not.toHaveBeenCalled();
 });
+
+
+it('uses an inspection context for settled parents and catches snapshot rejection before allocating a fork',async()=>{
+ const f=await fixture();
+ f.store.internal('fixture.settled',f.thread.id,()=>f.store.put('thread',f.thread.id,f.thread.id,{...f.thread,runId:null}));
+ const digest=vi.fn(async()=>{throw new Error('source busy');});
+ const runtime={nativeHistoryDigest:digest,fork:vi.fn()} as never;
+ const admission=vi.fn();
+ const executor=createHermesIdleExecutor({store:f.store,runtime,service:()=>({backgroundWork:{admitReviewFork:admission}})});
+ await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('source busy')});
+ expect(digest).toHaveBeenCalledWith({threadId:f.thread.id,runId:'idle-inspection-work-1',epoch:f.thread.epoch},f.thread.sessionPath,null);
+ expect(admission).not.toHaveBeenCalled();
+});

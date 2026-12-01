@@ -1469,6 +1469,21 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => !f.coordinator.permitHeld(work.workId));
+    expect(f.coordinator.work(work.workId).error).toBe("source snapshot unavailable");
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "BLOCKED", blockedReason: "DELIVERY_FAILED" });
+    const release = await gate.acquire("background", null);
+    release();
+  });
   it("S07: a new parent turn invalidates actionable fork output while history remains", () => {
     const f = fixture();
     enable("jobs.backgroundV1");

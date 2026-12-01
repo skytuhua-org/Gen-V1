@@ -32,13 +32,18 @@ export function createHermesIdleExecutor(input: {
     const parent = input.store.get<Thread>('thread', parentThreadId);
     if (signal.aborted) throw new HarnessError('MODEL_REQUEST_CANCELLED', 'The idle review was cancelled before dispatch.');
     const unavailable = (error: string) => ({ outcome: 'FAILED' as const, teardownConfirmed: true, error, advisory: null });
-    if (!parent?.modelId || !parent.sessionPath || !parent.runId) return unavailable('Idle review requires a completed parent native conversation.');
+    if (!parent?.modelId || !parent.sessionPath) return unavailable('Idle review requires a parent native conversation.');
     if (!input.runtime.nativeHistoryDigest) return unavailable('The pinned runtime cannot snapshot parent source history.');
-    const snapshot = await input.runtime.nativeHistoryDigest(
-      { threadId: parent.id, runId: parent.runId, epoch: parent.epoch },
-      parent.sessionPath,
-      parent.accountId ?? null,
-    );
+    let snapshot: { sha256: string; messages: unknown[] } | null = null;
+    try {
+      snapshot = await input.runtime.nativeHistoryDigest(
+        { threadId: parent.id, runId: parent.runId ?? work.owner.runId ?? `idle-inspection-${work.workId}`, epoch: parent.epoch },
+        parent.sessionPath,
+        parent.accountId ?? null,
+      );
+    } catch (cause) {
+      return unavailable(`The exact parent source cut is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
     if (!snapshot) return unavailable('The exact parent source cut is unavailable; idle review remains blocked.');
     const admitted = input.service().backgroundWork.admitReviewFork({
       sourceCutDigest: snapshot.sha256,
