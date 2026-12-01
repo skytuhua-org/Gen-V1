@@ -46,7 +46,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('saved-drafts'),
   suite('saved-layout-chooser'),
   suite('scoped-conversation'),
-  suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts']),
+  suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts', 'settings-search-targeting.spec.ts']),
   suite('settings-appearance-guard'),
   suite('settings-fontsize'),
   suite('sidebar-collapse', ['sidebar-collapse.spec.ts']),
