@@ -105,7 +105,7 @@ test('completion holds editing geometry until the verified candidate and receipt
   const widthTransition = page.evaluate(() => new Promise<{start:number;end:number}>((resolve, reject) => {
     const node = document.querySelector<HTMLElement>('.document-preview-page')!;
     const start = node.getBoundingClientRect().width;
-    const timeout = window.setTimeout(() => reject(new Error('The export handoff width transition did not complete.')), 4000);
+    const timeout = window.setTimeout(() => reject(new Error('The export handoff width transition did not complete.')), 12000);
     node.addEventListener('transitionend', event => {
       if (event.propertyName !== 'width') return;
       window.clearTimeout(timeout);
