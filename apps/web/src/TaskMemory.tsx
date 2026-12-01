@@ -32,15 +32,15 @@ export function formatNoteAge(iso: string, now: number = Date.now()): string {
 export function MemoryNote({ note, threadId, fresh = false, expanded = true, onExpandedChange, confirmingDelete = false, onArmDelete, onDisarmDelete, onAdded, onForgotten, onDeleted, forgetRef }: { note: Note; threadId: string; fresh?: boolean; expanded?: boolean; onExpandedChange?: (value: boolean) => void; confirmingDelete?: boolean; onArmDelete?: () => void; onDisarmDelete?: () => void; onAdded?: (key: string) => void; onForgotten?: (key: string) => void; onDeleted?: (key: string) => void; forgetRef?: (node: HTMLButtonElement | null) => void }) {
   const [key, setKey] = useState(note.key), [content, setContent] = useState(note.content), [busy, setBusy] = useState(false), [busyAction, setBusyAction] = useState<null | 'save' | 'delete'>(null), [error, setError] = useState(''), [dirtyUi, setDirtyUi] = useState(false);
   const [keyError, setKeyError] = useState(''), [contentError, setContentError] = useState('');
-  const [recovery, setRecovery] = useState<'pending' | 'failed' | 'ready'>('pending'), [attempt, setAttempt] = useState(0);
-  const generation = useRef(''), dirty = useRef(false), baseRevision = useRef(note.revision), draft = useRef<Draft | null>(null), inFlight = useRef<'save' | 'delete' | null>(null), alive = useRef(false), keyInput = useRef<HTMLInputElement>(null), contentInput = useRef<HTMLTextAreaElement>(null);
+  const [recovery, setRecovery] = useState<'pending' | 'failed' | 'ready'>('pending'), [attempt, setAttempt] = useState(0), [conflictOpen, setConflictOpen] = useState(false), [armUseSaved, setArmUseSaved] = useState(false);
+  const generation = useRef(''), dirty = useRef(false), baseRevision = useRef(note.revision), draft = useRef<Draft | null>(null), inFlight = useRef<'save' | 'delete' | null>(null), alive = useRef(false), keyInput = useRef<HTMLInputElement>(null), contentInput = useRef<HTMLTextAreaElement>(null), armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // dirty stays a ref for async generation guards; dirtyUi mirrors it for rendering.
   const markDirty = (value: boolean) => { dirty.current = value; setDirtyUi(value); };
   const [savedState, setSavedState] = useState(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const trashButton = useRef<HTMLButtonElement>(null), confirmButton = useRef<HTMLButtonElement>(null), focusTrash = useRef(false);
   const [refocusTrash, setRefocusTrash] = useState(false);
-  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
+  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); if (armTimer.current) clearTimeout(armTimer.current); }, []);
   useEffect(() => {
     if (confirmingDelete) confirmButton.current?.focus();
     else if (focusTrash.current) { focusTrash.current = false; trashButton.current?.focus(); }
@@ -75,6 +75,13 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
   useEffect(() => { if (!dirty.current) { setKey(note.key); setContent(note.content); baseRevision.current = note.revision; } }, [note.key, note.content, note.revision]);
   useEffect(() => { if (fresh && expanded && recovery === 'ready') keyInput.current?.focus(); }, [fresh, expanded, recovery]);
   const blocked = recovery !== 'ready';
+  const conflicted = !fresh && dirty.current && note.revision !== baseRevision.current;
+  useEffect(() => {
+    // A confirmation can never authorize overwriting a different saved revision.
+    setArmUseSaved(false);
+    if (!conflicted) setConflictOpen(false);
+    return () => { if (armTimer.current) { clearTimeout(armTimer.current); armTimer.current = null; } };
+  }, [conflicted, note.key, note.revision]);
   const edit = (nextKey: string, nextContent: string) => {
     if (blocked || inFlight.current === 'delete') return;
     if (error) setError('');
@@ -124,6 +131,23 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
     }
     finally { inFlight.current = null; if (alive.current) { setBusy(false); setBusyAction(null); } }
   };
+  const revertToSaved = () => {
+    const version = generation.current;
+    markDirty(false); draft.current = null; baseRevision.current = note.revision;
+    setKey(note.key); setContent(note.content); setError(''); setKeyError(''); setContentError(''); setSavedState(false); setConflictOpen(false); setArmUseSaved(false);
+    if (version) void journalCompareAndSwap(journalKey, version, null).then(cleared => { if (!cleared && alive.current) setError('The saved note is restored, but a newer unsaved draft is kept and may reappear on reload.'); }).catch(() => { if (alive.current) setError('The saved note is restored, but the unsaved draft could not be cleared and may reappear on reload.'); });
+    contentInput.current?.focus();
+  };
+  const useSaved = () => {
+    if (!armUseSaved) {
+      setArmUseSaved(true);
+      if (armTimer.current) clearTimeout(armTimer.current);
+      armTimer.current = setTimeout(() => { armTimer.current = null; setArmUseSaved(false); }, 4000);
+      return;
+    }
+    if (armTimer.current) { clearTimeout(armTimer.current); armTimer.current = null; }
+    revertToSaved();
+  };
   const discard = () => {
     if (blocked || busy || inFlight.current) return;
     const version = generation.current;
@@ -141,7 +165,7 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
       {recovery === 'pending' ? <p className="memory-recovery muted" role="status">Checking for a recovered draft…</p> : recoveryError}
     </div> : recoveryError}
     {error && <p role="alert" className="error-text">{error}</p>}
-    {!fresh && dirtyUi && note.revision !== baseRevision.current && <details><summary>A newer saved note is available</summary><p>{note.content}</p><button type="button" className="secondary" disabled={blocked || busy} onClick={() => { const version = generation.current; markDirty(false); baseRevision.current = note.revision; setContent(note.content); setError(''); if (version) void journalCompareAndSwap(journalKey, version, null).catch(() => { if (alive.current) setError('Draft recovery could not be cleared.'); }); }}>Use saved note</button></details>}
+    {conflicted && <div className="memory-conflict" role="status" aria-live="polite"><details open={conflictOpen} onToggle={event => setConflictOpen(event.currentTarget.open)}><summary>A newer saved note is available</summary><p>{note.content}</p><button type="button" className="secondary" style={armUseSaved ? { color: 'var(--danger)' } : undefined} disabled={blocked || busy} onClick={useSaved}>{armUseSaved ? 'Discard my edits and use saved note' : 'Use saved note'}</button></details></div>}
     <footer>{!fresh && dirtyUi && <button type="button" className="secondary" aria-label={`Discard unsaved changes to ${note.key}`} title="Revert to saved" disabled={blocked || busy} onClick={discard}>Discard changes</button>}{!fresh && (confirmingDelete
       ? <button type="button" className="memory-delete-confirm" ref={confirmButton} aria-label={`Confirm forget ${note.key}`} disabled={blocked || busy} onClick={() => { onDisarmDelete?.(); void act(true); }} onBlur={event => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) onDisarmDelete?.(); }} onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); focusTrash.current = true; onDisarmDelete?.(); } }}>Forget “{note.key}”?</button>
       : <button type="button" className="icon-button" ref={node => { trashButton.current = node; forgetRef?.(node); }} aria-busy={busyAction === 'delete' || undefined} aria-label={busyAction === 'delete' ? `Deleting ${note.key}` : `Forget ${note.key}`} disabled={blocked || busy} onClick={() => onArmDelete?.()}><Trash2 size={14} /></button>)}{!fresh && <span role="status" aria-live="polite" className="sr-only">{savedState ? `Note “${note.key}” saved` : ''}</span>}{fresh && <button type="button" className="secondary" onClick={() => onExpandedChange?.(false)}>Cancel</button>}<button className={savedState ? 'secondary memory-saved' : 'secondary'} disabled={blocked || busy || savedState || overBytes || !content.trim() || !key.trim() || (!fresh && content.trim() === note.content)}>{busy ? (busyAction === 'delete' ? 'Deleting…' : fresh ? 'Adding…' : 'Saving…') : savedState ? <><Check size={14} aria-hidden="true" /> Saved</> : fresh ? 'Add note' : 'Save note'}</button></footer>
