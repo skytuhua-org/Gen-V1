@@ -30,7 +30,7 @@ async function fixture(){
  return{root,store,projects,projectId,thread,parentBinding,inputBase};
 }
 function insertApproval(store:Store,input:Omit<ManagedChildAllocationInput,'approvalId'>,approvalId:string,over:Partial<ApprovalV1>={}){
- const operation={id:'operation-parent',threadId:input.parentThreadId,revision:1,kind:managedChildAllocationOperationKind,description:'Allocate managed child worktree',args:managedChildAllocationOperationArgs(input),resourceIds:[],preconditions:{},status:'prepared' as const,approved:true,createdAt:new Date(Date.now()-1000).toISOString()};
+ const operation={id:'operation-'+approvalId,threadId:input.parentThreadId,revision:1,kind:managedChildAllocationOperationKind,description:'Allocate managed child worktree',args:managedChildAllocationOperationArgs(input),resourceIds:[],preconditions:{},status:'prepared' as const,approved:true,createdAt:new Date(Date.now()-1000).toISOString()};
  const ownerThread={id:input.parentThreadId,epoch:input.owner.epoch,projectId:input.projectId,workspaceId:input.owner.workspaceId,accountId:null};
  const approval:ApprovalV1={approvalId,operationId:operation.id,actionCommitment:operationActionCommitment(operation,ownerThread as never),owner:input.owner,targetPreconditions:[],issuedAt:operation.createdAt,expiresAt:new Date(Date.now()+60_000).toISOString(),remainingUses:1,issuer:'authenticated_user',...over};
  store.internal('fixture.approval',input.parentThreadId,()=>{
@@ -129,6 +129,17 @@ it.runIf(process.platform==='win32')('binds an exact multi-repository group sele
  insertApproval(f.store,mismatched,mismatched.approvalId);
  await expect(f.projects.allocateManagedChildWorkspace(mismatched)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  expect(f.store.get<{remainingUses:number}>('approval',mismatched.approvalId)?.remainingUses).toBe(1);
+},30000);
+
+
+it.runIf(process.platform==='win32')('allocates two exact approvals into distinct isolated child worktrees',async()=>{
+ const f=await fixture();
+ const first={...f.inputBase,workId:'work-first',childThreadId:'child-first',approvalId:'approval-first'},second={...f.inputBase,workId:'work-second',childThreadId:'child-second',approvalId:'approval-second'};
+ insertApproval(f.store,first,first.approvalId);insertApproval(f.store,second,second.approvalId);
+ const a=await f.projects.allocateManagedChildWorkspace(first),b=await f.projects.allocateManagedChildWorkspace(second);
+ expect(a.workspaceId).not.toBe(b.workspaceId);expect(a.path).not.toBe(b.path);expect(a.branch).not.toBe(b.branch);
+ await writeFile(join(a.path,'first-only.txt'),'first');
+ await expect(import('node:fs/promises').then(fs=>fs.readFile(join(b.path,'first-only.txt'),'utf8'))).rejects.toMatchObject({code:'ENOENT'});
 },30000);
 
 function storeThread(store:Store,childThreadId:string,workspaceId:string,projectId:string){
