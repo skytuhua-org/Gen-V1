@@ -24,21 +24,21 @@
       "case": "R10-M05-03 denied",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text",
+      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text; new matrix-specific test proves dirty source-selection draft retention through real 403 and refresh with zero accept mutation",
       "missing": "foreign scope, dirty source-selection retention, stale retry negative, installed receipt"
     },
     {
       "case": "R10-M05-04 stale",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention",
+      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention; concurrent-correction regression was rerun in the extended 10/10 local browser validation batch",
       "missing": "pending list/detail/mutation/export late-response matrix and owner-change draft non-transfer"
     },
     {
       "case": "R10-M05-05 unavailable",
-      "appStatus": "PARTIAL",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence",
+      "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence; new actual App default-off test proves disabled reason, disabled enable control, keyboard reachability and zero mutation",
       "missing": "browser unavailable receipt, missing pinned source, keyboard/focus receipt"
     },
     {
@@ -59,14 +59,14 @@
       "case": "R10-M05-08 IME/drafts",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival; actual App editor test proves non-Latin composition key negatives, exact UTF-8 byte count, and same-owner draft survival across tabs/source inspection/reopen",
+      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival; actual App editor test proves non-Latin composition key negatives, exact UTF-8 byte count, and same-owner draft survival across tabs/source inspection/reopen; ordinary composer synthetic-composition negatives now prove Enter/Escape/Arrow do not send navigate or discard the draft",
       "missing": "non-Latin composition negatives in editor/composer, draft survival, UTF-8 bound, installed receipt"
     },
     {
       "case": "R10-M05-09 focus/identity",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together",
+      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch",
       "missing": "keyboard-only journey, fallback focus, logical identity, read-only, ContextInspector reopen proof, installed receipt"
     }
   ],
@@ -74,5 +74,5 @@
     "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App.",
     "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes."
   ],
-  "updatedAt": "2026-12-01T12:30:00Z"
+  "updatedAt": "2026-12-01T12:50:00Z"
 }

@@ -143,6 +143,29 @@ test('R10-M05 empty review tabs, composition guard and composer draft use the ac
   }, null, 2)), contentType: 'application/json'});
 });
 
+test('R10-M05 denied mutation preserves a dirty source-selection draft without mutation', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await review(page).locator('summary', {hasText: 'Source conversations'}).click();
+  const source = review(page).locator('input[type="checkbox"]').first();
+  await source.uncheck();
+  await expect(source).not.toBeChecked();
+  const scope = (await memoryHost.memory(thread.id)).scope;
+  const status = await page.evaluate(async ({projectId, scope, itemId, revision}) => {
+    const response = await fetch(`/api/projects/${projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'accept', itemId, baseRevision: revision}})});
+    return response.status;
+  }, {projectId: thread.projectId, scope, itemId: proposed.id, revision: proposed.revision});
+  expect(status).toBe(403);
+  expect((await memoryHost.memory(thread.id)).items[0]!.item.state).toBe('PROPOSED');
+  await expect(source).not.toBeChecked();
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true})).toContainText('Proposed · revision 1');
+  await expect(source).not.toBeChecked();
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept')).toHaveLength(0);
+  await info.attach('memory-r10-denied-source-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-03 partial'],itemId:proposed.id,observed:['real unauthenticated mutation rejected with 403','zero unauthorized Store mutation','same-owner dirty source-selection draft retained through denial and refresh'],unexecuted:['foreign-scope denial','stale retry must not silently approve','installed Windows row'],scope:'Actual browser App and real host HTTP/CSRF boundary with scripted runtime. No installed claim.'},null,2)),contentType:'application/json'});
+});
+
 test('R10-M05 loading refresh keeps controls honest and invalidates the earlier read', async ({page, memoryHost}, info) => {
   const {proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
@@ -236,7 +259,20 @@ test('R10-M05 IME editor input and same-owner draft survive review navigation', 
   await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(text);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writesBefore);
-  await info.attach('memory-r10-ime-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-08 partial','R10-M05-06 partial'],itemId:proposed.id,observed:['non-Latin composition keydowns did not navigate accept forget send or discard','exact UTF-8 byte count rendered','unsent same-owner editor text survived tab change source inspection close/reopen'],unexecuted:['ordinary composer IME path','installed Windows row'],scope:'Actual browser App through real memory host fixture. Synthetic composition events drive the production isComposing guard; no installed claim.'},null,2)),contentType:'application/json'});
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  const composerText = 'プロジェクト作曲ドラフト';
+  await writeDraft(page, composerText);
+  const deliveriesBefore = memoryHost.runtime.deliveries.length;
+  for (const key of ['ArrowRight', 'Enter', 'Escape']) {
+    await composer(page).evaluate((element, key) => {
+      element.dispatchEvent(new CompositionEvent('compositionstart', {data: 'プ', bubbles: true, cancelable: true}));
+      element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
+    }, key);
+    await expect(composer(page)).toHaveValue(composerText);
+    expect(memoryHost.runtime.deliveries.length).toBe(deliveriesBefore);
+  }
+  await composer(page).evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
+  await info.attach('memory-r10-ime-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-08 partial','R10-M05-06 partial'],itemId:proposed.id,observed:['non-Latin composition keydowns did not navigate accept forget send or discard','exact UTF-8 byte count rendered','unsent same-owner editor text survived tab change source inspection close/reopen'],unexecuted:['installed Windows row'],scope:'Actual browser App through real memory host fixture. Synthetic composition events drive the production isComposing guard; no installed claim.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 offline retry preserves a same-owner unsent correction through the real host boundary', async ({page, memoryHost}, info) => {
@@ -309,6 +345,27 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
     unexecuted: ['held late detail after dialog close', 'cancelled native export', 'installed Windows row'],
     scope: 'Actual browser App and real memory host fixture with scripted runtime. No installed/native export cancellation claim.'
   }, null, 2)), contentType: 'application/json'});
+});
+
+test.describe('R10-M05 unavailable capability', () => {
+  test.use({memoryCapability: false});
+  test('default-off review keeps the disabled reason and permitted actions keyboard reachable', async ({page, memoryHost}, info) => {
+    await connectMemoryProject(page, memoryHost);
+    await openReview(page);
+    await expect(review(page)).toContainText('Project memory is disabled by this host. Existing records remain reviewable.');
+    const enable = review(page).getByRole('button', {name: 'Enable for this project', exact: true});
+    await expect(enable).toBeDisabled();
+    await expect(review(page).getByRole('button', {name: 'Export redacted JSON', exact: true})).toBeEnabled();
+    await review(page).getByRole('tab', {name: 'Accepted', exact: true}).focus();
+    await page.keyboard.press('End');
+    await expect(review(page).getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
+    await expect(review(page).getByRole('tabpanel')).toContainText('No deleted memories.');
+    await page.keyboard.press('Home');
+    await expect(review(page).getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
+    await expect(review(page).getByRole('tabpanel')).toContainText('No accepted memories.');
+    expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(0);
+    await info.attach('memory-r10-unavailable-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-05 partial'],observed:['actual App default-off capability state','visible disabled reason','enable/injection control disabled','keyboard focus reached tabs and permitted export/review surface','zero mutation'],unexecuted:['missing pinned source unavailable evidence','accepted record/deletion fence populated fixture','installed Windows row'],scope:'Actual browser App with memory.projectV1 off in the owned host fixture. No installed claim.'},null,2)),contentType:'application/json'});
+  });
 });
 
 test('keeps the project defaults catalog across same-thread snapshot updates', async ({page, memoryHost}) => {
