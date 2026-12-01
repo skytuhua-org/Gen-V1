@@ -3558,6 +3558,7 @@
     "tests/action-menu-tab.test.ts",
     "tests/activity-output-v3.test.ts",
     "tests/agent-file-policy-guard.test.ts",
+    "tests/agent-file-policy-revision.test.ts",
     "tests/agent-file-policy-store.test.ts",
     "tests/agent-file-policy.test.ts",
     "tests/agent-input-v3.test.ts",
