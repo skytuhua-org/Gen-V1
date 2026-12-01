@@ -177,7 +177,8 @@ export class AgentInbox {
       // Re-verify inside the write transaction so a concurrent adapter receipt
       // cannot make a pre-entry mutation land after entry.
       const queued = this.hooks.store.all<AgentInputV1>(INPUT_KIND)
-        .filter(record => record.targetOwner.threadId === targetThreadId && record.delivery === 'ACCEPTED');
+        .filter(record => record.targetOwner.threadId === targetThreadId && record.delivery === 'ACCEPTED')
+        .sort((a, b) => a.order - b.order);
       const wanted = new Set(orderedIds);
       if (orderedIds.length !== queued.length || !queued.every(record => wanted.has(record.inputId)))
         throw new HarnessError('INVALID_AGENT_INPUT', 'Reorder must cover exactly the queued inputs in order');

@@ -51,15 +51,16 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
     // Hermes rejects start() without configure(): route the child's tool calls
     // back through the coordinator's role-gated invokeTool — the same effect
     // gate the coordinator enforces for every dispatch surface.
-    adapter.configure({onEvent:event=>service!.agentWork.onChildEvent(work.workId,event),onTool:(call,supplied)=>service!.agentWork.invokeTool(work.workId,supplied,call)});
+    adapter.configure({onEvent:event=>{service!.agentWork.onChildEvent(work.workId,event);if(event.type==='settled'||event.type==='error')service!.releaseAgentWorkInference(event);},onTool:(call,supplied)=>service!.agentWork.invokeTool(work.workId,supplied,call)});
     return {supportsLiveSteer:false,
       send:async input=>{const ctx=spec.ctx();const thread=store.get<Thread>('thread',ctx.threadId);
         if(!thread?.modelId)throw new HarnessError('MODEL_REQUIRED','The child thread has no bound model');
         const run={...ctx,prompt:input.text,modelId:thread.modelId,thinkingLevel:thread.thinkingLevel,sessionPath:thread.sessionPath??null,accountId:thread.accountId??null,inputId:input.inputId,inputIds:[input.inputId],resources:spec.grants};
-        service!.admitAgentWorkInference(run,input.kind!=='START');
-        if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);
+        service!.admitAgentWorkInference(run,false);
+        try{if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);}
+        catch(error){service!.releaseAgentWorkInference(run);throw error;}
         return {inputId: input.inputId, owner: input.owner, receiptId: `hermes.${input.kind.toLowerCase()}:${input.inputId}`, entered: true as const};},
-      cancel:async()=>{await adapter.cancel(spec.ctx());},dispose:async()=>{await adapter.dispose();}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:integrations.operationExecutors,sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
+      cancel:async()=>{const ctx=spec.ctx();await adapter.cancel(ctx);service!.releaseAgentWorkInference(ctx);},dispose:async()=>{const ctx=spec.ctx();await adapter.dispose();service!.releaseAgentWorkInference(ctx);}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:integrations.operationExecutors,sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
  const terminals=new TerminalHost(projects);registerWorkspaceHost(service,{projects,terminals,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
  const dispose=service.dispose.bind(service);let closing:Promise<void>|undefined;
  service.dispose=()=>closing??=(async()=>{const results=await Promise.allSettled([dispose(),integrations!.close(),terminals.dispose(),projects.dispose()]);const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Workspace shutdown could not be confirmed.');})();

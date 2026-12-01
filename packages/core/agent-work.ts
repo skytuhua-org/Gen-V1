@@ -248,7 +248,7 @@ export class AgentWorkCoordinator {
       createdAt: now, updatedAt: now, status: 'working', epoch: 1, runId: null,
       modelId: parent.modelId, sessionPath: null, accountId: parent.accountId,
       kind: 'delegate', parentThreadId: ctx.threadId, jobId: spec.workId,
-      projectId: parent.projectId, workspaceId: parent.workspaceId,
+      projectId: parent.projectId,
     };
     const receipt = this.hooks.store.command({id: spec.commandId, type: 'agentWork.admit', threadId: ctx.threadId, payload: spec as unknown as Record<string, unknown>}, () => {
       // The capacity checks above ran before the awaited authority proof, so
@@ -364,9 +364,8 @@ export class AgentWorkCoordinator {
     const result = Promise.resolve().then(async () => {
       const errors: unknown[] = [];
       try { if (cancel) await child.cancel(); } catch (error) { errors.push(error); }
-      try { await child.dispose(); } catch (error) {
-        throw new AggregateError([...errors, error], 'Agent work adapter cleanup could not be confirmed.');
-      }
+      try { await child.dispose(); } catch (error) { errors.push(error); }
+      if (errors.length) throw new AggregateError(errors, 'Agent work adapter cleanup could not be confirmed.');
     });
     const closing: ClosingWork = {child, cancel, result, failed: false};
     this.closing.set(workId, closing);

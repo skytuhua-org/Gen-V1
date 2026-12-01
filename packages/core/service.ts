@@ -964,6 +964,13 @@ export class Service {
   admitAgentWorkInference(input:StartRun,continuing:boolean):void {
     if(!this.thread(input.threadId).sideParentId&&capabilityEnabled('context.compilerV1'))this.captureInferenceOwner(input,continuing);
   }
+  /** Release a typed-child inference slot after its native run settles or its
+   * adapter is verifiably torn down. Exact owner matching prevents a stale
+   * teardown from erasing a newer admission. */
+  releaseAgentWorkInference(ctx:RunContext):void {
+    const owner=this.inferenceOwners.get(ctx.threadId);
+    if(owner?.ctx.runId===ctx.runId&&owner.ctx.epoch===ctx.epoch)this.inferenceOwners.delete(ctx.threadId);
+  }
   private beforeInference(request:InferenceAdmissionV1):void {
     const thread=this.assertRun(request.ctx),owner=this.inferenceOwners.get(thread.id);
     const stale=()=>new HarnessError('STALE_REQUEST_CONTEXT','The next inference no longer matches its admitted owner.');

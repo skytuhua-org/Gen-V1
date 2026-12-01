@@ -122,7 +122,7 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     const f = fixture(false);
     f.store.internal('fixture.model', f.ctx.threadId, () => {
       const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
-      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null, projectId: null, workspaceId: null});
+      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
     });
     const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>; followUp?: Record<string, unknown>}[] = [];
     const createRuntime = hermes.createHermesRuntime;
@@ -157,6 +157,11 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     await vi.waitFor(() => expect(source.followUp).toMatchObject({inputId: 'in-prod'}));
     await vi.waitFor(() => expect(service.agentWork.inbox.inspect('in-prod')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
     expect(service.agentWork.inbox.inspect('in-prod')!.delivery).not.toBe('HANDLED');
+    const owners = (service as unknown as {inferenceOwners: Map<string, unknown>}).inferenceOwners;
+    expect(owners.has(spec.childThreadId)).toBe(true);
+    const supplied = {...source.start!.ctx as Record<string, unknown>, phase: 'foreground'};
+    source.options.onEvent?.({event: 'settled', ctx: supplied, data: {}});
+    await vi.waitFor(() => expect(owners.has(spec.childThreadId)).toBe(false));
     // The broker-level input.processing mapping is exercised in hermes-runtime tests;
     // this production-composition test pins the preceding adapter acknowledgment seam.
   });

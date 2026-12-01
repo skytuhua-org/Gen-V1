@@ -471,6 +471,17 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(dispose).toHaveBeenCalledTimes(2);
   });
 
+  it('treats cancellation failure as unconfirmed even when disposal succeeds', async () => {
+    const child = new FakeChild(true), cancelError = Error('synthetic cancel failure');
+    const cancel = vi.spyOn(child, 'cancel').mockRejectedValueOnce(cancelError);
+    const f = fixture({runtimeFactory: () => child});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await expect(f.coordinator.stop(f.ctx, work.workId)).rejects.toMatchObject({errors: [cancelError]});
+    await f.coordinator.dispose();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(child.disposed).toBe(true);
+  });
+
   it('keeps a resumed epoch live when the previous START acknowledgement rejects late', async () => {
     let rejectStart!: (error: Error) => void;
     const initialStart = new Promise<void>((_resolve, reject) => { rejectStart = reject; });
@@ -630,12 +641,14 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(edited.textRef.revision).toBe(2);
     f.coordinator.reorderInputs(spec.childThreadId, ['in-b', 'in-a']);
     expect(f.coordinator.inbox.queue(spec.childThreadId).map(record => record.inputId)).toEqual(['in-b', 'in-a']);
+    f.coordinator.reorderInputs(spec.childThreadId, ['in-a', 'in-b']);
+    expect(f.coordinator.inbox.queue(spec.childThreadId).map(record => record.inputId)).toEqual(['in-a', 'in-b']);
     expect(() => f.coordinator.editInput(spec.childThreadId, 'in-a', 'stale edit', 1)).toThrow(/revision/);
     resolveFactory(child);
     await admission;
     await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-b')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
     await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-a')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
-    expect(child.sent.map(input => input.inputId)).toEqual([`start:${spec.workId}`, 'in-b', 'in-a']);
+    expect(child.sent.map(input => input.inputId)).toEqual([`start:${spec.workId}`, 'in-a', 'in-b']);
     expect(child.sent.find(input => input.inputId === 'in-a')?.text).toBe('first edited');
   });
 
