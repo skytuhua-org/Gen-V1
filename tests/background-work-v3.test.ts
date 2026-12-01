@@ -491,6 +491,19 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
 
 describe("M10 review regressions", () => {
   const cmdSpec = (cwd: string, argv: string[]) => ({ executable: process.execPath, argv, cwd, profileId: "p" });
+  it("host loss before foreground adoption quarantines the transfer instead of replaying it", () => {
+    const f = fixture({ executionGate: allowObserved });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "transfer-crash", effectId: "operation:op-1@1", command: { executable: process.execPath, argv: ["-e", "console.log('must-not-replay')"], cwd: f.root, profileId: "p" } });
+    expect(work.state).toBe("QUEUED");
+    f.coordinator.recover();
+    const recovered = f.coordinator.work(work.workId);
+    expect(recovered.state).toBe("UNKNOWN");
+    expect(recovered.outcome).toBeNull();
+    expect(recovered.error).toContain("foreground transfer");
+    expect(f.store.all("backgroundExitReceipt")).toEqual([]);
+  });
+
   it("a repeated or concurrent start never spawns a second owned process", async () => {
     const f = fixture({ executionGate: allowObserved });
     enable("jobs.backgroundV1");
