@@ -1,0 +1,196 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts/index.ts';
+import type { AttemptUsageInputV1 } from '../packages/contracts/token-efficiency.ts';
+import { createHermesBroker } from '../packages/runtime-hermes/broker.ts';
+import { TaskAttemptEvidenceLog } from '../packages/runtime/request-metrics.ts';
+import { RequestBudget, RequestScheduler } from '../packages/runtime/request-scheduler.ts';
+import { Store } from '../packages/storage/store.ts';
+import { Service } from '../packages/core/service.ts';
+
+const input: StartRun = {
+  threadId: 'task-outer', runId: 'outer-run', epoch: 3, inputId: 'input',
+  modelId: 'openai/test-model', accountId: 'private-account', prompt: 'fixture', sessionPath: null, resources: [],
+};
+const raw = { input: 100, output: 20, cacheRead: 45, cacheWrite: 0, reasoning: 5, reportedCost: null };
+const sample = {
+  attemptId: 'attempt-one', phase: 'foreground', attemptScope: 'physical_attempt',
+  dispatch: 'dispatched', outcome: 'completed', source: 'provider_response',
+  format: 'openai-responses', raw, measurementRef: 'synthetic-provider-response-v1',
+} as const;
+
+function native() {
+  let callbacks!: RuntimeCallbacks;
+  let owner!: StartRun;
+  const runtime: RuntimeAdapter = {
+    configure(value) { callbacks = value; },
+    models: async () => [],
+    start: vi.fn(async next => { owner = next; }),
+    followUp: async () => {},
+    cancel: async () => {},
+    compact: async () => {},
+    history: async () => [],
+    dispose: async () => {},
+  };
+  return { runtime, get callbacks() { return callbacks; }, get owner() { return owner; } };
+}
+
+it('joins each native attempt once to the outer broker request and retains opaque coverage', async () => {
+  const run = native();
+  const attempts: AttemptUsageInputV1[] = [];
+  const broker = await createHermesBroker({ input, createRuntime: () => run.runtime, onAttemptUsage: attempt => attempts.push(attempt) });
+  try {
+    broker.expect({ sequence: 1, inputIds: ['input'], phase: 'foreground' });
+    const response = fetch(broker.url, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + broker.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'fixture', modelId: input.modelId, prompt: 'opaque' }),
+    });
+    await vi.waitFor(() => expect(run.runtime.start).toHaveBeenCalledOnce());
+    const record = run.callbacks.onNativeAttemptUsage;
+    record?.({ ...run.owner, epoch: 99 }, { ...sample, attemptId: 'wrong-epoch' });
+    record?.(run.owner, { ...sample, outcome: 'unknown', raw: { ...raw, output: null, reasoning: null } });
+    record?.(run.owner, sample);
+    record?.(run.owner, sample);
+    record?.(run.owner, { ...sample, attemptId: 'attempt-two', phase: 'compaction' });
+    run.callbacks.onEvent({ ...run.owner, type: 'usage', usage: { inputTokens: 9999, outputTokens: 9999 } });
+    run.callbacks.onEvent({ ...run.owner, type: 'settled' });
+    expect((await response).status).toBe(200);
+    expect(attempts.map(row => row.attemptScope)).toEqual(['physical_attempt', 'physical_attempt', 'physical_attempt', 'unresolved']);
+    expect(attempts.every(row => row.requestId === broker.observation(1)?.requestId)).toBe(true);
+    expect(attempts.every(row => row.owner.threadId === input.threadId && row.owner.epoch === input.epoch && row.binding.accountId === input.accountId)).toBe(true);
+    expect(attempts[2]).toMatchObject({ attemptId: 'attempt-two', phase: 'compaction', raw });
+    expect(attempts[3]).toMatchObject({ source: 'unavailable', dispatch: 'dispatch_uncertain', raw: { input: null, output: null } });
+  } finally { await broker.close(); }
+});
+
+it('persists deduplicated owned evidence across restart and exports only redacted task totals', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-usage-'));
+  let store = new Store(dir);
+  const receipt: AttemptUsageInputV1 = {
+    ...sample, version: 1, taskKey: input.threadId, requestId: 'm11-request', parentAttemptId: null,
+    owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch },
+    binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'a'.repeat(64) },
+    reportedCurrency: null, pricing: null, estimate: null,
+  };
+  try {
+    expect(typeof TaskAttemptEvidenceLog).toBe('function');
+    let log = new TaskAttemptEvidenceLog(store, 2);
+    expect(log.record(input.threadId, receipt)).toBe('inserted');
+    expect(log.record(input.threadId, receipt)).toBe('unchanged');
+    expect(log.record(input.threadId, { ...receipt, owner: { ...receipt.owner, epoch: 4 } })).toBe('rejected');
+    expect(log.record(input.threadId, { ...receipt, attemptId: 'failed-child', phase: 'child', outcome: 'failed' })).toBe('inserted');
+    expect(log.report(input.threadId).totals.logicalTokens).toMatchObject({ knownSubtotal: 240, completeTotal: null });
+    expect(log.record(input.threadId, { ...receipt, attemptId: 'overflow' })).toBe('overflow');
+    store.close();
+    store = new Store(dir);
+    log = new TaskAttemptEvidenceLog(store, 2);
+    const report = log.report(input.threadId);
+    expect(report).toMatchObject({ retainedLimitReached: true, totals: { dispatched: 2, logicalTokens: { knownSubtotal: 240, completeTotal: null } } });
+    expect(report.attempts).toHaveLength(2);
+    expect(JSON.stringify(store.eventsAfter(0))).not.toContain('private-account');
+    expect(JSON.stringify(report)).not.toContain('private-account');
+    expect(JSON.stringify(report)).not.toContain('m11-request');
+    expect(JSON.stringify(report)).not.toContain('attempt-one');
+    expect(JSON.stringify(report)).not.toContain('task-outer');
+    expect(log.report('unobserved-task').totals.logicalTokens.completeTotal).toBeNull();
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('retains an unknown charge after start fails and denies another optional dispatch with an unproved hard budget', async () => {
+  const run = native();
+  run.runtime.start = vi.fn(async () => { throw new Error('fixture post-dispatch failure'); });
+  const attempts: AttemptUsageInputV1[] = [];
+  const budget = new RequestBudget({ maxInputTokens: 1000, maxCalls: 4 });
+  const scheduler = new RequestScheduler(1);
+  const broker = await createHermesBroker({ input, createRuntime: () => run.runtime, scheduler, budget, onAttemptUsage: row => attempts.push(row) });
+  async function respond(sequence: number) {
+    broker.expect({ sequence, inputIds: [], phase: 'background_review' });
+    return fetch(broker.url, {
+      method: 'POST', headers: { authorization: 'Bearer ' + broker.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'fixture', modelId: input.modelId, prompt: 'opaque' }),
+    });
+  }
+  try {
+    expect((await respond(1)).status).toBe(400);
+    expect((await respond(2)).status).toBe(400);
+    expect(run.runtime.start).toHaveBeenCalledOnce();
+    expect(attempts).toMatchObject([
+      { phase: 'background', dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', outcome: 'failed', raw: { input: null } },
+      { phase: 'background', dispatch: 'not_dispatched', outcome: 'failed' },
+    ]);
+  } finally { await broker.close(); }
+});
+
+it('lets only the opted-in service persist receipts from the current bound owner', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-usage-service-'));
+  const store = new Store(dir);
+  const previous = native();
+  const baseline = new Service(store, previous.runtime);
+  expect(previous.callbacks.onAttemptUsage).toBeUndefined();
+  await baseline.dispose();
+  const run = native();
+  const service = new Service(store, run.runtime, { captureModelAttemptUsage: true });
+  const current = { threadId: input.threadId, runId: input.runId, epoch: input.epoch };
+  try {
+    store.internal('fixture', current.threadId, () => store.put('thread', current.threadId, current.threadId, {
+      id: current.threadId, ...current, modelId: input.modelId, accountId: input.accountId, title: 'Fixture', status: 'working',
+    }));
+    const receipt: AttemptUsageInputV1 = {
+      ...sample, taskKey: current.threadId, version: 1, requestId: 'receipt', owner: current, parentAttemptId: null,
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'b'.repeat(64) },
+      reportedCurrency: null, pricing: null, estimate: null,
+    };
+    const capture = run.callbacks.onAttemptUsage;
+    expect(capture).toBeTypeOf('function');
+    capture?.({ ...receipt, owner: { ...current, epoch: current.epoch + 1 }, attemptId: 'stale-owner' });
+    capture?.({ ...receipt, binding: { ...receipt.binding, accountId: 'wrong-account' }, attemptId: 'wrong-account' });
+    capture?.({ ...receipt, binding: { ...receipt.binding, modelId: 'openai/wrong-model' }, attemptId: 'wrong-model' });
+    capture?.(receipt);
+    expect(new TaskAttemptEvidenceLog(store).report(current.threadId).totals.dispatched).toBe(1);
+    const snapshot = JSON.stringify(store.snapshot());
+    expect(snapshot).not.toContain('privateTaskModelAttempt');
+    expect(snapshot).not.toContain(sample.attemptId);
+  } finally {
+    await service.dispose();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['queued', 'started'] as const)('reports %s cancellation with the correct dispatch certainty', async phase => {
+  const run = native();
+  const attempts: AttemptUsageInputV1[] = [];
+  const scheduler = new RequestScheduler(1);
+  const occupying = phase === 'queued' ? await scheduler.acquire('openai', input.accountId ?? null) : null;
+  const admitted = vi.spyOn(scheduler, 'acquire');
+  const broker = await createHermesBroker({ input, createRuntime: () => run.runtime, scheduler, onAttemptUsage: row => attempts.push(row) });
+  try {
+    broker.expect({ sequence: 1, inputIds: ['input'], phase: 'foreground' });
+    const controller = new AbortController();
+    const response = fetch(broker.url, {
+      method: 'POST', headers: { authorization: 'Bearer ' + broker.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'fixture', modelId: input.modelId, prompt: 'opaque' }),
+      signal: controller.signal,
+    }).catch(() => null);
+    if (phase === 'queued') await vi.waitFor(() => expect(admitted).toHaveBeenCalledOnce());
+    else await vi.waitFor(() => expect(run.runtime.start).toHaveBeenCalledOnce());
+    controller.abort();
+    await response;
+    await broker.close();
+    expect(attempts).toMatchObject([{
+      dispatch: phase === 'queued' ? 'not_dispatched' : 'dispatch_uncertain',
+      attemptScope: phase === 'queued' ? 'physical_attempt' : 'unresolved',
+      outcome: 'cancelled',
+    }]);
+    expect(run.runtime.start).toHaveBeenCalledTimes(phase === 'queued' ? 0 : 1);
+  } finally {
+    occupying?.release();
+    await broker.close();
+  }
+});
