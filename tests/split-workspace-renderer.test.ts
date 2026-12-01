@@ -16,8 +16,8 @@ initial=applySplitWorkspaceCommand(initial,'view.open',{view:{id:'one',kind:'thr
 initial=applySplitWorkspaceCommand(initial,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis:'horizontal',view:{id:'two',kind:'thread',binding:{authority:{kind:'local'},threadId:'two'}}});
 window.mounts={};window.commands=[];window.editorChoices=[];window.flushRejected=false;window.deferEditorChoice=false;
 function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);return <div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>}
-function Fixture(){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));return <WorkspaceSplitLayout layout={layout} showHistory={false} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});}} onDropThread={async()=>{window.threadDrops=(window.threadDrops||0)+1;}} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
-createRoot(document.getElementById('root')).render(<Fixture/>);
+function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));return <WorkspaceSplitLayout layout={layout} showHistory={false} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
+const host=createRoot(document.getElementById('root'));window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
 `;
 beforeAll(async()=>{
  const root=fileURLToPath(new URL('../',import.meta.url));
@@ -92,6 +92,36 @@ it('does not reopen a menu after responsive layout removes its owning pane',asyn
   await tab.setViewportSize({width:500,height:900});await tab.getByRole('menu').waitFor({state:'hidden'});
   await tab.setViewportSize({width:1440,height:900});await tab.waitForFunction(()=>document.querySelectorAll('[data-split-pane]').length===2);
   expect(await tab.getByRole('menu').count()).toBe(0);
+ }finally{await tab.close();}
+});
+
+it('empty areas expose Choose a view to keyboard users and focus the filled tab',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {openEditorViews:boolean}).openEditorViews=true;});
+  await issue(tab,'view.park',{viewId:'two'});const empty=tab.locator('[data-split-pane="right"] .split-empty');await empty.waitFor();
+  expect(await empty.textContent()).toContain('Empty area');expect(await empty.textContent()).toContain('Drop a thread here, or choose a view:');
+  const chooser=empty.getByRole('button',{name:'Choose a view',exact:true});await chooser.focus();expect(await chooser.evaluate(node=>node===document.activeElement)).toBe(true);expect(await chooser.getAttribute('aria-haspopup')).toBe('menu');
+  await chooser.press('Enter');const menu=tab.getByRole('menu',{name:'Choose a view',exact:true});await menu.waitFor();await menu.getByRole('menuitem',{name:'Editor: Diff',exact:true}).press('Enter');
+  await tab.waitForFunction(()=>(window as unknown as {editorChoices:{kind:string;paneId:string}[]}).editorChoices.some(choice=>choice.kind==='diff'&&choice.paneId==='right'));
+  const active=tab.locator('[data-split-pane="right"] [role="tab"][aria-selected="true"]');await active.waitFor();expect(await active.textContent()).toContain('editor:diff');expect(await active.evaluate(node=>node===document.activeElement)).toBe(true);
+  expect(await empty.count()).toBe(0);
+ }finally{await tab.close();}
+});
+
+it('keeps the no-drop empty copy and adds the same chooser',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {setDropEnabled:(enabled:boolean)=>void}).setDropEnabled(false)});
+  await issue(tab,'view.park',{viewId:'two'});const empty=tab.locator('[data-split-pane="right"] .split-empty');await empty.waitFor();
+  expect(await empty.textContent()).toContain('Add a tool');expect(await empty.textContent()).toContain('Choose a tool from Panels or the area menu.');expect(await empty.getByRole('button',{name:'Choose a view',exact:true}).count()).toBe(1);
+ }finally{await tab.close();}
+});
+
+it('keeps the empty chooser centered and wrapped in a narrow pane',async()=>{
+ const tab=await page();try{
+  await issue(tab,'pane.focus',{paneId:'right'});await tab.setViewportSize({width:400,height:600});await issue(tab,'view.park',{viewId:'two'});
+  const empty=tab.locator('[data-split-pane="right"] .split-empty');await empty.waitFor();const subtext=empty.locator('span').first(),chooser=empty.getByRole('button',{name:'Choose a view',exact:true});
+  expect((await subtext.boundingBox())!.width).toBeLessThanOrEqual(220);await chooser.waitFor();const emptyBox=(await empty.boundingBox())!,chooserBox=(await chooser.boundingBox())!;
+  expect(Math.abs((emptyBox.x+emptyBox.width/2)-(chooserBox.x+chooserBox.width/2))).toBeLessThan(3);expect(chooserBox.width).toBeGreaterThan(0);
  }finally{await tab.close();}
 });
 
