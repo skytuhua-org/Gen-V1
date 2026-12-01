@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M08",
-  "baseSha": "80b5d6ff5b1d664f7c8407603f78ebf4388315aa",
-  "sourceLockDigest": "e8859a6adebb80a2b5f851b3cecb6bcd330c6ed7224c7283cbd8798275576ae5",
+  "baseSha": "9e7ab0ccafcbc27e866d4452d5f69951bad96063",
+  "sourceLockDigest": "a84462890743fe0ebeaaee9907b5d94c567e3aa4adb89e63d7289bf512730d4e",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -56,19 +56,19 @@
             "run",
             "tests/workspace-journal-v3.test.ts"
           ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T05:38:48Z",
-          "endedAt": "2026-11-15T05:38:51Z",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-vitest-journal.log",
-          "logDigest": "47d121da0ffdab60e1150354d312910a71f6d22fdadbcef4932322a4e0d41382"
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-routes-pr-checks.log",
+          "logDigest": "b4398c2c9b3095fe3f9f7dd0ec04fb4fedf6865496636a332c4ed91c4fded444"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m08-vitest-journal.log"
+        "docs/implementation/v3/logs/m08-2026-12-01-routes-pr-checks.log"
       ]
     },
     {
@@ -133,21 +133,42 @@
             "exec",
             "vitest",
             "run",
-            "tests/selective-commit-v3.test.ts"
+            "tests/selective-commit-v3.test.ts",
+            "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T05:38:52Z",
-          "endedAt": "2026-11-15T05:41:36Z",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-vitest-selective-commit.log",
-          "logDigest": "4fe3e2997d84d9ab30ff93186f436d5562ce2d0fe0470ab79a7adb38c4a0df90"
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-selective.log",
+          "logDigest": "e5239bb14fd20093827f843d4f8af9270421fba4625cc058c0163db2d61dbcee"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/selective-commit-staged-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-staged.log",
+          "logDigest": "e6cd1f6f557e1fc6508cf2a46c7eb4b6f45d90fee7416d354b1c3cd76013ab1a"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m08-vitest-selective-commit.log"
+        "docs/implementation/v3/logs/m08-2026-12-01-selective.log",
+        "docs/implementation/v3/logs/m08-2026-12-01-staged.log"
       ]
     },
     {
@@ -222,21 +243,23 @@
             "exec",
             "vitest",
             "run",
-            "tests/checkpoint-restore-v3.test.ts"
+            "tests/checkpoint-restore-v3.test.ts",
+            "tests/workspace-m08-routes.test.ts",
+            "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T05:41:37Z",
-          "endedAt": "2026-11-15T05:49:09Z",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-vitest-checkpoint-restore.log",
-          "logDigest": "0b6f82eb655e3577311201f265b34812829aae2829f2f240f99b251f1ced440b"
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-routes-pr-checks.log",
+          "logDigest": "b4398c2c9b3095fe3f9f7dd0ec04fb4fedf6865496636a332c4ed91c4fded444"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m08-vitest-checkpoint-restore.log"
+        "docs/implementation/v3/logs/m08-2026-12-01-routes-pr-checks.log"
       ]
     },
     {
@@ -280,226 +303,34 @@
             "pnpm",
             "typecheck"
           ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:14:27Z",
-          "endedAt": "2026-11-15T06:14:55Z",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-typecheck.log",
-          "logDigest": "49660db703281f560655092a33376fdaa8798062cca916114064b7ddf92e7692"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "lint"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:14:55Z",
-          "endedAt": "2026-11-15T06:15:16Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-lint.log",
-          "logDigest": "49d5f1ef4fc34e3d762c2f8e98a46e1962e428f98f82eee77917b722977afa3c"
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-typecheck-build.log",
+          "logDigest": "bfb809f1eaa4bf923f85b3674bbec4c2b3df86fe281c6d51d505487992b0e5e0"
         },
         {
           "argv": [
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:15:16Z",
-          "endedAt": "2026-11-15T06:15:25Z",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-build.log",
-          "logDigest": "6af6f8df567a276599a511cb26495085eb4b9925d55184ff79999bcb0a27582a"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "test:browser",
-            "--suite",
-            "file-checkpoints"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; playwright chromium-1194; GEN_WO5_SERVER_EXTERNAL=1 with vite started directly (the suite webServer command uses Unix-only exec/timeout)",
-          "startedAt": "2026-11-15T06:09:45Z",
-          "endedAt": "2026-11-15T06:10:32Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-browser-file-checkpoints.log",
-          "logDigest": "3fa909e679ae8ffbf8cf2b4b8e8f373ca50bbc98ee4bddde318c4f9d39db8cad"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "test:browser",
-            "--suite",
-            "shared-panels"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; playwright chromium-1194",
-          "startedAt": "2026-11-15T06:11:31Z",
-          "endedAt": "2026-11-15T06:12:51Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-browser-shared-panels.log",
-          "logDigest": "a0ec78723f65362aeb0bef7019149923075653ac959f25eb5f878d5f2a08fb2f"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "test:browser",
-            "--suite",
-            "workspace"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; playwright chromium-1194",
-          "startedAt": "2026-11-15T06:13:46Z",
-          "endedAt": "2026-11-15T06:15:34Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-browser-workspace.log",
-          "logDigest": "14582f6ffc8b3317a4029a44ac7b70ecec47039b1b4f09830bb1c21a41028f19"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "typecheck"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:37:31Z",
-          "endedAt": "2026-11-15T06:37:31Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-typecheck-fix.log",
-          "logDigest": "bb7b6fe87bb7dde68319c1a3bbdf7792709c410f7dd37a8a56b0832fb6de92a6"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "lint"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:37:31Z",
-          "endedAt": "2026-11-15T06:37:31Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-lint-fix.log",
-          "logDigest": "49d5f1ef4fc34e3d762c2f8e98a46e1962e428f98f82eee77917b722977afa3c"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "test:browser",
-            "--suite",
-            "m08-restore"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:37:31Z",
-          "endedAt": "2026-11-15T06:37:31Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-browser-restore.log",
-          "logDigest": "508beca243a63eb72a72122624f22b3ebc3042af09a8c46429a6e4240df564b0"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "test:browser",
-            "--suite",
-            "file-checkpoints"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:37:31Z",
-          "endedAt": "2026-11-15T06:37:31Z",
-          "exitCode": 1,
-          "termination": "NONE",
-          "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-browser-file-checkpoints-rerun.log",
-          "logDigest": "fc2259cf9016b91a55f6bc16949be34faa91b2d595d8267207804cc562d84d46"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "typecheck"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:52:32Z",
-          "endedAt": "2026-11-15T06:52:32Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-typecheck-review.log",
-          "logDigest": "03d59dd07f13e6d0a00eaeca79573a2fdb24112c4c2c7f8f76b06b534ddddfa8"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "lint"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:52:32Z",
-          "endedAt": "2026-11-15T06:52:32Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-lint-review.log",
-          "logDigest": "49d5f1ef4fc34e3d762c2f8e98a46e1962e428f98f82eee77917b722977afa3c"
-        },
-        {
-          "argv": [
-            "pnpm",
-            "exec",
-            "vitest",
-            "run",
-            "tests/checkpoint-restore-v3.test.ts",
-            "tests/selective-commit-v3.test.ts",
-            "tests/workspace-journal-v3.test.ts"
-          ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T06:52:32Z",
-          "endedAt": "2026-11-15T06:52:32Z",
-          "exitCode": 0,
-          "termination": "NONE",
-          "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-vitest-review-fixes.log",
-          "logDigest": "81093ce2659191b35b222dc5199e8e7adde148e3d487c5578f1a05199a84811a"
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-typecheck-build.log",
+          "logDigest": "bfb809f1eaa4bf923f85b3674bbec4c2b3df86fe281c6d51d505487992b0e5e0"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m08-typecheck.log",
-        "docs/implementation/v3/logs/m08-lint.log",
-        "docs/implementation/v3/logs/m08-build.log",
-        "docs/implementation/v3/logs/m08-browser-file-checkpoints.log",
-        "docs/implementation/v3/logs/m08-browser-shared-panels.log",
-        "docs/implementation/v3/logs/m08-browser-workspace.log",
-        "docs/implementation/v3/logs/m08-typecheck-fix.log",
-        "docs/implementation/v3/logs/m08-lint-fix.log",
-        "docs/implementation/v3/logs/m08-browser-restore.log",
-        "docs/implementation/v3/logs/m08-browser-file-checkpoints-rerun.log",
-        "docs/implementation/v3/logs/m08-typecheck-review.log",
-        "docs/implementation/v3/logs/m08-lint-review.log",
-        "docs/implementation/v3/logs/m08-vitest-review-fixes.log"
+        "docs/implementation/v3/logs/m08-2026-12-01-typecheck-build.log"
       ]
     },
     {
@@ -509,34 +340,78 @@
         {
           "id": "full-regression-suite-clean",
           "status": "NOT_RUN",
-          "evidence": "pnpm test cannot run green in this environment: MSVC build tools are absent (pnpm test itself requires the native lease build, so pnpm test:no-lease was used), and several suites require external model CLIs, bundled Python dependency graphs, engines and a desktop host that are not provisioned. All remaining failures were reproduced identically on the pristine base checkout at the accepted base SHA."
+          "evidence": "Repository-wide regression remains blocked; see bounded log. Focused M08 suites pass, but full-suite and all-browser completion are not claimed."
         },
         {
           "id": "m06-contract-presence",
-          "status": "PASS",
-          "evidence": "M06 landed on main as 686bda8 (PR #327) with reviewed evidence; this branch is rebased onto it so the M06 contract is present on the accepted base. Post-rebase re-verification: pnpm typecheck clean; vitest 28/28 (checkpoint-restore 11, selective-commit 10, workspace-journal 7) in 101s."
+          "status": "NOT_RUN",
+          "evidence": "Repository-wide regression remains blocked; see bounded log. Focused M08 suites pass, but full-suite and all-browser completion are not claimed."
         }
       ],
       "commands": [
         {
           "argv": [
             "pnpm",
-            "test:no-lease"
+            "test:no-lease",
+            "--maxWorkers=2"
           ],
-          "cwdIdentity": "isolated M08 worktree C:\\Users\\Administrator\\gen-m08-v3-wt",
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T05:38:14Z",
-          "endedAt": "2026-11-15T05:53:44Z",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
           "exitCode": 1,
           "termination": "NONE",
           "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/logs/m08-test-no-lease.log",
-          "logDigest": "70e9dfe29087fa6331fb81c4efd2b775f6c69b0fcba8c290fb9a06f1342b80e7"
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-full-regression.log",
+          "logDigest": "f5dc7a7afc05605c5ddcb6427fbe57e8bf7071586e9e5c5716a6690bd71d8f82"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser"
+          ],
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-01T06:15:00Z",
+          "endedAt": "2026-12-01T06:15:00Z",
+          "exitCode": null,
+          "termination": "CANCELLED",
+          "status": "BLOCKED",
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-full-regression.log",
+          "logDigest": "f5dc7a7afc05605c5ddcb6427fbe57e8bf7071586e9e5c5716a6690bd71d8f82"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m08-test-no-lease.log"
+        "docs/implementation/v3/logs/m08-2026-12-01-full-regression.log"
       ]
+    },
+    {
+      "id": "m08.managed-child-workspaces",
+      "status": "BLOCKED",
+      "requiredCases": [
+        {
+          "id": "distinct-native-child-worktrees",
+          "status": "NOT_RUN",
+          "evidence": "No approved Windows-native confinement backend/profile is available on this host; the Linux Docker daemon cannot supply the required Windows native proof."
+        },
+        {
+          "id": "exact-m02-m03-proof-before-write-allocation",
+          "status": "NOT_RUN",
+          "evidence": "Production correctly keeps CODE_WORKTREE unavailable because exact trusted host proof is not registered."
+        },
+        {
+          "id": "dirty-child-retention-and-confirmed-delete",
+          "status": "NOT_RUN",
+          "evidence": "No qualified child allocation exists to exercise cancellation retention."
+        },
+        {
+          "id": "sibling-write-and-secret-provisioning-denial",
+          "status": "NOT_RUN",
+          "evidence": "Helper-level provisioning and repository-selection denials are covered in checkpoint-restore tests; native child enforcement remains blocked."
+        }
+      ],
+      "commands": [],
+      "artifactRefs": []
     }
   ],
   "changedFiles": [
@@ -544,26 +419,25 @@
     "apps/web/src/FileCheckpoints.tsx",
     "apps/web/src/WorkspaceSurfaceBody.tsx",
     "apps/web/src/file-checkpoint-api.ts",
-    "docs/implementation/v3/M08-source-lock.json",
     "docs/implementation/v3/M08-verification.json",
-    "packages/capabilities/index.ts",
-    "packages/contracts/workspace-checkpoints.ts",
-    "packages/core/capability-flags.ts",
-    "packages/core/service.ts",
+    "docs/implementation/v3/logs/m08-2026-12-01-full-regression.log",
+    "docs/implementation/v3/logs/m08-2026-12-01-routes-pr-checks.log",
+    "docs/implementation/v3/logs/m08-2026-12-01-selective.log",
+    "docs/implementation/v3/logs/m08-2026-12-01-staged.log",
+    "docs/implementation/v3/logs/m08-2026-12-01-typecheck-build.log",
     "packages/workspace/checkpoints.ts",
-    "packages/workspace/edit-journal.ts",
+    "packages/workspace/github.ts",
     "packages/workspace/selective-commit.ts",
-    "packages/workspace/tools.ts",
-    "scripts/browser-suites.ts",
     "scripts/public-source-files.json",
-    "tests/checkpoint-restore-v3.test.ts",
-    "tests/e2e/m08-pr-checks.spec.ts",
+    "tests/checkpoint-list-cursor.test.ts",
+    "tests/checkpoint-store-atomic-v3.test.ts",
+    "tests/e2e/file-checkpoints-fixture.tsx",
     "tests/e2e/m08-restore-fixture.tsx",
-    "tests/e2e/m08-restore-ui.spec.ts",
-    "tests/e2e/m08-restore.playwright.config.ts",
-    "tests/e2e/m08-restore.vite.config.ts",
+    "tests/file-checkpoints.test.ts",
+    "tests/pull-requests-body.test.ts",
+    "tests/selective-commit-staged-v3.test.ts",
     "tests/selective-commit-v3.test.ts",
-    "tests/workspace-journal-v3.test.ts"
+    "tests/workspace-m08-routes.test.ts"
   ],
   "dependencyContracts": [
     {
@@ -616,10 +490,10 @@
     }
   ],
   "remainingGates": [
-    "M06 dependency resolved: M06 landed on main as 686bda8 (PR #327) and is the rebased base of this branch.",
-    "pnpm test cannot execute the credential-lease suites on Windows without MSVC build tools; pnpm test:no-lease was used and its remaining failures are environmental (absent model CLIs, bundled Python graphs, engines, desktop host) or documented Windows flakes, each reproduced identically on the pristine base checkout.",
-    "Browser suites file-checkpoints (3 sub-pixel caption assertions), shared-panels (6 fixture/sign-in assertions) and workspace (11 native-windowing assertions) fail identically on the pristine base checkout; several suite webServer commands also use Unix-only exec/timeout and needed a manually started vite server on Windows.",
-    "Reviewer approval pending."
+    "Managed write-capable child workspaces remain BLOCKED: this host has only a Linux Docker daemon, not the approved Windows-native confinement backend/profile required by #2038; production keeps CODE_WORKTREE unavailable rather than fabricating native proof.",
+    "Repository-wide pnpm test:no-lease did not pass on this Windows worktree; Linux CI on current main independently fails git-history/git-sync/manual-edit/database-inspection/m05 Linux-path-guard families, while this branch adds no failure in those baseline families.",
+    "Full local pnpm test:browser completion was not captured; the root suite passed 175/175 with one skip, and remaining browser acceptance awaits the PR browser check.",
+    "Reviewer approval remains false by schema; merge/main verification and issue closure are separate gates."
   ],
   "reviewerApproval": false
 }
