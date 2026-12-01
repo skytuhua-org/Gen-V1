@@ -167,9 +167,14 @@ test('disabled composer controls expose their reasons through aria-describedby',
  await serveTaskFixture(page,snapshot);
  await page.route('**/api/models*',route=>route.fulfill({json:{models:[]}}));
  await page.goto('/');
- // Unavailable model state: the model picker exposes its reason in its accessible name; the send button through aria-describedby.
- const model=page.getByRole('combobox',{name:'No model connected'});
- await expect(model).toBeDisabled({timeout:15000});
+ // Unavailable bound-model state: the picker keeps a recovery path while the send button exposes its disabled reason.
+ const model=page.getByRole('combobox',{name:'Model, test/model, unavailable',exact:true});
+ await expect(model).toBeEnabled({timeout:15000});
+ await expect(model).toHaveAttribute('data-unavailable','true');
+ await model.click();
+ await expect(page.getByRole('heading',{name:'No models available',exact:true})).toBeVisible();
+ await expect(page.getByText('Connect the original account to use this conversation.',{exact:true})).toBeVisible();
+ await page.getByRole('searchbox',{name:'Search models',exact:true}).press('Escape');
  const send=page.getByRole('button',{name:'Send message',exact:true});
  await expect(send).toBeDisabled();
  const sendDesc=await send.getAttribute('aria-describedby');
