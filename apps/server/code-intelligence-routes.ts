@@ -551,7 +551,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async request => {
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = renameSchema.parse(request.body);
-      gate(input.command === 'inspect' ? 'coding.intelligenceV1' : 'coding.renameV1');
+      if (input.command !== 'inspect') gate('coding.renameV1');
       const bound = await binding(projectId, input.threadId);
       switch (input.command) {
         case 'plan': {
@@ -612,16 +612,34 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             resolved: z.boolean(),
             entries: z.array(z.object({
               path: z.string().min(1).max(4096),
+              preimage: z.string().regex(/^[a-f0-9]{64}$/),
+              postimage: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
               disposition: z.enum(['Applied', 'Restored', 'Unchanged', 'Conflict']),
             })).max(256),
           }).parse(raw);
-          for (const record of journal.entries)
+          const entries = [];
+          for (const record of journal.entries) {
             if (!inside(bound.root, record.path))
               throw new HarnessError('CAPABILITY_DENIED', 'The recovery journal targets a file outside the project root.');
+            let disposition = record.disposition, detail: string | undefined;
+            if (disposition === 'Unchanged') {
+              const current = await readBoundFile(record.path, 32 * 1024 * 1024).catch(() => null);
+              const currentDigest = current ? sha(current) : null;
+              if (record.postimage !== null && currentDigest === record.postimage) {
+                disposition = 'Conflict';
+                detail = 'The durable journal did not record completion; current bytes match the postimage. Run recovery to reconcile.';
+              } else if (currentDigest !== record.preimage) {
+                disposition = 'Conflict';
+                detail = currentDigest === null ? 'The file is missing.' : 'The file matches neither recorded image; manual recovery is required.';
+              }
+            }
+            entries.push({ path: record.path, disposition, ...(detail ? { detail } : {}) });
+          }
+          const conflicted = entries.some(record => record.disposition === 'Conflict');
           return renameRecoveryResultSchema.parse({
             planId: journal.planId,
-            state: journal.resolved && !journal.entries.some(record => record.disposition === 'Conflict') ? 'APPLIED' : 'PARTIAL_RECOVERY_REQUIRED',
-            entries: journal.entries,
+            state: conflicted || !journal.resolved ? 'PARTIAL_RECOVERY_REQUIRED' : entries.some(record => record.disposition === 'Restored') ? 'RECOVERED' : 'APPLIED',
+            entries,
           });
         }
         case 'recover': {
