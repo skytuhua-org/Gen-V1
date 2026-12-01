@@ -2,6 +2,7 @@ import {deferred} from './fixtures/deferred.ts';
 import {afterEach,expect,it,vi} from 'vitest';
 import {ComposerPredictions,predictionContext,parsePrediction,PREDICTION_LIMITS,type PredictionBasis} from '../packages/core/composer-prediction.ts';
 import type {Message,RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
+import type {ReadOptionalInferencePolicy} from '../packages/core/optional-inference-policy.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{vi.useRealTimers();for(const close of cleanups.splice(0).reverse())await close();});
@@ -37,6 +38,39 @@ it('discards results after context, model, account or epoch changes',async()=>{
 });
 it('rejects mismatched captured models and unsupported providers before factory creation',async()=>{
  const x=fixture();x.predictions.settled(x.current!);expect(await x.predictions.request({...x.current!,modelId:'anthropic/other'})).toMatchObject({suggestion:null});x.current={...x.current!,modelId:'unrecognized/model'};x.predictions.settled(x.current);expect(await x.predictions.request(x.current)).toMatchObject({suggestion:null});expect(x.models).toEqual([]);
+});
+it('gates optional prediction before the factory and rechecks admitted spend before native dispatch',async()=>{
+ const current=basis(), creating=deferred<RuntimeAdapter>(), native=adapter(), skip=vi.fn();
+ let remainingTokens:number|null=null;
+ const factory=vi.fn(()=>remainingTokens===null?Promise.reject(new Error('Unexpected factory entry')):creating.promise);
+ const prediction=new ComposerPredictions({factory,current:()=>current,onOptionalInferenceSkip:skip,
+  readOptionalInferencePolicy:source=>({...source,enabled:true,settled:true,foregroundPending:false,processedSourceDigest:null,
+   budget:{remainingCalls:1,remainingTokens,reservedTokens:10}})});
+ cleanups.push(()=>prediction.dispose());prediction.settled(current);
+ expect(await prediction.request(current)).toMatchObject({suggestion:null});expect(factory).not.toHaveBeenCalled();
+ expect(skip).toHaveBeenLastCalledWith({phase:'prediction',reason:'BUDGET_UNKNOWN',dispatched:false});
+ remainingTokens=10;
+ const result=prediction.request(current);
+ await vi.waitFor(()=>expect(factory).toHaveBeenCalledOnce());remainingTokens=0;creating.resolve(native.runtime);
+ expect(await result).toMatchObject({suggestion:null});expect(native.runtime.start).not.toHaveBeenCalled();
+ expect(skip).toHaveBeenLastCalledWith({phase:'prediction',reason:'BUDGET_EXHAUSTED',dispatched:false});
+ await vi.waitFor(()=>expect(native.runtime.dispose).toHaveBeenCalledOnce());
+});
+it('keeps an opted-in prediction blocked if its policy hook is removed during startup',async()=>{
+ const current=basis(), creating=deferred<RuntimeAdapter>(), native=adapter(), skip=vi.fn();
+ const factory=vi.fn(()=>creating.promise);
+ const readPolicy:ReadOptionalInferencePolicy=source=>({...source,enabled:true,settled:true,foregroundPending:false,
+  processedSourceDigest:null,budget:{remainingCalls:1,remainingTokens:10,reservedTokens:10}});
+ const hooks={factory,current:()=>current,onOptionalInferenceSkip:skip,
+  readOptionalInferencePolicy:readPolicy as ReadOptionalInferencePolicy|undefined};
+ const prediction=new ComposerPredictions(hooks);
+ cleanups.push(()=>prediction.dispose());prediction.settled(current);
+ const result=prediction.request(current);
+ await vi.waitFor(()=>expect(factory).toHaveBeenCalledOnce());
+ hooks.readOptionalInferencePolicy=undefined;creating.resolve(native.runtime);
+ await vi.waitFor(()=>expect(native.runtime.dispose).toHaveBeenCalledOnce(),{timeout:300});
+ expect(await result).toMatchObject({suggestion:null});expect(native.runtime.start).not.toHaveBeenCalled();
+ expect(skip).toHaveBeenLastCalledWith({phase:'prediction',reason:'POLICY_UNAVAILABLE',dispatched:false});
 });
 it('denies tools, bounds output and exposes only actual reported prediction usage',async()=>{
  const x=fixture();x.predictions.settled(x.current!);const result=request(x);await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));const native=x.models[0],run=native.starts[0];native.callbacks.onEvent({...run,type:'usage',usage:{inputTokens:7,outputTokens:2,cost:0.01,sessionPercent:NaN,activity:'running'}});native.settle();expect(await result).toMatchObject({usage:{inputTokens:7,outputTokens:2,cost:0.01}});expect((await result).usage).not.toHaveProperty('activity');expect((await result).usage).not.toHaveProperty('sessionPercent');
