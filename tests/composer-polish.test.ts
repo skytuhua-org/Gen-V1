@@ -13,6 +13,8 @@ describe('ModelPicker disabled states',()=>{
   expect(html).toContain('>No model<');
   expect(html).toContain('title="No model connected. Open Settings › Models to connect one"');
   expect(html).toContain('aria-label="No model connected. Open Settings › Models to connect one"');
+  expect(html).toContain('aria-disabled="true"');
+  expect(html).not.toContain('disabled=""');
  });
  it('keeps a retained unavailable model id visible with an empty catalog',()=>{
   const html=renderToStaticMarkup(createElement(ModelPicker,{models:[],modelId:'review/local-fixture',onChange:()=>{}}));
@@ -30,6 +32,13 @@ describe('ModelPicker disabled states',()=>{
  it('keeps the busy title when disabled without a held reason',()=>{
   const html=renderToStaticMarkup(createElement(ModelPicker,{models:[model],modelId:model.id,onChange:()=>{},disabled:true}));
   expect(html).toContain('title="Wait for the active run to finish to change models"');
+  expect(html).toContain('aria-disabled="true"');
+  expect(html).not.toContain('disabled=""');
+ });
+ it('keeps an unlocked trigger without disabled or aria-disabled state',()=>{
+  const html=renderToStaticMarkup(createElement(ModelPicker,{models:[model],modelId:model.id,onChange:()=>{}}));
+  expect(html).not.toContain('aria-disabled="true"');
+  expect(html).not.toContain('disabled=""');
  });
 });
 

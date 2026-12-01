@@ -385,9 +385,15 @@ jobs:
   test-linux:
     name: Linux tests
     needs: [proof, changes]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Same skip policy as Windows checks: only proven plan-only PRs skip.
-    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
+    # Excluded from merge groups: the lane still has measured Linux-only failures
+    # (#1318), and merge groups treat any job failure as a group failure, so a
+    # known-red lane would eject every queued PR. Deliberately not gated on the
+    # queue-proof output either: the proof only covers the merge-group run, which
+    # never exercises Linux, so a proof-verified push to main is exactly where
+    # the lane must still run for post-merge signal until #1318 finishes.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
     timeout-minutes: 30
     steps:
       - name: Check out source
@@ -397,6 +403,8 @@ jobs:
 
       - name: Install toolchain
         uses: ./.github/actions/setup
+        with:
+          playwright: 'true'
 
       - name: Check the repository type program
         run: pnpm typecheck
