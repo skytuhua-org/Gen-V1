@@ -2,7 +2,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
-import {chromium,expect as pw,type Browser} from '@playwright/test';
+import {chromium,expect as pw,type Browser,type Page} from '@playwright/test';
 import type {HostCommand} from '../packages/contracts/index.ts';
 import type {PluginManifest} from '../packages/plugins/contracts.ts';
 import {panelBindingSchema,type SurfaceRef,type WorkspaceEnvelope} from '../packages/contracts/workspace.ts';
@@ -115,6 +115,13 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await page.locator('[data-split-view="thread:thread-a"] textarea[aria-label="Message"], .shell-workarea textarea[aria-label="Message"]').first().waitFor({state:'visible',timeout:20000});
   }else await page.locator('.shell-workarea').getByRole('textbox',{name:'Message',exact:true}).first().waitFor({state:'visible',timeout:20000});
   return{...host,page,errors,splitCommands,workspaceCommands,envelope,profiles,get layout(){return layout;},async issue(type:string,payload:Record<string,unknown>){layout=applySplitWorkspaceCommand(layout,type,payload);await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));}};
+ }
+
+ async function settleSplitLayout(page:Page){
+  await pw.poll(async()=>page.evaluate(()=>new Promise<boolean>(resolve=>{
+   const read=()=>Array.from(document.querySelectorAll('.split-pane-slot')).map(el=>{const rect=el.getBoundingClientRect();return[rect.x,rect.y,rect.width,rect.height].map(value=>Math.round(value*10)/10).join(',')}).join('|'),first=read();
+   requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(read()===first)));
+  }))).toBe(true);
  }
 
  it('keeps full thread renderers, drafts and exact send owners through tab movement, parking and reload',async()=>{
@@ -313,11 +320,11 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  for(const finalDock of [false,true]) it(`floating drop uses the owning release target instead of its last hint (${finalDock})`,async()=>{
   const host=await fixture(),{page}=host;try{
    const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the terminal drop draft');
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');
+   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');await settleSplitLayout(page);
    await page.evaluate(()=>{(window as any).terminalDropInput=document.querySelector('[data-split-view="thread:thread-a"] textarea');window.addEventListener('pointerdown',event=>{(window as any).terminalDropPointer=event.pointerId;},{once:true,capture:true});});
-   const left=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,right=(await page.locator('[data-split-pane="right"]').boundingBox())!,edge={x:left.x+6,y:left.y+left.height/2},center={x:right.x+right.width/2,y:right.y+right.height/2},grip=surface.locator('.split-float-grip');
-    await pw.poll(async()=>{const before=await grip.boundingBox();await page.waitForTimeout(50);const after=await grip.boundingBox();return !!before&&!!after&&Math.abs(before.x-after.x)<.5&&Math.abs(before.y-after.y)<.5&&Math.abs(before.width-after.width)<.5&&Math.abs(before.height-after.height)<.5;},{timeout:5000}).toBe(true);
-    const box=(await grip.boundingBox())!;
+   const left=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,right=(await page.locator('[data-split-pane="right"]').boundingBox())!,edge={x:left.x+24,y:left.y+left.height/2},center={x:right.x+right.width/2,y:right.y+right.height/2},grip=surface.locator('.split-float-grip');
+   await pw.poll(async()=>{const before=await grip.boundingBox();await page.waitForTimeout(50);const after=await grip.boundingBox();return !!before&&!!after&&Math.abs(before.x-after.x)<.5&&Math.abs(before.y-after.y)<.5&&Math.abs(before.width-after.width)<.5&&Math.abs(before.height-after.height)<.5;},{timeout:5000}).toBe(true);
+   const box=(await grip.boundingBox())!;
    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();const last=finalDock?center:edge,terminal=finalDock?edge:center;await page.mouse.move(last.x,last.y);
    await pw(page.locator('.split-drop-preview')).toHaveCount(finalDock?0:1);
    await grip.dispatchEvent('pointerup',{pointerId:await page.evaluate(()=>(window as any).terminalDropPointer as number),button:0,clientX:terminal.x,clientY:terminal.y});await page.mouse.up();
@@ -345,7 +352,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    for(const item of host.snapshot.threads.filter(item=>item.id==='thread-a'||item.id==='thread-b')){item.status='working';item.runId='run-'+item.id;}await host.publish();
    await page.route('**/api/split-workspace/commands',async route=>{if(route.request().postDataJSON().type===(action==='return'?'split-workspace.view.open':'split-workspace.pane.split')){received();await held;}await route.fallback();});
    if(action==='return'){await surface.locator('.split-float-grip').click();await page.getByRole('menuitem',{name:'Return to main',exact:true}).click();}
-   else{const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+6,pane.y+pane.height/2);await page.mouse.up();}
+   else{await settleSplitLayout(page);const pane=(await page.locator('[data-split-pane="pane-main"] .split-pane-slot').boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await page.mouse.up();}
    await requested;const draft=page.locator('[data-split-view="thread:thread-b"]').getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the newer focused owner');release();
    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,'harness:conversation-placement:v1:'+host.layout.id)).toBeNull();await pw(draft).toBeFocused();await page.keyboard.press('Escape');
    await pw.poll(()=>host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual(['thread-b']);expect(await draft.inputValue()).toBe('Keep the newer focused owner');expect(host.errors).toEqual([]);
@@ -355,8 +362,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  it('docked edge release commits one real split without an intermediate park',async()=>{
   const host=await fixture(),{page}=host;try{
    const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep direct docking draft');await page.evaluate(()=>(window as any).directDockInput=document.querySelector('[data-split-view="thread:thread-a"] textarea'));
-   const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+6,pane.y+pane.height/2);await pw(page.locator('.split-drop-preview')).toHaveCount(1);expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park'||command.type==='split-workspace.pane.split')).toHaveLength(0);
+   await settleSplitLayout(page);const paneBox=page.locator('[data-split-pane="pane-main"] .split-pane-slot'),pane=(await paneBox.boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
+   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();const releasePane=(await paneBox.boundingBox())!;await page.mouse.move(releasePane.x+24,releasePane.y+releasePane.height/2,{steps:2});await pw(page.locator('.split-drop-preview')).toHaveCount(1);expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park'||command.type==='split-workspace.pane.split')).toHaveLength(0);
    await page.mouse.up();await pw.poll(()=>host.splitCommands.filter(command=>command.type==='split-workspace.pane.split').length).toBe(1);await pw(surface).not.toHaveAttribute('data-floating','true');
    expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(0);expect(Object.keys(host.layout.panes)).toHaveLength(3);expect(await draft.inputValue()).toBe('Keep direct docking draft');expect(await page.evaluate(()=>(window as any).directDockInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);expect(host.errors).toEqual([]);
   }finally{await page.close();}
@@ -370,7 +377,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const revision=host.layout.revision,type=action==='detach'?'split-workspace.view.park':action==='return'?'split-workspace.view.open':'split-workspace.pane.split';
    if(action==='detach'){await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();}
    else if(action==='return'){await surface.locator('.split-float-grip').click();await page.getByRole('menuitem',{name:'Return to main',exact:true}).click();}
-   else{const paneBox=page.locator('[data-split-pane="pane-main"]'),pane=(await paneBox.boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();const releasePane=(await paneBox.boundingBox())!;await page.mouse.move(releasePane.x+24,releasePane.y+releasePane.height/2,{steps:2});await page.mouse.up();}
+   else{await settleSplitLayout(page);const paneBox=page.locator('[data-split-pane="pane-main"] .split-pane-slot'),pane=(await paneBox.boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();const releasePane=(await paneBox.boundingBox())!;await page.mouse.move(releasePane.x+24,releasePane.y+releasePane.height/2,{steps:2});await page.mouse.up();}
    await page.waitForFunction(()=>(window as any).placementPreflightHeld===true);await host.issue('view.move',{viewId:'thread:thread-a',paneId:'right'});
    await pw(page.locator('[data-split-pane="right"]').getByRole('tab',{name:'First investigation',exact:true})).toHaveCount(1);const concurrent=structuredClone(host.layout);
    await page.evaluate(()=>(window as any).releasePlacementPreflight());
@@ -512,7 +519,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  it('docks a float into a real directional pane split at a main edge (T03/R03 #3/#4)',async()=>{
   const host=await fixture({mode:'split'}),{page}=host;try{
    await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
+   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));await settleSplitLayout(page);
    const gripBox=(await page.locator('[data-split-view="thread:thread-a"] .split-float-grip').boundingBox())!;
    const slot=page.locator('[data-split-pane="right"] .split-pane-slot'),rightSlot=(await slot.boundingBox())!;
    await page.mouse.move(gripBox.x+gripBox.width/2,gripBox.y+gripBox.height/2);await page.mouse.down();
