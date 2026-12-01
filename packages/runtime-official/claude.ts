@@ -61,7 +61,11 @@ function createClaudeUsageCapture(sink: (usage: ClaudeAttemptUsage) => void, pha
         active = { responseId, evidence, latest: null };
         publish(evidence);
       } else if (active && active.evidence.wireUuid === wireUuid) {
-        if (event.type === 'message_delta' && event.usage) {
+        if (event.type === 'content_block_start' && event.content_block?.type === 'fallback') {
+          // The pinned Messages SDK can relabel the response to the fallback
+          // model. Its terminal counters cannot amend the original attempt.
+          active = undefined; ambiguous = true;
+        } else if (event.type === 'message_delta' && event.usage) {
           if (event.usage.iterations?.length) { active = undefined; ambiguous = true; return; }
           const latest = active.latest ?? active.evidence.raw;
           const update = rawClaudeUsage(event.usage);
@@ -72,7 +76,9 @@ function createClaudeUsageCapture(sink: (usage: ClaudeAttemptUsage) => void, pha
           }
           active.latest = update;
         } else if (event.type === 'message_stop') {
-          if (active.latest) publish({ ...active.evidence, raw: active.latest });
+          // Anthropic's BetaMessageStream finalizes this response on stop,
+          // independently of which optional usage counters were reported.
+          publish({ ...active.evidence, outcome: 'completed', raw: active.latest ?? active.evidence.raw });
           active = undefined;
         }
       }
@@ -237,7 +243,8 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
           }
         }
         if (usageCapture && !closed && !failed && context.current()) {
-          if (message.type === 'result' || (message.type === 'system' && message.subtype === 'api_retry')) usageCapture.reset();
+          if (message.type === 'result' || (message.type === 'system' && message.subtype === 'api_retry')
+            || (message.type === 'assistant' && message.error)) usageCapture.reset();
           else if (usageWireUuid && !compact && message.type === 'stream_event' && message.parent_tool_use_id === null && message.event
             && frame.session_id === context.manifest.value.sessionId) {
             if (message.event.type === 'message_start' && !uuids.length && pending.size) {
