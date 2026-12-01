@@ -170,6 +170,25 @@ it('closes the document port when an already-hidden Suspense tree is unmounted',
  }finally{await page.close();}
 });
 
+it('accepts a trusted initial bootstrap that arrives after the post-load recovery notice',async()=>{
+ const page=await browser.newPage();
+ try{
+  // Keep the real server-issued one-time proof, but delay the cross-process
+  // connect past the short post-load notice. The notice must not revoke the proof.
+  await page.route('**/plugins/sample-plugin/frame?*',async route=>{
+   const response=await route.fetch(),html=await response.text(),proof=/<meta name="gen-plugin-bootstrap" content="([^"]+)"/.exec(html)?.[1]??'',session=new URL(route.request().url()).searchParams.get('session');
+   await page.route('**/__delayed-bootstrap.js',script=>script.fulfill({contentType:'text/javascript',body:`const channel=new MessageChannel();window.lateConnected=false;channel.port1.onmessage=event=>{if(event.data.type==='gen.plugin.connected'){window.lateConnected=true;channel.port1.postMessage({type:'gen.plugin.ready',pluginId:'sample-plugin',session:${JSON.stringify(session)}});}};channel.port1.start();addEventListener('load',()=>setTimeout(()=>parent.postMessage({type:'gen.plugin.connect',pluginId:'sample-plugin',session:${JSON.stringify(session)},bootstrap:document.querySelector('meta[name=gen-plugin-bootstrap]')?.content},'*',[channel.port2]),2500),{once:true});`}));
+   await route.fulfill({response,body:`<html><head><meta name="gen-plugin-bootstrap" content="${proof}"></head><body>Delayed trusted bootstrap<script src="/__delayed-bootstrap.js"></script></body></html>`});
+  });
+  await page.goto(`${origin}/${documentName}`);
+  await expect.poll(()=>page.locator('[role="alert"]').textContent()).toContain('Reload');
+  const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;
+  await expect.poll(()=>child.evaluate(()=>(window as unknown as {lateConnected?:boolean}).lateConnected),{timeout:10_000}).toBe(true);
+  await expect.poll(()=>page.locator('body').getAttribute('data-ready')).toBe('true');
+  await expect.poll(()=>page.locator('[role="alert"]').count()).toBe(0);
+ }finally{await page.close();}
+});
+
 it('lets the workspace close a plug-in view that failed before connecting',async()=>{
  const page=await browser.newPage();
  try{
