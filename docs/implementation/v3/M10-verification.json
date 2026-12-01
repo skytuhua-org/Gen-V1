@@ -2710,22 +2710,42 @@
         {
           "id": "R10-M10-02 actual App binds one human response to the exact request, owner thread and durable follow-up without creating an approval",
           "status": "PASS",
-          "evidence": "t05-actual-host-browser.log"
+          "evidence": "t05-actual-host-r10-browser.log"
         },
         {
           "id": "R10-M10-07 actual App decline settles cancellation without approval or follow-up",
           "status": "PASS",
-          "evidence": "t05-actual-host-browser.log"
+          "evidence": "t05-actual-host-r10-browser.log"
         },
         {
           "id": "R10-M10-05 actual App browser composition Enter/Escape cannot submit during composition; post-composition Enter submits once",
           "status": "PASS",
-          "evidence": "t05-actual-host-browser.log"
+          "evidence": "t05-actual-host-r10-browser.log"
         },
         {
           "id": "R10-M10-06 actual App superseding revision clears a dirty draft instead of transferring it",
           "status": "PASS",
-          "evidence": "t05-actual-host-browser.log"
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-01 actual App empty state remains distinct from offline failure and retry recovers the real host view",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual App unavailable external-intake state is explicit without implying authenticated live intake",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-07 actual App cancellation settles live human work without approval or follow-up",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-08 actual App keyboard respond/cancel restore focus to the acted-on work card",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
         },
         {
           "id": "R10-M10-01/02/03/07/08 complete actual App exposed-state, denial, unavailable, cancellation and focus matrix",
@@ -2826,6 +2846,62 @@
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-browser.log",
           "logDigest": "5bc3cdaff98c745bd5b2fd752d347459301685a203055856005510379ee79996"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:52:08.125Z",
+          "endedAt": "2026-12-01T17:52:09.456Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-typecheck.log",
+          "logDigest": "c562995f63a38fe3d9ef2eedfdf6e00c3dd998ae7da9297d22b10d755b974658"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "--config",
+            "playwright.config.ts",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1",
+            "--reporter=list"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:52:09.473Z",
+          "endedAt": "2026-12-01T17:52:24.218Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-browser.log",
+          "logDigest": "5a2e3878b6b03057036905ec78c134e43a85643445fb1ed00e3c627ae38f0c4a"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/public-source.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:52:55.564Z",
+          "endedAt": "2026-12-01T17:53:00.318Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-public-source.log",
+          "logDigest": "e58fd586dbd4f9b9f467268d55bc6ae0f733aef0e08f17c922fc9735fd11789a"
         }
       ],
       "artifactRefs": [
@@ -2846,7 +2922,16 @@
         "logs/m10-current/t05-actual-host-build.times",
         "logs/m10-current/t05-actual-host-browser.exit",
         "logs/m10-current/t05-actual-host-browser.log",
-        "logs/m10-current/t05-actual-host-browser.times"
+        "logs/m10-current/t05-actual-host-browser.times",
+        "logs/m10-current/t05-actual-host-r10-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-browser.log",
+        "logs/m10-current/t05-actual-host-r10-browser.times",
+        "logs/m10-current/t05-actual-host-r10-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-public-source.times"
       ]
     }
   ],
@@ -2936,7 +3021,16 @@
     "logs/m10-current/t05-actual-host-typecheck.log",
     "logs/m10-current/t05-actual-host-typecheck.times",
     "scripts/browser-suites.ts",
-    "tests/e2e/background-work-host.spec.ts"
+    "tests/e2e/background-work-host.spec.ts",
+    "logs/m10-current/t05-actual-host-r10-browser.exit",
+    "logs/m10-current/t05-actual-host-r10-browser.log",
+    "logs/m10-current/t05-actual-host-r10-browser.times",
+    "logs/m10-current/t05-actual-host-r10-public-source.exit",
+    "logs/m10-current/t05-actual-host-r10-public-source.log",
+    "logs/m10-current/t05-actual-host-r10-public-source.times",
+    "logs/m10-current/t05-actual-host-r10-typecheck.exit",
+    "logs/m10-current/t05-actual-host-r10-typecheck.log",
+    "logs/m10-current/t05-actual-host-r10-typecheck.times"
   ],
   "dependencyContracts": [
     {

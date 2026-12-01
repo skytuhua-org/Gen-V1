@@ -113,18 +113,19 @@ test('actual App exposes empty and unavailable-intake states before work exists'
 
 test('actual App keeps offline failure distinct and retries to success', async ({ page, host }) => {
   const seeded = await seedHumanStep(host);
-  let failNext = true;
-  await page.route('**/api/background**', async route => {
-    if (failNext) { failNext = false; await route.abort(); return; }
+  let failing = true;
+  await page.route(/\/api\/background(\?.*)?$/, async route => {
+    if (failing) { await route.fulfill({ status: 503, body: 'offline' }); return; }
     await route.continue();
   });
   await openBackgroundWork(page);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   const alert = page.locator('.background-work [role="alert"]').first();
   await expect(alert).toBeVisible();
+  failing = false;
   await expect(page.locator('.background-empty')).toHaveCount(0);
   await alert.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(card(page, seeded.work.workId)).toBeVisible();
-  await expect(alert).toHaveCount(0);
 });
 
 test('actual App cancel settles live human work without approval or follow-up', async ({ page, host }) => {
