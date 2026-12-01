@@ -1,8 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
 import type { ToolOwner } from "../contracts/tool-effects.ts";
+import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
+import type { LaunchedProcess } from "./project-verification.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
 import { Store, digest } from "../storage/store.ts";
 import { validateJson } from "./widgets.ts";
@@ -32,6 +34,10 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   settledAtMs: number | null;
   lastRunAtMs: number | null;
   error: string | null;
+  launchAdmission?: {
+    backendId: string; backendConfigurationDigest: string | null; platformProofRef: string | null;
+    profileId: string; profileVersion: number; executableSha256: string; argv: string[]; cwd: string; admittedAt: string;
+  };
   createdAt: string;
   updatedAt: string;
   history: { from: string | null; to: string; at: string; note?: string }[];
@@ -40,7 +46,11 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
 export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> }
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
-type ExecutionGateDecision = { allowed: true } | { allowed: false; reason: string };
+type ObservedBackend = ExecutionBackend & { launchObserved?: (request: ApprovedLaunch & {
+  environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly unknown[];
+  executableIdentity: { dev: string; ino: string }; signal: AbortSignal; assertCurrent: () => void;
+}) => Promise<LaunchedProcess> };
+type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
 
 export interface BackgroundWorkOptions {
   store: Store;
@@ -71,16 +81,33 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * platforms have no proven token here, so identity stays unproven and
  * reads/stops must return UNKNOWN rather than signal a possibly reused PID. */
 export function captureCreationToken(pid: number, platform: string = process.platform): string | null {
-  if (platform !== "linux") return null;
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
-    return rest[19] ?? null;
-  } catch { return null; }
+  if (platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+      return rest[19] ?? null;
+    } catch { return null; }
+  }
+  if (platform === "win32") {
+    try {
+      // Win32 StartTime has 100ns resolution and is exposed through the OS's
+      // process object. PID alone is never accepted; the ISO timestamp is the
+      // creation token for exact PID+instance comparison.
+      // Prefer the WMI command-line boundary because powershell.exe startup
+      // can exceed the short launch-capture window on Server installations.
+      const wmic = spawnSync("wmic.exe", ["process", "where", `processid=${pid}`, "get", "creationdate", "/format:list"], { encoding: "utf8", timeout: 1_500, windowsHide: true });
+      const wmicToken = wmic.status === 0 ? (wmic.stdout.match(/CreationDate=(\d{14}\.\d{6}[+-]\d{3})/)?.[1] ?? "") : "";
+      if (wmicToken) return wmicToken;
+      const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 5_000, windowsHide: true });
+      const token = result.status === 0 ? result.stdout.trim() : "";
+      return /^\d{4}-\d{2}-\d{2}T/.test(token) ? token : null;
+    } catch { return null; }
+  }
+  return null;
 }
 export function verifyProcessIdentity(identity: ProcessIdentityV1, platform: string = process.platform): "MATCH" | "MISMATCH" | "GONE" | "UNPROVEN" {
   if (!identity.creationToken) return "UNPROVEN";
-  if (platform !== "linux") return "UNPROVEN";
+  if (platform !== "linux" && platform !== "win32") return "UNPROVEN";
   const current = captureCreationToken(identity.pid, platform);
   if (current === null) return "GONE";
   return current === identity.creationToken ? "MATCH" : "MISMATCH";
@@ -88,7 +115,8 @@ export function verifyProcessIdentity(identity: ProcessIdentityV1, platform: str
 
 interface CommandSession {
   workId: string;
-  child: ChildProcess;
+  process: LaunchedProcess;
+  launchControl: AbortController;
   identity: ProcessIdentityV1;
   output: string;
   /** Byte offset of the first retained byte in the original stream. */
@@ -100,6 +128,7 @@ interface CommandSession {
   /** One decoder per captured stream so multi-byte scalars split across
    * chunks are never replaced with U+FFFD. */
   decoders: TextDecoder[];
+  outputCursor: number;
   done: Promise<void>;
 }
 
@@ -365,98 +394,147 @@ export class BackgroundWorkCoordinator {
     if (!drifted.ok) {
       return this.store.internal("background.work.blocked", null, () => this.transition(current, "BLOCKED", { blockedReason: drifted.blockedReason })) as BackgroundWorkRecord;
     }
-    return this.launch(workId);
+    return this.launch(workId, decision);
   }
 
-  private launch(workId: string): BackgroundWorkRecord {
+  private async launch(workId: string, admission: Extract<ExecutionGateDecision, { allowed: true }>): Promise<BackgroundWorkRecord> {
     const work = this.requireWork(workId), spec = work.command!;
-    let child: ChildProcess;
+    const backend = admission.backend;
+    if (typeof backend.launchObserved !== "function") {
+      return this.store.internal("background.work.blocked", null, () => this.transition(work, "BLOCKED", { blockedReason: BACKGROUND_HOLD_REASONS.executionProfile, error: "The admitted backend exposes no observed launch custody." })) as BackgroundWorkRecord;
+    }
+    const launchControl = new AbortController();
+    let processHandle: LaunchedProcess;
     try {
-      child = spawn(spec.executable, spec.argv, {
-        cwd: spec.cwd, env: { ...process.env, ...spec.environment },
-        detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+      processHandle = await backend.launchObserved({
+        ...admission.launch,
+        environment: Object.freeze({ ...(spec.environment ?? {}) }),
+        timeoutMs: Math.max(1_000, work.deadlineMs - this.now()),
+        rootIdentities: [],
+        executableIdentity: { dev: "", ino: "" },
+        signal: launchControl.signal,
+        assertCurrent: () => {
+          const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+          if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || current.state === "BLOCKED" || this.draining)
+            throw new HarnessError("CANCELLED", "The background admission changed before native launch.");
+        },
       });
     } catch (error) {
-      return this.store.internal("background.work.failed", null, () => this.transition(this.requireWork(workId), "SETTLED", { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
+      const uncertain = error instanceof HarnessError && error.code === "CLEANUP_FAILED";
+      return this.store.internal(uncertain ? "background.work.unknown" : "background.work.failed", null, () => this.transition(this.requireWork(workId), uncertain ? "UNKNOWN" : "SETTLED", uncertain ? { error: error instanceof Error ? error.message : String(error) } : { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
     }
-    if (typeof child.pid !== "number") {
-      child.once("error", () => {});
-      return this.store.internal("background.work.unknown", null, () => this.transition(this.requireWork(workId), "UNKNOWN", { error: "Process identity was not observed at spawn." })) as BackgroundWorkRecord;
+    if (!Number.isSafeInteger(processHandle.pid) || processHandle.pid <= 0) {
+      try { await processHandle.terminate(); } catch { /* teardown failure remains below */ }
+      return this.store.internal("background.work.unknown", null, () => this.transition(this.requireWork(workId), "UNKNOWN", { error: "The backend did not return positive owned-process identity." })) as BackgroundWorkRecord;
     }
-    const identity: ProcessIdentityV1 = { pid: child.pid, creationToken: captureCreationToken(child.pid), platform: process.platform, capturedAt: iso(this.now()) };
+    const identity: ProcessIdentityV1 = {
+      pid: processHandle.pid,
+      creationToken: processHandle.identityToken ?? captureCreationToken(processHandle.pid),
+      platform: process.platform,
+      capturedAt: iso(this.now()),
+    };
+    let exited = false;
+    const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
     const session: CommandSession = {
-      workId, child, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null,
+      workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null,
       decoders: [new TextDecoder("utf-8", { ignoreBOM: true }), new TextDecoder("utf-8", { ignoreBOM: true })],
-      done: new Promise<void>(resolve => {
-        const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
-          if (session.exited) return;
-          session.exited = true;
-          session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: signal ?? null, observedAt: iso(this.now()) };
-          this.store.internal("background.command.exited", null, () => {
-            this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
-            this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-            const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
-            if (!current || current.state === "SETTLED") return;
-            // Uncertain work waits for explicit reconciliation with the exact
-            // owned receipt; the receipt is persisted above for inspection.
-            if (current.state === "UNKNOWN") return;
-            // An exit receipt only settles work whose exact owned identity matches.
-            if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
-              const outcome: BackgroundOutcome = exitCode === 0 ? "SUCCEEDED" : "FAILED";
-              this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: exitCode === 0 ? null : `Exited with code ${exitCode ?? "null"}${signal ? ` (${signal})` : ""}` });
-              // Output publication waits for 'close' below: stdio can still
-              // deliver a tail after exit, and the minted digest must cover
-              // the final retained window.
-            } else {
-              this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
-            }
-          });
-          // The owned receipt is persisted above; the session map only tracks
-          // live processes, so the entry must be released or `busy` and
-          // update-readiness stay true for the rest of the host lifetime.
-          this.sessions.delete(workId);
-          resolve();
-        };
-        child.once("exit", finish);
-        // stdio closes after exit and can still deliver chunks inside the
-        // append throttle window; flush each decoder's tail, persist, then
-        // publish the finalized window into canonical custody exactly once.
-        child.once("close", () => {
-          for (const decoder of session.decoders) session.output += decoder.decode();
+      outputCursor: 0,
+      done: Promise.resolve(),
+    };
+    const collectOutput = async (force: boolean, flush = false) => {
+      let changed = false;
+      if (processHandle.outputEvents) {
+        const events = await processHandle.outputEvents();
+        while (session.outputCursor < events.length) {
+          const event = events[session.outputCursor++]!;
+          session.output += session.decoders[event.stream]!.decode(Buffer.from(event.bytes), { stream: true });
+          changed = true;
+        }
+        if (flush) for (const decoder of session.decoders) {
+          const tail = decoder.decode();
+          if (tail) { session.output += tail; changed = true; }
+        }
+        if (changed) this.trimOutputWindow(session);
+      } else {
+        const log = await processHandle.log();
+        if (log.text !== session.output) {
+          session.output = log.text;
+          changed = true;
           this.trimOutputWindow(session);
-          if (session.output) this.persistOutput(session, true);
-          void this.publishFinalOutput(workId);
-        });
-        child.once("error", error => {
-          if (session.exited) return;
-          // Spawn failure before identity: FAILED. Later transport error with
-          // a live identity: uncertainty, not success.
-          if (!session.exitReceipt && child.pid === undefined) finish(null, null);
-          else {
-            session.exited = true;
-            this.store.internal("background.command.error", null, () => {
-              const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
-              if (current && current.state !== "SETTLED") this.transition(current, "UNKNOWN", { error: error.message });
-            });
-            this.sessions.delete(workId);
-            resolve();
-          }
-        });
-      }),
+        }
+        if (log.truncated && session.output.length === 0) {
+          session.output = "";
+          changed = true;
+        }
+      }
+      if (changed || force) this.persistOutput(session, force);
     };
+    const polling = (async () => {
+      while (!exited) {
+        await pause(250);
+        try { await collectOutput(false); } catch { /* final collection decides */ }
+      }
+    })();
+    void polling.catch(() => {});
+    session.done = (async () => {
+      let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
+      let failure: unknown = null;
+      try { terminal = await processHandle.wait(); }
+      catch (error) { failure = error; }
+      exited = true;
+      session.exited = true;
+      try { await collectOutput(true); } catch (error) { failure ??= error; }
+      await polling.catch(() => {});
+      const exitCode = terminal?.exitCode ?? null;
+      session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: null, observedAt: iso(this.now()) };
+      this.store.internal("background.command.exited", null, () => {
+        this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
+        this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+        const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+        if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
+        if (failure) {
+          this.transition(current, "UNKNOWN", { error: failure instanceof Error ? failure.message : String(failure) });
+          return;
+        }
+        // The exact backend-owned wait receipt is direct process evidence even
+        // when a short-lived process exits before an OS creation-token query.
+        if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
+          const outcome: BackgroundOutcome = exitCode === 0 ? "SUCCEEDED" : "FAILED";
+          this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: exitCode === 0 ? null : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
+        } else {
+          this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
+        }
+      });
+      this.sessions.delete(workId);
+      // Process exit and output close are distinct custody events. A child may
+      // inherit stdout and produce a tail after the root exit; the canonical
+      // digest is published only after that stream-close boundary.
+      if (!failure && processHandle.stdioClosed) await processHandle.stdioClosed;
+      if (!failure) {
+        try { await collectOutput(true, true); } catch (error) { failure = error; }
+        this.store.internal("background.command.output.closed", null, () => {
+          this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+        });
+      }
+      await this.publishFinalOutput(workId);
+    })();
+    void session.done.catch(() => {});
     this.sessions.set(workId, session);
-    const append = (stream: 0 | 1) => (chunk: Buffer) => {
-      session.output += session.decoders[stream].decode(chunk, { stream: true });
-      this.trimOutputWindow(session);
-      const stamp = this.now();
-      if (stamp - session.lastPersistAt >= 1_000 || Buffer.byteLength(session.output, "utf8") - session.persistedBytes >= 64 * 1024) this.persistOutput(session, false);
-    };
-    child.stdout?.on("data", append(0));
-    child.stderr?.on("data", append(1));
     return this.store.internal("background.command.started", null, () => {
       const current = this.requireWork(workId);
       this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
-      return this.transition(current, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
+      const launchAdmission = {
+        backendId: backend.backendId,
+        backendConfigurationDigest: backend.configurationDigest ?? null,
+        platformProofRef: backend.proof?.platformProofRef ?? null,
+        profileId: admission.launch.profileId,
+        profileVersion: admission.launch.profileVersion,
+        executableSha256: admission.launch.executableSha256,
+        argv: [...admission.launch.argv],
+        cwd: admission.launch.cwd,
+        admittedAt: iso(this.now()),
+      };
+      return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
     }) as BackgroundWorkRecord;
   }
 
@@ -525,18 +603,26 @@ export class BackgroundWorkCoordinator {
     }
     if (session.exited) { const current = this.requireWork(workId); return { stopped: current.state === "SETTLED", state: current.state }; }
     const identity = work.processIdentity ?? session.identity;
-    const verdict = verifyProcessIdentity(identity);
-    if (verdict !== "MATCH") {
-      this.store.internal("background.command.identity", null, () => {
-        const current = this.requireWork(workId);
-        if (current.state !== "SETTLED") this.transition(current, "UNKNOWN", { error: verdict === "MISMATCH" ? "PID was reused; the owned process identity no longer matches." : verdict === "GONE" ? "The process vanished without an exit receipt." : "Process identity is unproven on this platform." });
-      });
-      return { stopped: false, state: "UNKNOWN" };
+    // A backend-owned immutable instance token (currently a container identity)
+    // binds terminate() more strongly than a host PID. Ordinary host processes
+    // still require a live PID+creation-token match before any stop attempt.
+    const backendOwned = identity.creationToken?.startsWith("windows-container:") === true;
+    if (!backendOwned) {
+      const verdict = verifyProcessIdentity(identity);
+      if (verdict !== "MATCH") {
+        this.store.internal("background.command.identity", null, () => {
+          const current = this.requireWork(workId);
+          if (current.state !== "SETTLED") this.transition(current, "UNKNOWN", { error: verdict === "MISMATCH" ? "PID was reused; the owned process identity no longer matches." : verdict === "GONE" ? "The process vanished without an exit receipt." : "Process identity is unproven on this platform." });
+        });
+        return { stopped: false, state: "UNKNOWN" };
+      }
     }
     try {
-      if (process.platform === "win32") session.child.kill();
-      else process.kill(-identity.pid, "SIGKILL");
-    } catch { /* The group may already be gone; the exit receipt decides. */ }
+      await session.process.terminate();
+    } catch {
+      this.markUnknown(workId, "Backend teardown was requested but not confirmed.");
+      return { stopped: false, state: "UNKNOWN" };
+    }
     await waitForBackgroundDrain(session.done, BACKGROUND_SCHEDULER_LIMITS.shutdownDrainMs);
     const after = this.requireWork(workId);
     if (!session.exited) {

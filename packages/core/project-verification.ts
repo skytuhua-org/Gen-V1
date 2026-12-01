@@ -52,12 +52,21 @@ async function settleStart(wait: ReturnType<LaunchedProcess['wait']>, timeoutMs:
 export interface LaunchedProcess {
   /** Host-level identity of the launched root process, for ownership checks. */
   pid: number;
+  /** Backend-owned immutable instance token when the backend can supply one
+   * stronger than a host PID alone (for example a container identity). */
+  identityToken?: string;
   /** PIDs this launch owns (root + observed children). */
   tree(): Promise<number[]>;
   wait(): Promise<{ exitCode: number | null; termination: 'NONE' | 'TIMEOUT' | 'CANCELLED' | 'SPAWN_ERROR' }>;
   /** Terminate only this process tree; never unrelated processes. */
   terminate(): Promise<void>;
   log(): Promise<{ text: string; truncated: boolean }>;
+  /** Resolves when inherited output streams can no longer produce a tail;
+   * absent for backends whose wait/log custody is already atomic. */
+  stdioClosed?: Promise<void>;
+  /** Cumulative ordered stdout/stderr byte observations when the backend can
+   * preserve stream boundaries; 0 is stdout, 1 is stderr. */
+  outputEvents?: () => Promise<readonly { stream: 0 | 1; bytes: Uint8Array }[]>;
 }
 
 /** The authorized launcher: the only execution path. The host composes it from

@@ -3583,6 +3583,7 @@
     "tests/backend-pdf.test.ts",
     "tests/background-contract-decisions-v6.test.ts",
     "tests/background-work-v3.test.ts",
+    "tests/run-admission-v1.test.ts",
     "tests/baseline-cancellation-v3.test.ts",
     "tests/baseline-command-timeout-v3.test.ts",
     "tests/baseline-concurrent-edits-v3.test.ts",

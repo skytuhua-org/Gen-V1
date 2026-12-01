@@ -441,6 +441,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     void wait.catch(()=>{});
     return{
       pid:prepared.pid,
+      identityToken:`windows-container:${prepared.containerId}`,
       tree:prepared.listPids,
       wait:()=>wait,
       terminate:()=>terminated??=(async()=>{
