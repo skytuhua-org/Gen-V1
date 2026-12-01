@@ -54,11 +54,11 @@ function keepFloatVisible(rect:ChatRect,viewport:ChatViewport):ChatRect{
 
 /** View bodies keep one stable DOM parent; layout changes only reposition their slots. */
 export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsChange,title=defaultTitle,onDropThread,editorOptions=[],onSelectEditor,prepare,toolDock=false,className='',floating,onReturnFloat,onDetachView,onMoveFloat,onDockFloat,emptyMainPaneId}:WorkspaceSplitLayoutProps){
- const root=useRef<HTMLDivElement>(null),slots=useRef(new Map<string,HTMLDivElement>()),splitEls=useRef(new Map<string,HTMLDivElement>()),resize=useRef<ResizeGesture|null>(null),corner=useRef<CornerGesture|null>(null),pending=useRef(false),draggingView=useRef<SurfaceRef|null>(null),lastFocus=useRef<HTMLElement|null>(null);
+ const root=useRef<HTMLDivElement>(null),slots=useRef(new Map<string,HTMLDivElement>()),splitEls=useRef(new Map<string,HTMLDivElement>()),resize=useRef<ResizeGesture|null>(null),corner=useRef<CornerGesture|null>(null),pending=useRef(false),draggingView=useRef<SurfaceRef|null>(null),lastFocus=useRef<HTMLElement|null>(null),pendingEmptyChoice=useRef<string|null>(null);
  const splitHeaderAnimation=useRef<Animation|null>(null),cancelHeaderMotion=useRef<(()=>void)|null>(null);
  useEffect(()=>()=>{cancelHeaderMotion.current?.();splitHeaderAnimation.current?.cancel();},[]);
  const keyPreview=useRef<{splitId:string;ratio:number}|null>(null),keyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
- const[rects,setRects]=useState<Record<string,SlotRect>>({}),[splitRects,setSplitRects]=useState<Record<string,SlotRect>>({}),[size,setSize]=useState({width:0,height:0}),[previewRatio,setPreviewRatio]=useState<{id:string;ratio:number}|null>(null),[drop,setDropState]=useState<{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[menuPane,setMenuPane]=useState<string|null>(null),[dragging,setDragging]=useState(false);
+ const[rects,setRects]=useState<Record<string,SlotRect>>({}),[splitRects,setSplitRects]=useState<Record<string,SlotRect>>({}),[size,setSize]=useState({width:0,height:0}),[previewRatio,setPreviewRatio]=useState<{id:string;ratio:number}|null>(null),[drop,setDropState]=useState<{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[menuPane,setMenuPane]=useState<string|null>(null),[emptyMenuPane,setEmptyMenuPane]=useState<string|null>(null),[dragging,setDragging]=useState(false);
  const dropRef=useRef<{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string}|null>(null);
  const setDrop=useCallback((next:{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string}|null)=>{const cur=dropRef.current;if(cur===next||(cur&&next&&cur.paneId===next.paneId&&cur.edge===next.edge&&cur.outer===next.outer&&cur.joinFrom===next.joinFrom))return;dropRef.current=next;setDropState(next);},[]);
  const resizeFrame=useRef(0),floatFrame=useRef(0),pendingFloatPoint=useRef<{x:number;y:number}|null>(null);
@@ -113,6 +113,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  useEffect(()=>{const escape=(event:globalThis.KeyboardEvent)=>{if(event.key==='Escape'){if(floatGesture.current){event.preventDefault();cancelFloat();}setFloatMenu(null);}};const blur=()=>{cancelFloat();setFloatMenu(null);};window.addEventListener('keydown',escape);window.addEventListener('blur',blur);return()=>{window.removeEventListener('keydown',escape);window.removeEventListener('blur',blur);cancelFloat();};},[cancelFloat]);
  const minimum=minimumSplitSize(layout),narrow=size.width>0&&(size.width<minimum.width||(toolDock?size.height<minimum.height:size.width<700)),topBar=narrow?30:0;
  useEffect(()=>{if(menuPane&&(!layout.panes[menuPane]||layout.panes[menuPane].collapsed||narrow&&layout.focusedPaneId!==menuPane))setMenuPane(null);},[menuPane,layout.panes,layout.focusedPaneId,narrow]);
+ useEffect(()=>{if(emptyMenuPane&&(!layout.panes[emptyMenuPane]||layout.panes[emptyMenuPane].collapsed||narrow&&layout.focusedPaneId!==emptyMenuPane))setEmptyMenuPane(null);},[emptyMenuPane,layout.panes,layout.focusedPaneId,narrow]);
  const measure=useCallback(()=>{
   const host=root.current;if(!host)return;const basis=host.getBoundingClientRect(),next:Record<string,SlotRect>={};
   for(const[id,slot]of slots.current){const rect=slot.getBoundingClientRect();next[id]={left:rect.left-basis.left,top:rect.top-basis.top,width:rect.width,height:rect.height};}
@@ -218,31 +219,34 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  const moveCorner=(event:ReactPointerEvent<HTMLButtonElement>)=>{const gesture=corner.current;if(!gesture||gesture.pointerId!==event.pointerId)return;const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;if(Math.hypot(dx,dy)<16)return;const basis=root.current?.getBoundingClientRect(),other=basis&&Object.entries(rects).find(([paneId,rect])=>paneId!==gesture.paneId&&event.clientX>=basis.left+rect.left&&event.clientX<=basis.left+rect.left+rect.width&&event.clientY>=basis.top+rect.top&&event.clientY<=basis.top+rect.top+rect.height);if(other){setDrop({paneId:other[0],edge:'center',joinFrom:gesture.paneId});return;}const edge=Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'bottom':'top';setDrop(fitSplit(gesture.paneId,edge,false,undefined)?{paneId:gesture.paneId,edge}:null);};
  const endCorner=(event:ReactPointerEvent<HTMLButtonElement>)=>{const gesture=corner.current;if(!gesture||gesture.pointerId!==event.pointerId)return;corner.current=null;setDragging(false);const target=dropRef.current;setDrop(null);if(target&&gesture.revision===layout.revision){if(target.joinFrom)void send('pane.join',{paneId:target.joinFrom,targetPaneId:target.paneId});else void splitPane(gesture.paneId,target.edge);}};
  const paneTitle=(view?:SurfaceRef)=>view?title(view):'Empty area';
+ const areaMenuItems=(pane:SplitWorkspaceLayout['panes'][string],fromEmpty=false)=>{
+  const paneId=pane.id,current=pane.activeViewId?layout.views[pane.activeViewId]:undefined;
+  return [
+   {id:'split-columns',label:'Split left / right',disabled:busy||narrow,onSelect:()=>{void splitPane(paneId,'right');}},
+   {id:'split-rows',label:'Split above / below',disabled:busy||narrow,onSelect:()=>{void splitPane(paneId,'bottom');}},
+   {id:'join',label:'Join adjacent area',disabled:busy||Object.keys(layout.panes).length<2,onSelect:()=>{void send('pane.join',{paneId});}},
+   ...(current?splitPaneIds(layout.root).filter(targetId=>targetId!==paneId).map(targetId=>{
+    const targetViewId=layout.panes[targetId]!.activeViewId;
+    return {id:`move-to:${targetId}`,label:`Move to ${paneTitle(targetViewId?layout.views[targetViewId]:undefined)}`,disabled:busy,onSelect:()=>{
+     void send('view.move',{viewId:current.id,paneId:targetId});
+    }};
+   }):[]),
+   ...(current?[{id:'park',label:'Park current view',disabled:busy,onSelect:()=>{void send('view.park',{viewId:current.id});}}]:[]),
+   ...(current&&onDetachView&&current.kind==='thread'?[{id:'detach',label:'Detach conversation',disabled:busy,onSelect:()=>{onDetachView(current);}}]:[]),
+   ...(onSelectEditor?editorOptions.map(option=>({id:`editor:${option.id}`,label:`Editor: ${option.title}`,disabled:busy,onSelect:()=>{void run(async()=>{if(fromEmpty)pendingEmptyChoice.current=paneId;try{await onSelectEditor(option.id,paneId);}catch(cause){if(pendingEmptyChoice.current===paneId)pendingEmptyChoice.current=null;throw cause;}});}})):[]),
+   ...layout.parkedViewIds.map(viewId=>({id:`recover:${viewId}`,label:`Recover: ${title(layout.views[viewId]!)}`,disabled:busy,onSelect:()=>{void send('view.move',{viewId,paneId});}})),
+  ];
+ };
  const renderPane=(paneId:string)=>{
   const pane=layout.panes[paneId]!,current=pane.activeViewId?layout.views[pane.activeViewId]:undefined;
   return <section key={paneId} className={`split-pane${pane.collapsed?' is-collapsed':''}${layout.focusedPaneId===paneId?' is-focused':''}`} data-split-pane={paneId} aria-label={paneTitle(current)}>
     <header className="split-pane-header" onPointerDown={event=>{if(!(event.target as HTMLElement).closest('button,summary,select')&&!busy&&layout.focusedPaneId!==paneId)void send('pane.focus',{paneId},false);}}>
     <button className="split-corner" aria-label="Split this area" title="Drag to split. Use the area menu for keyboard actions." disabled={busy} onPointerDown={event=>beginCorner(event,paneId)} onPointerMove={moveCorner} onPointerUp={endCorner} onPointerCancel={event=>{if(corner.current?.pointerId===event.pointerId)cancel();}} onLostPointerCapture={event=>{if(corner.current?.pointerId===event.pointerId)cancel();}} onContextMenu={event=>{event.preventDefault();cancel();}}>◩</button>
     <div className="split-tab-strip" role="tablist" aria-label="Area views">{pane.viewIds.map(viewId=><button key={viewId} role="tab" aria-selected={pane.activeViewId===viewId} draggable={!busy} onDragStart={event=>{draggingView.current=layout.views[viewId]??null;event.dataTransfer.setData(GEN_VIEW_DRAG_TYPE,JSON.stringify({workspaceId:layout.id,viewId,revision:layout.revision}));event.dataTransfer.effectAllowed='move';}} onDragEnd={()=>{draggingView.current=null;}} onClick={()=>{void send('view.activate',{paneId,viewId},false);}} title={title(layout.views[viewId]!)}><span className="split-tab-label">{title(layout.views[viewId]!)}</span></button>)}</div>
-    <div className="split-area-controls">{current&&onDetachView&&current.kind==='thread'&&<button ref={node=>{if(floatMenu===current.id)floatGripAnchor.current=node;}} type="button" className="split-view-grip" style={dockedPreview===current.id?{visibility:'hidden'}:undefined} aria-hidden={dockedPreview===current.id||undefined} aria-label={`Move or detach ${title(current)}`} aria-haspopup="menu" aria-expanded={floatMenu===current.id} title="Drag to detach this conversation; drag onto an area edge to dock it back" disabled={busy} onPointerDown={event=>beginDockedFloat(event,current,paneId)} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.element===event.currentTarget&&floatGesture.current.pointerId===event.pointerId)cancelFloat();}} onClick={event=>{if(event.detail===0||!floatDragged.current)setFloatMenu(value=>value===current.id?null:current.id);}}><GripVertical size={14}/></button>}<ActionMenu label="Area actions" icon={<MoreHorizontal size={16} aria-hidden="true"/>} iconOnly open={menuPane===paneId} onOpenChange={open=>setMenuPane(open?paneId:null)} disabled={busy} items={[
-     {id:'split-columns',label:'Split left / right',disabled:busy||narrow,onSelect:()=>{void splitPane(paneId,'right');}},
-     {id:'split-rows',label:'Split above / below',disabled:busy||narrow,onSelect:()=>{void splitPane(paneId,'bottom');}},
-     {id:'join',label:'Join adjacent area',disabled:busy||Object.keys(layout.panes).length<2,onSelect:()=>{void send('pane.join',{paneId});}},
-     ...(current?splitPaneIds(layout.root).filter(targetId=>targetId!==paneId).map(targetId=>{
-      const targetViewId=layout.panes[targetId]!.activeViewId;
-      return {id:`move-to:${targetId}`,label:`Move to ${paneTitle(targetViewId?layout.views[targetViewId]:undefined)}`,disabled:busy,onSelect:()=>{
-       void send('view.move',{viewId:current.id,paneId:targetId});
-      }};
-     }):[]),
-     ...(current?[{id:'park',label:'Park current view',disabled:busy,onSelect:()=>{void send('view.park',{viewId:current.id});}}]:[]),
-     ...(current&&onDetachView&&current.kind==='thread'?[{id:'detach',label:'Detach conversation',disabled:busy,onSelect:()=>{onDetachView(current);}}]:[]),
-
-     ...(onSelectEditor?editorOptions.map(option=>({id:`editor:${option.id}`,label:`Editor: ${option.title}`,disabled:busy,onSelect:()=>{void run(()=>onSelectEditor(option.id,paneId));}})):[]),
-     ...layout.parkedViewIds.map(viewId=>({id:`recover:${viewId}`,label:`Recover: ${title(layout.views[viewId]!)}`,disabled:busy,onSelect:()=>{void send('view.move',{viewId,paneId});}})),
-    ]}/></div>
+    <div className="split-area-controls">{current&&onDetachView&&current.kind==='thread'&&<button ref={node=>{if(floatMenu===current.id)floatGripAnchor.current=node;}} type="button" className="split-view-grip" style={dockedPreview===current.id?{visibility:'hidden'}:undefined} aria-hidden={dockedPreview===current.id||undefined} aria-label={`Move or detach ${title(current)}`} aria-haspopup="menu" aria-expanded={floatMenu===current.id} title="Drag to detach this conversation; drag onto an area edge to dock it back" disabled={busy} onPointerDown={event=>beginDockedFloat(event,current,paneId)} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.element===event.currentTarget&&floatGesture.current.pointerId===event.pointerId)cancelFloat();}} onClick={event=>{if(event.detail===0||!floatDragged.current)setFloatMenu(value=>value===current.id?null:current.id);}}><GripVertical size={14}/></button>}<ActionMenu label="Area actions" icon={<MoreHorizontal size={16} aria-hidden="true"/>} iconOnly open={menuPane===paneId} onOpenChange={open=>setMenuPane(open?paneId:null)} disabled={busy} items={areaMenuItems(pane)}/></div>
     <button className="split-collapse" disabled={busy} aria-label={pane.collapsed?'Restore area':'Minimize area'} title={pane.collapsed&&current?title(current):undefined} aria-expanded={!pane.collapsed} onClick={()=>{void send('pane.collapse',{paneId,collapsed:!pane.collapsed},false);}}>{pane.collapsed?<><span aria-hidden="true">▾</span><span className="split-collapsed-title">{current?title(current):'Empty area'}</span></>:'▴'}</button>
    </header>
-   {!pane.collapsed&&<div className="split-pane-slot" ref={node=>{if(node)slots.current.set(paneId,node);else slots.current.delete(paneId);}}>{(!current||(paneId===emptyMainPaneId&&current.kind==='thread'))&&<div className="split-empty"><strong>{onDropThread?'Drag a thread here':'Add a tool'}</strong><span>{onDropThread?'Drop at an edge to split, or in the middle to add a tab.':'Choose a tool from Panels or the area menu. Split its area to arrange tools together.'}</span></div>}</div>}
+   {!pane.collapsed&&<div className="split-pane-slot" ref={node=>{if(node)slots.current.set(paneId,node);else slots.current.delete(paneId);}}>{(!current||(paneId===emptyMainPaneId&&current.kind==='thread'))&&<div className="split-empty"><strong>{onDropThread?'Empty area':'Add a tool'}</strong><span>{onDropThread?'Drop a thread here, or choose a view:':'Choose a tool from Panels or the area menu. Split its area to arrange tools together.'}</span><div className="split-empty-actions"><ActionMenu label="Choose a view" open={emptyMenuPane===paneId} onOpenChange={open=>setEmptyMenuPane(open?paneId:null)} disabled={busy} items={areaMenuItems(pane,true)}/></div></div>}</div>}
   </section>;
  };
  const renderNode=(node:SplitWorkspaceNode):ReactNode=>{
@@ -269,6 +273,13 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   const tab=pane?root.current?.querySelector<HTMLElement>(`[data-split-pane="${CSS.escape(pane.id)}"] [role="tab"][aria-selected="true"]`):null;
   tab?.focus({preventScroll:true});
  },[activeViewKey,layout.panes]);
+ useLayoutEffect(()=>{
+  const paneId=pendingEmptyChoice.current;if(!paneId)return;
+  const pane=layout.panes[paneId],current=pane?.activeViewId?layout.views[pane.activeViewId]:undefined;
+  if(!pane||!current||(paneId===emptyMainPaneId&&current.kind==='thread'))return;
+  pendingEmptyChoice.current=null;
+  root.current?.querySelector<HTMLElement>(`[data-split-pane="${CSS.escape(paneId)}"] [role="tab"][aria-selected="true"]`)?.focus({preventScroll:true});
+ },[layout.panes,layout.views,emptyMainPaneId]);
  useLayoutEffect(()=>{
   if(!onActiveViewsChange)return;
   onActiveViewsChange(layout.id,JSON.parse(activeViewKey));
