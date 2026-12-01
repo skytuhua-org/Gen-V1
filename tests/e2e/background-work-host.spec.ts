@@ -138,16 +138,22 @@ for (const dimension of ownerDimensions) {
     await owned.getByLabel('Answer').fill(`draft before ${dimension.name} change`);
     patchThread(host, seeded.thread.id, dimension.change);
 
-    await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+    const respond = owned.getByRole('button', { name: 'Respond', exact: true });
+    await respond.focus();
+    await page.keyboard.press('Enter');
     await expect(owned.locator('.background-human [role="alert"]')).toContainText('can no longer receive this response');
     await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
     expect(humanCommands(host, 'background.human.respond')).toHaveLength(1);
     expect(host.store.all('outbox')).toHaveLength(0);
     expect(host.store.all('approval')).toHaveLength(0);
 
-    await owned.getByRole('button', { name: 'Decline' }).click();
+    const decline = owned.getByRole('button', { name: 'Decline' });
+    await decline.focus();
+    await page.keyboard.press('Enter');
     await expect(owned.locator('.background-human [role="alert"]')).toContainText('can no longer receive this response');
     await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
     expect(humanCommands(host, 'background.human.decline')).toHaveLength(1);
     expect(host.store.all('outbox')).toHaveLength(0);
     expect(host.store.all('approval')).toHaveLength(0);
@@ -198,9 +204,11 @@ test('actual App keeps offline failure distinct and retries to success', async (
 
   const retry = alert.getByRole('button', { name: 'Retry', exact: true });
   const beforeRetry = attempts;
+  await retry.focus();
   await retry.click();
   await expect.poll(() => attempts).toBeGreaterThan(beforeRetry);
   await expect(alert).toBeVisible();
+  await expect(retry).toBeFocused();
 
   failing = false;
   await retry.click({ timeout: 2_000 }).catch(() => {});
@@ -287,9 +295,12 @@ test('actual App exposes a stale response error and recovery without completing 
   await host.service.command(command('background.human.request', {
     requestId: seeded.requestId, questionRevision: 2, responseSchema: SCHEMA, requiredAction: 'answer', workId: seeded.work.workId,
   }, seeded.thread.id));
-  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  const respond = owned.getByRole('button', { name: 'Respond', exact: true });
+  await respond.focus();
+  await page.keyboard.press('Enter');
   await expect(owned.locator('.error-text')).toContainText('no longer pending');
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
   expect(host.store.all('outbox')).toHaveLength(0);
   expect(humanCommands(host, 'background.human.respond')).toHaveLength(1);
 

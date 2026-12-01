@@ -53,7 +53,7 @@ interface BackgroundWorkViewProps {
   error: string;
   models: ModelInfo[];
   defaultModelId: string | null;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
   onRespond: (requestId: string, revision: number, response: unknown, threadId: string) => Promise<void>;
   onDecline: (requestId: string, revision: number, threadId: string) => Promise<void>;
   onApprove: (intakeId: string, modelId: string) => Promise<void>;
@@ -105,9 +105,28 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
   const [busy, setBusy] = useState(false);
   const [cardError, setCardError] = useState('');
   const composing = useRef(false);
-  const run = async (action: () => Promise<void>) => {
+  const respondButton = useRef<HTMLButtonElement>(null), declineButton = useRef<HTMLButtonElement>(null);
+  const restoreAfterFailure = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (busy || !restoreAfterFailure.current) return;
+    const control = restoreAfterFailure.current;
+    restoreAfterFailure.current = null;
+    requestAnimationFrame(() => {
+      if (control.isConnected) {
+        control.focus();
+        if (document.activeElement === control) return;
+      }
+      onSettled();
+    });
+  }, [busy, onSettled]);
+  const run = async (action: () => Promise<void>, control: typeof respondButton) => {
     setBusy(true); setCardError('');
-    try { await action(); } catch (cause) { setCardError(cause instanceof Error ? cause.message : 'The response could not be delivered.'); } finally { setBusy(false); onSettled(); }
+    const element = control.current;
+    let failed = false;
+    try { await action(); } catch (cause) { failed = true; restoreAfterFailure.current = element; setCardError(cause instanceof Error ? cause.message : 'The response could not be delivered.'); } finally {
+      setBusy(false);
+      if (!failed) onSettled();
+    }
   };
   return <section className="background-human" aria-label={`Human step for ${work.title}`}>
     <header><span className="background-state" data-state="waiting-human">Waiting for you</span><strong>{step.requestId}</strong><span className="background-muted">revision {String(step.questionRevision)}</span></header>
@@ -122,13 +141,13 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
             event.stopPropagation();
           }
         }}
-        onSubmit={event => { event.preventDefault(); void run(() => onRespond(step.requestId, step.questionRevision, values, step.owner.threadId)); }}>
+        onSubmit={event => { event.preventDefault(); void run(() => onRespond(step.requestId, step.questionRevision, values, step.owner.threadId), respondButton); }}>
         <p className="background-note">{step.requiredAction === 'approval' ? 'Answering correlates input only. Approving an operation still requires its exact approval envelope in the task.' : 'Answer the exact blocked step to resume this work.'}</p>
         <fieldset disabled={busy} aria-label={`Response for ${work.title}`}><SchemaFields schema={step.responseSchema} value={values} onChange={setValues} /></fieldset>
         {cardError && <p role="alert" className="error-text">{cardError}</p>}
         <div className="background-actions">
-          <button type="button" className="quiet" aria-label={`Decline response for ${work.title}`} disabled={busy} onClick={() => void run(() => onDecline(step.requestId, step.questionRevision, step.owner.threadId))}>Decline</button>
-          <button className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
+          <button type="button" className="quiet" aria-label={`Decline response for ${work.title}`} disabled={busy} onClick={() => void run(() => onDecline(step.requestId, step.questionRevision, step.owner.threadId), declineButton)} ref={declineButton}>Decline</button>
+          <button ref={respondButton} className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
         </div>
       </form>}
     {step.requiredAction === 'credential' && cardError && <p role="alert" className="error-text">{cardError}</p>}
@@ -260,11 +279,15 @@ function IntakeSection({ intake, models, defaultModelId, props }: { intake: Back
 
 export function BackgroundWorkView(props: BackgroundWorkViewProps) {
   const { data, loading, error } = props;
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const retry = () => {
+    void Promise.resolve(props.onRefresh()).finally(() => restoreFocus(() => refreshButton.current));
+  };
   const announce = loading || error || !data ? '' : `Background work updated: ${data.works.length} work item(s), ${data.schedules.length} schedule(s), ${data.intake.records.length} intake record(s).`;
   return <div className="background-work">
     <header className="background-toolbar">
       <h2>Background work</h2>
-      <button type="button" className="quiet" onClick={props.onRefresh}>Refresh</button>
+      <button ref={refreshButton} type="button" className="quiet" onClick={props.onRefresh}>Refresh</button>
     </header>
     <p className="sr-only" role="status" aria-live="polite">{announce}</p>
     <p className="background-close-warning" role="note">
@@ -273,7 +296,7 @@ export function BackgroundWorkView(props: BackgroundWorkViewProps) {
         : 'Background work stops when Gen closes. No proven service supervisor is installed, and laptop sleep never runs work.'}
       {data && data.closeSummary.uncertainWork > 0 ? ` ${String(data.closeSummary.uncertainWork)} uncertain outcome(s) remain quarantined for inspection.` : ''}
     </p>
-    {error && <p role="alert" className="error-text background-error">{error} <button type="button" className="quiet" onClick={props.onRefresh}>Retry</button></p>}
+    {error && <p role="alert" className="error-text background-error">{error} <button type="button" className="quiet" onClick={retry}>Retry</button></p>}
     {loading && !data && <p role="status" className="background-muted">Loading background work…</p>}
     {data && data.works.length === 0 && data.schedules.length === 0 && data.intake.records.length === 0 && <p className="background-empty">No background work yet. Owned jobs, schedules and external proposals appear here.</p>}
     {data && <div className="background-body">
@@ -343,7 +366,7 @@ export function BackgroundWork({ active = true, onOpenThread, defaultModelId = n
   };
   return <BackgroundWorkView
     data={data} loading={loading} error={error} models={models} defaultModelId={defaultModelId}
-    onRefresh={() => void refreshBackgroundWork()}
+    onRefresh={() => refreshBackgroundWork()}
     onRespond={(requestId, revision, response, threadId) => mutate('background.human.respond', { requestId, revision, response }, threadId)}
     onDecline={(requestId, revision, threadId) => mutate('background.human.decline', { requestId, revision }, threadId)}
     onApprove={(intakeId, modelId) => mutate('intake.approve', { intakeId, modelId })}
