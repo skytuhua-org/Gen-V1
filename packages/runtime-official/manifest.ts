@@ -1,17 +1,69 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import { isOfficialRuntimeProviderId } from '../contracts/connections.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
+import { messageInputIds } from '../runtime-pi/input-envelope.ts';
 import type { OfficialProvider } from './environment.ts';
 
-interface InputReceipt { inputIds: string[]; runId: string; epoch: number; observed: boolean }
+const claudeProjectionSchema = z.strictObject({
+  version: z.literal(1),
+  canonicalPrefix: z.string(),
+  canonicalDigest: Sha256Hex,
+  submittedDigest: Sha256Hex,
+});
+type ClaudeProjection = z.infer<typeof claudeProjectionSchema>;
+interface InputReceipt { inputIds: string[]; runId: string; epoch: number; observed: boolean; claudeProjection?: ClaudeProjection }
 export interface Manifest { version: 1; provider: OfficialProvider; threadId: string; sessionId: string | null; inputs: Record<string, InputReceipt> }
 export interface ManifestState { path: string; value: Manifest; dataDir: string; write?: Promise<void> }
 const mismatch = () => new HarnessError('OFFICIAL_SESSION_MISMATCH', 'Official session does not belong to this provider and task storage.');
 const writes = new Map<string, Promise<void>>();
 export const threadDirectory = (dataDir: string, provider: OfficialProvider, threadId: string) => resolve(dataDir, 'official', provider, 'tasks', createHash('sha256').update(threadId).digest('hex'));
 export function within(root: string, target: string): boolean { const part = relative(root, target); return part !== '' && !part.startsWith('..') && !isAbsolute(part); }
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/** Only the host-created canonical wire is passed here, before dispatch. */
+export function claudeProjectionReceipt(canonical: string, submitted: string): ClaudeProjection {
+  const boundary = canonical.indexOf('\n');
+  if (boundary < 0) throw mismatch();
+  return { version: 1, canonicalPrefix: canonical.slice(0, boundary + 1), canonicalDigest: digest(canonical), submittedDigest: digest(submitted) };
+}
+
+/** Reconstruct only an exact admitted native body. JSON restores Claude's @ escaping. */
+export function reconstructClaudeInput(projection: ClaudeProjection, submitted: string): string | null {
+  if (digest(submitted) !== projection.submittedDigest) return null;
+  try {
+    const canonical = projection.canonicalPrefix + JSON.stringify(JSON.parse(submitted));
+    return digest(canonical) === projection.canonicalDigest ? canonical : null;
+  } catch { return null; }
+}
+
+/** Accept only the exact user text shape admitted by the Claude adapter. */
+export function reconstructClaudeUserInput(projection: ClaudeProjection, message: unknown): string | null {
+  const user = message as { role?: unknown; content?: unknown } | null;
+  if (user?.role !== 'user') return null;
+  const content = user.content;
+  if (typeof content === 'string') return reconstructClaudeInput(projection, content);
+  if (!Array.isArray(content) || content.length !== 1 || content[0]?.type !== 'text' || typeof content[0].text !== 'string') return null;
+  return reconstructClaudeInput(projection, content[0].text);
+}
+
+function assertClaudeProjection(manifest: Manifest, receipt: InputReceipt): void {
+  if (receipt?.claudeProjection === undefined) return;
+  const projection = claudeProjectionSchema.safeParse(receipt.claudeProjection);
+  if (manifest.provider !== 'claude-code' || !manifest.sessionId || !projection.success) throw mismatch();
+  const prefix = projection.data.canonicalPrefix;
+  if (!prefix.endsWith('\n') || prefix.indexOf('\n') !== prefix.length - 1) throw mismatch();
+  const ids = messageInputIds({ role: 'user', content: prefix }, { threadId: manifest.threadId, runId: receipt.runId, epoch: receipt.epoch });
+  if (!ids.length || JSON.stringify(ids) !== JSON.stringify(receipt.inputIds)) throw mismatch();
+}
+
+function sameClaudeProjection(previous: ClaudeProjection | undefined, next: ClaudeProjection | undefined): boolean {
+  return previous?.version === next?.version && previous?.canonicalPrefix === next?.canonicalPrefix &&
+    previous?.canonicalDigest === next?.canonicalDigest && previous?.submittedDigest === next?.submittedDigest;
+}
 
 export async function secureDirectory(dataDir: string, target: string): Promise<string> {
   const root = resolve(dataDir);
@@ -50,6 +102,7 @@ export async function readManifest(dataDir: string, sessionPath: string, provide
   if (resolve(expected) !== file || await realpath(dirname(expected)) !== dirname(realFile)) throw mismatch();
   for (const [uuid, receipt] of Object.entries(value.inputs)) {
     if (!/^[A-Za-z0-9_-]{1,200}$/.test(uuid) || !receipt || !Array.isArray(receipt.inputIds) || !receipt.inputIds.length || receipt.inputIds.some(id => typeof id !== 'string' || !id) || typeof receipt.runId !== 'string' || !Number.isSafeInteger(receipt.epoch) || typeof receipt.observed !== 'boolean') throw mismatch();
+    assertClaudeProjection(value, receipt);
   }
   return { path: realFile, value, dataDir };
 }
@@ -74,15 +127,17 @@ export async function openManifest(dataDir: string, provider: OfficialProvider, 
 export function saveManifest(state: ManifestState): Promise<void> {
   const snapshot = structuredClone(state.value);
   const next = (writes.get(state.path) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    for (const receipt of Object.values(snapshot.inputs)) assertClaudeProjection(snapshot, receipt);
     await secureDirectory(state.dataDir, dirname(state.path));
     try {
       const previous = await readManifestFile(state.path);
       if (previous.version !== snapshot.version || previous.provider !== snapshot.provider || previous.threadId !== snapshot.threadId || (previous.sessionId && snapshot.sessionId && previous.sessionId !== snapshot.sessionId)) throw mismatch();
       snapshot.sessionId ??= previous.sessionId;
       for (const [uuid, receipt] of Object.entries(previous.inputs)) {
+        assertClaudeProjection(previous, receipt);
         const selected = snapshot.inputs[uuid];
         if (selected) {
-          if (selected.runId !== receipt.runId || selected.epoch !== receipt.epoch || JSON.stringify(selected.inputIds) !== JSON.stringify(receipt.inputIds)) throw mismatch();
+          if (selected.runId !== receipt.runId || selected.epoch !== receipt.epoch || JSON.stringify(selected.inputIds) !== JSON.stringify(receipt.inputIds) || !sameClaudeProjection(receipt.claudeProjection, selected.claudeProjection)) throw mismatch();
           selected.observed ||= receipt.observed;
           if (state.value.inputs[uuid]) state.value.inputs[uuid].observed ||= receipt.observed;
         } else snapshot.inputs[uuid] = receipt;

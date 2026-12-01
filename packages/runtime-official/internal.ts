@@ -4,7 +4,7 @@ import type { ManifestState } from './manifest.ts';
 import type { HostMcp } from './mcp.ts';
 import type {ModelPurpose} from '../runtime/model-only.ts';
 
-export interface WireInput { uuid: string; text: string; inputIds: string[] }
+export interface WireInput { uuid: string; text: string; inputIds: string[]; claudeProjectionText?: string }
 export interface DriverContext {
   dataDir: string; taskDir: string; manifest: ManifestState; mcp: HostMcp; memory?: string; thinkingLevel?:string|null;modelOnly?:boolean;purpose?:ModelPurpose;
   current(): boolean;
@@ -21,7 +21,11 @@ export interface OfficialDriver {
   compact(): Promise<void>;
   close(): Promise<void>;
 }
-export interface HistoryReceipt { uuid: string; inputIds: string[] }
+export interface HistoryReceipt {
+  uuid: string;
+  inputIds: string[];
+  claudeProjection?: { version: 1; sessionId: string; canonicalDigest: string; submittedDigest: string };
+}
 export function textContent(value: unknown): string {
   return typeof value === 'string' ? value : Array.isArray(value) ? value.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('') : '';
 }

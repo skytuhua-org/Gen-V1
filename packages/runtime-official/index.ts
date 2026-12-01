@@ -5,13 +5,13 @@ import { rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HarnessError, type ModelInfo, type NativeAttemptUsageV1, type RuntimeAdapter, type RuntimeCallbacks, type RunContext, type StartRun } from '../contracts/index.ts';
 import { OFFICIAL_RUNTIME_PROVIDER_IDS, isConnectionProviderId, isOfficialRuntimeProviderId } from '../contracts/connections.ts';
-import { encodeInput } from '../runtime-pi/input-envelope.ts';
+import { encodeInput, encodeSemanticInput } from '../runtime-pi/input-envelope.ts';
 import { sameContext } from '../runtime-pi/ipc.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { createHostTools, loadDomainTools } from '../runtime-pi/tool-definitions.ts';
 import { openClaude, type ClaudeSdk } from './claude.ts';
 import { officialRuntimeHome, type OfficialProvider } from './environment.ts';
-import { openManifest, readManifest, saveManifest, secureDirectory, threadDirectory, type ManifestState } from './manifest.ts';
+import { claudeProjectionReceipt, openManifest, readManifest, saveManifest, secureDirectory, threadDirectory, type ManifestState } from './manifest.ts';
 import { createHostMcp, type HostMcp } from './mcp.ts';
 import { bounded, type DriverContext, type HistoryReceipt, type OfficialDriver } from './internal.ts';
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from '../runtime/model-only.ts';
@@ -35,7 +35,7 @@ function providerModel(modelId: string): { provider: OfficialProvider; modelId: 
   return { provider: match[1], modelId: match[2] };
 }
 
-export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }, dependencies: OfficialRuntimeDependencies = {}): RuntimeAdapter {
+export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectClaudeModelOnlyPrompt }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectClaudeModelOnlyPrompt?:boolean }, dependencies: OfficialRuntimeDependencies = {}): RuntimeAdapter {
   const modelOnly=requestedModelOnly||purpose==='prediction';
   const storage = resolve(dataDir);
   const authorities = new Set<Authority>();
@@ -182,9 +182,13 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     const text = encodeInput(input);
     const uuid = randomUUID();
     const ids = [...new Set(input.inputIds ?? [input.inputId])];
-    authority.manifest!.value.inputs[uuid] = { inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false };
+    const claudeProjectionText = modelOnly && projectClaudeModelOnlyPrompt && authority.provider === 'claude-code' ? encodeSemanticInput(input).replace(/@/g, '\\u0040') : undefined;
+    authority.manifest!.value.inputs[uuid] = {
+      inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false,
+      ...(claudeProjectionText !== undefined ? { claudeProjection: claudeProjectionReceipt(text, claudeProjectionText) } : {}),
+    };
     await saveManifest(authority.manifest!); assert(authority);
-    await authority.driver!.submit({ uuid, text, inputIds: ids }); assert(authority);
+    await authority.driver!.submit({ uuid, text, inputIds: ids, ...(claudeProjectionText !== undefined ? { claudeProjectionText } : {}) }); assert(authority);
   }
   function queue(input: StartRun, compact: boolean): Promise<void> {
     if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
@@ -295,7 +299,14 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
             assert(authority);
             for (const receipt of receipts) {
               const existing = manifest.value.inputs[receipt.uuid];
-              if (existing && JSON.stringify(existing.inputIds) === JSON.stringify(receipt.inputIds)) existing.observed = true;
+              if (!existing || JSON.stringify(existing.inputIds) !== JSON.stringify(receipt.inputIds)) continue;
+              const projection = existing.claudeProjection;
+              const proof = receipt.claudeProjection;
+              if (projection) {
+                if (!proof || proof.version !== projection.version || proof.sessionId !== manifest.value.sessionId ||
+                    proof.submittedDigest !== projection.submittedDigest || proof.canonicalDigest !== projection.canonicalDigest) continue;
+              } else if (proof !== undefined) continue;
+              existing.observed = true;
             }
             await saveManifest(manifest); assert(authority);
           }

@@ -4242,6 +4242,7 @@
     "tests/official-history-ownership.test.ts",
     "tests/official-manifest-save.test.ts",
     "tests/official-native-boundaries.test.ts",
+    "tests/official-prompt-projection.test.ts",
     "tests/official-runtime-acp.test.ts",
     "tests/official-runtime-claude.test.ts",
     "tests/official-runtime-cursor-integration.test.ts",
