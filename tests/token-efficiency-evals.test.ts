@@ -1,10 +1,10 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cases, categories } from '../evals/token-efficiency/cases.ts';
-import { createManifest } from '../evals/token-efficiency/runner.ts';
+import { createManifest, trackedSuiteMatchesCommit } from '../evals/token-efficiency/runner.ts';
 import { replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 
@@ -93,4 +93,49 @@ it('runs the frozen verifier independently against a broken and a fixed syntheti
   const corrected = run();
   expect(corrected.status).toBe(0);
   expect(corrected.stdout).toContain('{"frozenVectors":[12,0],"argumentsUnchanged":true}');
+});
+
+it('keeps uncertain dispatch out of measured counts and treats unsafe totals as incomplete', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const usage = (id: string, dispatch: 'dispatched' | 'dispatch_uncertain', logicalInput: number, totalOutput: number) => ({
+    version: 1, attemptDigest: id.repeat(64), phase: 'foreground', attemptScope: 'physical_attempt',
+    dispatch, outcome: 'completed', source: 'provider_response', usageComplete: true,
+    normalized: { logicalInput, uncachedInput: logicalInput, cacheReadInput: 0, cacheWriteInput: 0, totalOutput, reasoningSubset: 0 },
+    cost: { reported: null, reportedCurrency: null, derived: null, derivedCurrency: null, pricingVersion: null },
+  });
+  const run = (attempts: readonly ReturnType<typeof usage>[]) => replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: [{
+      slotId: slot.id, execution: 'COMPLETED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+      usageCoverage: 'complete', usage: attempts,
+    }],
+  }).usage;
+  expect(run([usage('a', 'dispatch_uncertain', 100, 20), usage('b', 'dispatched', 1, 2)]))
+    .toMatchObject({ logicalSubtotal: 3, logicalTokens: null });
+  expect(run([usage('a', 'dispatched', Number.MAX_SAFE_INTEGER, 1)]))
+    .toMatchObject({ logicalSubtotal: null, logicalTokens: null });
+  expect(run([usage('a', 'dispatched', Number.MAX_SAFE_INTEGER, 0), usage('b', 'dispatched', 1, 0)]))
+    .toMatchObject({ logicalSubtotal: null, logicalTokens: null });
+});
+
+it('checks locked original, package and lockfile changes for committed source provenance', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-git-'));
+  roots.push(root);
+  const git = (args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  const inputs = ['evals/cases.ts', 'pnpm-lock.yaml', 'package.json'];
+  await mkdir(join(root, 'evals'));
+  await Promise.all(inputs.map(path => writeFile(join(root, path), 'original\n')));
+  git(['init']);
+  git(['add', '--', ...inputs]);
+  git(['-c', 'user.name=Fixture', '-c', 'user.email=eval@example.invalid', '-c', 'commit.gpgsign=false',
+    '-c', 'core.hooksPath=', 'commit', '-m', 'Frozen evaluator source']);
+  expect(trackedSuiteMatchesCommit(root)).toBe(true);
+  for (const path of inputs) {
+    await writeFile(join(root, path), 'changed\n');
+    expect(trackedSuiteMatchesCommit(root)).toBe(false);
+    await writeFile(join(root, path), 'original\n');
+  }
+  expect(trackedSuiteMatchesCommit(root)).toBe(true);
 });

@@ -19,6 +19,7 @@ const pinnedOriginals = [
   'tests/baseline-memory-conflict-v3.test.ts', 'tests/baseline-cancellation-v3.test.ts',
   'tests/baseline-concurrent-edits-v3.test.ts', 'packages/contracts/token-efficiency.ts',
 ];
+const lockedSources = [...suiteFiles, ...pinnedOriginals, 'package.json', 'pnpm-lock.yaml'];
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const commit = z.string().regex(/^[a-f0-9]{40}$/);
 const safeLabel = z.string().min(1).max(120).regex(/^[\w./:@-]+$/);
@@ -69,7 +70,11 @@ type Slot = {
   status: 'NOT_RUN';
 };
 
-const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }).trim();
+const git = (args: string[], cwd = root) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }).trim();
+
+export function trackedSuiteMatchesCommit(repository = root): boolean {
+  return git(['status', '--porcelain', '--untracked-files=all', '--', ...lockedSources], repository) === '';
+}
 export const sha256 = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex');
 const hashJson = (content: unknown) => sha256(JSON.stringify(content));
 async function hashes(paths: string[]) {
@@ -123,10 +128,10 @@ export function verifyManifest(manifest: Manifest): void {
 export type Manifest = Awaited<ReturnType<typeof createManifest>>;
 
 async function captureSource() {
-  const [suiteFileSha256, originalSourceSha256, lockfile] = await Promise.all([
-    hashes(suiteFiles), hashes(pinnedOriginals), readFile(join(root, 'pnpm-lock.yaml')),
+  const [suiteFileSha256, originalSourceSha256, lockfile, packageJson] = await Promise.all([
+    hashes(suiteFiles), hashes(pinnedOriginals), readFile(join(root, 'pnpm-lock.yaml')), readFile(join(root, 'package.json')),
   ]);
-  return { suiteFileSha256, originalSourceSha256, lockfileSha256: sha256(lockfile) };
+  return { suiteFileSha256, originalSourceSha256, lockfileSha256: sha256(lockfile), packageJsonSha256: sha256(packageJson) };
 }
 
 export async function createManifest(destination: string, rawOptions: ManifestOptions = {}) {
@@ -136,7 +141,7 @@ export async function createManifest(destination: string, rawOptions: ManifestOp
   const source = {
     commit: commit.parse(git(['rev-parse', 'HEAD'])),
     tree: commit.parse(git(['rev-parse', 'HEAD^{tree}'])),
-    trackedSuiteMatchesCommit: git(['status', '--porcelain', '--', ...suiteFiles]) === '',
+    trackedSuiteMatchesCommit: trackedSuiteMatchesCommit(),
     ...await captureSource(),
   };
   const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
@@ -183,7 +188,8 @@ async function runReplay(destination: string, manifestPath: string, receiptsPath
   const actual = await captureSource();
   if (hashJson(locked.suiteFileSha256) !== hashJson(actual.suiteFileSha256) ||
     hashJson(locked.originalSourceSha256) !== hashJson(actual.originalSourceSha256) ||
-    locked.lockfileSha256 !== actual.lockfileSha256) throw new Error('The evaluated suite source or dependency lock has changed');
+    locked.lockfileSha256 !== actual.lockfileSha256 || locked.packageJsonSha256 !== actual.packageJsonSha256)
+    throw new Error('The evaluated suite source or dependency lock has changed');
   const { replay } = await import('./report.ts');
   const report = replay(manifest, receipts);
   const output = resolve(destination);

@@ -56,6 +56,7 @@ function grade(task: TaskCase, row: RecordedRow | undefined) {
 
 function attemptCoverage(rows: readonly RecordedRow[], notRun: number) {
   let logicalSubtotal = 0;
+  let logicalOverflow = false;
   let unresolved = notRun;
   let validStarts = 0;
   const observedAttempts = new Set<string>();
@@ -75,16 +76,22 @@ function attemptCoverage(rows: readonly RecordedRow[], notRun: number) {
       observedAttempts.add(usage.attemptDigest);
       if (usage.dispatch === 'not_dispatched') continue;
       const { logicalInput, totalOutput } = usage.normalized;
-      if (usage.attemptScope !== 'physical_attempt' ||
+      if (usage.dispatch !== 'dispatched' || usage.attemptScope !== 'physical_attempt' ||
         (usage.source !== 'provider_response' && usage.source !== 'sdk_per_request') ||
         logicalInput === null || totalOutput === null) {
         unresolved++;
       } else {
-        logicalSubtotal += logicalInput + totalOutput;
+        const attemptTokens = logicalInput + totalOutput;
+        const nextSubtotal = logicalSubtotal + attemptTokens;
+        if (Number.isSafeInteger(attemptTokens) && Number.isSafeInteger(nextSubtotal)) logicalSubtotal = nextSubtotal;
+        else {
+          logicalOverflow = true;
+          unresolved++;
+        }
       }
     }
   }
-  return { logicalSubtotal, logicalTokens: validStarts && !unresolved ? logicalSubtotal : null, unresolved };
+  return { logicalSubtotal: logicalOverflow ? null : logicalSubtotal, logicalTokens: validStarts && !unresolved ? logicalSubtotal : null, unresolved };
 }
 
 export function replay(manifest: Manifest, input: unknown) {
