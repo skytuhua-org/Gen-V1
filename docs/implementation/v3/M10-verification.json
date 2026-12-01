@@ -2228,7 +2228,7 @@
         {
           "id": "#576 immutable native fork custody",
           "status": "NOT_RUN",
-          "evidence": "Pinned Hermes fork API remains shallow; immutable source-cut/budget/deadline/native teardown custody is not proven."
+          "evidence": "Deterministic immutable source-cut/read-only-tool/budget/deadline/teardown custody now passes in the separate #576 phase; supplied live auxiliary-model/native acceptance remains NOT_RUN."
         }
       ],
       "commands": [
@@ -2513,6 +2513,94 @@
         "logs/m10-current/lint-a75.log",
         "logs/m10-current/build-a75.log"
       ]
+    },
+    {
+      "id": "m10.merge-8cd61a3d-regression",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "merged-main conflict resolution typecheck",
+          "status": "PASS",
+          "evidence": "merged-8cd-typecheck.log"
+        },
+        {
+          "id": "focused M10 merged-cut lane 242/242",
+          "status": "PASS",
+          "evidence": "merged-8cd-focused.log"
+        },
+        {
+          "id": "M07/admission conflict regression lane 37/37",
+          "status": "PASS",
+          "evidence": "merged-8cd-integration.log"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/hermes-runtime.test.ts",
+            "tests/background-work-v3.test.ts",
+            "tests/hermes-idle-executor.test.ts",
+            "tests/hermes-idle-tools.test.ts",
+            "tests/tool-authority-v3.test.ts",
+            "tests/effect-recovery-v3.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T11:47:43.850452Z",
+          "endedAt": "2026-12-01T11:48:31.743731Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/merged-8cd-focused.log",
+          "logDigest": "8ebb3f71f2dfa3cf4b3148652f0b7da55763581dacfcb762c815aab9935e6256"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T11:48:31.815160Z",
+          "endedAt": "2026-12-01T11:48:32.986897Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/merged-8cd-typecheck.log",
+          "logDigest": "11c580c47d72981bb321284fc504a86940b8bb94649cbd6fbb86c0d056b02513"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/code-intelligence-integration.test.ts",
+            "tests/rename-recovery-v3.test.ts",
+            "tests/run-admission-v1.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T11:48:33.160969Z",
+          "endedAt": "2026-12-01T11:49:45.675928Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/merged-8cd-integration.log",
+          "logDigest": "ef6f2972632598cceb9e70b0148c01c33e3ae59f968b844db93ebc32df2ed7e7"
+        }
+      ],
+      "artifactRefs": [
+        "logs/m10-current/merged-8cd-focused.log",
+        "logs/m10-current/merged-8cd-typecheck.log",
+        "logs/m10-current/merged-8cd-integration.log"
+      ]
     }
   ],
   "changedFiles": [
@@ -2695,22 +2783,23 @@
   "remainingGates": [
     "#2049-A01 retention/recovery collision: unresolved intakeApprovalClaim command receipts were not pinned on the verified main cut; corrective repair requires post-merge re-verification before PASS.",
     "HOLD_SUPERVISOR: APPROVED_SERVICE lifetime unavailable; no installed supervisor with target-platform PASS evidence.",
-    "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody now passes (194/194 focused tests), but no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance; production fork host-tool scope is intentionally empty until parent resource custody can be re-entered safely.",
+    "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody passes on the merged cut (242/242 focused tests), and production idle review admits only finite registered read-only repository/import tools under exact authority/grant revalidation; no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance.",
     "HOLD_EXECUTION_PROFILE: production command launch requires an operator-approved M03 profile, trust and installed backend; none is configured on this host.",
-    "Full pnpm test on the merged cut: 304 failed / 4115 passed / 62 skipped (4481) vs same-base baseline at 56749856: 306 failed / 4053 passed / 62 skipped (4421). All 304 candidate failure identities are shared with the baseline run \u00e2\u20ac\u201d zero candidate-only failures; the 60-test delta is the new M10 suites, all passing. The 2 baseline-only identities (desktop-host startup collision, dev-plugin-runtime) are the same environmental/flaky class as the prior cut. Dominant causes unchanged: python3.14 absent (Hermes source worker), linux-path-guard denials, native/platform-specific suites.",
-    "Full pnpm test:browser on the merged cut: terminal FAIL exit 1 at 19:41Z (tbf receipt, ~1.9h wall, 29.7k-line log). 68/78 suite groups failed \u00e2\u20ac\u201d dominant class is environmental: 545x browserType.launch 'msedge' channel absent at /opt/microsoft/msedge, 24x ERR_CONNECTION_REFUSED fixture servers, 4x page.goto fixture timeouts. The M10-scoped suite failed 2/9 in-run \u00e2\u20ac\u201d both page.goto 30s timeouts to the fixed-port 127.0.0.1:5821 fixture (fixture-server collision under the full suite), while the focused receipt pnpm test:browser --suite background-work exits 0 (11/11) on this cut and 12/12 on Windows ff38c62c. Missing Edge channel and shared-host fixture-port collisions are recorded, not waived; a green whole-repo browser run remains an unmet gate on this host.",
-    "HOLD_SOURCE_DRIFT resolved in session 4: the conflicted join with origin/main (then 33639138, re-captured as 567498568611bc33379b31a0630dfaf3691b339f after further main drift) was resolved under explicit user authorization. Resolution kept both integrations \u00e2\u20ac\u201d M15/M04 flag keys beside the four M10 keys, main's customDock/onActiveViewsChange split-root plus background-work wiring, main's CRLF server.ts plus both route registrations \u00e2\u20ac\u201d no blanket ours/theirs. The earlier abort-and-hold record stays in the v6 handoff.",
+    "Full pnpm test on the merged cut: 304 failed / 4115 passed / 62 skipped (4481) vs same-base baseline at 56749856: 306 failed / 4053 passed / 62 skipped (4421). All 304 candidate failure identities are shared with the baseline run â€” zero candidate-only failures; the 60-test delta is the new M10 suites, all passing. The 2 baseline-only identities (desktop-host startup collision, dev-plugin-runtime) are the same environmental/flaky class as the prior cut. Dominant causes unchanged: python3.14 absent (Hermes source worker), linux-path-guard denials, native/platform-specific suites.",
+    "Full pnpm test:browser on the merged cut: terminal FAIL exit 1 at 19:41Z (tbf receipt, ~1.9h wall, 29.7k-line log). 68/78 suite groups failed â€” dominant class is environmental: 545x browserType.launch 'msedge' channel absent at /opt/microsoft/msedge, 24x ERR_CONNECTION_REFUSED fixture servers, 4x page.goto fixture timeouts. The M10-scoped suite failed 2/9 in-run â€” both page.goto 30s timeouts to the fixed-port 127.0.0.1:5821 fixture (fixture-server collision under the full suite), while the focused receipt pnpm test:browser --suite background-work exits 0 (11/11) on this cut and 12/12 on Windows ff38c62c. Missing Edge channel and shared-host fixture-port collisions are recorded, not waived; a green whole-repo browser run remains an unmet gate on this host.",
+    "HOLD_SOURCE_DRIFT resolved in session 4: the conflicted join with origin/main (then 33639138, re-captured as 567498568611bc33379b31a0630dfaf3691b339f after further main drift) was resolved under explicit user authorization. Resolution kept both integrations â€” M15/M04 flag keys beside the four M10 keys, main's customDock/onActiveViewsChange split-root plus background-work wiring, main's CRLF server.ts plus both route registrations â€” no blanket ours/theirs. The earlier abort-and-hold record stays in the v6 handoff.",
     "Session-3 re-verification on the pre-merge cut (merge abort had restored a byte-identical tree): pnpm build:widgets, the four targeted suites (60/60 tests), pnpm typecheck, pnpm lint and pnpm build all exit 0; separate ledger receipts-r3.jsonl. Session-4 re-ran the full gate sequence on the merged cut with -final receipts; the pre-merge -final rows are preserved in receipts-final-archived.jsonl and git history.",
     "bundleStatus computes FAIL because the required full-repository gates fail on this environment; the deterministic M10 phases pass and the milestone outcome is PARTIAL with the named holds.",
     "Post-merge session-5 verification on captured origin/main 4aef753e (cut includes squash 016738f7 + follow-up 1d65ae1e #786): four targeted suites PASS (43+11+24+5=83), lint PASS, build PASS, scoped browser suite PASS 11/11, typecheck PASS on run-4 with NODE_OPTIONS=--max-old-space-size=3584 after three default-heap exit134 OOMs under load-avg~20; full pnpm test FAIL exit1 (330 env-bound failures across 59 non-M10 files: python3.14 absent, platform drivers, pty; no M10-scoped file failed); HOLD_SOURCE_DRIFT recorded for the stale pre-squash branch join (moot: all content on main).",
-    "Windows x64 native vitest (83/83) and background-work browser (12/12) PASS on ff38c62c; installed-desktop lane UNSUPPORTED on WIN-M0N0V07LGM1 \u00e2\u20ac\u201d declared prerequisites recovered via pinned hash-verified inputs (Hermes 33/33, wheels 91/91, git/gh 386 files), but packaging stalls inside its own powershell.exe Expand-Archive spawn (box defect, UNSUPPORTED_ENV_STALL); no Setup.exe/win-unpacked produced; verify-installed-desktop NOT RUN. CI-artifact follow-up: no downloadable exact-cut pair exists (CI uploads receipts only \u00e2\u20ac\u201d named ARTIFACT_GAP); the installed-memory CI job 134984166865 at the same cut ran the declared installed verifier with its own lane flags and PASSED (install/owned launches/payload custody/provider verify/uninstall all green, sha-bound Setup.exe afa42167\u00e2\u20ac\u00a67753) \u00e2\u20ac\u201d provenance receipts committed under logs-pm/ci-installed-lane/; not an M10 no-flag invocation on the target box, and the box's ENV_STALL record stands.",
-    "Dispatch 44414623739 at f8a4ac69: job 135191550723 installed-memory completed success including additive step 'Verify installed default-off acceptance'; flag-less verifier receipt passed (install/2 owned default-off launches/custody/provider/uninstall all green, Setup.exe sha256 476b2a6e\u00e2\u20ac\u00a643fcc, artifact 14482448945) \u00e2\u20ac\u201d qualifies generic default-off installed lifecycle only; M10 installed supervisor, reconnect/cancel and native fork remain held.",
+    "Windows x64 native vitest (83/83) and background-work browser (12/12) PASS on ff38c62c; installed-desktop lane UNSUPPORTED on WIN-M0N0V07LGM1 â€” declared prerequisites recovered via pinned hash-verified inputs (Hermes 33/33, wheels 91/91, git/gh 386 files), but packaging stalls inside its own powershell.exe Expand-Archive spawn (box defect, UNSUPPORTED_ENV_STALL); no Setup.exe/win-unpacked produced; verify-installed-desktop NOT RUN. CI-artifact follow-up: no downloadable exact-cut pair exists (CI uploads receipts only â€” named ARTIFACT_GAP); the installed-memory CI job 134984166865 at the same cut ran the declared installed verifier with its own lane flags and PASSED (install/owned launches/payload custody/provider verify/uninstall all green, sha-bound Setup.exe afa42167â€¦7753) â€” provenance receipts committed under logs-pm/ci-installed-lane/; not an M10 no-flag invocation on the target box, and the box's ENV_STALL record stands.",
+    "Dispatch 44414623739 at f8a4ac69: job 135191550723 installed-memory completed success including additive step 'Verify installed default-off acceptance'; flag-less verifier receipt passed (install/2 owned default-off launches/custody/provider/uninstall all green, Setup.exe sha256 476b2a6eâ€¦43fcc, artifact 14482448945) â€” qualifies generic default-off installed lifecycle only; M10 installed supervisor, reconnect/cancel and native fork remain held.",
     "Issue #2017: native process qualification (#2048) and native accepted-input acknowledgement (#2042) were NOT_RUN by the offline occurrence-accounting phase. Independent installed supervisor and authenticated intake evidence does not transfer from these fixtures.",
     "#2016 residual: actual App installed-native browser acceptance of the foreground-transfer decision surface is NOT_RUN; synthetic background drawer coverage does not prove the integrated operation panel.",
     "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
     "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
     "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
-    "Current merged-cut validation: origin/main 00a1dafee873c37dbfc1702f8b3afb7674ebd6dd merged into the branch; production idle forks admit only registered read-only repository/import tools under exact owner/run/epoch/account/project/workspace and resource-grant revalidation. Diff output now denies any changed path blocked by file policy, tool output remains outside foreground data panels, and tool execution is bounded by the fork deadline. Focused lane 242/242 PASS, typecheck/lint/public-source/build PASS. Live auxiliary-model, operator-approved supervisor/backend/profile, installed-native App and live intake gates remain open."
+    "Current merged-cut validation: origin/main 00a1dafee873c37dbfc1702f8b3afb7674ebd6dd merged into the branch; production idle forks admit only registered read-only repository/import tools under exact owner/run/epoch/account/project/workspace and resource-grant revalidation. Diff output now denies any changed path blocked by file policy, tool output remains outside foreground data panels, and tool execution is bounded by the fork deadline. Focused lane 242/242 PASS, typecheck/lint/public-source/build PASS. Live auxiliary-model, operator-approved supervisor/backend/profile, installed-native App and live intake gates remain open.",
+    "Merge-cut 8cd61a3d415f51b73d7f13b1923ba56b3ee89b1c: origin/main 89c50f25b69d73552190e5e0131da41c961bb02f merged cleanly after conflict resolution; local focused lane 242/242 PASS, M07/admission regression lane 37/37 PASS and typecheck PASS. PR CI is green (17 passed / 0 failed / 0 pending) and Devin Review completed. Merge-queue entry is blocked because this session lacks GitHub API authentication; the direct fast-forward push was rejected by the ruleset and not bypassed."
   ],
   "reviewerApproval": false
 }
