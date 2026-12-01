@@ -27,7 +27,13 @@ runs:
 
     - name: Install locked dependencies
       shell: pwsh
-      run: pnpm install --frozen-lockfile
+      run: |
+        $installArgs = @('install', '--frozen-lockfile')
+        if ($env:RUNNER_OS -eq 'Windows') {
+          # Give Vite a workspace-local package file when Windows resolves its real path.
+          $installArgs += '--config.package-import-method=copy'
+        }
+        pnpm @installArgs
 
     - name: Install Python
       if: inputs.python == 'true'
