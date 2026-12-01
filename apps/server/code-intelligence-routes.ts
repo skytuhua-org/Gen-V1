@@ -8,12 +8,12 @@ import type { Service } from '../../packages/core/service.ts';
 import { HarnessError } from '../../packages/contracts/index.ts';
 import { workspaceHost } from './workspace-host.ts';
 import {
-  CodeIntelligence, StdioLspAdapter, extractTextEdit, requireCodeIntelligenceFlag,
+  CodeIntelligence, extractTextEdit, requireCodeIntelligenceFlag,
   type LanguageServerAdapter, type LanguageServerDescriptor,
 } from '../../packages/core/code-intelligence.ts';
 import { EditPreviewRegistry } from '../../packages/core/edit-preview.ts';
 import { DebugRegistry, debugOwnerKey, type DebugAdapter } from '../../packages/core/debug-session.ts';
-import { assertProvenBackend, selectBackend, type ExecutionBackend } from '../../packages/core/execution-policy.ts';
+import { hasCurrentPlatformProof, selectBackend, type ExecutionBackend } from '../../packages/core/execution-policy.ts';
 import { hostFlagEnabled, type RegisteredHostFlag } from '../../packages/core/host-flags.ts';
 import { ProjectVerificationService } from '../../packages/core/project-verification.ts';
 import type { CheckObservationV1 } from '../../packages/contracts/verification.ts';
@@ -22,6 +22,7 @@ import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
 import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
+import { canonical } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
@@ -114,12 +115,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   const projects = workspaceHost(service).projects;
   const env = options.env ?? process.env;
   const gate = (flag: Extract<RegisteredHostFlag, `coding.${string}`>) => requireCodeIntelligenceFlag(flag, env);
-  // A real language server only launches under the project execution profile:
-  // an installed, approved backend with a PASS platform proof recorded for this
-  // host platform. An injected adapterFactory is a test seam and bypasses this gate.
-  const requireProvenBackend = () => assertProvenBackend(options.backends ?? [], options.approvedBackendId);
+  // The current execution-backend contract exposes termination custody but no
+  // confined interactive stdio channel. Until such a backend exists, production
+  // language-server execution is honestly UNSUPPORTED rather than a direct host
+  // spawn; an injected adapterFactory is a test seam only.
+  const languageServerExecutionAvailable = options.adapterFactory !== undefined;
   const intelligence = new CodeIntelligence(
-    options.adapterFactory ?? ((descriptor, root) => { requireProvenBackend(); return new StdioLspAdapter(descriptor, root); }));
+    options.adapterFactory ?? (() => { throw new HarnessError('UNSUPPORTED', 'No approved execution backend exposes confined interactive stdio custody for a language server on this host.'); }));
   const previews = new EditPreviewRegistry();
   // A cancelled or failed run discards every preview its thread opened; the
   // buffers never outlive the run that streamed them. Partial-service hosts
@@ -244,9 +246,16 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
     const thread = service.store.get<Thread>('thread', operation.threadId);
     if (!thread?.projectId) return;
-    const args = operation.args as { path?: unknown; content?: unknown; expectedSha256?: unknown };
-    if (typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return;
-    const targetPath = args.path, content = args.content, expectedSha256 = args.expectedSha256;
+    const args = operation.args as { resourceId?: unknown; path?: unknown; content?: unknown; expectedSha256?: unknown };
+    if (typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return;
+    let targetPath = typeof args.path === 'string' ? args.path : null;
+    if (typeof args.resourceId === 'string') {
+      const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
+      if (!grant || grant.threadId !== operation.threadId || grant.kind !== 'file') return;
+      targetPath = grant.path;
+    }
+    if (!targetPath) return;
+    const content = args.content, expectedSha256 = args.expectedSha256;
     const owner = sha(`${thread.projectId}:${operation.threadId}`);
     const raw = JSON.stringify({ files: [{ path: targetPath, content }] });
     let previewId: string | null = null;
@@ -273,6 +282,16 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   };
   const preparedOperationUnsubscribe = typeof service.onOperationPrepared === 'function'
     ? service.onOperationPrepared(previewForPreparedOperation)
+    : () => {};
+  const discardPreviewForTerminalOperation = (operation: Operation) => {
+    if (operation.kind !== 'file.replace' || operation.status === 'succeeded') return;
+    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (!link || link.threadId !== operation.threadId) return;
+    const owner = sha(`${link.projectId}:${link.threadId}`);
+    try { previews.discard(link.previewId, owner); } catch { /* already settled or discarded */ }
+  };
+  const terminalOperationUnsubscribe = typeof service.onOperationTerminal === 'function'
+    ? service.onOperationTerminal(discardPreviewForTerminalOperation)
     : () => {};
 
   const settlePreviewForCompletedWrite = (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
@@ -363,8 +382,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         intelligence: hostFlagEnabled('coding.intelligenceV1', env),
         rename: hostFlagEnabled('coding.renameV1', env),
         debugger: hostFlagEnabled('coding.debuggerV1', env),
-        languageServers: Object.fromEntries(Object.keys(APPROVED_SERVERS).map(language => [language, installedExecutable(APPROVED_SERVERS[language]!.executable) !== null])),
-        executionBackend: backendSelection.status === 'SELECTED' ? 'available' : backendSelection.status,
+        languageServers: Object.fromEntries(Object.keys(APPROVED_SERVERS).map(language => [language, languageServerExecutionAvailable && installedExecutable(APPROVED_SERVERS[language]!.executable) !== null])),
+        executionBackend: backendSelection.status === 'SELECTED' && backendSelection.backend && hasCurrentPlatformProof(backendSelection.backend) ? 'available' : backendSelection.status,
         debuggerBackend: debug !== null,
       };
     });
@@ -393,16 +412,20 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = observeSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
+      const resolved = resolve(bound.root, input.path);
+      const canonicalTarget = await canonical(resolved, true).catch(() => null);
+      if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
+        throw new HarnessError('CAPABILITY_DENIED', 'Diagnostics require a file path inside the project.');
       const descriptor = languageServerDescriptor(input.language);
       const startedAt = new Date().toISOString();
       const result = await intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language: input.language,
         descriptor, profileDigest,
-        path: input.path, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
+        path: canonicalTarget, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
         editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: signal(),
       });
       feedDiagnosticObservation(projectId, input.threadId, bound, descriptor, result, startedAt);
-      recordObservation({ projectId, threadId: input.threadId, root: bound.root, path: input.path, operationId: input.editInvocationId ?? null, observation: result });
+      recordObservation({ projectId, threadId: input.threadId, root: bound.root, path: canonicalTarget, operationId: input.editInvocationId ?? null, observation: result });
       return result;
     });
 
@@ -646,5 +669,5 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     });
   });
 
-  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
+  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
 }

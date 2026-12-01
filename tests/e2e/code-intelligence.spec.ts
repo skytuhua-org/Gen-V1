@@ -12,7 +12,7 @@ test('supported code intelligence surface separates problems previews navigation
  await page.getByRole('button',{name:'Review rename'}).click();await expect(page.getByRole('region',{name:'Rename review'})).toContainText('- alpha');await expect(page.getByRole('region',{name:'Rename review'})).toContainText('+ beta');
  await page.getByRole('button',{name:'Prepare one rename approval'}).click();await expect(page.getByText(/Approve operation operation-one/)).toBeVisible();
  await page.getByRole('button',{name:'Navigate using the file and position above'}).click();await expect(page.getByRole('region',{name:'Semantic navigation'}).getByText('/project/a.ts')).toBeVisible();
- await page.getByRole('button',{name:'Inspect recovery'}).click();await expect(page.getByRole('list',{name:'Rename recovery result'})).toContainText('Conflict');
+ await page.getByRole('button',{name:'Run recovery'}).click();await expect(page.getByRole('list',{name:'Rename recovery result'})).toContainText('Conflict');
  const debug=page.getByRole('region',{name:'Debugger'});await expect(debug).toContainText('Inspect');await expect(debug).toContainText('Run / Continue / Step');
  await expect(debug.getByRole('button',{name:'Run'})).toBeDisabled();await expect(debug.getByRole('button',{name:'Threads'})).toBeDisabled();
 });

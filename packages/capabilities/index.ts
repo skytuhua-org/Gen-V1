@@ -239,10 +239,13 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
       // at execution time.
       const intelligence = new CodeIntelligence(() => { throw new HarnessError("UNSUPPORTED", "Rename apply does not launch a language server"); });
       try {
-        return await intelligence.applyRename({
+        const result = await intelligence.applyRename({
           plan: args.plan, approvalId: args.exactApprovalId, journalRoot: ctx.harnessDataDir,
           grantedRoots: args.grantedRoots, signal: ctx.signal,
         });
+        if (result.state === 'PARTIAL_RECOVERY_REQUIRED')
+          throw new HarnessError('OPERATION_FAILED', 'The rename stopped with per-file recovery required; inspect the retained journal before retrying.', result);
+        return result;
       } finally { await intelligence.dispose(); }
     }
     default: throw new HarnessError("UNKNOWN_OPERATION", `Unknown domain operation ${operation.kind}`);

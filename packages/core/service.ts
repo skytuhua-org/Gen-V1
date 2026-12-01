@@ -198,6 +198,7 @@ export class Service {
   private readonly runEndHooks=new Set<(threadId:string,status:'cancelled'|'failed'|'interrupted')=>void>();
   private readonly completedWriteHooks=new Set<(operation:Operation,evidence:{path:string;sha256:string;bytes:number})=>void|Promise<void>>();
   private readonly preparedOperationHooks=new Set<(operation:Operation)=>void>();
+  private readonly terminalOperationHooks=new Set<(operation:Operation)=>void>();
 
   /** Subscribes to a thread run ending cancelled, failed or interrupted — the
    * surfaces owner-scoped registries (edit previews) use to discard run-bound
@@ -231,6 +232,16 @@ export class Service {
   private publishPreparedOperation(operation:Operation):void{
     const copy={...operation,args:structuredClone(operation.args)};
     for(const hook of this.preparedOperationHooks)try{hook(copy);}catch{/* preview observers never block operation preparation */}
+  }
+  /** Trusted host subscription to a terminal operation ledger state. Hooks are
+   * observational only and cannot rewrite the already committed outcome. */
+  onOperationTerminal(hook:(operation:Operation)=>void):()=>void{
+    this.terminalOperationHooks.add(hook);
+    return ()=>{this.terminalOperationHooks.delete(hook);};
+  }
+  private publishTerminalOperation(operation:Operation):void{
+    const copy={...operation,args:structuredClone(operation.args)};
+    for(const hook of this.terminalOperationHooks)try{hook(copy);}catch{/* terminal observers never change operation outcomes */}
   }
   /** Trusted server-side preparation for a code-intelligence operation whose
    * executor is implemented by the host. Preparation is inert; the normal
@@ -1658,7 +1669,7 @@ export class Service {
         const op = this.store.get<Operation>("operation", text(p, "operationId", 200));
         if (!op || op.threadId !== thread.id || op.status !== "prepared" || op.revision !== p.revision) throw new HarnessError("STALE_REVISION", "This prepared operation is no longer available");
         const next: Operation = { ...op, status: "cancelled", approved: false };
-        this.store.put("operation", op.id, thread.id, next); this.operationData(next);
+        this.store.put("operation", op.id, thread.id, next); this.operationData(next); this.publishTerminalOperation(next);
         const input: Outbox = { id: command.id, threadId: thread.id, content: "The user declined prepared operation " + op.id + ": " + op.description, status: "persisted", runId: null };
         this.enqueueInput(input); return next;
       }
@@ -2604,16 +2615,19 @@ export class Service {
         throw new HarnessError("OPERATION_FAILED", "The check did not finish successfully", result);
       }
       const renewedGrant = await this.replacementGrant(op, result);
-      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = { ...op, status: "succeeded", result }; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
+      const succeeded: Operation = { ...op, status: "succeeded", result };
+      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = succeeded; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
       // Journal receipts append in their own transactions — Store rejects a
       // nested transaction, so they must run after the success commit returns.
       for(const pending of this.m08PendingReceipts.splice(0))this.recordEditReceipt(pending.operation,pending.evidence);
-      if(writeEvidence)this.publishCompletedWrite(op,writeEvidence);
+      if(writeEvidence)this.publishCompletedWrite(succeeded,writeEvidence);
       if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) this.effects.settle("operation:" + id + "@" + op.revision, { value: result }, "SUCCEEDED");
       this.background(this.deliverOutbox(op.threadId));
       return result;
     } catch (error) {
-      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const ended: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) }; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
+      const terminalOperation: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) };
+      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const ended: Operation = terminalOperation; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
+      this.publishTerminalOperation(terminalOperation);
       if ((this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) && this.effects.get("operation:" + id + "@" + op.revision)) this.effects.settle("operation:" + id + "@" + op.revision, { error: error instanceof Error ? error.message : String(error) }, control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
       this.background(this.deliverOutbox(op.threadId));
       throw error;

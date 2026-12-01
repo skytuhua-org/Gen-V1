@@ -70,8 +70,10 @@ it('a completed approved file write feeds the same Problems reader without block
 });
 
 it('a prepared guarded file replacement appears as an inert preview and settles only through its completed write',async()=>{
- const f=await fixture(),before='const alpha = 1;\n',after='const alpha = 2;\n';
- const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:[],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ const f=await fixture(),before='const alpha = 1;\n',after='const alpha = 2;\n',path=join(f.root,'a.ts');
+ await writeFile(path,before);
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path,kind:'file',writable:true}})).result as {id:string};
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:grant.id,path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
  (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
  for(let i=0;i<40;i++){const previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;if(previews.length)break;await wait(25)}
  let previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
@@ -119,4 +121,40 @@ it('navigation reads the host file revision and returns only granted-root locati
  expect(response.json().locations).toHaveLength(1);
  expect(response.json().locations[0].path).toBe(path);
  expect(response.json().truncated).toBe(false);
+});
+
+it('declining a prepared replacement discards its inert preview slot',async()=>{
+ const f=await fixture(),before='before\n',after='after\n';
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:[],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ f.service.store.internal('fixture.operation','thread-a',()=>{f.service.store.put('operation',operation.id,'thread-a',operation);return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ for(let attempt=0;attempt<40;attempt++){
+  const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'});
+  if(listed.json().previews.length===1)break;await wait(25);
+ }
+ expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(1);
+ await f.service.command({id:randomUUID(),type:'operation.reject',threadId:'thread-a',payload:{operationId:operation.id,revision:1}});
+ expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(0);
+});
+
+it('an approved completed replacement reaches Problems with the succeeded operation identity',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts'),before='const alpha = 1;\n',after='const beta = 1;\n';
+ await writeFile(path,before);
+ const baseline=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/diagnostics',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',text:before,beforeDigest:null,wait:'inline'}});
+ expect(baseline.statusCode).toBe(200);
+ adapter.diagnostics=[{range:{start:{line:0,character:6},end:{line:0,character:10}},severity:1,message:'new error'}];
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path,kind:'file',writable:true}})).result as {id:string};
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:grant.id,content:after,expectedSha256:sha(before)},resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ f.service.store.internal('fixture.operation','thread-a',()=>{f.service.store.put('operation',operation.id,'thread-a',operation);return operation.id});
+ await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:1}});
+ for(let attempt=0;attempt<120;attempt++){
+  if(f.service.store.get<Operation>('operation',operation.id)?.status==='succeeded')break;await wait(25);
+ }
+ expect(f.service.store.get<Operation>('operation',operation.id)?.status).toBe('succeeded');
+ for(let attempt=0;attempt<120;attempt++){
+  const problems=(await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'})).json().problems;
+  if(problems[0]?.operationId===operation.id)break;await wait(25);
+ }
+ const problems=(await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'})).json().problems;
+ expect(problems).toHaveLength(1);expect(problems[0].operationId).toBe(operation.id);expect(problems[0].introduced[0].message).toBe('new error');
 });
