@@ -4,6 +4,7 @@ import {accountResolver} from '../../packages/core/accounts.ts';
 import type {Store} from '../../packages/storage/store.ts';
 import {HarnessError,type Message,type RuntimeAdapter,type Thread} from '../../packages/contracts/index.ts';
 import {createHermesRuntime} from '../../packages/runtime-hermes/index.ts';
+import {createHermesIdleExecutor} from './hermes-idle-executor.ts';
 import {HermesSourceLibrary} from '../../packages/runtime-hermes/library.ts';
 import {hermesSettings} from '../../packages/runtime-hermes/settings.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
@@ -11,6 +12,7 @@ import {assertMemoryExtractionModel} from '../../packages/runtime/model-only.ts'
 import {hermesRequestScheduler} from '../../packages/runtime/request-scheduler.ts';
 import {hermesModelCapacity} from '../../packages/runtime/model-capacity.ts';
 import {evaluateExecution} from '../../packages/core/execution-policy.ts';
+import type {ProjectTrustV1} from '../../packages/contracts/execution-profile.ts';
 import {GitHubAuth} from '../../packages/workspace/github-auth.ts';
 import {createIntegrationHost} from './integration-host.ts';
 import {ProjectTools} from '../../packages/workspace/tools.ts';
@@ -20,12 +22,12 @@ import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
 /** Production composition. Injected Service runtimes remain available to embedders/tests. */
-export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'>={}):Service{
+export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[]}={}):Service{
  let service:Service|undefined;
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,
-  settings:input=>integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),
+  settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input):integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),
   initialHistory:async input=>{
    const current=new Set((input.inputIds??[input.inputId]).map(id=>store.get<{messageId?:string}>('outbox',id)?.messageId).filter(Boolean));
    return store.all<Message>('message',input.threadId).filter(message=>message.role!=='activity'&&message.content&&!current.has(message.id)&&message.runId!==input.runId).map(message=>({role:message.role,content:message.content}));
@@ -41,9 +43,19 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
   executionGate:async({profileId,spec})=>{
    const profile=store.get<unknown>('executionProfile',profileId);
    if(!profile)return{allowed:false,reason:'HOLD_EXECUTION_PROFILE'};
-   const decision=await evaluateExecution({profile,request:{kind:'executable',executable:spec.executable,argv:spec.argv,cwd:spec.cwd},env:process.env,backends:[]});
-   return decision.status==='ALLOW'?{allowed:true}:{allowed:false,reason:decision.status==='BLOCKED'?decision.code:'HOLD_EXECUTION_PROFILE'};
+   // Trust is never inferred from a path string. Reuse only a durable trusted,
+   // unrevoked Store record whose canonical root covers the launch cwd, and let
+   // evaluateExecution re-verify physical root identity and approved bytes.
+   const pathKey=(value:string)=>(process.platform==='win32'?value.replaceAll('/','\\').toLowerCase():value).replace(/[\\/]+$/,'');
+   const covers=(root:string,cwd:string)=>{const r=pathKey(root),c=pathKey(cwd);return c===r||c.startsWith(r+(process.platform==='win32'?'\\':'/'));};
+   const trustEntry=store.all<{version:number;record:ProjectTrustV1;revokedAt:string|null}>('projectTrust')
+    .filter(envelope=>envelope.version===1&&!envelope.revokedAt&&envelope.record.decision==='trusted'&&covers(envelope.record.root.canonicalPath,spec.cwd))
+    .sort((a,b)=>b.record.revision-a.record.revision)[0];
+   const decision=await evaluateExecution({profile,request:{kind:'executable',executable:spec.executable,argv:spec.argv,cwd:spec.cwd},trust:trustEntry?.record??null,trustRootPath:trustEntry?.record.root.canonicalPath,approvedBackendId:effectOptions.approvedBackendId??null,backends:effectOptions.backends??[],env:process.env});
+   return decision.status==='ALLOW'&&decision.backend?{allowed:true,launch:decision.launch,backend:decision.backend}:{allowed:false,reason:decision.status==='BLOCKED'?decision.code:'HOLD_EXECUTION_PROFILE'};
   },
+  forkApi:request=>runtime.fork(request),
+  idleExecutor:createHermesIdleExecutor({store,runtime,service:()=>service!,executeTool:(call,work,signal)=>service!.idleReviewTool(call,work.owner,signal)}),
   intakeAuth:{token:()=>backgroundAuth.token()}},memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction'});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary'});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
     // Typed child over the task runtime: START opens the run, STEER/FOLLOW_UP
     // continue it; no demonstrated live-steer channel is claimed. ctx() is

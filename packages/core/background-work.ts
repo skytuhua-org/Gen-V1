@@ -1,8 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import {buildToolRegistry} from "./tool-authority.ts";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
 import type { ToolOwner } from "../contracts/tool-effects.ts";
+import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
+import type { LaunchedProcess } from "./project-verification.ts";
+import { canonicalRootIdentity, type RootIdentity } from "./project-trust.ts";
+import { canonical } from "./security.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
 import { Store, digest } from "../storage/store.ts";
 import { validateJson } from "./widgets.ts";
@@ -11,8 +17,10 @@ import { DurableWakeupScheduler, waitForBackgroundDrain, type DeliveryOutcome, t
 import {
   BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema, humanStepV1Schema,
   type BackgroundOutcome, type BackgroundOutputPublisherV1, type BackgroundWorkKind, type BackgroundWorkV1, type HumanStepV1,
-  type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1,
+  type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1, type ReviewForkSourceCutV1,
 } from "../contracts/background-work.ts";
+
+const READ_ONLY_REVIEW_TOOL_NAMES = new Set(buildToolRegistry().filter(entry => entry.risk === "READ").map(entry => entry.id));
 
 /** M10 owned background work. The host Store remains the only writer and the
  * only permission authority; every async dispatch happens outside Store
@@ -32,6 +40,10 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   settledAtMs: number | null;
   lastRunAtMs: number | null;
   error: string | null;
+  launchAdmission?: {
+    backendId: string; backendConfigurationDigest: string | null; platformProofRef: string | null;
+    profileId: string; profileVersion: number; executableSha256: string; argv: string[]; cwd: string; admittedAt: string;
+  };
   createdAt: string;
   updatedAt: string;
   history: { from: string | null; to: string; at: string; note?: string }[];
@@ -40,7 +52,11 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
 export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> }
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
-type ExecutionGateDecision = { allowed: true } | { allowed: false; reason: string };
+type ObservedBackend = ExecutionBackend & { launchObserved?: (request: ApprovedLaunch & {
+  environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly RootIdentity[];
+  executableIdentity: { dev: string; ino: string }; signal: AbortSignal; assertCurrent: () => void;
+}) => Promise<LaunchedProcess> };
+type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
 
 export interface BackgroundWorkOptions {
   store: Store;
@@ -67,20 +83,37 @@ export interface BackgroundWorkOptions {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** Linux creation identity: /proc/<pid>/stat starttime (field 22). Other
- * platforms have no proven token here, so identity stays unproven and
- * reads/stops must return UNKNOWN rather than signal a possibly reused PID. */
+/** Exact creation identity: Linux uses /proc/<pid>/stat starttime (field 22);
+ * Windows uses the instance creation time. Other platforms stay unproven so
+ * reads/stops return UNKNOWN rather than signal a possibly reused PID. */
 export function captureCreationToken(pid: number, platform: string = process.platform): string | null {
-  if (platform !== "linux") return null;
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
-    return rest[19] ?? null;
-  } catch { return null; }
+  if (platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+      return rest[19] ?? null;
+    } catch { return null; }
+  }
+  if (platform === "win32") {
+    try {
+      // Win32 StartTime has 100ns resolution and is exposed through the OS's
+      // process object. PID alone is never accepted; the ISO timestamp is the
+      // creation token for exact PID+instance comparison.
+      // Prefer the WMI command-line boundary because powershell.exe startup
+      // can exceed the short launch-capture window on Server installations.
+      const wmic = spawnSync("wmic.exe", ["process", "where", `processid=${pid}`, "get", "creationdate", "/format:list"], { encoding: "utf8", timeout: 1_500, windowsHide: true });
+      const wmicToken = wmic.status === 0 ? (wmic.stdout.match(/CreationDate=(\d{14}\.\d{6}[+-]\d{3})/)?.[1] ?? "") : "";
+      if (wmicToken) return wmicToken;
+      const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 5_000, windowsHide: true });
+      const token = result.status === 0 ? result.stdout.trim() : "";
+      return /^\d{4}-\d{2}-\d{2}T/.test(token) ? token : null;
+    } catch { return null; }
+  }
+  return null;
 }
 export function verifyProcessIdentity(identity: ProcessIdentityV1, platform: string = process.platform): "MATCH" | "MISMATCH" | "GONE" | "UNPROVEN" {
   if (!identity.creationToken) return "UNPROVEN";
-  if (platform !== "linux") return "UNPROVEN";
+  if (platform !== "linux" && platform !== "win32") return "UNPROVEN";
   const current = captureCreationToken(identity.pid, platform);
   if (current === null) return "GONE";
   return current === identity.creationToken ? "MATCH" : "MISMATCH";
@@ -88,7 +121,8 @@ export function verifyProcessIdentity(identity: ProcessIdentityV1, platform: str
 
 interface CommandSession {
   workId: string;
-  child: ChildProcess;
+  process: LaunchedProcess;
+  launchControl: AbortController;
   identity: ProcessIdentityV1;
   output: string;
   /** Byte offset of the first retained byte in the original stream. */
@@ -100,6 +134,8 @@ interface CommandSession {
   /** One decoder per captured stream so multi-byte scalars split across
    * chunks are never replaced with U+FFFD. */
   decoders: TextDecoder[];
+  outputCursor: number;
+  streamCursor: [number, number];
   done: Promise<void>;
 }
 
@@ -166,6 +202,7 @@ export class BackgroundWorkCoordinator {
     if (input.owner.runId !== null && (thread.runId !== input.owner.runId || thread.epoch !== input.owner.epoch))
       throw new HarnessError("CANCELLED_RUN", "This run no longer has authority.");
     if (input.owner.projectId !== (thread.projectId ?? null)) throw new HarnessError("CAPABILITY_DENIED", "Background work must stay with its admitted project.");
+    if (input.parentThreadId && input.parentThreadId !== input.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "Review source custody must stay with its owning task.");
     if (input.command) {
       const spec = input.command;
       if (typeof spec.executable !== "string" || !spec.executable.trim() || !Array.isArray(spec.argv) || spec.argv.some(arg => typeof arg !== "string") || typeof spec.cwd !== "string" || !spec.cwd.trim() || typeof spec.profileId !== "string" || !spec.profileId.trim())
@@ -365,99 +402,209 @@ export class BackgroundWorkCoordinator {
     if (!drifted.ok) {
       return this.store.internal("background.work.blocked", null, () => this.transition(current, "BLOCKED", { blockedReason: drifted.blockedReason })) as BackgroundWorkRecord;
     }
-    return this.launch(workId);
+    return this.launch(workId, decision);
   }
 
-  private launch(workId: string): BackgroundWorkRecord {
+  private async launch(workId: string, admission: Extract<ExecutionGateDecision, { allowed: true }>): Promise<BackgroundWorkRecord> {
     const work = this.requireWork(workId), spec = work.command!;
-    let child: ChildProcess;
+    const backend = admission.backend;
+    if (typeof backend.launchObserved !== "function") {
+      return this.store.internal("background.work.blocked", null, () => this.transition(work, "BLOCKED", { blockedReason: BACKGROUND_HOLD_REASONS.executionProfile, error: "The admitted backend exposes no observed launch custody." })) as BackgroundWorkRecord;
+    }
+    const launchControl = new AbortController();
+    let processHandle: LaunchedProcess;
     try {
-      child = spawn(spec.executable, spec.argv, {
-        cwd: spec.cwd, env: { ...process.env, ...spec.environment },
-        detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+      const rootPaths = [...new Set([spec.cwd, ...admission.launch.readRoots, ...admission.launch.writeRoots])];
+      const rootIdentities: RootIdentity[] = [];
+      for (const root of rootPaths) rootIdentities.push(await canonicalRootIdentity(root));
+      const executablePath = await canonical(admission.launch.executable);
+      const executableInfo = await stat(executablePath, { bigint: true });
+      if (!executableInfo.isFile()) throw new HarnessError("INVALID_RESOURCE", "The admitted executable is not a regular file.");
+      processHandle = await backend.launchObserved({
+        ...admission.launch,
+        environment: Object.freeze({ ...(spec.environment ?? {}) }),
+        timeoutMs: Math.max(1_000, work.deadlineMs - this.now()),
+        rootIdentities,
+        executableIdentity: { dev: String(executableInfo.dev), ino: String(executableInfo.ino) },
+        signal: launchControl.signal,
+        assertCurrent: () => {
+          const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+          if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || current.state === "BLOCKED" || this.draining)
+            throw new HarnessError("CANCELLED", "The background admission changed before native launch.");
+        },
       });
     } catch (error) {
-      return this.store.internal("background.work.failed", null, () => this.transition(this.requireWork(workId), "SETTLED", { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
+      const uncertain = error instanceof HarnessError && error.code === "CLEANUP_FAILED";
+      return this.store.internal(uncertain ? "background.work.unknown" : "background.work.failed", null, () => this.transition(this.requireWork(workId), uncertain ? "UNKNOWN" : "SETTLED", uncertain ? { error: error instanceof Error ? error.message : String(error) } : { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
     }
-    if (typeof child.pid !== "number") {
-      child.once("error", () => {});
-      return this.store.internal("background.work.unknown", null, () => this.transition(this.requireWork(workId), "UNKNOWN", { error: "Process identity was not observed at spawn." })) as BackgroundWorkRecord;
+    const launchAdmission = {
+      backendId: backend.backendId,
+      backendConfigurationDigest: backend.configurationDigest ?? null,
+      platformProofRef: backend.proof?.platformProofRef ?? null,
+      profileId: admission.launch.profileId,
+      profileVersion: admission.launch.profileVersion,
+      executableSha256: admission.launch.executableSha256,
+      argv: [...admission.launch.argv],
+      cwd: admission.launch.cwd,
+      admittedAt: iso(this.now()),
+    };
+    return this.attachCommandProcess(workId, processHandle, launchControl, launchAdmission);
+  }
+
+  /** Attach an already-owned native process without spawning or replaying it.
+   * Used by backend launches and by the foreground-timeout handoff. */
+  private async attachCommandProcess(workId: string, processHandle: LaunchedProcess, launchControl: AbortController, launchAdmission: NonNullable<BackgroundWorkRecord["launchAdmission"]>): Promise<BackgroundWorkRecord> {
+    if (!Number.isSafeInteger(processHandle.pid) || processHandle.pid <= 0) {
+      try { await processHandle.terminate(); } catch { /* teardown failure remains below */ }
+      return this.store.internal("background.work.unknown", null, () => this.transition(this.requireWork(workId), "UNKNOWN", { error: "The backend did not return positive owned-process identity." })) as BackgroundWorkRecord;
     }
-    const identity: ProcessIdentityV1 = { pid: child.pid, creationToken: captureCreationToken(child.pid), platform: process.platform, capturedAt: iso(this.now()) };
+    const identity: ProcessIdentityV1 = {
+      pid: processHandle.pid,
+      creationToken: processHandle.identityToken ?? captureCreationToken(processHandle.pid),
+      platform: process.platform,
+      capturedAt: iso(this.now()),
+    };
+    let exited = false;
+    const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
     const session: CommandSession = {
-      workId, child, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null,
+      workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null,
       decoders: [new TextDecoder("utf-8", { ignoreBOM: true }), new TextDecoder("utf-8", { ignoreBOM: true })],
-      done: new Promise<void>(resolve => {
-        const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
-          if (session.exited) return;
-          session.exited = true;
-          session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: signal ?? null, observedAt: iso(this.now()) };
-          this.store.internal("background.command.exited", null, () => {
-            this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
-            this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-            const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
-            if (!current || current.state === "SETTLED") return;
-            // Uncertain work waits for explicit reconciliation with the exact
-            // owned receipt; the receipt is persisted above for inspection.
-            if (current.state === "UNKNOWN") return;
-            // An exit receipt only settles work whose exact owned identity matches.
-            if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
-              const outcome: BackgroundOutcome = exitCode === 0 ? "SUCCEEDED" : "FAILED";
-              this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: exitCode === 0 ? null : `Exited with code ${exitCode ?? "null"}${signal ? ` (${signal})` : ""}` });
-              // Output publication waits for 'close' below: stdio can still
-              // deliver a tail after exit, and the minted digest must cover
-              // the final retained window.
-            } else {
-              this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
-            }
-          });
-          // The owned receipt is persisted above; the session map only tracks
-          // live processes, so the entry must be released or `busy` and
-          // update-readiness stay true for the rest of the host lifetime.
-          this.sessions.delete(workId);
-          resolve();
-        };
-        child.once("exit", finish);
-        // stdio closes after exit and can still deliver chunks inside the
-        // append throttle window; flush each decoder's tail, persist, then
-        // publish the finalized window into canonical custody exactly once.
-        child.once("close", () => {
-          for (const decoder of session.decoders) session.output += decoder.decode();
-          this.trimOutputWindow(session);
-          if (session.output) this.persistOutput(session, true);
-          void this.publishFinalOutput(workId);
-        });
-        child.once("error", error => {
-          if (session.exited) return;
-          // Spawn failure before identity: FAILED. Later transport error with
-          // a live identity: uncertainty, not success.
-          if (!session.exitReceipt && child.pid === undefined) finish(null, null);
-          else {
-            session.exited = true;
-            this.store.internal("background.command.error", null, () => {
-              const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
-              if (current && current.state !== "SETTLED") this.transition(current, "UNKNOWN", { error: error.message });
-            });
-            this.sessions.delete(workId);
-            resolve();
+      outputCursor: 0,
+      streamCursor: [0, 0],
+      done: Promise.resolve(),
+    };
+    const deadlineTimer = setTimeout(() => {
+      // deadlineMs is part of the approved execution budget. Adoption must
+      // enforce it even though the backend never launched this original child.
+      void session.process.terminate().catch(() => this.markUnknown(workId, "Deadline teardown was requested but not confirmed."));
+    }, Math.max(1, this.requireWork(workId).deadlineMs - this.now()));
+    deadlineTimer.unref?.();
+    const collectOutput = async (force: boolean, flush = false) => {
+      let changed = false;
+      if (processHandle.outputEvents) {
+        const observed = await processHandle.outputEvents();
+        let lostBeforeConsumption = 0;
+        for (const streamIndex of [0, 1] as const) {
+          const streamStart = observed.streamStart[streamIndex];
+          if (streamStart > session.streamCursor[streamIndex]) {
+            lostBeforeConsumption += streamStart - session.streamCursor[streamIndex];
+            session.streamCursor[streamIndex] = streamStart;
+            session.decoders[streamIndex] = new TextDecoder("utf-8", { ignoreBOM: true });
           }
+        }
+        if (lostBeforeConsumption) {
+          // A plain output string cannot represent a hole in the middle of a
+          // retained buffer. Drop the older prefix as well so `start` remains
+          // the exact original-stream byte offset of a contiguous suffix.
+          session.output = "";
+          session.outputCursor += lostBeforeConsumption;
+          session.start = session.outputCursor;
+          changed = true;
+        }
+        const positions: [number, number] = [observed.streamStart[0], observed.streamStart[1]];
+        for (const event of observed.events) {
+          const stream = event.stream, eventStart = positions[stream], end = eventStart + event.bytes.length, cursor = session.streamCursor[stream];
+          if (end > cursor) {
+            const offset = Math.max(0, cursor - eventStart), bytes = event.bytes.subarray(offset);
+            session.output += session.decoders[stream]!.decode(Buffer.from(bytes), { stream: true });
+            session.outputCursor += end - Math.max(cursor, eventStart);
+            session.streamCursor[stream] = end;
+            changed = true;
+          }
+          positions[stream] = end;
+        }
+        if (flush) for (const decoder of session.decoders) {
+          const tail = decoder.decode();
+          if (tail) { session.output += tail; changed = true; }
+        }
+        if (changed) this.trimOutputWindow(session);
+      } else {
+        const log = await processHandle.log();
+        if (log.text !== session.output) {
+          session.output = log.text;
+          changed = true;
+          this.trimOutputWindow(session);
+        }
+        if (log.truncated && session.output.length === 0) {
+          session.output = "";
+          changed = true;
+        }
+      }
+      if (changed || force) this.persistOutput(session, force);
+    };
+    const polling = (async () => {
+      while (!exited) {
+        await pause(250);
+        try { await collectOutput(false); } catch { /* final collection decides */ }
+      }
+    })();
+    void polling.catch(() => {});
+    session.done = (async () => {
+      let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
+      let failure: unknown = null;
+      try { terminal = await processHandle.wait(); }
+      catch (error) { failure = error; }
+      exited = true;
+      session.exited = true;
+      try { await collectOutput(true); } catch (error) { failure ??= error; }
+      await polling.catch(() => {});
+      const exitCode = terminal?.exitCode ?? null;
+      session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: null, observedAt: iso(this.now()) };
+      this.store.internal("background.command.exited", null, () => {
+        this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
+        this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+        const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+        if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
+        if (failure) {
+          this.transition(current, "UNKNOWN", { error: failure instanceof Error ? failure.message : String(failure) });
+          return;
+        }
+        // The exact backend-owned wait receipt is direct process evidence even
+        // when a short-lived process exits before an OS creation-token query.
+        if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
+          const outcome: BackgroundOutcome = exitCode === 0 ? "SUCCEEDED" : "FAILED";
+          this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: exitCode === 0 ? null : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
+        } else {
+          this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
+        }
+      });
+      this.sessions.delete(workId);
+      // Process exit and output close are distinct custody events. A child may
+      // inherit stdout and produce a tail after the root exit; the canonical
+      // digest is published only after that stream-close boundary.
+      if (!failure && processHandle.stdioClosed) await processHandle.stdioClosed;
+      if (!failure) {
+        try { await collectOutput(true, true); } catch (error) { failure = error; }
+        this.store.internal("background.command.output.closed", null, () => {
+          this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
         });
-      }),
-    };
+      }
+      clearTimeout(deadlineTimer);
+      await this.publishFinalOutput(workId);
+    })();
+    void session.done.catch(() => {});
     this.sessions.set(workId, session);
-    const append = (stream: 0 | 1) => (chunk: Buffer) => {
-      session.output += session.decoders[stream].decode(chunk, { stream: true });
-      this.trimOutputWindow(session);
-      const stamp = this.now();
-      if (stamp - session.lastPersistAt >= 1_000 || Buffer.byteLength(session.output, "utf8") - session.persistedBytes >= 64 * 1024) this.persistOutput(session, false);
-    };
-    child.stdout?.on("data", append(0));
-    child.stderr?.on("data", append(1));
     return this.store.internal("background.command.started", null, () => {
       const current = this.requireWork(workId);
       this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
-      return this.transition(current, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
+      return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
     }) as BackgroundWorkRecord;
+  }
+
+  /** Adopt a still-running foreground process into an already admitted work
+   * record. This never spawns or replays the command; the caller must prove
+   * the handle is the original approved child and supply its admission metadata. */
+  async adoptCommandProcess(workId: string, processHandle: LaunchedProcess, launchAdmission: NonNullable<BackgroundWorkRecord["launchAdmission"]>): Promise<BackgroundWorkRecord> {
+    const work = this.requireWork(workId);
+    if (this.draining) throw new HarnessError("HOST_CLOSING", "Gen is closing. Saved work is retained.");
+    if (!work.command) throw new HarnessError("INVALID_INPUT", "Only command work can adopt a process.");
+    if (work.state !== "QUEUED" && work.state !== "BLOCKED") throw new HarnessError("INVALID_INPUT", "Only pending command work can adopt a foreground process.");
+    if (launchAdmission.profileId !== work.profileId || launchAdmission.cwd !== work.command.cwd || launchAdmission.argv.length !== work.command.argv.length || launchAdmission.argv.some((arg, index) => arg !== work.command!.argv[index]))
+      throw new HarnessError("CAPABILITY_DENIED", "Foreground transfer metadata does not match the admitted command.");
+    if (this.sessions.has(workId)) throw new HarnessError("DUPLICATE_COMMAND", "This work already has an owned process.");
+    const verdict = this.revalidateOwner(work);
+    if (!verdict.ok) throw new HarnessError("CAPABILITY_DENIED", `Foreground transfer is unavailable: ${verdict.blockedReason}`);
+    return this.attachCommandProcess(workId, processHandle, new AbortController(), launchAdmission);
   }
 
   /** Bounds the retained window by BYTES on a scalar boundary; `start`
@@ -525,18 +672,26 @@ export class BackgroundWorkCoordinator {
     }
     if (session.exited) { const current = this.requireWork(workId); return { stopped: current.state === "SETTLED", state: current.state }; }
     const identity = work.processIdentity ?? session.identity;
-    const verdict = verifyProcessIdentity(identity);
-    if (verdict !== "MATCH") {
-      this.store.internal("background.command.identity", null, () => {
-        const current = this.requireWork(workId);
-        if (current.state !== "SETTLED") this.transition(current, "UNKNOWN", { error: verdict === "MISMATCH" ? "PID was reused; the owned process identity no longer matches." : verdict === "GONE" ? "The process vanished without an exit receipt." : "Process identity is unproven on this platform." });
-      });
-      return { stopped: false, state: "UNKNOWN" };
+    // A backend-owned immutable instance token (currently a container identity)
+    // binds terminate() more strongly than a host PID. Ordinary host processes
+    // still require a live PID+creation-token match before any stop attempt.
+    const backendOwned = identity.creationToken?.startsWith("windows-container:") === true;
+    if (!backendOwned) {
+      const verdict = verifyProcessIdentity(identity);
+      if (verdict !== "MATCH") {
+        this.store.internal("background.command.identity", null, () => {
+          const current = this.requireWork(workId);
+          if (current.state !== "SETTLED") this.transition(current, "UNKNOWN", { error: verdict === "MISMATCH" ? "PID was reused; the owned process identity no longer matches." : verdict === "GONE" ? "The process vanished without an exit receipt." : "Process identity is unproven on this platform." });
+        });
+        return { stopped: false, state: "UNKNOWN" };
+      }
     }
     try {
-      if (process.platform === "win32") session.child.kill();
-      else process.kill(-identity.pid, "SIGKILL");
-    } catch { /* The group may already be gone; the exit receipt decides. */ }
+      await session.process.terminate();
+    } catch {
+      this.markUnknown(workId, "Backend teardown was requested but not confirmed.");
+      return { stopped: false, state: "UNKNOWN" };
+    }
     await waitForBackgroundDrain(session.done, BACKGROUND_SCHEDULER_LIMITS.shutdownDrainMs);
     const after = this.requireWork(workId);
     if (!session.exited) {
@@ -604,10 +759,14 @@ export class BackgroundWorkCoordinator {
   private revalidateDelivery(delivery: WakeupDelivery): { ok: true } | { ok: false; blockedReason: string } {
     const work = this.store.get<BackgroundWorkRecord>("backgroundWork", delivery.wakeup.taskId);
     if (!work) return { ok: false, blockedReason: "WORK_UNAVAILABLE" };
-    if (work.state === "SETTLED" || work.state === "UNKNOWN" || work.state === "BLOCKED") return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
+    if (work.state === "UNKNOWN" || work.state === "BLOCKED" || (work.state === "SETTLED" && work.outcome !== "FAILED")) return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
     // A human hold must not be bypassed by a scheduled firing; the parked
     // schedule is released only when respondHumanStep resumes it.
     if (work.state === "WAITING_HUMAN") return { ok: false, blockedReason: "WAITING_HUMAN" };
+    if (work.idleProfileId && work.projectId) {
+      const optIn = this.store.get<{ enabled: boolean }>("backgroundIdleOptIn", JSON.stringify([work.projectId, work.idleProfileId]));
+      if (!optIn?.enabled) return { ok: false, blockedReason: "IDLE_OPT_IN_REQUIRED" };
+    }
     const owner = this.revalidateOwner(work);
     if (!owner.ok) return owner;
     if (this.now() > work.deadlineMs) return { ok: false, blockedReason: "DEADLINE_EXCEEDED" };
@@ -653,7 +812,7 @@ export class BackgroundWorkCoordinator {
       }
       this.store.internal("background.work.running", null, () => {
         const current = this.requireWork(work.workId);
-        if (current.state !== "SETTLED") this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now() });
+        if (current.state !== "SETTLED" || current.outcome === "FAILED") this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null });
       });
       const execution = this.idleExecutor(this.requireWork(work.workId), control.signal);
       this.executorWork.add(execution);
@@ -666,10 +825,14 @@ export class BackgroundWorkCoordinator {
         // Advisory output stays separate from foreground messages; the idle
         // job itself remains admitted for its next interval occurrence.
         this.store.put("backgroundAdvisory", `${work.workId}:${delivery.occurrence.occurrenceKey}`, work.owner.threadId, { workId: work.workId, occurrenceKey: delivery.occurrence.occurrenceKey, advisory: result.advisory ?? null, invalidated: current.invalidated, createdAt: iso(this.now()) });
-        this.transition(current, control.signal.aborted ? "SETTLED" : "RUNNING", control.signal.aborted ? { outcome: "CANCELLED", settledAtMs: this.now() } : { lastRunAtMs: this.now() });
+        const failed = result.outcome === "FAILED";
+        if (!result.teardownConfirmed) this.transition(current, "UNKNOWN", { error: result.error ?? "Idle teardown was not confirmed." });
+        else this.transition(current, control.signal.aborted || failed ? "SETTLED" : "RUNNING", control.signal.aborted ? { outcome: "CANCELLED", settledAtMs: this.now() } : failed ? { outcome: "FAILED", settledAtMs: this.now(), error: result.error ?? "Idle execution failed." } : { lastRunAtMs: this.now(), error: null });
         this.releasePermitIfConfirmed(work.workId, result.teardownConfirmed);
       });
-      return result.teardownConfirmed ? { status: "DELIVERED", receiptRef: work.workId } : { status: "UNCERTAIN", reason: result.error ?? "Idle teardown was not confirmed." };
+      if (!result.teardownConfirmed) return { status: "UNCERTAIN", reason: result.error ?? "Idle teardown was not confirmed." };
+      if (result.outcome === "FAILED") return { status: "FAILED", error: result.error ?? "Idle execution failed." };
+      return { status: "DELIVERED", receiptRef: work.workId };
     } catch (error) {
       const code = (error as HarnessError)?.code;
       if (code === "MODEL_REQUEST_CANCELLED") return { status: "BLOCKED", blockedReason: "CANCELLED" };
@@ -831,18 +994,26 @@ export class BackgroundWorkCoordinator {
 
   // ---- review fork gate (S07) ----
 
-  admitReviewFork(input: { sourceCutDigest: string; toolList: readonly string[]; auxiliaryBudget: { maxCalls: number; maxTokens: number } | null; parentThreadId: string }): { status: "ADMITTED"; forkId: string } | { status: "UNSUPPORTED_FORK" | "AUXILIARY_BUDGET_REQUIRED" } {
+  admitReviewFork(input: { sourceCutDigest: string; sourceCut: ReviewForkSourceCutV1; toolList: readonly string[]; auxiliaryBudget: { maxCalls: number; maxTokens: number } | null; parentThreadId: string }): { status: "ADMITTED"; forkId: string; fork: ReviewForkHandleV1 } | { status: "UNSUPPORTED_FORK" | "AUXILIARY_BUDGET_REQUIRED" } {
     if (!input.auxiliaryBudget) return { status: "AUXILIARY_BUDGET_REQUIRED" };
+    const invalidShape = !/^[a-f0-9]{64}$/.test(input.sourceCutDigest) || !input.parentThreadId.trim() || !input.sourceCut || typeof input.sourceCut.sessionPath !== "string" || !input.sourceCut.sessionPath.trim() || !Array.isArray(input.sourceCut.messages)
+      || input.toolList.length > 64 || input.toolList.some((tool, index) => typeof tool !== "string" || !READ_ONLY_REVIEW_TOOL_NAMES.has(tool) || input.toolList.indexOf(tool) !== index)
+      || !Number.isSafeInteger(input.auxiliaryBudget.maxCalls) || input.auxiliaryBudget.maxCalls < 1 || input.auxiliaryBudget.maxCalls > BACKGROUND_SCHEDULER_LIMITS.reviewForkMaxModelCalls
+      || !Number.isSafeInteger(input.auxiliaryBudget.maxTokens) || input.auxiliaryBudget.maxTokens < 1;
+    if (invalidShape) throw new HarnessError("INVALID_INPUT", "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget.");
     // Ambient plugins are never enabled and no runtime is copied to bypass
-    // this gate; without a callable fork the request stays unsupported.
+    // this gate; without a callable fork the request stays unsupported. The
+    // returned custody handle must remain owned by the caller through confirmed
+    // teardown; it is never discarded by this admission boundary.
     if (!this.forkApi) return { status: "UNSUPPORTED_FORK" };
-    const handle: ReviewForkHandleV1 = this.forkApi({
+    const fork: ReviewForkHandleV1 = this.forkApi({
       sourceCutDigest: input.sourceCutDigest,
-      toolList: input.toolList,
+      sourceCut: input.sourceCut,
+      toolList: Object.freeze([...input.toolList]),
       auxiliaryBudget: input.auxiliaryBudget,
       parentThreadId: input.parentThreadId,
     });
-    return { status: "ADMITTED", forkId: handle.forkId };
+    return { status: "ADMITTED", forkId: fork.forkId, fork };
   }
 
   // ---- recovery, shutdown and rollback ----
@@ -851,7 +1022,12 @@ export class BackgroundWorkCoordinator {
     this.scheduler.recover();
     this.store.internal("background.work.recovered", null, () => {
       for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork")) {
-        if (work.state === "RUNNING" && work.kind === "COMMAND" && !this.store.get("backgroundExitReceipt", work.workId)) {
+        if (work.state === "QUEUED" && work.kind === "COMMAND" && work.effectId?.startsWith("operation:")) {
+          // A foreground handoff may commit its durable work row and then lose
+          // the host before the original child is adopted. That row is proof
+          // of interruption, never permission to spawn a replacement.
+          this.transition(work, "UNKNOWN", { error: "The host interrupted foreground transfer before process custody was recorded." });
+        } else if (work.state === "RUNNING" && work.kind === "COMMAND" && !this.store.get("backgroundExitReceipt", work.workId)) {
           // Host loss: no survival promise. The exact owned-process receipt
           // alone can resolve this uncertainty.
           this.transition(work, "UNKNOWN", { error: "The host restarted before an exit receipt was observed." });

@@ -25,7 +25,7 @@ if(type==='widget.checkpoint'){window.checkpointCalls=(window.checkpointCalls??[
 if(window.forceReceiptRevision!=null)return {result:{id:'state-a',threadId:'thread-a',schemaVersion:1,revision:window.forceReceiptRevision,values:payload.values}};
 if(payload.baseStateRevision!==(window.canonicalRev??1))throw new Error('Checkpoint is stale');
 const revision=++window.canonicalRev;return {result:{id:'state-a',threadId:'thread-a',schemaVersion:1,revision,values:payload.values}};}
-return {result:{}};};`,controller:`export function createWidgetRuntime(){window.runtimeReady=true;return {post:message=>(window.posts??=[]).push(message),dispose:()=>{}};}`};
+return {result:{}};};`,controller:`export function createWidgetRuntime(options){window.runtimeReady=true;window.runtimeIdentity=options?.identity;return {post:message=>(window.posts??=[]).push(message),dispose:()=>{}};}`};
 const initPage=async(browser:Browser,script:string)=>{
   const page=await browser.newPage();
   await page.setContent('<div id="root"></div>');
@@ -93,6 +93,7 @@ describe('widget checkpoint revision binding (#1980)',()=>{
    await expect.poll(()=>page.evaluate(()=>window.cmdCalls?.some((c)=>c.type==='edit.end'))).toBe(true);
    await page.evaluate(()=>{window.artifactRevision=2;window.setArtifactRev(2);});
    await expect.poll(()=>page.evaluate(()=>(window.mountCalls??0)>=2)).toBe(true);
+   await expect.poll(()=>page.evaluate(()=>(window as Window&{runtimeIdentity?:{mountId?:string}}).runtimeIdentity?.mountId===window.lastTicket.mountId)).toBe(true);
    await page.evaluate(()=>{const source=document.querySelector('iframe')!.contentWindow!;window.dispatchEvent(new MessageEvent('message',{source,data:{channel:'harness-widget',token:'token',mountId:window.lastTicket.mountId,artifactId:'widget-a',type:'ready'}}));});
    await expect.poll(()=>page.evaluate(()=>window.posts?.filter((item)=>item.type==='init'&&item.mountId===window.lastTicket.mountId).length)).toBeGreaterThanOrEqual(1);
  }finally{await page.close();}});

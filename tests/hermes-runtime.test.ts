@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import type {RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun} from '../packages/contracts/index.ts';
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
-import {createHermesRuntime,type HermesEngine,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
+import {createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {encodeInput} from '../packages/runtime-pi/input-envelope.ts';
@@ -15,6 +15,7 @@ import {createHash} from 'node:crypto';
 import {projectContextGrantDigest} from '../packages/core/approved-project-context.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {hermesRequestScheduler} from '../packages/runtime/request-scheduler.ts';
+import {hermesSourceCutDigest} from '../packages/runtime-hermes/source-cut.ts';
 
 it('passes owned project instruction bytes only through the native system prefix and rejects changed active-turn instructions',async()=>{
  const f=await fixture({systemPrompt:'Host policy'}),input=run(),text='\nApproved project instructions: preserve the API.';
@@ -800,3 +801,66 @@ it('retries real engine source cleanup without reopening the task pool or releas
   await expect(f.runtime.start(run({runId:'after-close'}))).rejects.toMatchObject({code:'HERMES_DISPOSED'});
  }finally{confirm();await f.runtime.dispose().catch(()=>{});}
 });
+
+
+it('review forks enforce immutable source identity, read-only tools, ownership and confirmed teardown',async()=>{
+ const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),sessionPath=join(process.cwd(),'unused','hermes','sessions','session.json');
+ const starts:StartRun[]=[],engineOptions:HermesEngineOptions[]=[];
+ const makeEngine=()=>({configure:vi.fn(),models:vi.fn(),start:vi.fn(async(input:StartRun)=>{starts.push(input);}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine);
+ const canonical=makeEngine(),forkEngine=makeEngine();
+ const create=vi.fn((options:HermesEngineOptions)=>{engineOptions.push(options);return engineOptions.length===1?canonical:forkEngine;});
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
+ const request={sourceCutDigest:digest,sourceCut:{sessionPath,messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ const fork=pool.fork(request);
+ expect(engineOptions[1]).toMatchObject({readOnly:true,toolAllowlist:['repository_files']});
+ expect(engineOptions[1]?.requestBudget?.spent.calls).toBe(0);
+ await expect(fork.runtime.start({threadId:'thread-parent',runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]})).rejects.toMatchObject({code:'HERMES_FORK_OWNER'});
+ await expect(fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath:'C:/other/session.json',prompt:'x',resources:[]})).rejects.toMatchObject({code:'HERMES_SOURCE_DRIFT'});
+ expect(starts).toEqual([]);
+ await fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]});
+ expect(starts).toHaveLength(1);
+ expect(fork.teardownConfirmed).toBe(false);
+ await fork.dispose();
+ expect(fork.teardownConfirmed).toBe(true);
+ await pool.dispose();
+ expect(hermesSourceCutDigest(messages)).toBe(digest);
+ expect(()=>pool.fork({...request,sourceCutDigest:'0'.repeat(64)})).toThrowError(expect.objectContaining({code:'HERMES_DISPOSED'}));
+});
+
+it('review forks reject mutable tools, digest drift and unbounded budgets before allocating an engine',()=>{
+ const messages=[{role:'user',content:'source'}],digest=hermesSourceCutDigest(messages);
+ const create=vi.fn(()=>makeBareHermesEngine());
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
+ const base={sourceCutDigest:digest,sourceCut:{sessionPath:join(process.cwd(),'unused','hermes','sessions','session.json'),messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ for(const invalid of [
+  {...base,sourceCutDigest:'0'.repeat(64)},
+  {...base,sourceCut:{sessionPath:'C:/outside/session.json',messages}},
+  {...base,toolList:['ui_present']},
+  {...base,toolList:['repository_files','repository_files']},
+  {...base,auxiliaryBudget:{maxCalls:5,maxTokens:1000}},
+  {...base,auxiliaryBudget:{maxCalls:1,maxTokens:0}},
+ ])expect(()=>pool.fork(invalid)).toThrowError(expect.objectContaining({code:expect.any(String)}));
+ expect(create).toHaveBeenCalledTimes(1);
+ return pool.dispose();
+});
+
+
+it('materializes an exact internal source cut into a real read-only fork migration',async()=>{
+ const f=await fixture();
+ try{
+  const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  expect(digest).toBe('bb0554bf81f4d8124458190ebacd62908f2f799ecef47719b4b61a717444229d');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:2,maxTokens:1000},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:()=>{},onTool:async()=>{throw Error('unexpected tool');}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.sessionPath).not.toBe(parentPath);
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
+function makeBareHermesEngine():HermesEngine{
+ return {configure:vi.fn(),models:vi.fn(),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine;
+}
