@@ -67,11 +67,32 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
   const workRow = (work: AgentWorkV1) => {
     const grants = service.agentWork.dispatchedGrants(work.workId) ?? [];
     const output = outputState(work);
+    const childThread = store.get<Thread>('thread', work.childOwner.threadId);
+    const storedBinding = childThread?.workspaceId
+      ? store.get<{id: string; threadId: string; projectId: string; path: string; branch?: string}>('workspaceBinding', childThread.workspaceId)
+      : null;
+    const binding = childThread && storedBinding && storedBinding.id === childThread.workspaceId
+      && storedBinding.threadId === childThread.id && storedBinding.projectId === childThread.projectId
+      ? storedBinding : null;
+    const project = childThread?.projectId
+      ? store.get<{id: string; name?: string}>('workspaceProject', childThread.projectId)
+      : null;
+    const writable = grants.find(grant => grant.writable)?.path ?? null;
     return {
       workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason,
       reportedOutcome: output.reportedOutcome, verification: output.verification, outputStatus: output.outputStatus,
       owner: work.childOwner, parentThreadId: work.parentOwner.threadId,
-      worktree: grants.find(grant => grant.writable)?.path ?? null,
+      worktree: writable,
+      workspace: {
+        repository: project?.name ?? childThread?.projectName ?? childThread?.projectId ?? 'unknown repository',
+        repositoryId: childThread?.projectId ?? null,
+        branch: binding?.branch ?? null,
+        worktreeId: binding?.id ?? null,
+        path: binding?.path ?? writable,
+        ownerThreadId: work.childOwner.threadId,
+        ownerKind: childThread?.kind ?? 'missing',
+        retained: ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(work.state) && binding !== null,
+      },
       grants: grants.map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
       budget: work.budget, outputRef: work.outputRef, repairAttempts: work.repairAttempts,
       evidence: freshness(work),

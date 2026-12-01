@@ -138,6 +138,13 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     if (work.outputStatus === 'changed') return 'reported output changed';
     return work.evidence.refs ? `${work.evidence.stale}/${work.evidence.refs} refs stale` : 'no evidence yet';
   };
+  const workspaceLabel = (work: AgentWorkRow) => {
+    const workspace = work.workspace;
+    const branch = workspace.branch ?? 'unbound branch';
+    const worktree = workspace.worktreeId ?? 'unbound worktree';
+    const retention = workspace.retained ? ' · retained worktree' : '';
+    return `${workspace.repository} · ${branch} · ${worktree} · owner ${workspace.ownerThreadId}${retention}`;
+  };
   return <div className="agents-work" role="group" aria-label="Agent work">
     <button type="button" className="agents-disclosure" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Agent work · {list ? list.works.length : '…'}</button>
     <Modal open={open} title={`Agent work · ${list ? list.works.length : '…'}`} onClose={() => setOpen(false)} className="agents-work-modal">
@@ -174,8 +181,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       {list?.works.map(work => <article key={work.workId} className="agents-work-row" data-state={work.state}>
         <header>
           <strong>{work.role}</strong>
-          <span className="agents-work-meta" title={work.owner.threadId}>owner {work.owner.threadId.slice(0, 8)}</span>
-          {work.worktree && <span className="agents-work-meta" title={work.worktree}>{work.worktree.split(/[\\/]/).pop()}</span>}
+          <span className="agents-work-meta" title={`${workspaceLabel(work)}${work.workspace.path ? ` · ${work.workspace.path}` : ''}`}>{workspaceLabel(work)}</span>
           <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? `: ${work.blockedReason}` : ''}</span>
           <span className="agents-work-meta">{work.budget.tokens !== null ? `${work.budget.tokens}tok ` : ''}{evidenceLabel(work)}</span>
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>

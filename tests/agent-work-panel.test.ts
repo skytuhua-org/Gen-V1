@@ -9,13 +9,22 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {AgentWorkPanel} from './apps/web/src/agents-workspace/AgentWorkPanel';
 
-const work = (over) => ({
-  workId: 'w1', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null,
-  steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0},
-  worktree: '/tmp/work-w1', grants: [], budget: {tokens: 5000, ms: null}, outputRef: null,
-  repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z', revision: 1,
-  ...over,
-});
+const work = (over) => {
+  const row = {
+    workId: 'w1', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null,
+    steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0},
+    worktree: '/tmp/work-w1', grants: [], budget: {tokens: 5000, ms: null}, outputRef: null,
+    repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z', revision: 1,
+    ...over,
+  };
+  row.workspace = {
+    repository: 'Fixture repository', repositoryId: 'project-1', branch: 'agent/fixture-child', worktreeId: 'workspace-1',
+    path: row.worktree, ownerThreadId: row.owner.threadId, ownerKind: 'delegate', retained: row.state === 'INTERRUPTED',
+    ...(over && over.workspace || {}),
+  };
+  return row;
+};
+window.__work = work;
 window.__works = [];if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
 window.__sent = [];
 window.__failList = false;
@@ -57,15 +66,16 @@ describe('AgentWorkPanel', () => {
     await expect(disclosure).toHaveText('Agent work · 0', {timeout: 8000});
     await disclosure.click();
     await expect(page.locator('.agents-empty')).toHaveText('No admitted agent work yet.');
-    await page.evaluate(() => { window.__works = [{workId: 'w9', role: 'QA', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: false, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
+    await page.evaluate(() => { window.__works = [(window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w9', role: 'QA', steerSupported: false, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, budget: {tokens: null, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x'})]; });
     await expect(disclosure).toHaveText('Agent work · 1', {timeout: 8000});
     await expect(page.locator('.agents-work-row')).toHaveCount(1);
+    await expect(page.locator('.agents-work-row')).toContainText('Fixture repository · agent/fixture-child · workspace-1 · owner owner-2');
     await expect(page.locator('.agents-work-state')).toHaveText('RUNNING');
   });
 
   it('enables Steer only for a running steerable work and posts agentWork.input', async () => {
     const page = await open();
-    await page.evaluate(() => { window.__works = [{workId: 'w1', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0}, worktree: '/tmp/work-w1', grants: [], budget: {tokens: 5000, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
+    await page.evaluate(() => { window.__works = [(window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({updatedAt: 'x'})]; });
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
     const input = page.getByLabel('Message work w1');
@@ -84,11 +94,12 @@ describe('AgentWorkPanel', () => {
   it('offers Resume for INTERRUPTED work and disables the send row for finished work', async () => {
     const page = await open();
     await page.evaluate(() => { window.__works = [
-      {workId: 'w1', role: 'CODE_WORKTREE', state: 'INTERRUPTED', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-1', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1},
-      {workId: 'w2', role: 'QA', state: 'COMPLETED_REPORTED', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1},
+      (window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w1', state: 'INTERRUPTED', owner: {threadId: 'owner-1', runId: null, epoch: 0}, worktree: null, budget: {tokens: null, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x'}),
+      (window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w2', role: 'QA', state: 'COMPLETED_REPORTED', owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, budget: {tokens: null, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x'}),
     ]; });
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 2', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
+    await expect(page.locator('.agents-work-row').first()).toContainText('retained worktree');
     await page.getByRole('button', {name: 'Resume w1'}).click();
     await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.workId}`))).toContain('agentWork.resume:w1');
     const w2 = page.locator('.agents-work-row').nth(1);

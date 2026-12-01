@@ -12,7 +12,14 @@ export interface AgentWorkRow {
   failureReason: string | null; blockedReason: string | null; steerSupported: boolean;
   reportedOutcome: 'COMPLETED' | 'INCOMPLETE' | 'BLOCKED' | null; verification: AgentWorkVerification; outputStatus: 'none' | 'missing' | 'changed' | 'current';
   owner: {threadId: string; runId: string | null; epoch: number};
-  worktree: string | null; grants: {id: string; label: string; writable: boolean}[];
+  worktree: string | null;
+  /** Durable workspace breadcrumb. Null fields are explicit unbound states,
+   * never guessed from siblings or parent grants. */
+  workspace: {
+    repository: string; repositoryId: string | null; branch: string | null; worktreeId: string | null; path: string | null;
+    ownerThreadId: string; ownerKind: string; retained: boolean;
+  };
+  grants: {id: string; label: string; writable: boolean}[];
   budget: {tokens: number | null; ms: number | null}; outputRef: {id: string; revision: number} | null;
   repairAttempts: number; evidence: {refs: number; stale: number; outputRevision: number | null};
   updatedAt: string; revision: number;
