@@ -445,7 +445,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     },
     launchObserved,
   };
-  return backend;
+  return Object.freeze(backend);
 }
 
 export type {ExecutionBackend};

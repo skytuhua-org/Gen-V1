@@ -180,5 +180,7 @@ describe('Windows Docker container backend',()=>{
    expect(create).toContain('hyperv');
    expect(create).not.toContain('process');
    expect(hasCurrentPlatformProof(backend)).toBe(true);
+   expect(Object.isFrozen(backend)).toBe(true);
+   expect(()=>{(backend as {proof:unknown}).proof=null;}).toThrow(TypeError);
  });
 });
