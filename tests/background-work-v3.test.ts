@@ -341,6 +341,14 @@ describe("M10-S07/G01 fork and service gates", () => {
     const request = { sourceCutDigest: "a".repeat(64), toolList: ["read"], auxiliaryBudget: { maxCalls: 4, maxTokens: 1000 }, parentThreadId: "thread-1" };
     expect(f.coordinator.admitReviewFork(request)).toEqual({ status: "ADMITTED", forkId: "fork-1" });
     expect(calls).toEqual([request]);
+    for (const invalid of [
+      { ...request, sourceCutDigest: "not-a-digest" },
+      { ...request, auxiliaryBudget: { maxCalls: 5, maxTokens: 1000 } },
+      { ...request, auxiliaryBudget: { maxCalls: 0, maxTokens: 1000 } },
+      { ...request, auxiliaryBudget: { maxCalls: 1, maxTokens: 0 } },
+      { ...request, toolList: [""] },
+    ]) expect(() => f.coordinator.admitReviewFork(invalid)).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    expect(calls).toEqual([request]);
     const review = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "fork" });
     expect(review.state).toBe("QUEUED");
     expect(review.blockedReason).toBeNull();
@@ -818,7 +826,7 @@ describe("M10 host command binding", () => {
     const effectId = "fixture-command-effect";
     const work = (await service.command(command("background.work.admit", {
       kind: "COMMAND", title: "Fixture command", effectId,
-      command: { executable: "fixture-command", argv: [], cwd: root, profileId: "fixture" },
+      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{}, 30000)"], cwd: root, profileId: "fixture" },
     }, thread.id))).result as BackgroundWorkRecord;
     const scheduler = service.backgroundWork.scheduler;
     const wakeup = scheduler.register(command("background.wakeup.register"), {
@@ -863,7 +871,7 @@ describe("M10 host command binding", () => {
     const effectId = "fixture-retry-effect";
     const work = (await service.command(command("background.work.admit", {
       kind: "COMMAND", title: "Fixture retry", effectId,
-      command: { executable: "fixture-command", argv: [], cwd: root, profileId: "fixture" },
+      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{}, 30000)"], cwd: root, profileId: "fixture" },
     }, thread.id))).result as BackgroundWorkRecord;
     const scheduler = service.backgroundWork.scheduler;
     const wakeup = scheduler.register(command("background.wakeup.register"), {
@@ -907,7 +915,7 @@ describe("M10 host command binding", () => {
     const effectId = "fixture-revoked-effect";
     const work = (await service.command(command("background.work.admit", {
       kind: "COMMAND", title: "Revoked fixture command", effectId,
-      command: { executable: "fixture-command", argv: [], cwd: root, profileId: "fixture" },
+      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{}, 30000)"], cwd: root, profileId: "fixture" },
     }, thread.id))).result as BackgroundWorkRecord;
     const scheduler = service.backgroundWork.scheduler;
     const wakeup = scheduler.register(command("background.wakeup.register"), {

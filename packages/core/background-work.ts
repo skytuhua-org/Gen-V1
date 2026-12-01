@@ -1,10 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
 import type { ToolOwner } from "../contracts/tool-effects.ts";
 import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
+import { canonicalRootIdentity, type RootIdentity } from "./project-trust.ts";
+import { canonical } from "./security.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
 import { Store, digest } from "../storage/store.ts";
 import { validateJson } from "./widgets.ts";
@@ -47,7 +50,7 @@ export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: str
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
 type ObservedBackend = ExecutionBackend & { launchObserved?: (request: ApprovedLaunch & {
-  environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly unknown[];
+  environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly RootIdentity[];
   executableIdentity: { dev: string; ino: string }; signal: AbortSignal; assertCurrent: () => void;
 }) => Promise<LaunchedProcess> };
 type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
@@ -77,9 +80,9 @@ export interface BackgroundWorkOptions {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** Linux creation identity: /proc/<pid>/stat starttime (field 22). Other
- * platforms have no proven token here, so identity stays unproven and
- * reads/stops must return UNKNOWN rather than signal a possibly reused PID. */
+/** Exact creation identity: Linux uses /proc/<pid>/stat starttime (field 22);
+ * Windows uses the instance creation time. Other platforms stay unproven so
+ * reads/stops return UNKNOWN rather than signal a possibly reused PID. */
 export function captureCreationToken(pid: number, platform: string = process.platform): string | null {
   if (platform === "linux") {
     try {
@@ -406,12 +409,18 @@ export class BackgroundWorkCoordinator {
     const launchControl = new AbortController();
     let processHandle: LaunchedProcess;
     try {
+      const rootPaths = [...new Set([spec.cwd, ...admission.launch.readRoots, ...admission.launch.writeRoots])];
+      const rootIdentities: RootIdentity[] = [];
+      for (const root of rootPaths) rootIdentities.push(await canonicalRootIdentity(root));
+      const executablePath = await canonical(admission.launch.executable);
+      const executableInfo = await stat(executablePath, { bigint: true });
+      if (!executableInfo.isFile()) throw new HarnessError("INVALID_RESOURCE", "The admitted executable is not a regular file.");
       processHandle = await backend.launchObserved({
         ...admission.launch,
         environment: Object.freeze({ ...(spec.environment ?? {}) }),
         timeoutMs: Math.max(1_000, work.deadlineMs - this.now()),
-        rootIdentities: [],
-        executableIdentity: { dev: "", ino: "" },
+        rootIdentities,
+        executableIdentity: { dev: String(executableInfo.dev), ino: String(executableInfo.ino) },
         signal: launchControl.signal,
         assertCurrent: () => {
           const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
@@ -919,6 +928,10 @@ export class BackgroundWorkCoordinator {
 
   admitReviewFork(input: { sourceCutDigest: string; toolList: readonly string[]; auxiliaryBudget: { maxCalls: number; maxTokens: number } | null; parentThreadId: string }): { status: "ADMITTED"; forkId: string } | { status: "UNSUPPORTED_FORK" | "AUXILIARY_BUDGET_REQUIRED" } {
     if (!input.auxiliaryBudget) return { status: "AUXILIARY_BUDGET_REQUIRED" };
+    if (!/^[a-f0-9]{64}$/.test(input.sourceCutDigest) || !input.parentThreadId.trim() || input.toolList.length > 64 || input.toolList.some(tool => typeof tool !== "string" || !tool.trim())
+      || !Number.isSafeInteger(input.auxiliaryBudget.maxCalls) || input.auxiliaryBudget.maxCalls < 1 || input.auxiliaryBudget.maxCalls > BACKGROUND_SCHEDULER_LIMITS.reviewForkMaxModelCalls
+      || !Number.isSafeInteger(input.auxiliaryBudget.maxTokens) || input.auxiliaryBudget.maxTokens < 1)
+      throw new HarnessError("INVALID_INPUT", "A review fork requires a pinned source cut, bounded read-only tool list and explicit auxiliary budget.");
     // Ambient plugins are never enabled and no runtime is copied to bypass
     // this gate; without a callable fork the request stays unsupported.
     if (!this.forkApi) return { status: "UNSUPPORTED_FORK" };
