@@ -1800,7 +1800,7 @@
     },
     {
       "id": "m10.postmerge-v6-windows",
-      "status": "FAIL",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M10-C01",
@@ -1854,8 +1854,8 @@
         },
         {
           "id": "M10-S07",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_FORK_API unchanged; no callable fork API on the pinned wrapper (UNSUPPORTED_FORK)"
+          "status": "PASS",
+          "evidence": "Current pinned Hermes wrapper exposes runtime.fork; 194/194 focused tests pass, covering exact immutable source-cut migration, registered read-only tools, budget/call/token/deadline/one-run custody, confirmed teardown, production idle wiring, opt-in/preemption/permit custody, and parent-turn invalidation. Live approved auxiliary-model/native acceptance remains separate in the #576 phase."
         },
         {
           "id": "M10-S08",
@@ -1973,7 +1973,30 @@
           "evidence": "docs/implementation/v6/M10/logs-pm/win-verifier-report.md"
         }
       ],
-      "commands": [],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/hermes-runtime.test.ts",
+            "tests/hermes-idle-executor.test.ts",
+            "tests/background-work-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:47:43.859Z",
+          "endedAt": "2026-12-01T22:48:31.645Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t03-fork-api-current-tests.log",
+          "logDigest": "93fbe01c445874cc5dc095fdb6e2c783fe7f9aa93ee6c1882ca34484f1fe3144"
+        }
+      ],
       "artifactRefs": [
         "docs/implementation/v6/M10/receipts-windows.jsonl",
         "docs/implementation/v6/M10/logs-pm/win-verifier-report.md",
@@ -1982,7 +2005,10 @@
         "docs/implementation/v6/M10/logs-pm/ci-installed-lane/installed-verification.summary.md",
         "docs/implementation/v6/M10/logs-pm/ci-installed-lane/build-manifest.summary.md",
         "docs/implementation/v6/M10/logs-pm/provenance-map.json",
-        "docs/implementation/v6/M10/logs-pm/ci-installed-lane/default-off/default-off-verification.summary.md"
+        "docs/implementation/v6/M10/logs-pm/ci-installed-lane/default-off/default-off-verification.summary.md",
+        "logs/m10-current/t03-fork-api-current-tests.log",
+        "logs/m10-current/t03-fork-api-current-tests.times",
+        "logs/m10-current/t03-fork-api-current-tests.exit"
       ]
     },
     {
@@ -3407,7 +3433,10 @@
     "logs/m10-current/t04-intake-a01-final-typecheck.exit",
     "logs/m10-current/t04-intake-a01-final-lint.log",
     "logs/m10-current/t04-intake-a01-final-lint.times",
-    "logs/m10-current/t04-intake-a01-final-lint.exit"
+    "logs/m10-current/t04-intake-a01-final-lint.exit",
+    "logs/m10-current/t03-fork-api-current-tests.log",
+    "logs/m10-current/t03-fork-api-current-tests.times",
+    "logs/m10-current/t03-fork-api-current-tests.exit"
   ],
   "dependencyContracts": [
     {
