@@ -110,7 +110,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
       {loading && <p role="status">{view ? 'Refreshing project memory…' : 'Loading project memory…'}</p>}
       {!view && !loading && <button type="button" onClick={() => void load(true)}>Retry loading</button>}
       {view && <>
-        <header className="project-memory-heading"><div><h3>{view.projectName}</h3></div><div className="project-memory-actions"><button type="button" disabled={blocked} onClick={() => {clearDetails(); void load(true);}}>Refresh</button><button type="button" disabled={blocked} onClick={() => void exportData()}>Export redacted JSON</button></div></header>
+        <header className="project-memory-heading"><div><h3>{view.projectName}</h3></div><div className="project-memory-actions"><button type="button" disabled={busy} onClick={() => {clearDetails(); void load(true);}}>Refresh</button><button type="button" disabled={blocked} onClick={() => void exportData()}>Export redacted JSON</button></div></header>
         <section className="project-memory-consent" aria-label="Project memory settings">
           <p><strong>{view.enabled ? 'Enabled for this project' : 'Not enabled for this project'}</strong></p>
           {view.disabledReason && <p>{view.disabledReason}</p>}

@@ -177,6 +177,14 @@ export class MemoryHostFixture {
   readonly compactionCostResponses: ({httpRequestId: string; url: string; status: number} & HttpJsonCapture)[] = [];
   compactionCostResponseCaptureError: string | null = null;
   holdCompaction: Promise<void> | null = null;
+  private memoryReadHold?: { promise: Promise<void>; release: () => void };
+  holdMemoryReads() {
+    if (this.memoryReadHold) throw new Error('Memory reads are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryReadHold = { promise, release };
+    return () => { this.memoryReadHold = undefined; release(); };
+  }
   readonly projectPath: string;
   constructor(readonly folder: string, readonly protectedCompaction = false, readonly compilerObservation = false,
     readonly compactionModelCosts = false) { this.projectPath = join(folder, 'project'); }
@@ -198,6 +206,9 @@ export class MemoryHostFixture {
         // Observe the actual serialized HTTP payload before it leaves Fastify.
         // Returning that same payload preserves the production response; CDP may
         // evict its own response-body cache before a later test assertion reads it.
+        app.addHook('onRequest', async request => {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) await this.memoryReadHold.promise;
+        });
         app.addHook('onSend', async (request, reply, payload) => {
           if (request.method === 'POST' && request.url.endsWith('/memory/requests/prepare')) {
             if (this.preparedResponses.length >= 32) this.preparedResponseCaptureError = 'Prepared-response observation count exceeded 32.';

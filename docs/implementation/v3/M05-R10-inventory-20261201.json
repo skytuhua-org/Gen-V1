@@ -3,14 +3,14 @@
   "createdAt": "2026-12-01T11:20:00Z",
   "worker": "devin-a-cloud-m05-7f31a2",
   "claimId": "753b76",
-  "source": "issue #1026 T03-R10 plus direct source/test inspection at agent/m05-v3 head e0429760d",
+  "source": "issue #1026 T03-R10 plus direct source/test inspection through uncommitted T03-R10 validation batch after agent/m05-v3 head 668f798e8",
   "status": "INVENTORY_ONLY_NO_CASE_CLOSED",
   "rows": [
     {
       "case": "R10-M05-01 loading",
-      "appStatus": "MISSING",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist",
+      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist; new held-response actual App tests prove refresh loading/disabled mutation controls/keyboard traversal/second-refresh invalidation and held pinned-source detail non-publication",
       "missing": "held response, disabled controls, keyboard during load, refresh invalidation, installed receipt"
     },
     {
@@ -45,21 +45,21 @@
       "case": "R10-M05-06 cancelled",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "PARTIAL",
-      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only; new actual App browser test proves close source/cancel edit/cancel forget make zero mutation and preserve composer draft",
+      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only; new actual App browser test proves close source/cancel edit/cancel forget make zero mutation and preserve composer draft; held pinned-source close test proves late detail is not published and causes zero mutation",
       "missing": "cancel detail/forget/edit/export, late detail negative, draft/focus restore, installed cancelled export"
     },
     {
       "case": "R10-M05-07 offline/retry",
-      "appStatus": "MISSING",
+      "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "mutation API reuses exact command envelope on transport retry",
-      "missing": "owned transport failure/retry actual App, draft preservation, idempotency proof, installed receipt; active reproducer shows same-owner unsent editor text is lost across host stop/restart, so this row is a confirmed product gap and remains NOT_RUN"
+      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh",
+      "missing": "uncertain admitted mutation idempotency receipt; no other-owner cached data proof; installed Windows receipt"
     },
     {
       "case": "R10-M05-08 IME/drafts",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival",
+      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival; actual App editor test proves non-Latin composition key negatives, exact UTF-8 byte count, and same-owner draft survival across tabs/source inspection/reopen",
       "missing": "non-Latin composition negatives in editor/composer, draft survival, UTF-8 bound, installed receipt"
     },
     {
@@ -71,7 +71,8 @@
     }
   ],
   "notes": [
-    "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App."
+    "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App.",
+    "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes."
   ],
-  "updatedAt": "2026-12-01T11:55:00Z"
+  "updatedAt": "2026-12-01T12:30:00Z"
 }

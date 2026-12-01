@@ -143,6 +143,132 @@ test('R10-M05 empty review tabs, composition guard and composer draft use the ac
   }, null, 2)), contentType: 'application/json'});
 });
 
+test('R10-M05 loading refresh keeps controls honest and invalidates the earlier read', async ({page, memoryHost}, info) => {
+  const {proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  await expect(row).toContainText('Proposed · revision 1');
+  const release = memoryHost.holdMemoryReads();
+  const readsBefore = memoryHost.requests.filter(request => request.method === 'GET' && /\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url)).length;
+  try {
+    await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+    await expect(review(page)).toContainText('Refreshing project memory…');
+    await expect(review(page).getByRole('button', {name: 'Export redacted JSON', exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true})).toBeDisabled();
+    await expect(review(page).getByRole('button', {name: 'Disable for this project', exact: true})).toBeDisabled();
+    await review(page).getByRole('tab', {name: 'Proposals', exact: true}).focus();
+    await page.keyboard.press('End');
+    await expect(review(page).getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
+    await expect(review(page).getByRole('tab', {name: 'Deleted history', exact: true})).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(review(page).getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
+    await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+    await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+    await expect(review(page)).toContainText('Refreshing project memory…');
+  } finally {
+    release();
+  }
+  await expect(row).toContainText('Proposed · revision 1');
+  await expect(review(page)).not.toContainText('Refreshing project memory…');
+  await expect(review(page)).not.toContainText('Project memory changed owner');
+  const readsAfter = memoryHost.requests.filter(request => request.method === 'GET' && /\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url)).length;
+  expect(readsAfter).toBeGreaterThan(readsBefore);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(1);
+  await info.attach('memory-r10-loading-refresh-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial'],observed:['held actual current-owner refresh response','loading status visible','mutation/export/source controls disabled','keyboard tab traversal remained available','second refresh superseded first through generation/abort guard','only admitted same-owner rows rendered after release'],unexecuted:['held detail response','foreign-owner late response','installed Windows row'],scope:'Actual browser App with memory GET responses held inside the owned host fixture. Scripted runtime; no installed claim.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 closing during a held source detail cannot publish the late response', async ({page, memoryHost}, info) => {
+  const {proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  const writeCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+  const release = memoryHost.holdMemoryReads();
+  try {
+    await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+    await expect(review(page)).toContainText('Loading the pinned revision…');
+    await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+    await expect(review(page)).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writeCount);
+  await info.attach('memory-r10-held-detail-cancel-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial','R10-M05-06 partial'],itemId:proposed.id,observed:['actual pinned-source detail response was held in the owned host','closing the review during the pending read prevented late detail publication','reopening showed no source detail and zero memory mutation'],unexecuted:['cancelled native export','installed Windows row'],scope:'Actual browser App and real host HTTP read path with scripted runtime. No installed claim.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 IME editor input and same-owner draft survive review navigation', async ({page, memoryHost}, info) => {
+  const {proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
+  const text = 'プロジェクト記憶ドラフト';
+  await editor.fill(text);
+  await expect(editor).toHaveValue(text);
+  await expect(review(page)).toContainText('36 of 2048 UTF-8 bytes');
+  const writesBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+  for (const key of ['ArrowRight', 'Enter', 'Escape']) {
+    await editor.evaluate((element, key) => {
+      element.dispatchEvent(new CompositionEvent('compositionstart', {data: 'プ', bubbles: true, cancelable: true}));
+      element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
+    }, key);
+    await expect(editor).toHaveValue(text);
+    await expect(review(page)).toBeVisible();
+  }
+  await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writesBefore);
+
+  await review(page).getByRole('tab', {name: 'Conflicts', exact: true}).click();
+  await expect(editor).toHaveValue(text);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
+  await expect(editor).toHaveValue(text);
+  await review(page).getByRole('button', {name: 'Close source', exact: true}).click();
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(text);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writesBefore);
+  await info.attach('memory-r10-ime-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-08 partial','R10-M05-06 partial'],itemId:proposed.id,observed:['non-Latin composition keydowns did not navigate accept forget send or discard','exact UTF-8 byte count rendered','unsent same-owner editor text survived tab change source inspection close/reopen'],unexecuted:['ordinary composer IME path','installed Windows row'],scope:'Actual browser App through real memory host fixture. Synthetic composition events drive the production isComposing guard; no installed claim.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 offline retry preserves a same-owner unsent correction through the real host boundary', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  await expect(row).toContainText('Accepted · revision 2');
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const unsent = 'Offline retry must preserve this unsent correction.';
+  await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(unsent);
+  await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
+  await expect(review(page)).toContainText('51 of 2048 UTF-8 bytes');
+  const before = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
+  const writeCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+
+  await memoryHost.close();
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(review(page)).toContainText('Failed to fetch', {timeout: memoryResponseTimeout});
+  await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
+  await memoryHost.start();
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(row).toContainText('Accepted · revision 2');
+  await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
+  const after = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
+  expect(after).toEqual(before);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writeCount);
+  await info.attach('memory-r10-offline-retry-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial'],itemId:proposed.id,observed:['owned host transport stop surfaced error and refresh retry','same-owner unsent correction survived reconnect','zero mutation during failed refresh'],unexecuted:['uncertain admitted-mutation idempotency receipt','installed Windows row'],scope:'Actual browser App and real memory host boundary. No provider fallback or installed claim.'},null,2)),contentType:'application/json'});
+});
+
 test('R10-M05 cancel controls do not mutate memory or discard the composer draft', async ({page, memoryHost}, info) => {
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
