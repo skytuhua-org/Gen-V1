@@ -45,17 +45,25 @@ export function createHermesIdleExecutor(input: {
       return unavailable(`The exact parent source cut is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     if (!snapshot) return unavailable('The exact parent source cut is unavailable; idle review remains blocked.');
-    const admitted = input.service().backgroundWork.admitReviewFork({
-      sourceCutDigest: snapshot.sha256,
-      sourceCut: { sessionPath: parent.sessionPath, messages: snapshot.messages },
-      toolList: [],
-      auxiliaryBudget: { maxCalls: 2, maxTokens: 16_000 },
-      parentThreadId,
-    });
+    let admitted: ReturnType<ReturnType<typeof input.service>['backgroundWork']['admitReviewFork']>;
+    try {
+      admitted = input.service().backgroundWork.admitReviewFork({
+        sourceCutDigest: snapshot.sha256,
+        sourceCut: { sessionPath: parent.sessionPath, messages: snapshot.messages },
+        toolList: [],
+        auxiliaryBudget: { maxCalls: 2, maxTokens: 16_000 },
+        parentThreadId,
+      });
+    } catch (cause) {
+      return unavailable(`The pinned Hermes fork is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
     if (admitted.status !== 'ADMITTED') return unavailable(`The pinned Hermes fork is unavailable: ${admitted.status}.`);
     const fork = admitted.fork as ReviewForkHandleV1 & { runtime?: RuntimeAdapter };
     const child = fork.runtime;
-    if (!child) return unavailable('The pinned Hermes fork did not expose its owned runtime.');
+    if (!child) {
+      await fork.dispose().catch(() => {});
+      return unavailable('The pinned Hermes fork did not expose its owned runtime.');
+    }
 
     const ctx = { threadId: fork.forkId, runId: `idle-${randomUUID()}`, epoch: 1 };
     const inputId = `idle-input-${randomUUID()}`;
