@@ -1,5 +1,5 @@
 
- RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m10
+ RUN  v5.1.1 <checkout>
 
  ✓ tests/background-work-v3.test.ts > M10-C01/C02 strict contracts > validates BackgroundWorkV1 terminal-state invariants and RUN default 4ms
  ✓ tests/background-work-v3.test.ts > M10-C01/C02 strict contracts > validates WakeupV1 tagged triggers and rejects unsupported schedules 4ms

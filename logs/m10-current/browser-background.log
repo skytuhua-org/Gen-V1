@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\Users\Administrator\repos\Gen-V1-m10
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts "--suite" "background-work"
 
-Browser results: C:\Users\Administrator\repos\Gen-V1-m10\test-results\browser\run-1796106642138-b09eaf9f-a181-43f6-aa1d-dcafc2151064
+Browser results: <checkout>\test-results\browser\run-1796106642138-b09eaf9f-a181-43f6-aa1d-dcafc2151064
 
 Browser suite: background-work (1 spec files)
 

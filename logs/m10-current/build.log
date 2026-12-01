@@ -1,5 +1,5 @@
 
-> gen-v1@0.6.5 build C:\Users\Administrator\repos\Gen-V1-m10
+> gen-v1@0.6.5 build <checkout>
 > node scripts/build.mjs
 
 (node:5412) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.

@@ -2254,7 +2254,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/targeted.log",
-     "logDigest": "19dc15a0549318fbe5c30824d045dad92787bf003be816d12bd7ef3743735216"
+     "logDigest": "4dbea050281bc2b3f24fe95d92ae10034eed429f564e9de31eaf8df8989e65ee"
     },
     {
      "argv": [
@@ -2272,7 +2272,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/browser-background.log",
-     "logDigest": "f2123c1974f488871adb32737464eb3ae0a1b256b93568fb32f7cbaf48e6f0b3"
+     "logDigest": "905528e4c41b8025f381978db883bf802867eb7b374e34974587f738520c7821"
     },
     {
      "argv": [
@@ -2306,7 +2306,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/lint.log",
-     "logDigest": "f459d33f3c554eb5e862f8eb96470ecd66c3daf4237fec640fb8874c639c97b5"
+     "logDigest": "3673d63d861f356a66f9d876f45ff0acd4876f5fe9e37d9399c30178068e7b4d"
     },
     {
      "argv": [
@@ -2322,7 +2322,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/build.log",
-     "logDigest": "b1d392b7a57dfebe4248e9644f897e28a60f19b9c65155c80d521f0c084834be"
+     "logDigest": "b634da108d95be09d9ca7f913e34a7c6f3da588efd96913262f98e443ac47498"
     }
    ],
    "artifactRefs": [
@@ -2383,7 +2383,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/fork-latest.log",
-     "logDigest": "fd46c9a5e24b0b0bde101d8300722980b9480c546afb32183c48d462dfc51e7d"
+     "logDigest": "c7ca9c32efb9e42c226c7701612993d2feefa528d3e2e645ddd41e7490956b1c"
     },
     {
      "argv": [
@@ -2398,7 +2398,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/typecheck-final.log",
-     "logDigest": "343c59ae0b8cd14038c26047e6a6468fa1092b3f02dd55eb9958af4fde01aca9"
+     "logDigest": "9bb61e979ff3dd58849ab886db77b9cbba94bd21c5ddf04c874bc25cec624be0"
     },
     {
      "argv": [
@@ -2413,7 +2413,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/lint-final.log",
-     "logDigest": "4621da2fed4a95302110976a7c1c3e7b9ffa9091a7620f6fd1f512dcb6df024a"
+     "logDigest": "5bd6c93929f53e884f899ad516ec57d107448e96adaede5378549e68b261ea69"
     },
     {
      "argv": [
@@ -2432,7 +2432,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/public-final.log",
-     "logDigest": "80e84bb9714a2b3ac6eff45f98e0a07ced92cb0ff57c26de2db2d3343315ecf3"
+     "logDigest": "676b38ff76df0cb7744a76518920f73483dee11978abadfe9b25b66bd8d40306"
     },
     {
      "argv": [
@@ -2447,7 +2447,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/build-final.log",
-     "logDigest": "6b882ba9e989c56bda90ea0594c80d7b3290d94012536ad3629c891e9953db09"
+     "logDigest": "906e641cdd2642681c1375dc6b90d92efd3d9bbd53610673f97b01b23a395423"
     }
    ],
    "artifactRefs": [
