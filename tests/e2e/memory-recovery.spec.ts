@@ -78,6 +78,8 @@ for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry m
   const resume=page.getByRole('button',{name:'Resume unsaved note',exact:true});
   await expect(resume).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
   await resume.click();
+  await expect(form.locator('.error-text')).toHaveCount(0);
+  await expect(form.locator('.memory-field-error')).toHaveCount(0);
   await text.fill('Updated note');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   await expect.poll(()=>attempts).toBe(2);
