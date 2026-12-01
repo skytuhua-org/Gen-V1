@@ -5,6 +5,6 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 
  Test Files  1 passed (1)
       Tests  1 passed (1)
-   Start at  11:13:14
-   Duration  13.11s (tests 94%, import 3%, transform 3%)
+   Start at  13:05:02
+   Duration  13.54s (tests 94%, import 3%, transform 3%)
 

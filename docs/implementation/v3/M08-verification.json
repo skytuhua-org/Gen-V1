@@ -340,7 +340,7 @@
         {
           "id": "full-regression-suite-clean",
           "status": "PASS",
-          "evidence": "Validated code head 32b2af80ebb0573115f316e8ffdd7e683d63becb passed all GitHub CI gates: Linux tests, Windows checks, all four selected shards, Browser tests, CodeQL, and Devin Review. The two local Windows workspace-host failures reproduce on independent main checkout bae375963453d63d9adbdbdfbac3c3aa8cd3556d and are recorded as pre-existing platform failures, not M08 regressions."
+          "evidence": "Validated implementation head 8dc86cb9be3500930c3d19b2f8b464f352ac9611 passed all GitHub CI gates: Linux tests, Windows checks, all four selected shards, Browser tests, CodeQL, and Devin Review. The two local Windows workspace-host failures reproduce on independent main checkout bae375963453d63d9adbdbdfbac3c3aa8cd3556d and are recorded as pre-existing platform failures, not M08 regressions."
         },
         {
           "id": "m06-contract-presence",
@@ -502,7 +502,8 @@
         "docs/implementation/v3/logs/m08-2026-12-01-docs-final.log",
         "docs/implementation/v3/logs/m08-2026-12-01-agents-browser-final.log",
         "docs/implementation/v3/logs/m08-2026-12-01-workspace-host-final.log",
-        "docs/implementation/v3/logs/m08-2026-12-01-main-host-baseline.log"
+        "docs/implementation/v3/logs/m08-2026-12-01-main-host-baseline.log",
+        "docs/implementation/v3/logs/m08-2026-12-01-windows-reproof.log"
       ]
     },
     {
@@ -664,8 +665,8 @@
     }
   ],
   "remainingGates": [
-    "Merge/main verification and issue closure remain separate gates. The implementation code head validated by CI was 32b2af80ebb0573115f316e8ffdd7e683d63becb; this evidence file cannot name its own containing commit without self-invalidation.",
-    "Reviewer approval remains false by schema; the user authorized self-review for this M08 session."
+    "Merge/main verification and issue closure remain separate gates. The implementation code head validated by CI was 8dc86cb9be3500930c3d19b2f8b464f352ac9611; this evidence file cannot name its own containing commit without self-invalidation.",
+    "Reviewer approval remains false by schema; the user authorized self-review for this M08 session, but GitHub does not permit a self-approval review record from the PR author."
   ],
   "reviewerApproval": false
 }
