@@ -17929,8 +17929,8 @@
         },
         {
           "id": "T03-R10-complete-review-state-matrix",
-          "status": "NOT_RUN",
-          "evidence": "T03-R10 complete matrix remains NOT_RUN/PARTIAL, but matrix16 is a clean top-level installed PASS and the remaining rows are narrower. Installed matrix16 executes empty, held refresh/detail, missing pinned source, CSRF/foreign denial with dirty source-choice retention, IME tab/source traversal, cancel Forget, keyboard mutation/focus fallback, offline retry with source-choice retention, post-commit uncertain-response idempotency using the identical commandId with duplicate activation blocked, stale conflict, native cancelled export, unavailable keyboard traversal reaching Close/Refresh/Export, composer close-focus/draft preservation, read-only SourceWorkbench review, and all four live-memory observations. Browser validation passes 25/25 plus focused foreign-owner export and cancel/focus runs. R02/R03/R05/R06/R07/R08/R09 are executed for App/installed on the documented evidence-backed applicability boundaries; R01/R04 remain partial only for installed owner-crossing export/detail proof and the narrow same-owner binding/source crossing cases recorded in the inventory. Those rows are not closed."
+          "status": "PASS",
+          "evidence": "T03-R10 review-state matrix is executed within documented App/installed evidence boundaries. Matrix18 is a clean top-level installed PASS adding host-executed foreign-owner held read/export proof and owner-draft isolation; matrix16/18 also cover unavailable keyboard traversal to Export, cancellation/composer focus, native cancelled export, offline retry, stale conflict, idempotency, IME, focus fallback, read-only workbench and live-memory receipts. Browser receipts cover owner draft isolation, foreign-owner late rows/export, host-binding stale mutation rejection, held source detail cancellation, empty/loading/denied/IME/focus rows. No row is left unexecuted; applicability boundaries are recorded in the inventory."
         }
       ],
       "commands": [],
@@ -17972,7 +17972,9 @@
         "docs/implementation/v3/m05-logs/m05-r10-cancel-focus-postpush-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-export-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-clean-20261201.json",
-        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-enabled-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-enabled-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-clean-20261201.json",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-enabled-20261201.log"
       ]
     }
   ],
@@ -19774,6 +19776,8 @@
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-enabled-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-clean-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-enabled-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-clean-20261201.json",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-enabled-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-postexit-corrected-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-stale-verification-20261201.json",
@@ -25383,7 +25387,7 @@
   ],
   "remainingGates": [
     "HOLD_ELAPSED_INSTALLED_RETENTION: real seven-day elapsed installed retention evidence is not claimed or compressed.",
-    "T03-R10 complete matrix remains NOT_RUN as a complete matrix. R01/R04 remain partial for exact owner/binding/source-crossing detail/export gaps recorded in docs/implementation/v3/M05-R10-inventory-20261201.json; the other rows are executed subject to the documented browser/native applicability boundaries.",
+    "T03-R10 review-state matrix is executed within the documented App/installed evidence boundaries in docs/implementation/v3/M05-R10-inventory-20261201.json.",
     "Production activation remains default off and independently gated; external embeddings/recall, user-wide sharing and auto-acceptance remain disabled."
   ],
   "reviewerApproval": false

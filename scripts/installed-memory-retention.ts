@@ -28,6 +28,7 @@ export const INSTALLED_MEMORY_CASE = Object.freeze({
   sensitiveText: 'Private disposable retention note: keep the amber launch schedule local.',
   staleText: 'Stale fixture: preserve the conflict rather than overwriting installed memory.',
   missingText: 'Missing-source fixture: review remains available but mutation is denied.',
+  secondThreadId: 'installed-memory-second-thread', secondThreadTitle: 'Installed memory second owner',
   emptyProjectId: 'installed-empty-memory-project', emptyThreadId: 'installed-empty-memory-thread',
   emptyProjectName: 'Installed empty memory proof', emptyThreadTitle: 'Installed empty memory review',
 });
@@ -73,6 +74,7 @@ export async function seedInstalledMemoryProfile(directory: string): Promise<Ins
       store.put('workspaceProject', fixture.projectId, null, {id: fixture.projectId, name: fixture.projectName, authority: {kind: 'local'}, rootPath: project.path, createdAt: stamp});
       store.put('workspaceProjectRoot', fixture.projectId, null, {path: project.path, identity: {dev: project.dev, ino: project.ino}});
       store.put('thread', thread.id, thread.id, thread);
+      store.put('thread', fixture.secondThreadId, fixture.secondThreadId, {id: fixture.secondThreadId, title: fixture.secondThreadTitle, projectId: fixture.projectId, projectName: fixture.projectName, createdAt: stamp, updatedAt: stamp, status: 'completed', epoch: 1, runId: null, modelId: null, accountId: null, sessionPath: null, kind: 'main'} satisfies Thread);
       store.put('workspaceProject', fixture.emptyProjectId, null, {id: fixture.emptyProjectId, name: fixture.emptyProjectName, authority: {kind: 'local'}, rootPath: emptyProject.path, createdAt: stamp});
       store.put('workspaceProjectRoot', fixture.emptyProjectId, null, {path: emptyProject.path, identity: {dev: emptyProject.dev, ino: emptyProject.ino}});
       store.put('thread', fixture.emptyThreadId, fixture.emptyThreadId, {id: fixture.emptyThreadId, title: fixture.emptyThreadTitle, projectId: fixture.emptyProjectId, projectName: fixture.emptyProjectName, createdAt: stamp, updatedAt: stamp, status: 'completed', epoch: 1, runId: null, modelId: null, accountId: null, sessionPath: null, kind: 'main'} satisfies Thread);
@@ -518,6 +520,105 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await expect(page.getByRole('textbox', {name: 'Message', exact: true})).toHaveValue(installedComposerDraft);
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item.revision).toBe(2);
         observations.push({iteration, step: 'r10-installed-close-held-source-detail', transport: 'actual installed source response continued after owned route timing hold', lateDetailPublished: false, composerDraftPreserved: true, mutation: false, itemId: seed.items.edit.id});
+
+        const threadButton = (title: string) => page.getByRole('button', {name: title + ' Completed', exact: true}).or(page.getByRole('button', {name: title + ' Ready', exact: true})).first();
+        const openSeededReview = async (title: string, projectName: string) => {
+          await threadButton(title).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
+          await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+          await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await expect(panel).toContainText(projectName);
+        };
+        const closeReview = async () => {
+          await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+          await expect(panel).toHaveCount(0);
+        };
+        const ownerMemoryRead = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory' && url.searchParams.get('threadId') === seed.threadId;
+        let ownerReadCount = 0, releaseOwnerRead!: () => void;
+        const ownerReadHold = new Promise<void>(resolve => {releaseOwnerRead = resolve;}), ownerReadContinuations: Promise<void>[] = [];
+        await page.route(ownerMemoryRead, async route => {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          if (++ownerReadCount === 1) await ownerReadHold;
+          const continuation = route.fulfill({response});
+          ownerReadContinuations.push(continuation);
+          return continuation;
+        });
+        try {
+          await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+          await expect.poll(() => ownerReadCount, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(1);
+          await closeReview();
+          await openSeededReview(fixture.emptyThreadTitle, fixture.emptyProjectName);
+        } finally {
+          releaseOwnerRead();
+          await expect.poll(() => ownerReadContinuations.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(ownerReadCount);
+          await Promise.allSettled(ownerReadContinuations);
+          await page.unroute(ownerMemoryRead);
+        }
+        await expect(panel).toContainText(fixture.emptyProjectName);
+        await expect(panel).not.toContainText(fixture.initialText);
+        await expect(panel.locator('.project-memory-row')).toHaveCount(0);
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item.revision).toBe(2);
+        observations.push({iteration, step: 'r10-installed-foreign-owner-held-read', transport: 'actual installed owner memory response executed at the host then held before browser fulfillment', lateOwnerRowsInForeignReview: false, foreignRowsEmpty: true, mutation: false, itemId: seed.items.edit.id});
+
+        await closeReview();
+        await openSeededReview(fixture.threadTitle, fixture.projectName);
+        const ownerExport = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory/export';
+        let ownerExportCount = 0, releaseOwnerExport!: () => void;
+        const ownerExportHold = new Promise<void>(resolve => {releaseOwnerExport = resolve;}), ownerExportContinuations: Promise<void>[] = [];
+        await page.route(ownerExport, async route => {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          if (++ownerExportCount === 1) await ownerExportHold;
+          const continuation = route.fulfill({response});
+          ownerExportContinuations.push(continuation);
+          return continuation;
+        });
+        try {
+          await panel.getByRole('button', {name: 'Export redacted JSON', exact: true}).click();
+          await expect.poll(() => ownerExportCount, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(1);
+          await closeReview();
+          await openSeededReview(fixture.emptyThreadTitle, fixture.emptyProjectName);
+        } finally {
+          releaseOwnerExport();
+          await expect.poll(() => ownerExportContinuations.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(ownerExportCount);
+          await Promise.allSettled(ownerExportContinuations);
+          await page.unroute(ownerExport);
+        }
+        await page.waitForTimeout(250);
+        await expect(panel).toContainText(fixture.emptyProjectName);
+        await expect(panel).not.toContainText('Redacted export download started.');
+        await expect(panel).not.toContainText('Redacted export saved.');
+        await expect(panel).not.toContainText('Redacted export downloaded.');
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item.revision).toBe(2);
+        observations.push({iteration, step: 'r10-installed-foreign-owner-held-export', transport: 'actual installed owner export response executed at the host then held before browser fulfillment', lateExportSuccessInForeignReview: false, nativeSaveNotOpenedBeforeOwnerCurrentCheck: true, mutation: false, itemId: seed.items.edit.id});
+        await closeReview();
+        await openSeededReview(fixture.threadTitle, fixture.projectName);
+
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        const ownerDraftEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), firstOwnerDraft = 'First installed owner unsent correction draft.', secondOwnerDraft = 'Second installed owner unsent correction draft.';
+        await ownerDraftEditor.fill(firstOwnerDraft);
+        await closeReview();
+        await openSeededReview(fixture.secondThreadTitle, fixture.projectName);
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await expect(ownerDraftEditor).toHaveValue(fixture.initialText);
+        await ownerDraftEditor.fill(secondOwnerDraft);
+        await closeReview();
+        await openSeededReview(fixture.threadTitle, fixture.projectName);
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await expect(ownerDraftEditor).toHaveValue(firstOwnerDraft);
+        await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
+        await closeReview();
+        await openSeededReview(fixture.secondThreadTitle, fixture.projectName);
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await expect(ownerDraftEditor).toHaveValue(secondOwnerDraft);
+        await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item).toMatchObject({revision: 2, text: fixture.initialText});
+        observations.push({iteration, step: 'r10-installed-owner-draft-isolation', itemId: seed.items.edit.id, firstOwnerThreadId: seed.threadId, secondOwnerThreadId: fixture.secondThreadId, foreignDraftTransferred: false, firstOwnerDraftRestored: true, secondOwnerDraftRestored: true, mutation: false});
+        await closeReview();
+        await openSeededReview(fixture.threadTitle, fixture.projectName);
       }
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
       await page.keyboard.press('End');
@@ -859,11 +960,12 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
     const liveMemory = mode === 'enabled' && Boolean(process.env.GEN_LOCAL_OPENAI_BASE_URL);
     expect(snapshot.accounts).toEqual([]);
     if (!liveMemory) { expect(snapshot.usage).toEqual({}); expect(snapshot.modelRequests).toEqual({}); }
-    expect(snapshot.threads).toHaveLength(2);
+    expect(snapshot.threads).toHaveLength(3);
     const seededThread = snapshot.threads.find(thread => thread.id === seed.threadId);
     expect(seededThread).toBeTruthy();
     if (liveMemory) expect(seededThread).toMatchObject({runId: null, accountId: null, modelId: expect.stringContaining('local-openai/')});
     else expect(seededThread).toMatchObject({runId: null, modelId: null, accountId: null});
+    expect(snapshot.threads.find(thread => thread.id === INSTALLED_MEMORY_CASE.secondThreadId)).toMatchObject({projectId: seed.projectId, runId: null, modelId: null, accountId: null});
     expect(snapshot.threads.find(thread => thread.id === seed.empty.threadId)).toMatchObject({projectId: seed.empty.projectId, runId: null, modelId: null, accountId: null});
     const recordCounts = Object.fromEntries(['outbox', 'modelRequest', 'projectMemoryAuxiliaryUsage', 'projectMemoryRequestUsage', 'projectMemoryExtraction', 'projectMemoryDerived'].map(kind => [kind, store.all(kind).length]));
     if (!liveMemory) {
