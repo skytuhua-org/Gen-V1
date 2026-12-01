@@ -181,8 +181,10 @@ export class MemoryHostFixture {
   droppedMemoryActionResponses = 0;
   private memoryReadHold?: { promise: Promise<void>; release: () => void };
   private memoryResponseHold?: { promise: Promise<void>; release: () => void; threadId?: string };
+  private memoryExportHold?: { promise: Promise<void>; release: () => void };
   memoryResponseHoldEntered = 0;
   memoryReadHoldEntered = 0;
+  memoryExportHoldEntered = 0;
   holdMemoryReads() {
     if (this.memoryReadHold) throw new Error('Memory reads are already held.');
     let release!: () => void;
@@ -196,6 +198,13 @@ export class MemoryHostFixture {
     const promise = new Promise<void>(resolve => { release = resolve; });
     this.memoryResponseHold = { promise, release, threadId };
     return () => { this.memoryResponseHold = undefined; release(); };
+  }
+  holdMemoryExports() {
+    if (this.memoryExportHold) throw new Error('Memory export responses are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryExportHold = { promise, release };
+    return () => { this.memoryExportHold = undefined; release(); };
   }
   readonly projectPath: string;
   constructor(readonly folder: string, readonly protectedCompaction = false, readonly compilerObservation = false,
@@ -225,6 +234,10 @@ export class MemoryHostFixture {
           if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold && (!this.memoryResponseHold.threadId || new URL(request.url, 'http://fixture').searchParams.get('threadId') === this.memoryResponseHold.threadId)) {
             this.memoryResponseHoldEntered++;
             await this.memoryResponseHold.promise;
+          }
+          if (request.method === 'POST' && request.url.endsWith('/memory/export') && this.memoryExportHold) {
+            this.memoryExportHoldEntered++;
+            await this.memoryExportHold.promise;
           }
           if (request.method === 'POST' && request.url.endsWith('/memory/actions') && this.dropNextMemoryActionResponse) {
             this.dropNextMemoryActionResponse = false; this.droppedMemoryActionResponses++;

@@ -453,15 +453,16 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await expect(panel.getByRole('button', {name: 'Enable for this project', exact: true})).toBeDisabled();
       await expect(panel).toContainText('Project memory is disabled by this host. Existing records remain reviewable.');
       await panel.getByRole('button', {name: 'Close dialog', exact: true}).focus();
-      const unavailableFocus = {close: false, refresh: false};
-      for (let step = 0; step < 80 && (!unavailableFocus.close || !unavailableFocus.refresh); step++) {
+      const unavailableFocus = {close: false, refresh: false, export: false};
+      for (let step = 0; step < 100 && (!unavailableFocus.close || !unavailableFocus.refresh || !unavailableFocus.export); step++) {
         const label = await page.evaluate(() => document.activeElement instanceof HTMLElement ? (document.activeElement.textContent?.trim() || document.activeElement.getAttribute('aria-label') || '') : '');
         if (label === 'Close dialog') unavailableFocus.close = true;
         if (label === 'Refresh') unavailableFocus.refresh = true;
+        if (label === 'Export redacted JSON') unavailableFocus.export = true;
         await page.keyboard.press('Tab');
       }
-      expect(unavailableFocus).toEqual({close: true, refresh: true});
-      observations.push({iteration, step: 'r10-installed-unavailable-keyboard-actions', visibleDisabledReason: true, enableRejected: true, closeFocusReached: unavailableFocus.close, refreshFocusReached: unavailableFocus.refresh});
+      expect(unavailableFocus).toEqual({close: true, refresh: true, export: true});
+      observations.push({iteration, step: 'r10-installed-unavailable-keyboard-actions', visibleDisabledReason: true, enableRejected: true, closeFocusReached: unavailableFocus.close, refreshFocusReached: unavailableFocus.refresh, exportFocusReached: unavailableFocus.export});
     }
     const row = (id: string) => panel.getByRole('article', {name: 'Memory ' + id, exact: true});
     if (iteration === 1) {
@@ -526,8 +527,9 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
       await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toHaveAttribute('aria-selected', 'true');
       if (mode === 'enabled') {
-        await panel.locator('summary', {hasText: 'Source conversations'}).click();
         const deniedSourceChoice = panel.getByRole('checkbox', {name: fixture.threadTitle, exact: true});
+        if (!(await deniedSourceChoice.isVisible())) await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        await expect(deniedSourceChoice).toBeVisible();
         await deniedSourceChoice.uncheck();
         await expect(deniedSourceChoice).not.toBeChecked();
         const deniedStatus = await page.evaluate(async ({projectId, scope, itemId, revision}) => {
@@ -633,8 +635,9 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
         const offlineEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), offlineDraft = 'Installed correction retained while the owned transport is offline.';
         await offlineEditor.fill(offlineDraft);
-        await panel.locator('summary', {hasText: 'Source conversations'}).click();
         const offlineSourceChoice = panel.getByRole('checkbox', {name: fixture.threadTitle, exact: true});
+        if (!(await offlineSourceChoice.isVisible())) await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        await expect(offlineSourceChoice).toBeVisible();
         await offlineSourceChoice.uncheck();
         await expect(offlineSourceChoice).not.toBeChecked();
         const memoryTransport = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory' || url.pathname.startsWith('/api/projects/' + seed.projectId + '/memory/');
@@ -649,7 +652,8 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
         await expect(row(seed.items.edit.id)).toContainText(fixture.initialText);
         await expect(offlineEditor).toHaveValue(offlineDraft);
-        await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        if (!(await offlineSourceChoice.isVisible())) await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        await expect(offlineSourceChoice).toBeVisible();
         await expect(offlineSourceChoice).not.toBeChecked();
         await offlineSourceChoice.check();
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
@@ -758,6 +762,12 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         completion: {status: 'cancelled', admitted: true, filename: 'project-memory-' + seed.projectId + '.json'}});
       if (mode === 'enabled') {
         await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+        await expect(memoryButton).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        const composerAfterCancels = page.getByRole('textbox', {name: 'Message', exact: true});
+        await expect(composerAfterCancels).toHaveValue(installedComposerDraft);
+        await composerAfterCancels.click();
+        await expect(composerAfterCancels).toBeFocused();
+        observations.push({iteration, step: 'r10-installed-cancel-composer-focus', memoryLauncherFocusRestored: true, composerTextPreserved: true, composerFocusable: true});
         if (await overviewTrigger.getAttribute('aria-expanded') === 'true') await overviewTrigger.click();
         await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'false');
         await verifyInstalledLiveMemoryForeground(page, seed, observations, directory);

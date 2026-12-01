@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:2781:1 › R10-M05 a late owner export cannot complete in a foreign owner review (45.1s)
+
+  1 passed (49.3s)

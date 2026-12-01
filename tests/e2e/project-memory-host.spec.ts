@@ -375,7 +375,10 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
   await writeDraft(page, draft);
   await openReview(page);
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await expect(page.getByRole('button', {name: 'Project memory', exact: true})).toBeFocused();
+  await composer(page).click();
   await expect(composer(page)).toHaveValue(draft);
+  await expect(composer(page)).toBeFocused();
   const image = info.outputPath('memory-r10-cancel-controls.png');
   await page.screenshot({path: image, fullPage: true});
   await info.attach('memory-r10-cancel-controls-receipt', {body: Buffer.from(JSON.stringify({
@@ -1235,6 +1238,54 @@ test('R10-M05 a late owner response cannot populate a foreign owner review', asy
   await expect(review(page).locator('.project-memory-row')).toHaveCount(0);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions'))).toHaveLength(actionsBefore);
   await info.attach('memory-r10-foreign-owner-late-response-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial','R10-M05-04 partial'],ownerThreadId:thread.id,foreignThreadId:foreignThread.id,observed:['actual owner memory response was held after host serialization','the owner review closed while its response was pending','a foreign project/thread review opened independently','after release the late owner response did not populate foreign rows or mutate memory'],unexecuted:['late same-owner detail/export replacement matrix','installed Windows row'],scope:'Actual browser App and real memory host. The foreign project/thread is fixture seed data; the crossing response is the real serialized host response, not a fabricated payload.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 a late owner export cannot complete in a foreign owner review', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  const foreignPath = `${memoryHost.projectPath}-foreign`;
+  await mkdir(foreignPath);
+  const canonicalForeignPath = await realpath(foreignPath);
+  const physical = await lstat(canonicalForeignPath, {bigint: true});
+  const project = structuredClone(memoryHost.store.get('workspaceProject', thread.projectId!)) as {id: string; name: string; [key: string]: unknown};
+  const root = structuredClone(memoryHost.store.get('workspaceProjectRoot', thread.projectId!)) as {projectId: string; path: string; identity: {dev: string; ino: string}; [key: string]: unknown};
+  const foreignThread = structuredClone(memoryHost.store.get('thread', thread.id)) as {id: string; projectId: string; projectName: string; title: string; [key: string]: unknown};
+  project.id = 'foreign-export-memory-project'; project.name = 'Foreign export memory project';
+  root.projectId = project.id; root.path = canonicalForeignPath; root.identity = {dev: String(physical.dev), ino: String(physical.ino)};
+  foreignThread.id = 'foreign-export-memory-thread'; foreignThread.projectId = project.id; foreignThread.projectName = project.name; foreignThread.title = 'Foreign export memory thread';
+  memoryHost.store.internal('memory-r10.foreign-export-owner', null, () => {
+    memoryHost.store.put('workspaceProject', project.id, null, project);
+    memoryHost.store.put('workspaceProjectRoot', project.id, null, root);
+    memoryHost.store.put('thread', foreignThread.id, null, foreignThread);
+    return {};
+  });
+  await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(2);
+
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await expect(review(page)).toContainText(MEMORY_CLAIM);
+  const downloads: string[] = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  const actionsBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+  const release = memoryHost.holdMemoryExports();
+  try {
+    await review(page).getByRole('button', {name: 'Export redacted JSON', exact: true}).click();
+    await expect.poll(() => memoryHost.memoryExportHoldEntered).toBe(1);
+    await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+    await page.locator(`[data-thread-id="${foreignThread.id}"] .thread-item`).click();
+    await openReview(page);
+    await expect(review(page)).toContainText('Foreign export memory project');
+  } finally {
+    release();
+  }
+  await expect.poll(() => memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/export') && request.status === 200).length).toBe(1);
+  await page.waitForTimeout(250);
+  expect(downloads).toEqual([]);
+  await expect(review(page)).toContainText('Foreign export memory project');
+  await expect(review(page)).not.toContainText('Redacted export download started.');
+  await expect(review(page)).not.toContainText('Redacted export downloaded.');
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions'))).toHaveLength(actionsBefore);
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(1);
+  await info.attach('memory-r10-foreign-owner-export-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial','R10-M05-04 partial'],ownerThreadId:thread.id,foreignThreadId:foreignThread.id,observed:['actual owner export response was held after host execution','the owner review closed while export completion was pending','a foreign project/thread review opened independently','after release the late owner export did not start a browser download, publish a success claim, or mutate memory'],unexecuted:['same-owner host-binding-change export race','installed Windows row'],scope:'Actual browser App and real memory host. The foreign project/thread is fixture seed data; the crossing export is the real host response, not a fabricated payload.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 a host-owned binding change during a held refresh cannot admit a stale mutation', async ({page, memoryHost}, info) => {

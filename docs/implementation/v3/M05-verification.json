@@ -17930,7 +17930,7 @@
         {
           "id": "T03-R10-complete-review-state-matrix",
           "status": "NOT_RUN",
-          "evidence": "T03-R10 complete matrix remains NOT_RUN/PARTIAL, but the installed boundary is substantially narrowed. Browser validation passes 25/25 plus focused post-fix empty/composition and focus-identity runs. Installed matrix14 is a clean top-level PASS and now executes empty, held refresh/detail, missing pinned source, CSRF/foreign denial with dirty source-choice retention, IME tab/source traversal, cancel Forget, keyboard mutation/focus fallback, offline retry with source-choice retention, post-commit uncertain-response idempotency using the identical commandId with duplicate activation blocked, stale conflict, honestly labeled native cancelled export, composer composition/focus, ContextInspector close focus semantics, read-only SourceWorkbench review, and all four live-memory observations. R03/R07/R08/R09 installed rows are executed; R01/R04/R05/R06 remain partial only for owner-crossing late detail/export, owner/source crossing while response/export pending, unavailable status/export focus traversal beyond Close/Refresh, and per-cancel-path composer focus restoration. Those rows are not closed."
+          "evidence": "T03-R10 complete matrix remains NOT_RUN/PARTIAL, but matrix16 is a clean top-level installed PASS and the remaining rows are narrower. Installed matrix16 executes empty, held refresh/detail, missing pinned source, CSRF/foreign denial with dirty source-choice retention, IME tab/source traversal, cancel Forget, keyboard mutation/focus fallback, offline retry with source-choice retention, post-commit uncertain-response idempotency using the identical commandId with duplicate activation blocked, stale conflict, native cancelled export, unavailable keyboard traversal reaching Close/Refresh/Export, composer close-focus/draft preservation, read-only SourceWorkbench review, and all four live-memory observations. Browser validation passes 25/25 plus focused foreign-owner export and cancel/focus runs. R02/R03/R05/R06/R07/R08/R09 are executed for App/installed on the documented evidence-backed applicability boundaries; R01/R04 remain partial only for installed owner-crossing export/detail proof and the narrow same-owner binding/source crossing cases recorded in the inventory. Those rows are not closed."
         }
       ],
       "commands": [],
@@ -17968,7 +17968,11 @@
         "docs/implementation/v3/m05-logs/m05-r10-empty-composition-postpush-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-focus-identity-postpush-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-clean-20261201.json",
-        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-enabled-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-enabled-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-cancel-focus-postpush-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-export-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-clean-20261201.json",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-enabled-20261201.log"
       ]
     }
   ],
@@ -19752,6 +19756,7 @@
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-partial-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-binding-change-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-cancel-focus-postpush-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-empty-after-launcher-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-empty-composition-postpush-20261201.log",
@@ -19760,12 +19765,15 @@
     "docs/implementation/v3/m05-logs/m05-r10-focus-identity-postpush-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-focused-validation-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-export-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-inspector-focus-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix-verification-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix10-clean-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-clean-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-enabled-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-clean-20261201.json",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-enabled-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-postexit-corrected-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-stale-verification-20261201.json",
@@ -25375,7 +25383,7 @@
   ],
   "remainingGates": [
     "HOLD_ELAPSED_INSTALLED_RETENTION: real seven-day elapsed installed retention evidence is not claimed or compressed.",
-    "T03-R10 complete matrix remains NOT_RUN as a complete matrix. Installed R03/R07/R08/R09 and R02 are executed; R01/R04/R05/R06 remain partial for the exact owner-crossing/export/focus gaps recorded in docs/implementation/v3/M05-R10-inventory-20261201.json.",
+    "T03-R10 complete matrix remains NOT_RUN as a complete matrix. R01/R04 remain partial for exact owner/binding/source-crossing detail/export gaps recorded in docs/implementation/v3/M05-R10-inventory-20261201.json; the other rows are executed subject to the documented browser/native applicability boundaries.",
     "Production activation remains default off and independently gated; external embeddings/recall, user-wide sharing and auto-acceptance remain disabled."
   ],
   "reviewerApproval": false
