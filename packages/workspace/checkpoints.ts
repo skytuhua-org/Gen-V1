@@ -210,7 +210,17 @@ export class CheckpointService {
           // partial file left by an older non-atomic writer.
           const check = await readBoundFile(staging, CHECKPOINT_V1_LIMITS.fileBytes + 1);
           if (sha256hex(check) !== ref) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob verification failed.");
-          await replaceOwnedFile(staging, target, identity, ref, signal, previousHash);
+          try {
+            await replaceOwnedFile(staging, target, identity, ref, signal, previousHash);
+          } catch (error) {
+            // Two publishers of the same content-addressed object may race:
+            // the winner installs the digest name while the loser's native
+            // rename fails (EPERM/EEXIST on Windows). That is a successful
+            // idempotent publication only when the visible target now hashes
+            // to the same immutable bytes; every other outcome stays a failure.
+            const published = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1).catch(() => null);
+            if (!published || sha256hex(published) !== ref) throw error;
+          }
         } finally {
           await rm(staging, { force: true });
         }

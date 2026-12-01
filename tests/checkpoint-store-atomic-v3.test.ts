@@ -170,6 +170,19 @@ it("leaves no staging file after publication and concurrent captures share one b
   expect((await readdir(blobDir(store))).sort()).toEqual([first.files[0]!.blobRef]);
 });
 
+it("accepts the verified winning publication when a same-content rename race fails", async () => {
+  const { project, service, owner, store } = await fixture();
+  const bytes = Buffer.from("raced shared bytes\n");
+  await writeFile(join(project, "race-shared.txt"), bytes);
+  custody.beforePublish = async (source, destination) => {
+    await writeFile(destination, bytes);
+    throw Object.assign(new Error("simulated Windows rename race"), { code: "EPERM" });
+  };
+  const checkpoint = await service.create({ owner, root: project, paths: ["race-shared.txt"] });
+  expect(await readFile(blobPath(store, checkpoint.files[0]!.blobRef))).toEqual(bytes);
+  expect((await readdir(blobDir(store))).every((name) => !name.endsWith(".tmp"))).toBe(true);
+});
+
 it("keeps prior-format digest blobs readable without replacing a valid file", async () => {
   const { project, service, owner, store } = await fixture();
   const bytes = Buffer.from("prior-format\n");
