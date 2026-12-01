@@ -45,6 +45,7 @@ export function createHermesIdleExecutor(input: {
       return unavailable(`The exact parent source cut is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     if (!snapshot) return unavailable('The exact parent source cut is unavailable; idle review remains blocked.');
+    if (signal.aborted) throw new HarnessError('MODEL_REQUEST_CANCELLED', 'The idle review was cancelled before dispatch.');
     let admitted: ReturnType<ReturnType<typeof input.service>['backgroundWork']['admitReviewFork']>;
     try {
       admitted = input.service().backgroundWork.admitReviewFork({
@@ -86,6 +87,7 @@ export function createHermesIdleExecutor(input: {
     signal.addEventListener('abort', abort, { once: true });
     let outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED' = 'FAILED';
     let error: string | undefined;
+    if (signal.aborted) throw new HarnessError('MODEL_REQUEST_CANCELLED', 'The idle review was cancelled before dispatch.');
     try {
       await child.start({
         ...ctx,

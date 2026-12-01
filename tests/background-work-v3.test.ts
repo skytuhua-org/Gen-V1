@@ -328,7 +328,7 @@ describe("M10-S06/T03 idle opt-in, preemption and permit custody", () => {
     f.coordinator.noteForegroundAdmission("thread-1");
     await waitFor(() => finishExecutor !== null);
     finishExecutor!({ outcome: "CANCELLED", teardownConfirmed: false });
-    await waitFor(() => f.coordinator.work(running.workId).state === "SETTLED");
+    await waitFor(() => f.coordinator.work(running.workId).state === "UNKNOWN");
     // The account/model permit stays held: teardown was not confirmed.
     expect(f.coordinator.permitHeld(running.workId)).toBe(true);
     const control = new AbortController();
