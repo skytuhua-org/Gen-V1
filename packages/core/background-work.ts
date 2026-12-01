@@ -467,6 +467,13 @@ export class BackgroundWorkCoordinator {
       outputCursor: 0,
       done: Promise.resolve(),
     };
+    const deadlineTimer = setTimeout(() => {
+      if (session.exited) return;
+      // deadlineMs is part of the approved execution budget. Adoption must
+      // enforce it even though the backend never launched this original child.
+      void session.process.terminate().catch(() => this.markUnknown(workId, "Deadline teardown was requested but not confirmed."));
+    }, Math.max(1, this.requireWork(workId).deadlineMs - this.now()));
+    deadlineTimer.unref?.();
     const collectOutput = async (force: boolean, flush = false) => {
       let changed = false;
       if (processHandle.outputEvents) {
@@ -507,6 +514,7 @@ export class BackgroundWorkCoordinator {
       let failure: unknown = null;
       try { terminal = await processHandle.wait(); }
       catch (error) { failure = error; }
+      clearTimeout(deadlineTimer);
       exited = true;
       session.exited = true;
       try { await collectOutput(true); } catch (error) { failure ??= error; }

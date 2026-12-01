@@ -1876,6 +1876,36 @@ describe("foreground process transfer runner foundation", () => {
     expect(f.coordinator.readOutput(work.workId, f.thread.id, 0).output).toContain("transferred-exit");
   });
 
+  it("enforces the approved runtime deadline after foreground adoption", async () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const foreground = childProcess.spawn(process.execPath, ["-e", "setTimeout(()=>process.stdout.write('must-be-cut'),5000)"], { cwd: f.root, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    foreground.stdout?.on("data", chunk => { output += chunk.toString("utf8"); });
+    const closed = new Promise<void>(resolve => foreground.once("close", () => resolve()));
+    const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => foreground.once("exit", exitCode => resolve({ exitCode, termination: "NONE" })));
+    const processHandle = {
+      pid: foreground.pid ?? 0,
+      tree: async () => [foreground.pid ?? 0],
+      wait: () => waiting,
+      terminate: async () => { if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill("SIGKILL"); },
+      log: async () => ({ text: output, truncated: false }),
+      stdioClosed: closed,
+    };
+    const work = f.coordinator.admit(command("background.work.admit"), {
+      owner: f.owner, kind: "COMMAND", title: "deadline-transfer", deadlineMs: f.now() + 80,
+      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>process.stdout.write('must-be-cut'),5000)"], cwd: f.root, profileId: "direct-test-profile" },
+    });
+    await f.coordinator.adoptCommandProcess(work.workId, processHandle, {
+      backendId: "foreground-original", backendConfigurationDigest: null, platformProofRef: null,
+      profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64),
+      argv: ["-e", "setTimeout(()=>process.stdout.write('must-be-cut'),5000)"], cwd: f.root, admittedAt: new Date().toISOString(),
+    });
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED", 3_000);
+    expect(f.coordinator.work(work.workId).outcome).toBe("FAILED");
+    expect(output).not.toContain("must-be-cut");
+  });
+
   it("admits the original process through Service and records a durable continue choice", async () => {
     enable("jobs.backgroundV1");
     const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-service-"));
