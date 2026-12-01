@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
-  "bundleId": "M03-container-successor-2026-12-01-a0b442e",
-  "baseSha": "a0b442ee42c790d40c28b55ab14c88cda9056c8d",
-  "sourceLockDigest": "2720e37407e7d04a8eedc6e8020f1f1e5c7386e9c67b59c2f3afddbc27bcd410",
+  "bundleId": "M03-container-successor-2026-12-01-8cb7d6f",
+  "baseSha": "8cb7d6f8058645ec719e34ccbe794d043d28c728",
+  "sourceLockDigest": "b5020746c5eed1d9644f6646c09ebc390e7f5c0e084e5f3a593a17d9b0676d05",
   "platform": "Windows Server 2022 amd64 10.0.20348; process.platform win32; x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "pnpm@10.30.3",
@@ -72,13 +72,13 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:13:48.861501Z",
-          "endedAt": "2026-12-01T06:14:26.520297Z",
+          "startedAt": "2026-12-01T07:25:20.633921Z",
+          "endedAt": "2026-12-01T07:26:00.785836Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-core-focused.log",
-          "logDigest": "29f6638643ef1ed843b348892b55fcd7c2dd3ca34e874bd52d4b69f1ec14db13"
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-core-focused.log",
+          "logDigest": "559cfa6701a3e8eb1af7d9b4c94cdf976973002ab87196c62ea5d0979bc12b6c"
         },
         {
           "argv": [
@@ -97,13 +97,13 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:14:26.520875Z",
-          "endedAt": "2026-12-01T06:14:41.857997Z",
+          "startedAt": "2026-12-01T07:26:00.786361Z",
+          "endedAt": "2026-12-01T07:26:16.185420Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-redaction-trust-focused.log",
-          "logDigest": "dd0902e710862a0be6e4cb39ee670571e6755ad9b20c8910c91207e19445c59c"
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-redaction-trust-focused.log",
+          "logDigest": "b1ee42a37138243c8243af27bceac235e5253362d2ee8d0872d555df7dab9b95"
         },
         {
           "argv": [
@@ -113,13 +113,13 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:14:53.927528Z",
-          "endedAt": "2026-12-01T06:14:55.412498Z",
+          "startedAt": "2026-12-01T07:26:28.702336Z",
+          "endedAt": "2026-12-01T07:26:30.126617Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-typecheck.log",
-          "logDigest": "f7b6d74c3e112ff116206f1faff5c125a931860055673484d8f45a730458e799"
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-typecheck.log",
+          "logDigest": "a467d70a1379569c28de278443cd259abd11a2d6449d623dd3c6166642094394"
         },
         {
           "argv": [
@@ -132,21 +132,21 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:14:55.412996Z",
-          "endedAt": "2026-12-01T06:14:56.907194Z",
+          "startedAt": "2026-12-01T07:26:30.127720Z",
+          "endedAt": "2026-12-01T07:26:32.079443Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-lint.log",
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-lint.log",
           "logDigest": "4bb6e26816a5f0e2872f34904098934151b711b3c21d4dd1b374f4ea35d03dfc"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/M03-source-lock-container-a0b442e.json",
-        "docs/implementation/v3/m03-container-logs/a0b442e-core-focused.log",
-        "docs/implementation/v3/m03-container-logs/a0b442e-redaction-trust-focused.log",
-        "docs/implementation/v3/m03-container-logs/a0b442e-typecheck.log",
-        "docs/implementation/v3/m03-container-logs/a0b442e-lint.log"
+        "docs/implementation/v3/M03-source-lock-container-8cb7d6f.json",
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-core-focused.log",
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-redaction-trust-focused.log",
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-typecheck.log",
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-lint.log"
       ]
     },
     {
@@ -156,12 +156,12 @@
         {
           "id": "M03-S06-structured-redaction-current-main",
           "status": "PASS",
-          "evidence": "declared redaction utility and readiness log behavior on current main, including fragmented-key blockers merged through PR #1172"
+          "evidence": "declared redaction utility, readiness log behavior, and exact approved Context7 integration sink witnesses on current source; context7 approved-operation lifecycle plus secret reference contract/http/output suites PASS 48/48"
         },
         {
           "id": "M03-S07-package-screening",
           "status": "PASS",
-          "evidence": "exact package/version/digest advisory statuses, stale cache and exception non-authority"
+          "evidence": "exact package/version/digest advisory statuses, stale cache, offline missing-provider fail-closed installer witness, and exception non-authority; production provider composition is not claimed"
         },
         {
           "id": "M03-S11-failclosed-untrusted-consumers",
@@ -193,17 +193,42 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:14:41.858547Z",
-          "endedAt": "2026-12-01T06:14:47.854984Z",
+          "startedAt": "2026-12-01T07:26:16.185863Z",
+          "endedAt": "2026-12-01T07:26:22.598671Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-integration-focused.log",
-          "logDigest": "8188006ba23a05182e6c6937b6a03aa18b71e8829265972236334812a5cdc19b"
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-focused.log",
+          "logDigest": "78227bc029cd95d5ed4207012f0a22c10867a4933c04025399c9dee453154f62"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/context7-approved-operation-v3.test.mjs",
+            "tests/integration-secret-reference-contract-v3.test.ts",
+            "tests/integration-secret-reference-http-v3.test.ts",
+            "tests/integration-secret-output-v3.test.mjs",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<REPO_ROOT>",
+          "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-12-01T07:16:43.771721Z",
+          "endedAt": "2026-12-01T07:17:53.142000Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-sink-focused.log",
+          "logDigest": "72b33ce430095885cac86a5942cdd04c172d3806aa261bdb89bf87277819fc8b"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/m03-container-logs/a0b442e-integration-focused.log"
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-focused.log",
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-sink-focused.log"
       ]
     },
     {
@@ -278,7 +303,7 @@
         {
           "id": "M03-CONTAINER-cleanup-after-kill",
           "status": "PASS",
-          "evidence": "owned tree observed=7320,4544,5380,8,3852,5372,7208,3516,3912,3008,1556,7380,4328,5784,4500,1332,6864,6968,7572,4352; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+          "evidence": "owned tree observed=5112,1904,676,6080,1156,5472,1908,1680,4736,4684,340,1256,4460,6284,5428,8072,2384,2220,7328,3796; container cleanup complete=true; terminateError=none; stagingLeaks=none"
         }
       ],
       "commands": [
@@ -301,13 +326,13 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
-          "startedAt": "2026-12-01T06:14:47.855476Z",
-          "endedAt": "2026-12-01T06:14:53.926986Z",
+          "startedAt": "2026-12-01T07:26:22.599112Z",
+          "endedAt": "2026-12-01T07:26:28.701881Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-backend-focused.log",
-          "logDigest": "a14445f227043d099010374329eecdddf27df81689fb7e7b95d4d1760beff9e5"
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-backend-focused.log",
+          "logDigest": "9982e59c5e7985228b1dd66572f22f30e68f5413bff9e68baa8177654f3c9544"
         },
         {
           "argv": [
@@ -319,19 +344,19 @@
           ],
           "cwdIdentity": "<REPO_ROOT>",
           "executableIdentity": "packaged desktop resources/node/node.exe sha256 1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-          "startedAt": "2026-12-01T05:32:03.883Z",
-          "endedAt": "2026-12-01T05:34:58.740Z",
+          "startedAt": "2026-12-01T07:30:53.064Z",
+          "endedAt": "2026-12-01T07:33:43.774Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m03-container-logs/a0b442e-packaged-windows-container-proof.log",
-          "logDigest": "f447639d18d6f1e0e674523bd6954b9f44e1fd2d991b1305be2d8b8fd118de3d"
+          "boundedLogRef": "docs/implementation/v3/m03-container-logs/8cb7d6f-packaged-windows-container-proof.log",
+          "logDigest": "89f98a91f4e6a6a26c992727cdb1637ad3cabb39ca7d7c625bbdc76f9fc21231"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/m03-windows-container-packaged-proof.json",
-        "docs/implementation/v3/m03-container-logs/a0b442e-packaged-windows-container-proof.log",
-        "docs/implementation/v3/m03-container-logs/a0b442e-backend-focused.log"
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-packaged-windows-container-proof.log",
+        "docs/implementation/v3/m03-container-logs/8cb7d6f-backend-focused.log"
       ]
     },
     {
@@ -421,7 +446,7 @@
       ],
       "commands": [],
       "artifactRefs": [
-        "docs/implementation/v3/M03-source-lock-container-a0b442e.json"
+        "docs/implementation/v3/M03-source-lock-container-8cb7d6f.json"
       ]
     },
     {
@@ -444,17 +469,18 @@
     }
   ],
   "changedFiles": [
-    "docs/implementation/v3/M03-source-lock-container-a0b442e.json",
+    "docs/implementation/v3/M03-source-lock-container-8cb7d6f.json",
     "docs/implementation/v3/M03-verification-container-2026-12-01.json",
     "docs/implementation/v3/m03-windows-container-packaged-proof.json",
-    "docs/implementation/v3/m03-container-logs/a0b442e-packaged-windows-container-proof.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-core-focused.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-redaction-trust-focused.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-integration-focused.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-backend-focused.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-typecheck.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-lint.log",
-    "docs/implementation/v3/m03-container-logs/a0b442e-commands.json"
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-packaged-windows-container-proof.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-core-focused.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-redaction-trust-focused.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-focused.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-backend-focused.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-typecheck.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-lint.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-sink-focused.log",
+    "docs/implementation/v3/m03-container-logs/8cb7d6f-commands.json"
   ],
   "dependencyContracts": [
     {
@@ -537,6 +563,7 @@
     "The passing Windows proof is explicitly process-isolated WINDOWS_CONTAINER_PROCESS_NO_NETWORK proof using the packaged desktop Node runtime; it is not native-token proof, not the full Electron shell launcher proof, and does not enable activation.",
     "networkPolicy allowlist filtering, browser/probe listener proof, and the separate Linux lane remain unproven and fail closed or blocked.",
     "Lifecycle restart/policy-revocation acceptance remains incomplete; the container lane proves cleanup-after-kill only and no cross-platform proof reuse is claimed.",
+    "Production advisory provider composition, authenticated durable exception authority, and production lifecycle/cancellation acceptance from #2059 remain BLOCKED/NOT_RUN; the M03-S07 PASS is limited to pure screening/cache behavior and the offline missing-provider fail-closed installer witness. No provider is selected and no host-owned flag is enabled.",
     "Docker endpoint continuity inside intervals between separate CLI invocations and post-start host-mutation stability are explicit operational assumptions, not atomic proof.",
     "Independent security review of the complete installed/runtime boundary has not occurred; maintainer-authorized self-review is not independent review and reviewerApproval remains false.",
     "M01/M02 acceptance dependencies remain tracked separately in #1031 and are not certified by this artifact."

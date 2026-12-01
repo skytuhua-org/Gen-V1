@@ -9,7 +9,7 @@
     "cleanupErrors": []
   },
   "source": {
-    "headSha": "4fcdf2b19e7b7400faf6c094e62688fdc13b8730",
+    "headSha": "8cb7d6f8058645ec719e34ccbe794d043d28c728",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
     "backendBlobSha": "75e2176d9d95c155e8d5c0e30336d87332bfd7f7",
     "worktreeCleanBeforeProof": true

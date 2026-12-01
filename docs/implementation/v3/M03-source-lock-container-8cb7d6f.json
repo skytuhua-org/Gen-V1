@@ -1,11 +1,15 @@
 {
   "schemaVersion": 3,
-  "auditAncestorSha": "ee0bc11ffb6848662358101894c0218d07504935",
-  "executionBaseSha": "a0b442ee42c790d40c28b55ab14c88cda9056c8d",
+  "auditAncestorSha": "7940200cfb1be8d6aef2aa10cdd8c0ecae491af3",
+  "executionBaseSha": "8cb7d6f8058645ec719e34ccbe794d043d28c728",
   "inspectedPaths": [
     {
       "path": "apps/server/code-intelligence-routes.ts",
       "blobSha": "83a974e5a65994c37f9073c471c257d601d2254e"
+    },
+    {
+      "path": "apps/server/integration-host.ts",
+      "blobSha": "cf622ad2234871c108a53c1fe6ba644f8d5e7be3"
     },
     {
       "path": "packages/contracts/execution-profile.ts",
@@ -14,6 +18,10 @@
     {
       "path": "packages/contracts/implementation-evidence.ts",
       "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/contracts/integration-secrets.ts",
+      "blobSha": "2625dab40bb04648abd9a51439e1f991328f9a46"
     },
     {
       "path": "packages/core/debug-session.ts",
@@ -40,6 +48,14 @@
       "blobSha": "d225e9d379b66777894caccfbb6a8f7f9c0837f8"
     },
     {
+      "path": "packages/core/service.ts",
+      "blobSha": "ae3ea9d2306160a215a99398c8976b208f914ff4"
+    },
+    {
+      "path": "packages/core/tool-authority.ts",
+      "blobSha": "17e566d05104cfd7dd78bc4ba03b3b473058dee3"
+    },
+    {
       "path": "packages/core/verification-executor-binding.ts",
       "blobSha": "be8df8a7391fadcc0fb05d09593eec3a082d87bf"
     },
@@ -52,6 +68,22 @@
       "blobSha": "75e2176d9d95c155e8d5c0e30336d87332bfd7f7"
     },
     {
+      "path": "packages/integrations/context7-execution.ts",
+      "blobSha": "e97eb7cc0a098bbdd98c3a80a878c94ec1122403"
+    },
+    {
+      "path": "packages/integrations/context7-secret-reference.ts",
+      "blobSha": "c1f76a601f46a6f453c614f28f7a729dd9327fdf"
+    },
+    {
+      "path": "packages/integrations/index.ts",
+      "blobSha": "91d72c394ef4198f74f6158fb7008e2d4c82ff7b"
+    },
+    {
+      "path": "packages/integrations/manifest.ts",
+      "blobSha": "7fe1228520e44e0762878831c1e80f92bb6f4281"
+    },
+    {
       "path": "packages/plugins/installation.ts",
       "blobSha": "4cbf2e92478ffb7fafc4ebfd0c39b89d614a3f4a"
     },
@@ -60,12 +92,24 @@
       "blobSha": "08c7211ee9b4d3e266cab8ea45a6a7dff3ab4bb9"
     },
     {
+      "path": "packages/storage/store.ts",
+      "blobSha": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502"
+    },
+    {
+      "path": "scripts/plugin.ts",
+      "blobSha": "e9abdd6cf2f4eb5663fbbc6f96a71fd036806181"
+    },
+    {
       "path": "scripts/prove-windows-container-backend.ts",
       "blobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe"
     },
     {
       "path": "scripts/verify-readiness.ts",
       "blobSha": "4df875f95707ea84e3a2ccca8517c81bcfa2a8b1"
+    },
+    {
+      "path": "tests/context7-approved-operation-v3.test.mjs",
+      "blobSha": "ecc240565bbd99c5ee9f94e884b8d487b41156b8"
     },
     {
       "path": "tests/debug-policy-v3.test.ts",
@@ -78,6 +122,26 @@
     {
       "path": "tests/execution-platform-proof-v3.test.ts",
       "blobSha": "b1c8ccd803ca7317a3dd77ba04d1c38620c05358"
+    },
+    {
+      "path": "tests/fixtures/approved-context7.mjs",
+      "blobSha": "401591fa7a84d43dfd3dfcfde78913db4dc0cbce"
+    },
+    {
+      "path": "tests/fixtures/owned-context7.mjs",
+      "blobSha": "73c909dff1abeec70acb06cab664697c85f628c6"
+    },
+    {
+      "path": "tests/integration-secret-output-v3.test.mjs",
+      "blobSha": "eeef4ed34f410d5dc343b9f28a0f882b6f7c8008"
+    },
+    {
+      "path": "tests/integration-secret-reference-contract-v3.test.ts",
+      "blobSha": "5d74ece77fe296b702920ae0186c6cc2d3cce59d"
+    },
+    {
+      "path": "tests/integration-secret-reference-http-v3.test.ts",
+      "blobSha": "4e5a10dd2c4b3b365053e36707f375409bf6b8ef"
     },
     {
       "path": "tests/m14-evidence-gates.test.ts",

@@ -17,11 +17,11 @@
       "--maxWorkers=1",
       "--reporter=dot"
     ],
-    "startedAt": "2026-12-01T06:13:48.861501Z",
-    "endedAt": "2026-12-01T06:14:26.520297Z",
+    "startedAt": "2026-12-01T07:25:20.633921Z",
+    "endedAt": "2026-12-01T07:26:00.785836Z",
     "exitCode": 0,
-    "log": "docs/implementation/v3/m03-container-logs/a0b442e-core-focused.log",
-    "digest": "29f6638643ef1ed843b348892b55fcd7c2dd3ca34e874bd52d4b69f1ec14db13"
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-core-focused.log",
+    "digest": "559cfa6701a3e8eb1af7d9b4c94cdf976973002ab87196c62ea5d0979bc12b6c"
   },
   {
     "id": "redaction-trust-focused",
@@ -39,11 +39,11 @@
       "--maxWorkers=1",
       "--reporter=dot"
     ],
-    "startedAt": "2026-12-01T06:14:26.520875Z",
-    "endedAt": "2026-12-01T06:14:41.857997Z",
+    "startedAt": "2026-12-01T07:26:00.786361Z",
+    "endedAt": "2026-12-01T07:26:16.185420Z",
     "exitCode": 0,
-    "log": "docs/implementation/v3/m03-container-logs/a0b442e-redaction-trust-focused.log",
-    "digest": "dd0902e710862a0be6e4cb39ee670571e6755ad9b20c8910c91207e19445c59c"
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-redaction-trust-focused.log",
+    "digest": "b1ee42a37138243c8243af27bceac235e5253362d2ee8d0872d555df7dab9b95"
   },
   {
     "id": "integration-focused",
@@ -62,11 +62,11 @@
       "--maxWorkers=1",
       "--reporter=dot"
     ],
-    "startedAt": "2026-12-01T06:14:41.858547Z",
-    "endedAt": "2026-12-01T06:14:47.854984Z",
+    "startedAt": "2026-12-01T07:26:16.185863Z",
+    "endedAt": "2026-12-01T07:26:22.598671Z",
     "exitCode": 0,
-    "log": "docs/implementation/v3/m03-container-logs/a0b442e-integration-focused.log",
-    "digest": "8188006ba23a05182e6c6937b6a03aa18b71e8829265972236334812a5cdc19b"
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-focused.log",
+    "digest": "78227bc029cd95d5ed4207012f0a22c10867a4933c04025399c9dee453154f62"
   },
   {
     "id": "backend-focused",
@@ -86,11 +86,11 @@
       "--maxWorkers=1",
       "--reporter=dot"
     ],
-    "startedAt": "2026-12-01T06:14:47.855476Z",
-    "endedAt": "2026-12-01T06:14:53.926986Z",
+    "startedAt": "2026-12-01T07:26:22.599112Z",
+    "endedAt": "2026-12-01T07:26:28.701881Z",
     "exitCode": 0,
-    "log": "docs/implementation/v3/m03-container-logs/a0b442e-backend-focused.log",
-    "digest": "a14445f227043d099010374329eecdddf27df81689fb7e7b95d4d1760beff9e5"
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-backend-focused.log",
+    "digest": "9982e59c5e7985228b1dd66572f22f30e68f5413bff9e68baa8177654f3c9544"
   },
   {
     "id": "typecheck",
@@ -99,11 +99,11 @@
       "pnpm",
       "typecheck"
     ],
-    "startedAt": "2026-12-01T06:14:53.927528Z",
-    "endedAt": "2026-12-01T06:14:55.412498Z",
+    "startedAt": "2026-12-01T07:26:28.702336Z",
+    "endedAt": "2026-12-01T07:26:30.126617Z",
     "exitCode": 0,
-    "log": "docs/implementation/v3/m03-container-logs/a0b442e-typecheck.log",
-    "digest": "f7b6d74c3e112ff116206f1faff5c125a931860055673484d8f45a730458e799"
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-typecheck.log",
+    "digest": "a467d70a1379569c28de278443cd259abd11a2d6449d623dd3c6166642094394"
   },
   {
     "id": "lint",
@@ -115,10 +115,31 @@
       "lint",
       "--no-script"
     ],
-    "startedAt": "2026-12-01T06:14:55.412996Z",
-    "endedAt": "2026-12-01T06:14:56.907194Z",
+    "startedAt": "2026-12-01T07:26:30.127720Z",
+    "endedAt": "2026-12-01T07:26:32.079443Z",
     "exitCode": 0,
-    "log": "docs/implementation/v3/m03-container-logs/a0b442e-lint.log",
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-lint.log",
     "digest": "4bb6e26816a5f0e2872f34904098934151b711b3c21d4dd1b374f4ea35d03dfc"
+  },
+  {
+    "id": "integration-sink-focused",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "tests/context7-approved-operation-v3.test.mjs",
+      "tests/integration-secret-reference-contract-v3.test.ts",
+      "tests/integration-secret-reference-http-v3.test.ts",
+      "tests/integration-secret-output-v3.test.mjs",
+      "--maxWorkers=1",
+      "--reporter=dot"
+    ],
+    "startedAt": "2026-12-01T07:16:43.771721Z",
+    "endedAt": "2026-12-01T07:17:53.142000Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/8cb7d6f-integration-sink-focused.log",
+    "digest": "72b33ce430095885cac86a5942cdd04c172d3806aa261bdb89bf87277819fc8b"
   }
 ]
