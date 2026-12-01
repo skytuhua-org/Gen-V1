@@ -76,7 +76,7 @@ it('a prepared guarded file replacement appears as an inert preview and settles 
  const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
  const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:grant.id,path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
  (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
- for(let i=0;i<40;i++){const previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;if(previews.length)break;await wait(25)}
+ for(let i=0;i<40;i++){const previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;if(previews[0]?.state==='READY_UNAPPLIED')break;await wait(25)}
  let previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
  expect(previews).toHaveLength(1);
  expect(previews[0].state).toBe('READY_UNAPPLIED');
@@ -157,7 +157,7 @@ it('declining a prepared replacement discards its inert preview slot',async()=>{
  (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
  for(let attempt=0;attempt<40;attempt++){
   const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'});
-  if(listed.json().previews.length===1)break;await wait(25);
+  if(listed.json().previews[0]?.state==='READY_UNAPPLIED')break;await wait(25);
  }
  expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(1);
  await f.service.command({id:randomUUID(),type:'operation.reject',threadId:'thread-a',payload:{operationId:operation.id,revision:1}});
@@ -176,7 +176,7 @@ it('an approved completed replacement reaches Problems with the succeeded operat
  (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
  for(let attempt=0;attempt<40;attempt++){
   const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'});
-  if(listed.json().previews.length===1)break;await wait(25);
+  if(listed.json().previews[0]?.state==='READY_UNAPPLIED')break;await wait(25);
  }
  expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews[0]?.state).toBe('READY_UNAPPLIED');
  await writeFile(path,'const drift = 1;\n');

@@ -261,52 +261,91 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   /** Connect the production guarded file-write caller to the inert preview
    * registry. The operation itself remains the sole write path; the preview is
    * created only after final exact arguments are known and can never execute. */
-  const previewForPreparedOperation = (operation: Operation) => {
-    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
-    const thread = service.store.get<Thread>('thread', operation.threadId);
-    if (!thread?.projectId) return;
+  const writeTargetForOperation = (operation: Operation) => {
+    if (operation.kind !== 'file.replace') return null;
     const args = operation.args as { resourceId?: unknown; path?: unknown; content?: unknown; expectedSha256?: unknown };
-    if (typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return;
+    if (typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return null;
     let targetPath = typeof args.path === 'string' ? args.path : null;
     let grantedRoot: string | null = null;
+    let grantKind: 'file' | 'project' | null = null;
+    let grantPath: string | null = null;
     if (typeof args.resourceId === 'string') {
       const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
-      if (!grant || grant.threadId !== operation.threadId || (grant.kind !== 'file' && grant.kind !== 'project')) return;
+      if (!grant || grant.threadId !== operation.threadId || (grant.kind !== 'file' && grant.kind !== 'project')) return null;
+      grantKind = grant.kind;
+      grantPath = grant.path;
       if (grant.kind === 'file') targetPath = grant.path;
       else {
-        if (typeof args.path !== 'string') return;
+        if (typeof args.path !== 'string') return null;
         grantedRoot = grant.path;
         targetPath = resolve(grant.path, args.path);
       }
     }
-    if (!targetPath) return;
-    const content = args.content, expectedSha256 = args.expectedSha256;
+    if (!targetPath) return null;
+    return { content: args.content, expectedSha256: args.expectedSha256, targetPath, grantedRoot, grantKind, grantPath };
+  };
+  const canonicalWriteTarget = async (target: NonNullable<ReturnType<typeof writeTargetForOperation>>): Promise<string | null> => {
+    const canonicalTarget = await canonical(target.targetPath, true).catch(() => null);
+    if (!canonicalTarget) return null;
+    if (target.grantKind === 'file' && target.grantPath) {
+      const canonicalGrant = await canonical(target.grantPath).catch(() => null);
+      if (!canonicalGrant || canonicalGrant !== canonicalTarget) return null;
+    } else if (target.grantKind === 'project' && target.grantPath) {
+      const canonicalRoot = await canonical(target.grantPath).catch(() => null);
+      if (!canonicalRoot || !inside(canonicalRoot, canonicalTarget)) return null;
+    }
+    return canonicalTarget;
+  };
+  const buildPreviewForOperation = async (operation: Operation): Promise<boolean> => {
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    if (!thread?.projectId) return false;
+    const target = writeTargetForOperation(operation);
+    if (!target) return false;
     const owner = sha(`${thread.projectId}:${operation.threadId}`);
     let previewId: string | null = null;
-    void (async () => {
-      try {
-        const canonicalTarget = await canonical(targetPath, true).catch(() => null);
-        if (!canonicalTarget || (grantedRoot && canonicalTarget !== grantedRoot && !canonicalTarget.startsWith(grantedRoot + sep))) return;
-        targetPath = canonicalTarget;
-        const raw = JSON.stringify({ files: [{ path: targetPath, content }] });
-        const preview = previews.begin(owner, fileReplaceSchemaDigest);
-        previewId = preview.previewId;
-        previews.append(preview.previewId, owner, raw);
-        await previews.seal(preview.previewId, owner, path => path === targetPath ? expectedSha256 : null);
-        previews.validateFinal(preview.previewId, owner, sha(raw));
-        const record: PreviewOperationV1 = {
-          version: 1, operationId: operation.id, previewId: preview.previewId,
-          projectId: thread.projectId!, threadId: operation.threadId, path: targetPath,
-          proposedDigest: sha(content), createdAt: new Date().toISOString(),
-        };
-        service.store.internal('code-intelligence.preview.prepared', operation.threadId, () => {
-          service.store.put(previewOperationKind, operation.id, operation.threadId, record);
-          return { operationId: operation.id };
-        });
-      } catch {
-        if (previewId) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
-      }
-    })();
+    try {
+      const canonicalTarget = await canonicalWriteTarget(target);
+      if (!canonicalTarget) return false;
+      const raw = JSON.stringify({ files: [{ path: canonicalTarget, content: target.content }] });
+      const preview = previews.begin(owner, fileReplaceSchemaDigest);
+      previewId = preview.previewId;
+      previews.append(preview.previewId, owner, raw);
+      await previews.seal(preview.previewId, owner, async path => {
+        const current = await readBoundFile(path, 32 * 1024 * 1024).catch(() => null);
+        return current ? sha(current) : null;
+      });
+      previews.validateFinal(preview.previewId, owner, sha(raw));
+      const record: PreviewOperationV1 = {
+        version: 1, operationId: operation.id, previewId: preview.previewId,
+        projectId: thread.projectId, threadId: operation.threadId, path: canonicalTarget,
+        proposedDigest: sha(target.content), createdAt: new Date().toISOString(),
+      };
+      service.store.internal('code-intelligence.preview.prepared', operation.threadId, () => {
+        service.store.put(previewOperationKind, operation.id, operation.threadId, record);
+        return { operationId: operation.id };
+      });
+      return true;
+    } catch {
+      if (previewId) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
+      return false;
+    }
+  };
+  const previewBuilds = new Map<string, Promise<boolean>>();
+  const ensurePreviewForOperation = (operation: Operation): Promise<boolean> => {
+    const existingLink = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (existingLink?.threadId === operation.threadId) {
+      const owner = sha(`${existingLink.projectId}:${existingLink.threadId}`);
+      if (previews.get(existingLink.previewId, owner)) return Promise.resolve(true);
+    }
+    const pending = previewBuilds.get(operation.id);
+    if (pending) return pending;
+    const build = buildPreviewForOperation(operation).finally(() => previewBuilds.delete(operation.id));
+    previewBuilds.set(operation.id, build);
+    return build;
+  };
+  const previewForPreparedOperation = (operation: Operation) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
+    void ensurePreviewForOperation(operation);
   };
   const preparedOperationUnsubscribe = typeof service.onOperationPrepared === 'function'
     ? service.onOperationPrepared(previewForPreparedOperation)
@@ -328,6 +367,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
    * operation/preview; this guard never writes and never approves by itself. */
   const guardPreviewApproval = async (operation: Operation) => {
     if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    // Code-intelligence previews are project/workspace scoped. Legacy edits in
+    // threads without a project never entered this surface and remain governed
+    // by their ordinary operation approval and execution preconditions.
+    if (!thread?.projectId) return;
+    if (!(await ensurePreviewForOperation(operation)))
+      throw new HarnessError('APPROVAL_REQUIRED', 'The exact edit preview is unavailable; prepare the write again.');
     const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
     if (!link || link.threadId !== operation.threadId)
       throw new HarnessError('APPROVAL_REQUIRED', 'Wait for the exact edit preview before approving this write.');
@@ -335,22 +381,16 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     const preview = previews.get(link.previewId, owner);
     if (!preview || preview.state !== 'READY_UNAPPLIED' || !preview.finalArgumentsDigest)
       throw new HarnessError('APPROVAL_REQUIRED', 'The exact edit preview is not ready; rebuild it before approval.');
-    const args = operation.args as { content?: unknown; expectedSha256?: unknown };
-    if (typeof args.content !== 'string' || sha(args.content) !== link.proposedDigest || typeof args.expectedSha256 !== 'string')
+    const target = writeTargetForOperation(operation);
+    if (!target || sha(target.content) !== link.proposedDigest)
       throw new HarnessError('PRECONDITION_FAILED', 'The approved write no longer matches its preview; prepare it again.');
-    const thread = service.store.get<Thread>('thread', operation.threadId);
-    if (!thread?.projectId) throw new HarnessError('CAPABILITY_DENIED', 'The edit preview workspace is unavailable.');
-    const bound = await binding(thread.projectId, thread.id);
-    const canonicalRoot = await canonical(bound.root).catch(() => null);
-    if (!canonicalRoot) throw new HarnessError('CAPABILITY_DENIED', 'The edit preview workspace is unavailable.');
-    for (const target of preview.targetFiles) {
-      const targetPath = await canonical(target.path).catch(() => null);
-      if (!targetPath || !inside(canonicalRoot, targetPath))
-        throw new HarnessError('CAPABILITY_DENIED', 'The edit preview target no longer resolves inside the project.');
-      const current = await readBoundFile(targetPath, 32 * 1024 * 1024).catch(() => null);
-      if (!current || sha(current) !== target.beforeDigest || sha(current) !== args.expectedSha256)
-        throw new HarnessError('PRECONDITION_FAILED', 'The file changed after preview; prepare a fresh exact edit preview.');
-    }
+    const canonicalTarget = await canonicalWriteTarget(target);
+    if (!canonicalTarget)
+      throw new HarnessError('CAPABILITY_DENIED', 'The edit preview target no longer resolves inside its grant.');
+    const current = await readBoundFile(canonicalTarget, 32 * 1024 * 1024).catch(() => null);
+    const previewTarget = preview.targetFiles.find(file => file.path === canonicalTarget);
+    if (!current || !previewTarget?.beforeDigest || sha(current) !== previewTarget.beforeDigest || sha(current) !== target.expectedSha256)
+      throw new HarnessError('PRECONDITION_FAILED', 'The file changed after preview; prepare a fresh exact edit preview.');
   };
   const approvalGuardUnsubscribe = typeof service.onOperationApprovalGuard === 'function'
     ? service.onOperationApprovalGuard(guardPreviewApproval)
