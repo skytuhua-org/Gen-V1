@@ -152,6 +152,12 @@ test("svg previews as image and Source shows the xml text", async ({
 	await expect(
 		toggle(page).getByRole("button", { name: "Source" }),
 	).toHaveAttribute("aria-pressed", "true");
+	const barBox = await page.locator(".files-image-bar").boundingBox();
+	const sourceBox = await preview(page).locator("pre").boundingBox();
+	expect(barBox).not.toBeNull();
+	expect(sourceBox).not.toBeNull();
+	expect(barBox!.height).toBeLessThan(60);
+	expect(sourceBox!.y - (barBox!.y + barBox!.height)).toBeLessThan(40);
 	await toggle(page).getByRole("button", { name: "Fit" }).click();
 	await expect(
 		page.locator('.files-image-stage img[alt="icon.svg"]'),

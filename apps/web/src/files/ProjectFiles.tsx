@@ -434,14 +434,12 @@ function ProjectFilesReader({
 		) : (
 			<>
 				{imageKind === "svg" && imageMode === "source" && (
-					<div className="files-image">
-						<div className="files-image-bar">
-							<FilesModeToggle
-								options={imageModeOptions(true)}
-								value="source"
-								onChange={setImageMode}
-							/>
-						</div>
+					<div className="files-image-bar">
+						<FilesModeToggle
+							options={imageModeOptions(true)}
+							value="source"
+							onChange={setImageMode}
+						/>
 					</div>
 				)}
 				{stale && (
