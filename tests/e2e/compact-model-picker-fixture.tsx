@@ -41,7 +41,7 @@ function Fixture() {
       disabled={locked} onChange={id => { setModel(id); setEffort(''); }}
       onThinkingChange={params.has('standalone') ? undefined : setEffort}
       scopeHint={params.has('short') ? 'Changes apply to the current task.' : undefined}
-      onNewTask={params.has('short') ? setModel : undefined} /></div>
+      onNewTask={params.has('short') ? setModel : undefined} onOpenSettings={() => {}} /></div>
     <output aria-label="Committed choice">{model}|{effort}</output>
   </>;
   return <main style={{ height: '100dvh', display: 'flex', alignItems: 'end', justifyContent: 'end', padding: 16 }}>

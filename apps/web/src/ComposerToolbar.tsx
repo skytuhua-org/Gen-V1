@@ -14,7 +14,7 @@ export interface ComposerToolbarProps {
  projectLabel?:string;changeSummary?:{added:number;removed:number};
  onProject:()=>void|Promise<void>;onChanges:()=>void|Promise<void>;onCreatePR:()=>void|Promise<void>;
  onTranscript:(text:string)=>void;disabled?:boolean;working?:boolean;
- modelScopeHint?:string;onModelNewTask?:(modelId:string)=>void;
+ modelScopeHint?:string;onModelNewTask?:(modelId:string)=>void;onModelSettings?:()=>void;
  modelSource?:ModelSource;modelProjectColor?:string;modelProjectName?:string;
  separateActions?:boolean;leading?:ReactNode;runtime?:ReactNode;context?:ReactNode;trailing?:ReactNode;
 }
@@ -123,7 +123,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  </div>;
 }
 
-export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing}:ComposerToolbarProps){
+export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing}:ComposerToolbarProps){
  const pointerPress=useComposerPointerPress();
  const [listening,setListening]=useState(false),[error,setError]=useState('');
  const session=useRef<{recognition:VoiceRecognition;epoch:number;seen:Set<number>}|null>(null),epoch=useRef(0),transcript=useRef(onTranscript);
@@ -159,7 +159,7 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
     {leading}<button type="button" className="composer-tool composer-project" aria-label="Select project" title={projectLabel?'Select project · '+projectLabel:'Select project'} disabled={disabled} onClick={()=>void invoke(onProject)}>{folder}<span>{projectLabel??'Select project'}</span></button>{runtime}
    </div>
    <div className="composer-runtime-controls" role="group" aria-label="Model and voice">
-    <ModelPicker ref={modelPickerRef} models={models} modelId={modelId} thinkingLevel={thinkingLevel} onThinkingChange={onThinkingChange} disabled={locked} onChange={onModelChange} scopeHint={modelScopeHint} onNewTask={onModelNewTask} source={modelSource} projectColor={modelProjectColor} projectName={modelProjectName}/>
+    <ModelPicker ref={modelPickerRef} models={models} modelId={modelId} thinkingLevel={thinkingLevel} onThinkingChange={onThinkingChange} disabled={locked} onChange={onModelChange} scopeHint={modelScopeHint} onNewTask={onModelNewTask} onOpenSettings={onModelSettings} source={modelSource} projectColor={modelProjectColor} projectName={modelProjectName}/>
     {context}<button type="button" className={`composer-tool composer-voice ${listening?'is-listening':''}`} aria-label={!Voice?'Voice input unavailable':listening?'Stop voice input':'Start voice input'} aria-pressed={listening} title={!Voice?'Voice input is unavailable in this browser':listening?'Stop listening':'Dictate into your draft'} disabled={locked||!Voice} onClick={startVoice}>{microphone}<span className="sr-only">{listening?'Listening':''}</span></button><ComposerOverflow toolbar={toolbar}/>{trailing}
    </div>
   </div>

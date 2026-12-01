@@ -1,0 +1,49 @@
+
+> gen-v1@0.6.5 build <checkout>
+> node scripts/build.mjs
+
+(node:8492) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+vite v7.3.7 building client environment for production...
+transforming...
+vite v7.3.7 building client environment for production...
+transforming...
+node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+
+[bounded extract: intermediate asset rows omitted]
+
+../../dist/web/assets/index-Dtc_AeWK.js                                       26.98 kB │ gzip:   8.94 kB
+../../dist/web/assets/css-BnMrqG3P.js                                         27.13 kB │ gzip:   8.47 kB
+../../dist/web/assets/index-BIcvfvix.js                                       28.27 kB │ gzip:  12.84 kB
+../../dist/web/assets/WorkObjects-DFIxGg0_.js                                 28.35 kB │ gzip:   9.63 kB
+../../dist/web/assets/index-DCDRgYQe.js                                       28.78 kB │ gzip:  11.71 kB
+../../dist/web/assets/index-Brsf5pSP.js                                       30.85 kB │ gzip:  12.68 kB
+../../dist/web/assets/index-DblKQYrb.js                                       32.35 kB │ gzip:  13.08 kB
+../../dist/web/assets/sql-D0XecflT.js                                         37.05 kB │ gzip:  10.94 kB
+../../dist/web/assets/index-xVIjsR_g.js                                       45.12 kB │ gzip:  15.64 kB
+../../dist/web/assets/index-Hsn8U89-.js                                       45.16 kB │ gzip:  19.18 kB
+../../dist/web/assets/index-CnIBPIna.js                                       50.39 kB │ gzip:  19.95 kB
+../../dist/web/assets/CodeEditor-JKPM_Ubz.js                                  64.61 kB │ gzip:  19.80 kB
+../../dist/web/assets/index-DUpJ4op8.js                                       83.72 kB │ gzip:  30.37 kB
+../../dist/web/assets/index-DDKN06pO.js                                       87.03 kB │ gzip:  34.52 kB
+../../dist/web/assets/index-qYNWcXOr.js                                       98.32 kB │ gzip:  28.59 kB
+../../dist/web/assets/index-CXactd71.js                                      103.94 kB │ gzip:  34.40 kB
+../../dist/web/assets/Settings-BrnHGKSX.js                                   108.62 kB │ gzip:  33.90 kB
+../../dist/web/assets/index-CL0fgxam.js                                      194.76 kB │ gzip:  61.38 kB
+../../dist/web/assets/code-editor-theme-DqRCFnRs.js                          291.15 kB │ gzip:  95.47 kB
+../../dist/web/assets/xterm-B-qIQCd3.js                                      329.31 kB │ gzip:  83.04 kB
+../../dist/web/assets/pdf-CL8ynlU4.js                                        495.58 kB │ gzip: 151.29 kB
+../../dist/web/assets/DesktopEntry-B4l7BR4Q.js                             1,472.26 kB │ gzip: 456.33 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 8.37s

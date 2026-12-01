@@ -150,7 +150,9 @@ test('long duplicate names retain IDs, exact unsupported levels, and unavailable
   await page.getByRole('option', { name: 'Same name', exact: true }).last().click();
   await expect(page.getByRole('group', { name: 'Reasoning', exact: true })).toContainText('No reasoning settings');
   await page.evaluate(() => window.updateModelCatalog([]));
-  await expect(trigger(page)).toHaveAttribute('aria-disabled','true'); expect(await trigger(page).evaluate(node=>node.hasAttribute('disabled'))).toBe(false); await expect(trigger(page)).toContainText('claude-code/beta');
+  const unavailable = page.getByRole('combobox', { name: 'Model, claude-code/beta, unavailable', exact: true });
+  await expect(unavailable).toHaveAttribute('data-unavailable','true'); expect(await unavailable.evaluate(node=>node.hasAttribute('aria-disabled'))).toBe(false); await expect(unavailable).toContainText('claude-code/beta');
+  await expect(page.getByRole('heading', { name: 'No models available', exact: true })).toBeVisible(); await search(page).press('Escape');
   await expect(page.getByLabel('Committed choice')).toHaveText('claude-code/beta|');
 });
 

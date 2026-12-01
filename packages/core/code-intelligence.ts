@@ -26,6 +26,16 @@ import { hostFlagEnabled, type RegisteredHostFlag } from "./host-flags.ts";
 
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
+function renameJournalDir(journalRoot: string, planId: string): string {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
+    throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
+  const renameRoot = resolve(journalRoot, "code-intelligence", "rename");
+  const journalDir = resolve(renameRoot, planId);
+  if (!journalDir.startsWith(renameRoot + sep))
+    throw new HarnessError("CAPABILITY_DENIED", "The rename journal path escapes its recovery root.");
+  return journalDir;
+}
+
 /** Write-temp-fsync-rename so a torn write never occupies the final path.
  * Recovery journals must survive a crash at any durable boundary. */
 async function writeDurable(path: string, data: string | Buffer): Promise<void> {
@@ -182,6 +192,19 @@ function splitLines(text: string): string[] {
   return segments;
 }
 const stripEol = (segment: string) => segment.replace(/\r\n|\r|\n$/, "");
+
+/** Extract the exact source text covered by an edit range. */
+export function extractTextEdit(content: string, range: CodeRange, encoding: RangeEncoding): string {
+  const lines = splitLines(content);
+  if (range.start.line >= lines.length || range.end.line >= lines.length)
+    throw new HarnessError("INVALID_INPUT", "The edit range exceeds the document.");
+  const startLine = lines[range.start.line]!, endLine = lines[range.end.line]!;
+  const start = toUtf16Offset(stripEol(startLine), range.start.character, encoding);
+  const end = toUtf16Offset(stripEol(endLine), range.end.character, encoding);
+  const startOffset = lines.slice(0, range.start.line).join("").length + startLine.slice(0, start).length;
+  const endOffset = lines.slice(0, range.end.line).join("").length + endLine.slice(0, end).length;
+  return content.slice(startOffset, endOffset);
+}
 
 /** Apply a text edit (positions in `encoding` units) to `content`. */
 export function applyTextEdit(content: string, range: CodeRange, newText: string, encoding: RangeEncoding): string {
@@ -494,6 +517,8 @@ export interface ObserveInput {
 
 const SEVERITIES: Record<number, CodeDiagnostic["severity"]> = { 1: "error", 2: "warning", 3: "information", 4: "hint" };
 
+const renameMutationLocks = new Map<string, Promise<unknown>>();
+
 export class CodeIntelligence {
   readonly pool: LanguageServerPool;
   private readonly baselines = new Map<string, { seq: number; digest: string; version: number; diagnostics: CodeDiagnostic[] }>();
@@ -681,15 +706,14 @@ export class CodeIntelligence {
   // transaction — recovery reconciles each path.
   // -------------------------------------------------------------------------
 
-  private readonly mutationLocks = new Map<string, Promise<unknown>>();
   private underLock<T>(key: string, action: () => Promise<T>): Promise<T> {
-    const tail = this.mutationLocks.get(key) ?? Promise.resolve();
+    const tail = renameMutationLocks.get(key) ?? Promise.resolve();
     const next = tail.then(action, action);
     const stored = next.then(
-      () => { if (this.mutationLocks.get(key) === stored) this.mutationLocks.delete(key); },
-      () => { if (this.mutationLocks.get(key) === stored) this.mutationLocks.delete(key); },
+      () => { if (renameMutationLocks.get(key) === stored) renameMutationLocks.delete(key); },
+      () => { if (renameMutationLocks.get(key) === stored) renameMutationLocks.delete(key); },
     );
-    this.mutationLocks.set(key, stored);
+    renameMutationLocks.set(key, stored);
     return next;
   }
 
@@ -797,7 +821,7 @@ export class CodeIntelligence {
         preimages.set(expected.path, bytes);
       }
       // Durable journal + backups BEFORE the first change.
-      const journalDir = join(input.journalRoot, "code-intelligence", "rename", plan.planId);
+      const journalDir = renameJournalDir(input.journalRoot, plan.planId);
       await mkdir(journalDir, { recursive: true });
       const journal: { planId: string; workspaceIdentity: string; entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[]; resolved: boolean } = {
         planId: plan.planId, workspaceIdentity: plan.workspaceIdentity, entries: [], resolved: false,
@@ -863,10 +887,11 @@ export class CodeIntelligence {
    * its current bytes match the bundle's written postimage; an external edit
    * stops recovery with PARTIAL_RECOVERY_REQUIRED — never a silent overwrite. */
   async recoverRename(input: { journalRoot: string; planId: string; grantedRoots: readonly string[]; signal: AbortSignal }): Promise<RenameRecoveryResult> {
-    const planId = renamePlanIdSchema.safeParse(input.planId);
-    if (!planId.success)
+    const parsedPlanId = renamePlanIdSchema.safeParse(input.planId);
+    const planIdText = parsedPlanId.success ? parsedPlanId.data : '';
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
-    const journalDir = join(input.journalRoot, "code-intelligence", "rename", planId.data);
+    const journalDir = renameJournalDir(input.journalRoot, planIdText);
     const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
       .catch(() => { throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan."); })) as {
       planId: string; resolved: boolean; workspaceIdentity?: string;
@@ -886,7 +911,7 @@ export class CodeIntelligence {
     // Recovery shares the workspace mutation lock with apply: a restore and
     // a live rename must never interleave on the same paths. Journals written
     // before workspaceIdentity was recorded lock on the plan id instead.
-    return this.underLock(journal.workspaceIdentity ?? planId.data, async () => {
+    return this.underLock(journal.workspaceIdentity ?? planIdText, async () => {
       // The journal may have been resolved while this call waited on the
       // lock; reconcile the durable record, not a stale snapshot.
       const live = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")) as typeof journal;

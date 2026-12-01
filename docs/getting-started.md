@@ -214,7 +214,7 @@ The repo ships `.vscode/launch.json` with ready-made configurations:
 - **Debug host (tsx)** — launches `apps/server/main.ts` through `tsx` with `HARNESS_DEV=1` (the same command `pnpm dev` uses for the backend, without Vite).
 - **Debug current Vitest file** — runs `vitest run` on the open file in a single fork so breakpoints in tests and source resolve.
 - **Chrome: Vite dev server** / **Edge: Vite dev server** — opens `http://127.0.0.1:5173` with source maps; start `pnpm dev` first.
-- **Electron: desktop main** — launches the built shell; run `pnpm build && pnpm desktop:build` first so `dist/desktop-app/main.mjs` exists.
+- **Electron: desktop main** — launches `scripts/run-desktop.ts` through `tsx`; the script supplies the development host root and Node path before starting the built shell. Run `pnpm build && pnpm desktop:build` first so `dist/desktop-app/main.mjs` exists.
 
 `.vscode/extensions.json` recommends the Vitest and Playwright extensions the repo's test tooling uses.
 
