@@ -24,7 +24,7 @@ interface OptionalInferencePolicy {
 
 export type ReadOptionalInferencePolicy = (source: OptionalInferenceSource) => OptionalInferencePolicy | null;
 
-type SkipReason = 'CANCELLED' | 'DISABLED' | 'POLICY_UNAVAILABLE' | 'STALE_SOURCE' | 'UNSETTLED_SOURCE'
+type SkipReason = 'CANCELLED' | 'DISABLED' | 'POLICY_UNAVAILABLE' | 'STALE_SOURCE' | 'STALE_PROVIDER' | 'UNSETTLED_SOURCE'
   | 'FOREGROUND_PENDING' | 'NO_NEW_EVIDENCE' | 'BUDGET_UNKNOWN' | 'BUDGET_EXHAUSTED';
 
 export interface OptionalInferenceSkip {
