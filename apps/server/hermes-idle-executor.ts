@@ -129,10 +129,10 @@ export function createHermesIdleExecutor(input: {
       outcome = signal.aborted ? 'CANCELLED' : 'FAILED';
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
-      clearTimeout(toolTimer);
       signal.removeEventListener('abort', abort);
       try { await fork.dispose(); }
       catch (cause) { error = error ?? (cause instanceof Error ? cause.message : String(cause)); outcome = 'FAILED'; }
+      finally { clearTimeout(toolTimer); }
     }
     return {
       outcome,
