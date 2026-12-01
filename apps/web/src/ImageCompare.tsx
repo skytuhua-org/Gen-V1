@@ -6,6 +6,7 @@ import { useDocumentEvidence } from './document-evidence';
 import { ArtifactTitle, statePath } from './task-context';
 import { createSpringValue } from './motion-spring';
 import { readMotionPolicy, observeMotionPolicy } from './motion-policy';
+import { animateTask } from './task-motion';
 import './image-compare.css';
 
 type View = { percent: number; mode: 'overlay' | 'split'; tool?: 'feedback' };
@@ -70,10 +71,10 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
   };
   const different = ready && (sizes[0]!.width !== sizes[1]!.width || sizes[0]!.height !== sizes[1]!.height);
   return <>
-    <div className="image-compare-modes" role="group" aria-label="Comparison view" inert={feedback} data-suspended={feedback || undefined}>
+    {feedback ? <p className="image-workbench-feedback-heading">Feedback on {afterLabel}</p> : <div className="image-compare-modes" role="group" aria-label="Comparison view">
       <button type="button" aria-pressed={view.mode === 'overlay'} onClick={() => change({ mode: 'overlay' })}>Overlay</button>
       <button type="button" aria-pressed={view.mode === 'split'} onClick={() => change({ mode: 'split' })}>Side by side</button>
-    </div>
+    </div>}
     <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-feedback={feedback || undefined} aria-busy={!ready && !error} style={{ '--image-compare-position': `${view.percent}%` } as CSSProperties}
       onPointerDown={start} onPointerMove={event => { if (!feedback && drag.current === event.pointerId) position(event); }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={event => { if (drag.current === event.pointerId) drag.current = null; }}>
       {!error && <div className="image-compare-images" style={{ visibility: ready ? 'visible' : 'hidden' }} key={retry}>
@@ -86,7 +87,7 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
       {!ready && !error && <p className="image-compare-message" role="status">Loading images…</p>}
       {error && <div className="image-compare-message"><p role="status">{error}</p><button type="button" onClick={() => { setSizes([null, null]); setError(''); setRetry(value => value + 1); }}>Retry images</button></div>}
     </div>
-    {feedback ? <p className="image-workbench-feedback-label">{afterLabel} image</p> :
+    {!feedback &&
       <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" aria-valuetext={`${Math.round(view.percent)}% ${beforeLabel}`} disabled={!ready || view.mode !== 'overlay'} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>}
     {different && !feedback && <p className="image-compare-size-note">Different image sizes</p>}
   </>;
@@ -98,6 +99,13 @@ function ImageWorkbench({ props, view, change, sourceKey, children }: {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const feedback = view.tool === 'feedback';
   const [parameters, annotate] = Children.toArray(children);
+  const inspector = useRef<HTMLDivElement>(null), priorFeedback = useRef(feedback);
+  useLayoutEffect(() => {
+    if (priorFeedback.current === feedback) return;
+    priorFeedback.current = feedback;
+    const animation = animateTask(inspector.current, [{ opacity: .6, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }], 180, { duration: '--ui-motion-insert', easing: '--ui-ease-enter' });
+    return () => animation?.cancel();
+  }, [feedback]);
   return <div className="image-workbench">
     <div className="image-workbench-tools" role="group" aria-label="Image workspace">
       <button type="button" aria-pressed={!feedback} onClick={() => change({ tool: undefined })}>Compare supplied images</button>
@@ -107,9 +115,9 @@ function ImageWorkbench({ props, view, change, sourceKey, children }: {
       <div className="image-workbench-canvas">
         <ImagePair key={sourceKey} props={props} view={view} change={change} feedback={feedback} setFeedbackTarget={setTarget}/>
       </div>
-      <div className="image-workbench-inspector">
-        {parameters}
-        <div hidden={!feedback}>
+      <div className="image-workbench-inspector" ref={inspector}>
+        <div role="region" aria-label="Export settings" hidden={feedback} inert={feedback}>{parameters}</div>
+        <div hidden={!feedback} inert={!feedback}>
           <ImageFeedbackTarget.Provider value={{ resourceId: props.afterResourceId, element: feedback ? target : null }}>
             {annotate}
           </ImageFeedbackTarget.Provider>

@@ -48,7 +48,7 @@ test('release dependencies remain mounted while reviewing source and return to t
   await page.goto('/');
   const gate=page.getByRole('group',{name:'Pipeline stages',exact:true});
   const id=await gate.elementHandle();
-  await expect(page.getByRole('status').filter({hasText:'Blocked by Typecheck'})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText:'Build is blocked by Typecheck'})).toBeVisible();
   await page.getByRole('tab',{name:'Changes',exact:true}).click();
   await expect(page.getByLabel('Selected patch',{exact:true})).toBeVisible();
   expect(await gate.evaluate((node,old)=>node===old,id)).toBe(true);
@@ -58,6 +58,7 @@ test('release dependencies remain mounted while reviewing source and return to t
   await expect(page.getByRole('tab',{name:'Check output',exact:true})).toHaveAttribute('aria-selected','true');
   await page.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true}).click();
   await expect(page.getByRole('region',{name:'Typecheck',exact:true})).toContainText('Type number is not assignable to type string');
+  await expect(page.getByRole('button',{name:'Inspect stage',exact:true})).toHaveCount(0);
   await expect(gate.getByRole('button',{name:'Typecheck',exact:true})).toHaveAttribute('aria-pressed','true');
   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });

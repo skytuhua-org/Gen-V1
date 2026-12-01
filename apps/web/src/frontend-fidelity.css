@@ -11,6 +11,10 @@
  min-height:36px; padding:5px 10px 5px 13px; background:var(--surface);
 }
 .artifact:has(>.artifact-header[data-compact-card=true])>.artifact-body { padding:12px; background:var(--surface); }
+.artifact:has(>.artifact-header[data-compact-card=true]) .surface-split:not(.document-pair,:has(>.surface-section-centered)) { align-items:start; }
+.artifact-header[data-compact-card=true] .artifact-title strong { font-weight:600; }
+.artifact-header[data-compact-card=true]:has(.artifact-compact-actions) .save-state { min-width:24px; min-height:26px; opacity:1; }
+.artifact-compact-actions .ui-action-trigger { justify-content:center; width:26px; min-height:26px; padding:0; color:var(--muted); }
 @supports (backdrop-filter:blur(1px)) {
  .artifact>.artifact-header[data-compact-card=true] {
   background:color-mix(in srgb,var(--surface) 84%,transparent);
@@ -27,6 +31,7 @@
 @media (pointer:coarse) {
  .artifact>.artifact-header[data-compact-card=true] { min-height:44px; }
  .artifact>.artifact-header[data-compact-card=true] .icon-button { width:30px; height:32px; }
+ .artifact-header[data-compact-card=true] .artifact-compact-actions .ui-action-trigger { width:30px; min-height:32px; }
 }
 /* A real interaction ends the existing entry even if its final decode frame is queued. */
 :is(.artifact[data-entry-phase=settled] .artifact-title,.artifact-header:not([data-compact-card=true]) .artifact-title) .decode-text-real { color:inherit; }

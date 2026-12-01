@@ -317,7 +317,9 @@ test('operation redesign keeps source question branches and the active answer af
   const questions = page.getByRole('navigation',{name:'Questions',exact:true});
   await expect(questions).toBeVisible();
   await questions.getByRole('button',{name:'When should the key change?',exact:true}).click();
-  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeVisible();
+  const answer=page.getByRole('region',{name:'Selected answer',exact:true});
+  await expect(answer).toContainText('Follow-up to How do retries work?');
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeHidden();
   await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
   await questions.getByRole('button',{name:'What causes a conflict?',exact:true}).click();
   await expect(page.getByText('A reused key can conflict.',{exact:true})).toBeVisible();
@@ -335,6 +337,9 @@ test('operation redesign keeps source question branches and the active answer af
   await expect(page.getByText('Inspect the saved order before retrying.',{exact:true})).toBeVisible({timeout:6000});
   await expect(composer).toBeFocused();
   await questions.getByRole('button',{name:'How do retries work?',exact:true}).click();
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeHidden();
+  await questions.getByRole('button',{name:'When should the key change?',exact:true}).click();
   await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
 });
 
@@ -345,6 +350,9 @@ test('operation redesign keeps the authored handoff in one editor through dock, 
   const fixture = await serveTaskFixture(page,snapshot);
   await openApp(page);
   const editor = page.getByRole('textbox',{name:'Document text',exact:true});
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator('.document-window-prose').getByText('Review the supplied agreement.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Edit draft',exact:true}).click();
   await expect(editor).toBeEditable();
   await editor.fill('Keep the source with the agreement.');
   await expect.poll(()=>fixture.snapshot.userStates[0].values.handoffDraft).toMatchObject({text:'Keep the source with the agreement.'});
@@ -358,7 +366,10 @@ test('operation redesign keeps the authored handoff in one editor through dock, 
   await expect(panel).toHaveAttribute('data-placement','embedded');
   expect(await editor.evaluate((element,original)=>element===original,initial)).toBe(true);
   await expect(editor).toHaveValue('Keep the source with the agreement.');
+  await page.getByRole('button',{name:'Preview draft',exact:true}).click();
+  await expect(page.locator('.document-window-prose').getByText('Keep the source with the agreement.',{exact:true})).toBeVisible();
   await page.reload();
+  await page.getByRole('button',{name:'Edit draft',exact:true}).click();
   await expect(editor).toHaveValue('Keep the source with the agreement.');
   expect(fixture.commands.some(command=>command.type==='action.submit')).toBe(false);
 });
@@ -445,7 +456,7 @@ test('operation redesign submits the exact authored handoff when the user keeps 
   }};
   const host=await serveTaskFixture(page,taskFixture(spec,{handoff:'Review the supplied agreement.'},{format:'pdf'}));
   await openApp(page);
-  await expect(page.getByRole('textbox',{name:'Document text',exact:true})).toHaveValue('Review the supplied agreement.');
+  await expect(page.locator('.document-window-prose').getByText('Review the supplied agreement.',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Review bundle',exact:true}).click();
   await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({
     format:'pdf',document:{text:'Review the supplied agreement.'},

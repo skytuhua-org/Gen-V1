@@ -12,6 +12,7 @@ import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
 import './document-preview.css';
 import {createSpringValue} from './motion-spring';
+import {observeMotionPolicy} from './motion-policy';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function ChoiceList({ element: { props } }: ComponentRenderProps) {
@@ -39,6 +40,7 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
 
 export function Steps({ element: { props }, children }: ComponentRenderProps) {
   const { stateKey, steps, defaultStep, presentation } = WORKFLOW_SCHEMAS.Steps.parse(props);
+  const fieldRail = presentation === 'field-rail';
   const store = useStateStore();
   const value = store.get(statePath(stateKey));
   const current = Math.max(0, steps.findIndex(step => step.key === (value ?? defaultStep)));
@@ -61,7 +63,7 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     if(!height.current)height.current=createSpringValue(shell.getBoundingClientRect().height,value=>{shell.style.height=`${value}px`;},()=>{shell.dataset.heightPhase='settled';});
     const measure=()=>{shell.dataset.heightPhase='moving';height.current!.to(incoming.getBoundingClientRect().height,!initialized.current||reducedMotion());initialized.current=true;};
     measure();const observer=new ResizeObserver(measure);observer.observe(incoming);
-    const preference=matchMedia('(prefers-reduced-motion: reduce)');preference.addEventListener('change',measure);
+    const stopObservingMotion=observeMotionPolicy(policy=>{if(policy!=='full')measure();});
     let active=true;const animations:Animation[]=[];
     if(from!==current){
       const incomingOpacity=opacity.current.get(current)??0,outgoingOpacity=opacity.current.get(from)??1;opacity.current.clear();
@@ -69,18 +71,17 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
       if(reducedMotion())setLeaving(null);
       else{
         setLeaving(from);const direction=current>from?1:-1;
-        const enter=animateTask(incoming,[{opacity:incomingOpacity,transform:`translateX(${direction*6}px)`},{opacity:1,transform:'translateX(0)'}],240);
-        const exit=animateTask(outgoing,[{opacity:outgoingOpacity,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-direction*3}px)`}],120);
+        const enter=animateTask(incoming,[{opacity:incomingOpacity,transform:`translateX(${direction*6}px)`},{opacity:1,transform:'translateX(0)'}],240,fieldRail?{duration:'--ui-motion-panel-enter',easing:'--ui-ease-enter'}:undefined);
+        const exit=animateTask(outgoing,[{opacity:outgoingOpacity,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-direction*3}px)`}],120,fieldRail?{duration:'--ui-motion-remove',easing:'--ui-ease-move'}:undefined);
         if(enter)animations.push(enter);if(exit)animations.push(exit);
         void Promise.all(animations.map(animation=>animation.finished)).then(()=>{if(active)setLeaving(null);}).catch(()=>{});
       }
     }
-    return()=>{active=false;opacity.current.set(current,Number(getComputedStyle(incoming).opacity));opacity.current.set(from,Number(getComputedStyle(outgoing).opacity));animations.forEach(animation=>animation.cancel());observer.disconnect();preference.removeEventListener('change',measure);};
-  }, [current]);
+    return()=>{active=false;opacity.current.set(current,Number(getComputedStyle(incoming).opacity));opacity.current.set(from,Number(getComputedStyle(outgoing).opacity));animations.forEach(animation=>animation.cancel());observer.disconnect();stopObservingMotion();};
+  }, [current,fieldRail]);
   useLayoutEffect(()=>()=>height.current?.dispose(),[]);
   const id = useId();
   const go = (index: number) => store.set(statePath(stateKey), steps[index].key);
-  const fieldRail = presentation === 'field-rail';
   const fieldStates = fieldRail ? steps.map(step => {
     if (!step.valueStateKey) return null;
     const field = store.get(statePath(step.valueStateKey));
@@ -108,7 +109,7 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     <nav className="task-step-navigation" aria-label="Task steps">
       <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={() => go(current - 1)}><ArrowLeft size={13} />Back</button>
       {!fieldRail && <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>}
-      {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" onClick={() => go(current + 1)}>Next<ArrowRight size={13} /></button>}
+      {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" aria-description={fieldRail?`Go to ${steps[current+1].label}`:undefined} onClick={() => go(current + 1)}>{fieldRail?steps[current+1].label:'Next'}<ArrowRight size={13} /></button>}
     </nav>
   </section>;
 }

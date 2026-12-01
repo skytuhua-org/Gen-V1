@@ -104,7 +104,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const selected=slots.find(slot=>slot.id===saved.selectedId);
  const filteredSelection=Boolean(p.visit&&!selected&&data?.slots.some(slot=>slot.id===saved.selectedId));
  const [acceptedWindow,setAcceptedWindow]=useState<string>(),[sendingLabel,setSendingLabel]=useState<string>();
- const receipt=useRef<HTMLSpanElement>(null);
+ const receipt=useRef<HTMLSpanElement>(null),slotCue=useRef<Animation|undefined>(undefined);
  const eligible=selected&&selected.availability!=='unavailable'&&(!p.visit||Boolean(place));
  const selectionKey=data&&selected&&eligible?proposedWindow(selected,data.timeZone,place):undefined;
  const proposed=Boolean(selectionKey&&selectionKey===acceptedWindow);
@@ -115,8 +115,14 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  },[proposed]);
  if(!data)return <p className="exploration-empty" role="status">Time slots are unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
- const choose=(slot:ScheduleData['slots'][number])=>{if(slot.availability!=='unavailable')save({selectedId:slot.id,visibleDate:datesById.get(slot.id)});};
- const slotKeyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(isComposing(event)||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const available=slots.filter(slot=>slot.availability!=='unavailable');if(!available.length)return;const current=available.findIndex(slot=>slot.id===slots[index].id),next=event.key==='Home'?0:event.key==='End'?available.length-1:(current+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+available.length)%available.length;choose(available[next]);event.currentTarget.closest('.schedule-slots')?.querySelector<HTMLButtonElement>(`[data-slot-index="${slots.indexOf(available[next])}"]`)?.focus();};
+ const choose=(slot:ScheduleData['slots'][number],target?:HTMLElement|null)=>{
+  if(slot.availability==='unavailable'||slot.id===selected?.id)return;
+  save({selectedId:slot.id,visibleDate:datesById.get(slot.id)});
+  slotCue.current?.cancel();
+  const marker=target?.querySelector(p.visit?'.schedule-choice':'.schedule-interval-band');
+  slotCue.current=animateTask(marker??null,[{opacity:.56},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+ };
+ const slotKeyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(isComposing(event)||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const available=slots.filter(slot=>slot.availability!=='unavailable');if(!available.length)return;const current=available.findIndex(slot=>slot.id===slots[index].id),next=event.key==='Home'?0:event.key==='End'?available.length-1:(current+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+available.length)%available.length;const target=event.currentTarget.closest('.schedule-slots')?.querySelector<HTMLButtonElement>(`[data-slot-index="${slots.indexOf(available[next])}"]`);choose(available[next],target);target?.focus();};
  const {date:dateFormat,time:timeFormat,range:rangeDateFormat}=formatsFor(data.timeZone);
  const submit=async()=>{
   if(!p.actionId||action.busy)return;
@@ -147,10 +153,13 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
      <div className="schedule-time-axis" aria-hidden="true"><span>{timeFormat.format(new Date(start))}</span><span>{timeFormat.format(new Date(start+span/2))}</span><span>{timeFormat.format(new Date(end))}</span></div>
     </div>
     {group.map(slot=>{const index=slots.indexOf(slot),chosen=selected?.id===slot.id,disabled=slot.availability==='unavailable',firstAvailable=slots.findIndex(item=>item.availability!=='unavailable');return <div key={slot.id} className="schedule-window" data-selected={chosen}>
-     <button type="button" role="option" className={`schedule-interval is-${slot.availability}`} aria-label={slot.label??slotTime(slot,timeFormat,rangeDateFormat)} aria-describedby={`${id}-slot-${index} ${id}-availability-${index}`} aria-selected={chosen} aria-disabled={disabled} disabled={disabled} data-slot-index={index} tabIndex={chosen&&!disabled||(!selected||selected.availability==='unavailable')&&firstAvailable===index?0:-1} onClick={()=>choose(slot)} onKeyDown={event=>slotKeyboard(event,index)}>
-      <span className="schedule-slot-heading"><span className="schedule-slot-label"><span className="schedule-choice" aria-hidden="true">{chosen&&<Check size={12}/>}</span>{slot.label??'Time window'}</span><span id={`${id}-availability-${index}`} className={`schedule-availability is-${slot.availability}`}>{disabled?'Unavailable':chosen?slot.availability==='tentative'?'Selected · Tentative':'Selected':slot.availability==='tentative'?'Tentative':'Available'}</span></span>
-      <span className="schedule-slot-time" id={`${id}-slot-${index}`}><strong>{slotTime(slot,timeFormat,rangeDateFormat)}</strong><small>{slotDuration(slot)}</small></span>
+     <button type="button" role="option" className={`schedule-interval is-${slot.availability}`} aria-label={slot.label??slotTime(slot,timeFormat,rangeDateFormat)} aria-describedby={`${id}-slot-${index} ${id}-availability-${index}`} aria-selected={chosen} aria-disabled={disabled} disabled={disabled} data-slot-index={index} tabIndex={chosen&&!disabled||(!selected||selected.availability==='unavailable')&&firstAvailable===index?0:-1} onClick={event=>choose(slot,event.currentTarget)} onKeyDown={event=>slotKeyboard(event,index)}>
+      <span className="schedule-slot-description">
+       <span className="schedule-slot-label"><span className="schedule-choice" aria-hidden="true">{chosen&&<Check size={12}/>}</span>{slot.label??'Time window'}</span>
+       <span className="schedule-slot-time" id={`${id}-slot-${index}`}><strong>{slotTime(slot,timeFormat,rangeDateFormat)}</strong><small>{slotDuration(slot)}</small></span>
+      </span>
       <span className="schedule-interval-ruler" aria-hidden="true"><span className="schedule-interval-band" style={{left:`${(Date.parse(slot.start)-start)/span*100}%`,width:`${(Date.parse(slot.end)-Date.parse(slot.start))/span*100}%`}}>{chosen&&<Check size={15}/>}</span></span>
+      <span id={`${id}-availability-${index}`} className={`schedule-availability is-${slot.availability}`}>{disabled?'Unavailable':chosen?slot.availability==='tentative'?'Selected · Tentative':'Selected':slot.availability==='tentative'?'Tentative':'Available'}</span>
      </button>
      {chosen&&slot.detail&&<p className="schedule-slot-detail">{slot.detail}</p>}
     </div>;})}
@@ -173,7 +182,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
 
 const levels=['error','warning','info','debug','unknown'] as const;
 type LogEvent=LogData['events'][number];
-function IncidentEvidence({event,neighbors,outsideFilters,hadSelection}:{event:LogEvent|undefined;neighbors:LogEvent[];outsideFilters:boolean;hadSelection:boolean}){
+function IncidentEvidence({event,outsideFilters,hadSelection}:{event:LogEvent|undefined;outsideFilters:boolean;hadSelection:boolean}){
  if(!event)return <p className="log-incident-empty">{hadSelection?'The selected event is no longer supplied.':'Select a supplied event to inspect its evidence.'}</p>;
  return <>
   <header className="log-incident-heading">
@@ -184,19 +193,21 @@ function IncidentEvidence({event,neighbors,outsideFilters,hadSelection}:{event:L
   <dl className="log-incident-facts">
    <div><dt>Event ID</dt><dd><code>{event.id}</code></dd></div>
    <div><dt>Stream</dt><dd>{event.stream||'Unavailable'}</dd></div>
-   <div><dt>Time</dt><dd>{event.timestamp?<time dateTime={event.timestamp}>{new Date(event.timestamp).toISOString()} (UTC)</time>:'Unavailable'}</dd></div>
+   <div><dt>Time</dt><dd>{event.timestamp?<time dateTime={event.timestamp} title={new Date(event.timestamp).toISOString()}>{logTimeFormat.format(new Date(event.timestamp))} UTC<span className="log-incident-date">{new Date(event.timestamp).toISOString().slice(0,10)}</span></time>:'Unavailable'}</dd></div>
    <div><dt>Correlation</dt><dd>{event.correlationId?<code>{event.correlationId}</code>:'Unavailable'}</dd></div>
   </dl>
   {event.detail&&<pre className="log-incident-detail">{event.detail}</pre>}
-  <section className="log-incident-neighbors" aria-label="Correlated events">
+  </>;
+}
+function IncidentNeighbors({event,neighbors}:{event:LogEvent;neighbors:LogEvent[]}){
+ return <section className="log-incident-neighbors" aria-label="Correlated events">
    <h5>Correlated events</h5>
    {neighbors.length?<ol>{neighbors.map(neighbor=><li key={neighbor.id}>
     <span className={`log-event-level log-incident-level is-${neighbor.level}`}>{neighbor.level}</span>
     <strong>{neighbor.message}</strong>
     <small><code>{neighbor.id}</code>{' · '}{neighbor.timestamp?<time dateTime={neighbor.timestamp}>{logTimeFormat.format(new Date(neighbor.timestamp))} UTC</time>:'Time unavailable'}</small>
    </li>)}</ol>:<p>{event.correlationId?'No other supplied events match this correlation.':'No correlation was supplied for this event.'}</p>}
-  </section>
- </>;
+  </section>;
 }
 
 export function LogExplorer({element:{props}}:ComponentRenderProps){
@@ -204,7 +215,8 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
  const incident=p.presentation==='incident',evidence=useRef<HTMLDivElement>(null),evidenceMotion=useRef<Animation|undefined>(undefined);
- const [submittedIdentity,setSubmittedIdentity]=useState<string>();
+ const [submittedIdentity,setSubmittedIdentity]=useState<string>(),[acceptedIncident,setAcceptedIncident]=useState<string>();
+ const incidentReceipt=useRef<HTMLSpanElement>(null);
 
  const query=typeof saved.query==='string'?saved.query.slice(0,200):'',follow=!inline&&saved.followTail===true;
  const stream=incident&&typeof saved.stream==='string'?saved.stream.slice(0,160):'';
@@ -217,7 +229,13 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
  const detail=useSelectionMotion(incident?undefined:selected?.id);
  const selectedInList=Boolean(selected&&filtered.includes(selected));
  const neighbors=incident&&selected?.correlationId?events.filter(event=>event.id!==selected.id&&event.correlationId===selected.correlationId):[];
- const actionIdentity=(event:LogEvent)=>JSON.stringify([p.actionId,p.dataBinding,p.stateKey,event.id,event.correlationId||null]);
+ const actionIdentity=(event:LogEvent)=>JSON.stringify([p.actionId,p.dataBinding,p.stateKey,event]);
+ const investigationSent=Boolean(incident&&selected&&acceptedIncident===actionIdentity(selected));
+ useEffect(()=>{
+  if(!investigationSent)return;
+  const motion=animateTask(incidentReceipt.current,[{opacity:.52},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  return ()=>motion?.cancel();
+ },[investigationSent]);
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
  useLayoutEffect(()=>{if(follow&&scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[follow,filtered.length,filtered.at(-1)?.id]);
  useEffect(()=>()=>evidenceMotion.current?.cancel(),[]);
@@ -232,18 +250,23 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
   if(focus){const button=scroll.current?.querySelector<HTMLButtonElement>(`[data-event-index="${index}"]`);button?.focus({preventScroll:true});button?.scrollIntoView({block:'nearest'});}
  };
  const submit=()=>{
-  if(!p.actionId||action.busy||!selected)return;
+  if(!p.actionId||action.busy||!selected||investigationSent)return;
   const raw=store.get(inputPath(p.dataBinding)),latest=boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null;
   const target=object(store.get(statePath(p.stateKey))).selectedId??selected.id;
   const current=latest?.success?latest.data.events.find(event=>event.id===target):null;
   if(!current){setSelectionError('This event is no longer supplied. Select another event.');return;}
   if(incident&&actionIdentity(current)!==actionIdentity(selected)){setSelectionError('The selected event changed. Review the updated evidence before sending.');return;}
-  if(incident)setSubmittedIdentity(actionIdentity(current));
-  void action.run(p.actionId,{eventId:current.id,...(current.correlationId?{correlationId:current.correlationId}:{})});
+   const identity=actionIdentity(current);
+  if(incident)setSubmittedIdentity(identity);
+  void action.run(p.actionId,{eventId:current.id,...(current.correlationId?{correlationId:current.correlationId}:{})})
+   .then(accepted=>{if(incident&&accepted)setAcceptedIncident(identity);});
  };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;event.preventDefault();select(event.key==='Home'?0:event.key==='End'?filtered.length-1:Math.max(0,Math.min(filtered.length-1,index+(event.key==='ArrowDown'?1:-1))),true);};
  const error=selectionError||(!incident||selected&&submittedIdentity===actionIdentity(selected)?action.error:'');
- const controls=<>{p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{error&&<p role="status" className="error-text">{error}</p>}</>;
+ const controls=<>{p.actionId&&<footer className={incident?'exploration-footer log-action':'exploration-footer'}>{incident&&selected&&<p>{investigationSent
+  ?<span className="log-incident-receipt" ref={incidentReceipt} role="status"><Check size={13} aria-hidden="true"/>Investigation requested</span>
+  :<span><strong>Selected for investigation</strong><span className="log-action-target">{selected.message}</span></span>}</p>}
+  <button type="button" className="primary" disabled={action.busy||!selected||investigationSent} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{error&&<p role="status" className="error-text">{error}</p>}</>;
  return <section className="exploration-tools log-explorer" data-presentation={p.presentation} aria-label={data.title??'Log explorer'}><Heading title={data.title} detail={`${filtered.length} / ${events.length} events`}/>
   <div className="log-toolbar">
    <label className="log-search"><Search size={14}/><input aria-label="Search logs" type="search" maxLength={200} placeholder="Search messages, streams, details…" value={query} onChange={event=>save({query:event.target.value})}/></label>
@@ -259,11 +282,11 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
    </div>;
   })}</div>
    {incident&&<section className="log-incident-evidence" aria-label="Selected event evidence">
-    <div ref={evidence}><IncidentEvidence event={selected} neighbors={neighbors} outsideFilters={!selectedInList} hadSelection={Boolean(saved.selectedId)}/></div>
-    {controls}
+    <div ref={evidence}><IncidentEvidence event={selected} outsideFilters={!selectedInList} hadSelection={Boolean(saved.selectedId)}/></div>
    </section>}
+   {incident&&selected&&<IncidentNeighbors event={selected} neighbors={neighbors}/>}
   </div>
-  {!incident&&controls}<Source text={data.source}/>
+  {controls}<Source text={data.source}/>
  </section>;
 }
 export const EXPLORATION_REGISTRY:ComponentRegistry={ImageAnnotator,SchedulePicker,LogExplorer};

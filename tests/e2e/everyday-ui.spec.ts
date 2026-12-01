@@ -1,6 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
-import {taskFixture,serveTaskFixture} from './task-interface-fixture';
+import {taskFixture,serveTaskFixture,linkedMapSpec,linkedMapData} from './task-interface-fixture';
 import {openApp} from './app-ready';
 
 const metrics={title:'Site performance',period:'Past seven days',metrics:[{id:'latency',label:'Response time',value:184,unit:'ms',comparison:{value:-12,label:'vs previous seven days',unit:'percent',favorable:true},series:[{label:'Mon',value:210},{label:'Tue',value:205},{label:'Wed',value:null},{label:'Thu',value:190},{label:'Fri',value:184}]},{id:'requests',label:'Requests',value:1280},{id:'missing',label:'Error budget',value:null}],source:'Supplied synthetic telemetry; no monitoring service is connected.'};
@@ -106,9 +106,15 @@ test('comparison keeps its sourced observations and selected column visible afte
    type:'Comparison',props:{dataBinding:'plans',stateKey:'plan',measurements:{dataBinding:'metrics',stateKey:'metric'},actionId:'ask',actionLabel:'Save preference'},
  }}},{plans:choices,metrics});
  const host = await serveTaskFixture(page,snapshot);
+ await page.setViewportSize({width:390,height:844});
  await openApp(page);
  const table = page.getByRole('table',{name:'Compare options',exact:true});
  const observations = page.getByRole('region',{name:'Selected statistic',exact:true});
+ const propose=page.getByRole('button',{name:'Save preference',exact:true});
+ await expect(table).toBeVisible();
+ await expect(propose).toBeInViewport();
+ await expect(observations).toBeHidden();
+ await page.locator('.everyday-measurements > summary').click();
  await expect(observations).toContainText('184');
  await page.getByRole('tab',{name:'Error budget',exact:true}).click();
  await expect(observations).toContainText('Unavailable');
@@ -182,4 +188,22 @@ test('a place comparison shares exact map selection and keeps filters in its own
  await expect(page.locator('.everyday-comparison-footer')).not.toContainText('Place proposed');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
+});
+
+for(const motion of ['reduced','off'] as const)test(`map pins stay under the pointer with ${motion} motion`,async({page})=>{
+ const snapshot=taskFixture(linkedMapSpec,{places:linkedMapData},{selectedPlace:'print'});
+ snapshot.settings.preferences={motion};
+ await serveTaskFixture(page,snapshot);
+ await openApp(page);
+ const point=page.getByRole('button',{name:'Select Ceramics room',exact:true});
+ await expect(point).toBeVisible();
+ const initial=(await point.boundingBox())!;
+ await page.mouse.move(initial.x+initial.width/2,initial.y+initial.height/2);
+ await page.mouse.down();
+ try{
+  const pressed=(await point.boundingBox())!;
+  expect(pressed.x).toBeCloseTo(initial.x,0);
+  expect(pressed.y).toBeCloseTo(initial.y,0);
+ }finally{await page.mouse.up();}
+ await expect(point).toHaveAttribute('aria-pressed','true');
 });

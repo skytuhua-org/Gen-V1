@@ -75,9 +75,65 @@
 .architecture-canvas[data-presentation=compact] .architecture-connections>button {min-height:44px;padding-block:6px}
 
 @container work-object (min-width:651px) {
-  .workflow-board[data-related-evidence=true] .workflow-lane {min-height:176px;padding-block:8px}
-  .workflow-board[data-related-evidence=true] .workflow-lane>header {margin-bottom:9px}
-  .workflow-board[data-related-evidence=true] .workflow-lane-cards {gap:7px;min-height:126px}
-  .workflow-board[data-related-evidence=true] .workflow-card-select {gap:8px;padding-block:9px}
   .architecture-canvas[data-presentation=compact] .architecture-connections {padding-inline-start:13px}
+}
+
+.workflow-board[data-related-evidence=true] .workflow-lane { min-height:0; padding-block:8px }
+.workflow-board[data-related-evidence=true] .workflow-lane>header { margin-bottom:7px }
+.workflow-board[data-related-evidence=true] .workflow-lane-cards { gap:6px; min-height:0 }
+.workflow-board[data-related-evidence=true] .workflow-lane-empty { min-height:44px }
+.workflow-board[data-related-evidence=true] .workflow-card-select {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,auto);
+  align-items:center;
+  gap:4px 8px;
+  min-height:44px;
+  padding:8px;
+}
+.workflow-board[data-related-evidence=true] .workflow-card-select>strong { grid-area:1 / 1 / auto / -1 }
+.workflow-board[data-related-evidence=true] .workflow-card-tag { grid-area:2 / 1; justify-content:flex-start; min-width:0; overflow-wrap:anywhere }
+.workflow-board[data-related-evidence=true] .workflow-card-tag svg { flex:none }
+.workflow-board[data-related-evidence=true] .workflow-card-owner { grid-area:2 / 2; justify-content:flex-end; overflow-wrap:anywhere }
+.workflow-board[data-related-evidence=true] .workflow-card-owner .workflow-local { margin-left:0 }
+.workflow-board[data-related-evidence=true] .workflow-selected { gap:10px 14px; padding:6px 2px 1px }
+.workflow-board[data-related-evidence=true] .workflow-selected>label { flex-basis:auto; min-width:126px }
+.workflow-board[data-related-evidence=true] .workflow-related { margin-top:3px }
+.workflow-change-control[data-proposed=true] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px 12px;
+  margin-top:8px;
+  padding:8px 10px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  background:var(--subtle);
+}
+.workflow-board .workflow-change-control[data-proposed=true] .workflow-move-proposal,
+.workflow-board .workflow-change-control[data-proposed=true] .work-object-footer { margin:0; padding:0; border:0; background:transparent }
+.architecture-toolbar-compact { flex-wrap:wrap; gap:7px 12px }
+.architecture-toolbar-compact .work-object-heading { flex:1; margin:0; align-items:center }
+.architecture-canvas[data-presentation=compact] .architecture-toolbar-compact .work-object-heading { margin:0 }
+.architecture-toolbar-compact button { flex:none; white-space:normal; text-align:start }
+.trace-waterfall[data-evidence=true] .work-object-heading { margin-bottom:9px }
+.trace-waterfall[data-evidence=true] .trace-toolbar { margin-bottom:8px }
+.trace-waterfall[data-evidence=true] .trace-filter { flex-basis:auto; padding-block:3px }
+.trace-evidence-layout .trace-timeline { min-height:0 }
+.trace-evidence-layout .trace-ruler { height:32px }
+.trace-evidence-layout .trace-ruler>span { padding-block:8px }
+.trace-evidence-layout .trace-ruler>div>span { top:8px }
+.trace-evidence-layout :is(.trace-span,.trace-track) { min-height:44px }
+.trace-evidence-layout .trace-collapse { top:10px }
+.trace-evidence-layout .trace-bar { top:14px }
+.trace-evidence-layout .trace-duration { top:15px }
+@container work-object (min-width:651px) {
+  .architecture-canvas[data-presentation=compact] .architecture-detail { grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr) }
+  .architecture-canvas[data-presentation=compact] .architecture-connections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 10px }
+  .architecture-canvas[data-presentation=compact] .architecture-connections-label,
+  .architecture-canvas[data-presentation=compact] .architecture-connections>p { grid-column:1/-1; margin:0 }
+}
+@container work-object (max-width:440px) {
+  .workflow-change-control[data-proposed=true] { grid-template-columns:minmax(0,1fr) }
+  .workflow-board[data-related-evidence=true] .workflow-selected { flex-direction:row; align-items:flex-start; flex-wrap:wrap }
+  .workflow-board[data-related-evidence=true] .workflow-related button { min-height:44px }
 }

@@ -5,12 +5,17 @@ import { statePath } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
 import './question-navigation.css';
 
-export const QuestionNavigationKeys = createContext<ReadonlySet<string> | null>(null);
+export const QuestionNavigationFocus = createContext<{
+  keys: ReadonlySet<string>;
+  trail: ReadonlySet<string>;
+  activeKey?: string;
+} | null>(null);
 
 type Question = {
   id: string;
   title: string;
   rootId: string;
+  parentTitle?: string;
   ancestors: { key: string; defaultOpen: boolean }[];
   children: Question[];
 };
@@ -24,6 +29,7 @@ function questionsIn(elements: SurfaceSpec['elements'], ids: string[], seen: Set
       id,
       title: element.props.title,
       rootId: parent?.rootId ?? id,
+      parentTitle: parent?.title,
       ancestors: [...(parent?.ancestors ?? []), {key:element.props.stateKey, defaultOpen:element.props.defaultOpen === true}],
       children: [],
     };
@@ -57,6 +63,8 @@ export function QuestionNavigation({element, elements, children}: {
     if (arrived && artifact?.editable !== false && artifact?.active !== false) store.set(selection, arrived.id);
   }, [artifact?.active, artifact?.editable, openQuestions, roots, selection, store]);
   const active = questions.find(question => question.id === saved && openQuestions.includes(question)) ?? openQuestions.at(-1);
+  const trail = new Set(active?.ancestors.map(({key}) => key));
+  const activeKey = active?.ancestors.at(-1)?.key;
   const select = (question: Question) => {
     for (const {key} of question.ancestors) {
       if (store.get(statePath(key)) !== true) store.set(statePath(key), true);
@@ -75,12 +83,15 @@ export function QuestionNavigation({element, elements, children}: {
     <div className="question-navigation-layout">
       <nav aria-label="Questions" className="question-navigation-index">{index(roots)}</nav>
       <section aria-label="Selected answer" className="question-navigation-answer">
-        {active ? <h3>{active.title}</h3> : <p className="muted">Select a question to read its answer.</p>}
-        <QuestionNavigationKeys value={navigationKeys}>
+        {active ? <header>
+          {active.parentTitle && <p className="question-navigation-path">Follow-up to <span>{active.parentTitle}</span></p>}
+          <h3>{active.title}</h3>
+        </header> : <p className="muted">Select a question to read its answer.</p>}
+        <QuestionNavigationFocus value={{keys:navigationKeys,trail,activeKey}}>
           {roots.map(root => <div key={root.id} className="question-navigation-panel" hidden={root.id !== active?.rootId}>
             {rendered[ids.indexOf(root.id)]}
           </div>)}
-        </QuestionNavigationKeys>
+        </QuestionNavigationFocus>
       </section>
     </div>
     {rendered.filter((_, index) => !roots.some(root => root.id === ids[index]))}

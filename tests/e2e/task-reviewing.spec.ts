@@ -59,6 +59,9 @@ for (const presentation of ['passages', 'patch-notes'] as const) test(`${present
   const empty = page.getByRole('article', { name: 'Empty basket', exact: true });
   await expect(signature.getByText(review.items[0].evidence[0].value, { exact: true })).toBeVisible();
   await expect(empty.getByText(review.items[1].evidence[0].value, { exact: true })).toBeVisible();
+  const inspector = page.getByRole('region', { name: 'Review decision', exact: true });
+  await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
+  const editor = await inspector.getByRole('textbox', { name: 'Review comment', exact: true }).elementHandle();
   const hunk = page.getByRole('figure', { name: 'Selected patch', exact: true });
   if (patch) {
     await expect(hunk).toContainText('src/cart.ts');
@@ -69,15 +72,17 @@ for (const presentation of ['passages', 'patch-notes'] as const) test(`${present
     await expect(hunk.getByText('20', { exact: true })).toBeVisible();
     expect((await hunk.boundingBox())!.y).toBeLessThan((await signature.boundingBox())!.y);
   }
-  await signature.getByRole('radio', { name: 'Request changes', exact: true }).check();
-  await signature.getByRole('textbox', { name: 'Review comment', exact: true }).fill('Name the compatible argument.');
+  await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
+  await inspector.getByRole('textbox', { name: 'Review comment', exact: true }).fill('Name the compatible argument.');
   await empty.getByRole('button', { name: 'Review Empty basket', exact: true }).click();
+  await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+  expect(await inspector.getByRole('textbox', { name: 'Review comment', exact: true }).evaluate((node, previous) => node === previous, editor)).toBe(true);
   if (patch) {
     await expect(hunk).toContainText('tests/cart.test.ts');
     await expect(hunk).toContainText('expect(total([])).toBe(0);');
     await expect(hunk.getByText(/(?:Before|After) line [0-9]/)).toHaveCount(0);
   }
-  await empty.getByRole('radio', { name: 'Accept', exact: true }).check();
+  await inspector.getByRole('radio', { name: 'Accept', exact: true }).check();
   await expect(signature).toContainText('Name the compatible argument.');
   await page.getByRole('button', { name: 'Send review', exact: true }).click();
   await expect.poll(() => host.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({

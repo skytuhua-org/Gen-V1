@@ -3,7 +3,8 @@ import {ArtifactInline} from './task-context';
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { StateProvider } from '@json-render/react';
 import {ArtifactPresentation} from './ArtifactPresentation';
-import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
+import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, MoreHorizontal, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
+import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { command } from './api';
@@ -61,6 +62,8 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   stateDirty.current = state.dirty;
   const [error, setError] = useState('');
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [compactTools, setCompactTools] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [archiveGuard, setArchiveGuard] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const widget = useRef<WidgetHandle>(null);
@@ -93,6 +96,9 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     const measure = () => {
       artifactElement.style.setProperty('--artifact-header-height', header.offsetHeight + 'px');
       artifactElement.style.setProperty('--artifact-views-height', (tabs?.offsetHeight ?? 0) + 'px');
+      const narrow = header.clientWidth < 480;
+      setCompactTools(narrow);
+      if (!narrow) setToolsOpen(false);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(header);
@@ -168,11 +174,20 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   useDesktopCloseGuard(`artifact:${artifact.id}`,async()=>{if(detached)return;try{await prepareDetach();}catch(cause){setError(cause instanceof Error?cause.message:'Save the artifact before closing.');throw cause;}});
   // Mount the inert tree immediately so disclosure reservations precede journal I/O.
   const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
+  const useToolsMenu = compactCard && compactTools;
+  const pinLabel = incoming.pinned ? 'Unpin artifact' : 'Pin artifact';
+  const toggleSource = () => setSourceOpen(value => !value);
+  const togglePin = () => void act('artifact.pin', { pinned: !incoming.pinned });
+  const archive = () => void act('artifact.archive', {});
   return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'artifact-in-workspace' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined} data-document-handoff={documentHandoff}>
     <header ref={chromeHeader} className="artifact-header" data-compact-card={compactCard || undefined}><span className="artifact-title"><strong>{ready && artifact.kind === 'structured' ? <DecodeText text={artifact.title} animateOnMount={compactCard && animateEntry && active && !editorHeld} animateOnChange={false} tailCharacters={5} maxDuration={150}/> : artifact.title}</strong></span><div className="artifact-tools">
       
-      {artifact.kind === 'structured' ? <button disabled={editorHeld || !ready} className={`save-state ${state.status === 'Saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={state.status === 'Saved' ? 'Saved state · save now' : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
-      <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button className="icon-button" aria-label="View artifact source" aria-expanded={sourceOpen} title="View source" onClick={() => setSourceOpen(value => !value)}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} aria-pressed={incoming.pinned} title={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} onClick={() => void act('artifact.pin', { pinned: !incoming.pinned })}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={() => void act('artifact.archive', {})}><Archive size={13} /></button></div>
+      {artifact.kind === 'structured' ? <button disabled={editorHeld || !ready} className={`save-state ${saveState === 'saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={saveState === 'saved' ? 'Saved state · save now' : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span className={useToolsMenu ? 'sr-only' : undefined}>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
+      {useToolsMenu ? <div className="artifact-compact-actions"><ActionMenu label="More task actions" iconOnly open={toolsOpen} onOpenChange={setToolsOpen} disabled={editorHeld || !ready} menuWidth={200} icon={<MoreHorizontal size={15} aria-hidden="true"/>} items={[
+        { id:'source', label:sourceOpen ? 'Hide artifact source' : 'View artifact source', icon:<Code2 size={14} aria-hidden="true"/>, onSelect:toggleSource },
+        { id:'pin', label:pinLabel, icon:<Pin size={14} aria-hidden="true"/>, onSelect:togglePin },
+        { id:'archive', label:'Archive artifact', icon:<Archive size={14} aria-hidden="true"/>, onSelect:archive }
+      ]}/></div> : <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button className="icon-button" aria-label="View artifact source" aria-expanded={sourceOpen} title="View source" onClick={toggleSource}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={pinLabel} aria-pressed={incoming.pinned} title={pinLabel} onClick={togglePin}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={archive}><Archive size={13} /></button></div>}
       {!embedded&&<><button disabled={editorHeld || !ready && !expanded} className="icon-button" aria-label={expanded ? 'Collapse artifact' : 'Expand artifact'} title={expanded ? 'Collapse artifact' : 'Expand artifact'} onClick={() => void act('artifact.expand', { expanded: !expanded })}>{expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
       <button disabled={editorHeld || !ready} className="icon-button" aria-label={inWorkspace ? 'Return artifact to conversation' : 'Open artifact in workspace'} title={inWorkspace ? 'Return to conversation' : 'Open in workspace'} onClick={() => inWorkspace ? workspace.closeArtifact() : workspace.requestOpenArtifact(artifact.id)}>{inWorkspace ? <X size={14} /> : <PanelRightOpen size={14} />}</button></>}
     </div></header>

@@ -70,6 +70,14 @@ test('trace tree keyboard and collapse keep supplied spans discoverable',async({
 });
 
 test('trace evidence connects supplied events only by exact correlation',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.addInitScript(()=>{
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(keyframes,options){
+   if(this.classList.contains('trace-evidence'))document.documentElement.dataset.traceEvidenceDuration=String(typeof options==='number'?options:options?.duration);
+   return animate.call(this,keyframes,options);
+  };
+ });
  const spec={root:'trace',elements:{trace:{type:'TraceWaterfall',props:{dataBinding:'trace',stateKey:'trace',eventsBinding:'events'}}}};
  const trace={...suppliedTrace,spans:suppliedTrace.spans.map(span=>span.id==='parse'?{...span,correlationId:'import-12'}:span)};
  const events={events:[
@@ -79,16 +87,45 @@ test('trace evidence connects supplied events only by exact correlation',async({
  const host=await serveTaskFixture(page,taskFixture(spec,{trace,events}));await page.goto('/');
  const evidence=page.getByRole('region',{name:'Selected span evidence',exact:true});
  await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();
+ await expect(page.locator('html')).toHaveAttribute('data-trace-evidence-duration','160');
  await expect(evidence).toContainText('170 ms');
  await evidence.getByText('Parser reached page limit',{exact:true}).click();
  await expect(evidence).toContainText('Page 51 is outside');
  await expect(evidence).toContainText('import-12');
  await expect(evidence.getByText('Checkout assertion failed',{exact:true})).not.toBeVisible();
+ await page.emulateMedia({reducedMotion:'reduce'});
  const span=page.getByRole('treeitem',{name:'Legacy adapter',exact:true});
  await span.click();
  await expect(evidence).toContainText('Timing unavailable');
- await expect(evidence).toContainText('No event correlation was supplied for this span.');
+ await expect(evidence).toContainText('No log link was supplied for this step.');
+ const reduced=Number(await page.locator('html').getAttribute('data-trace-evidence-duration'));
+ expect(reduced).toBeGreaterThan(0);
+ expect(reduced).toBeLessThanOrEqual(80);
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
+test('a linked board leaves short lanes compact and keeps move controls with the selected card',async({page})=>{
+ const spec={root:'board',elements:{board:{type:'WorkflowBoard',props:{dataBinding:'board',stateKey:'board',actionId:'ask',related:{
+  inspectorStateKey:'inspector',architecture:{dataBinding:'architecture',stateKey:'architectureView',tabLabel:'Architecture'},
+ }}}}};
+ const board={...suppliedBoard,cards:suppliedBoard.cards.map(card=>card.id==='grant'?{...card,evidence:{architecture:{revision:'architecture-2',nodeId:'parser'}}}:card)};
+ const host=await serveTaskFixture(page,taskFixture(spec,{board,architecture:suppliedGraph}));
+ await page.goto('/');
+ const empty=page.getByRole('region',{name:'Prepared',exact:true});
+ await expect(empty).toBeVisible();
+ expect((await empty.boundingBox())!.height).toBeLessThan(115);
+ await page.getByRole('button',{name:'Bound document grants',exact:true}).click();
+ const selected=page.locator('.workflow-selected');
+ await expect(selected.getByRole('button',{name:'Inspect architecture: Bounded parser',exact:true})).toBeVisible();
+ await expect(selected.getByRole('combobox',{name:'Move selected card',exact:true})).toBeVisible();
+ await choose(page,'Move selected card','In review');
+ const chooser=page.getByRole('region',{name:'Proposed lane changes',exact:true});
+ await expect(chooser).toContainText('Ready → In review');
+ await chooser.getByRole('button',{name:'Send move proposal',exact:true}).click();
+ await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({sourceRevision:'board-7',moves:[{cardId:'grant',fromLaneId:'ready',toLaneId:'review'}]});
+ await page.setViewportSize({width:390,height:844});
+ await expect(selected.getByRole('combobox',{name:'Move selected card',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
 const navigationTrace={revision:'navigation-1',spans:[{id:'parent',name:'Parent',status:'ok'},{id:'branch',parentId:'parent',name:'Branch',status:'ok'},{id:'leaf',parentId:'branch',name:'Leaf',status:'error'},{id:'other',name:'Other root',status:'unknown'}]};

@@ -41,7 +41,7 @@ function useDetailMotion<T extends HTMLElement=HTMLDivElement>(selected:string|u
     if(before.scope!==scope){animation.current?.cancel();return;}
     if(before.selected===selected)return;
     const style=getComputedStyle(node),opacity=Number(style.opacity),continuing=animation.current?.playState==='running';animation.current?.cancel();
-    animation.current=animateTask(node,travel?[{opacity:continuing?opacity:Math.min(.7,opacity),transform:style.transform==='none'?'translateY(3px)':style.transform},{opacity:1,transform:'translateY(-.35px)',offset:.8},{opacity:1,transform:'translateY(0)'}]:[{opacity:continuing?opacity:Math.min(.55,opacity)},{opacity:1}],travel?220:180);
+    animation.current=animateTask(node,travel?[{opacity:continuing?opacity:Math.min(.7,opacity),transform:style.transform==='none'?'translateY(3px)':style.transform},{opacity:1,transform:'translateY(0)'}]:[{opacity:continuing?opacity:Math.min(.55,opacity)},{opacity:1}],travel?220:160,{duration:travel?'--ui-motion-panel-enter':'--ui-motion-status',easing:'--ui-ease-enter'});
   },[selected,travel,scope]);
   useLayoutEffect(()=>{
     const settle=()=>animation.current?.cancel(),preference=matchMedia('(prefers-reduced-motion: reduce)');
@@ -84,6 +84,7 @@ export function Diagnostics({element:{props}}:ComponentRenderProps){
         {comparison&&<section className="software-assertion" data-status={selected.status} aria-label="Assertion comparison"><div><span>Expected</span><pre><code>{selected.expected??'Not supplied'}</code></pre></div><ArrowRight size={16} aria-hidden="true"/><div><span>Received</span><pre><code>{selected.actual??'Not supplied'}</code></pre></div></section>}
         {selected.message&&(comparison?<details className="software-diagnostic-details"><summary>Failure details</summary><p className="software-diagnostic-message">{selected.message}</p></details>:<p className="software-diagnostic-message">{selected.message}</p>)}
         {selected.code&&<CodeBlock text={selected.code} label="Source context"/>}
+        {!comparison&&!selected.message&&!selected.code&&<p className="software-empty">{selected.status==='not-run'?'This check has no recorded result yet.':'No additional details were supplied for this check.'}</p>}
         <Action props={p} payload={{diagnosticId:selected.id,file:selected.file,line:selected.line,status:selected.status}} fallback="Investigate"/>
       </div>
       <SelectList className="software-check-inventory" items={items.map(item=>({id:item.id,label:item.title,icon:<span className={`software-diagnostic-node software-state-${item.status}`}><StatusIcon status={statusKind[item.status]}/></span>,meta:<><span>{item.file}{item.line?`:${item.line}`:''}</span><DiagnosticStatus status={item.status}/></>}))} selected={selected.id} select={select} label="Diagnostics" panelId={panelId}/>
@@ -189,15 +190,19 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
   const byId=new Map(stages.map(stage=>[stage.id,stage]));
   const waitingOn=(selected?.dependsOn??[]).map(id=>byId.get(id)!).filter(stage=>stage.status!=='passed').map(stage=>stage.name);
   const prerequisites=(selected?.dependsOn??[]).map(id=>byId.get(id)!).filter(stage=>stage.status==='failed'||stage.status==='blocked');
-  const blockerIds=new Set(stages.filter(stage=>stage.status==='blocked').flatMap(stage=>stage.dependsOn??[]));
-  const blockers=stages.filter(stage=>blockerIds.has(stage.id)&&stage.status==='failed');
+  const blockedStages=stages.filter(stage=>stage.status==='blocked').map(stage=>({
+    stage,
+    blockers:(stage.dependsOn??[]).map(id=>byId.get(id)!).filter(dependency=>dependency.status==='failed'||dependency.status==='blocked'),
+  }));
   const openStage=(id:string)=>{
     select(id);
     if(p.detailView)store.set(statePath(p.detailView.stateKey),p.detailView.label);
   };
   return <section className="software-surface software-pipeline" aria-label={parsed.data.title??'Pipeline'}>
     {!detailOnly&&<Title title={parsed.data.title}><Counts items={stages}/></Title>}
-    {overview&&blockers.length>0&&<p className="software-release-blockers" role="status"><StatusIcon status="pending"/><span>Blocked by {blockers.map(stage=>stage.name).join(', ')}</span></p>}
+    {overview&&blockedStages.length>0&&<div className="software-release-blockers" role="status"><StatusIcon status="pending"/><ul>
+      {blockedStages.map(({stage,blockers})=><li key={stage.id}><strong>{stage.name}</strong>{' is blocked'}{blockers.length?` by ${blockers.map(dependency=>dependency.name).join(', ')}`:'. Reason unavailable.'}</li>)}
+    </ul></div>}
     {selected?<div className="software-inspector software-release-gate">
       {!detailOnly&&<StageGraph stages={stages} selected={selected.id} select={openStage} panelId={overview?undefined:panelId}/>}
       {!overview&&<div ref={detail} className={`software-detail${detailOnly?' software-release-detail':''}`} role={detailOnly?'region':'tabpanel'} id={panelId} aria-label={selected.name}>
@@ -207,7 +212,7 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
         {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
         {selected.command&&<div className="software-command"><Terminal size={13}/><span className="software-command-label">Command</span><code>{selected.command}</code></div>}
         {selected.log?<details key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>:<p className="software-empty">{selected.status==='not-run'?'This stage has not run.':selected.status==='blocked'?`Waiting for ${waitingOn.length?waitingOn.join(', '):'required checks'}.`:'No stage output supplied.'}</p>}
-        <Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>
+        {(!detailOnly||p.actionId)&&<Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>}
       </div>}
     </div>:<p className="software-empty">No stages reported.</p>}
     {!detailOnly&&<Source text={parsed.data.source}/>}

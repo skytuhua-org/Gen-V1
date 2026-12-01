@@ -33,6 +33,7 @@ import { Table } from './TaskTable';
 import { MapView } from './MapView';
 import { TaskHistory } from './TaskHistory';
 import { QuestionNavigation } from './QuestionNavigation';
+import { animateTask, reducedMotion } from './task-motion';
 import type { SurfaceSpec } from '../../../packages/contracts';
 import { tabStateData } from '../../../packages/ui-catalog/workflow';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
@@ -169,7 +170,15 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
   const [visited, setVisited] = useState<ReadonlySet<unknown>>(() => new Set([active]));
+  const tabId = useId(), currentPanel = useRef<HTMLDivElement>(null), previousView = useRef(active);
   const strip = useRef<HTMLDivElement>(null), [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const changed = previousView.current !== active;
+    previousView.current = active;
+    if (!changed || reducedMotion() || currentPanel.current?.closest('[data-panel-animations="false"]')) return;
+    const cue = animateTask(currentPanel.current, [{ opacity: .84 }, { opacity: 1 }], 140);
+    return () => cue?.cancel();
+  }, [active]);
   useLayoutEffect(() => {
     const node = strip.current;
     if (!node) return;
@@ -197,11 +206,11 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
     {source && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
     <div ref={strip} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined}>{labels.map((label, i) => {
       const status = source?.items.find(item => item.label === label)?.status;
-      return <button type="button" key={i} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus(); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: next.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
+      return <button type="button" key={i} id={`${tabId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-controls={active === label || visited.has(label) ? `${tabId}-view-${i}` : undefined} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus({preventScroll:true}); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
     })}</div>
     {Children.toArray(children).map((child, i) => {
       const label = labels[i];
-      return active === label || visited.has(label) ? <div role="tabpanel" className="task-tab-panel" key={i} hidden={active !== label}>{child}</div> : null;
+      return active === label || visited.has(label) ? <div ref={active === label ? currentPanel : undefined} role="tabpanel" id={`${tabId}-view-${i}`} aria-labelledby={`${tabId}-tab-${i}`} className="task-tab-panel" key={i} hidden={active !== label}>{child}</div> : null;
     })}
     {source?.footer && <footer className="task-tabs-operation-footer"><span>{source.footer.label}</span>{' '}<div>{(selected?.code ?? source.footer.code) && <code>{selected?.code ?? source.footer.code}</code>}{(selected?.detail ?? source.footer.detail) && <small>{' '}{selected?.detail ?? source.footer.detail}</small>}</div></footer>}
     {typeof props.statusBinding === 'string' && !parsed.success && <small className="muted">Operation details unavailable.</small>}

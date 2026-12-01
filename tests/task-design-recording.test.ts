@@ -1,3 +1,4 @@
+import {spawnSync} from 'node:child_process';
 import {expect,it} from 'vitest';
 import {CAPABILITIES,validateSurface} from '../packages/ui-catalog';
 import {taskDesignScenes,TASK_DESIGN_SELECTORS} from '../scripts/task-design-scenes';
@@ -7,6 +8,8 @@ it('keeps all 48 advertised components in 20 valid recording scenes with visible
  const recorded=new Set(scenes.flatMap(scene=>{validateSurface(scene.spec);return Object.values(scene.spec.elements).map(node=>node.type);}));
  expect([...recorded].sort()).toEqual(CAPABILITIES.map(component=>component.name).sort());expect(recorded.size).toBe(48);
  for(const component of recorded)expect(TASK_DESIGN_SELECTORS[component]).toBeTruthy();
+ for(const scene of scenes)expect(scene.threadTitle).toBeTruthy();
+ expect(scenes.filter(scene=>scene.threadTitle===scene.title)).toEqual([]);
 });
 
 it('records an editable prepared handoff and an explicit download proposal beside disclosed source evidence',()=>{
@@ -28,4 +31,14 @@ it('records topic continuation through the composer without an automatic questio
  expect(questions.spec.elements.ask).toBeUndefined();
  expect(questions.spec.elements.question).toBeUndefined();
  expect(questions.spec.elements.retry).toMatchObject({type:'Disclosure',props:{onOpenActionId:'answer'}});
+});
+
+it('reports the pinned production target and matched capture policy without opening the app',()=>{
+ const revision='2d14ddbb3cebbb170268997a9a7d932bfd38ea88';
+ const result=spawnSync(process.execPath,['--import','tsx','scripts/record-task-design.ts','--list',
+  '--app-url','http://127.0.0.1:5481','--revision',revision,'--viewport','1440x1000','--motion','reduced'],{encoding:'utf8'});
+ expect(result.status,result.stderr).toBe(0);
+ expect(JSON.parse(result.stdout)).toMatchObject({capture:{
+  appUrl:'http://127.0.0.1:5481/',revision,viewport:{width:1440,height:1000},motion:'reduced',
+ }});
 });

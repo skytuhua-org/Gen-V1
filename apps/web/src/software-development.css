@@ -22,8 +22,9 @@
 .software-check-inventory { display:grid; gap:0; margin-top:18px; padding-top:7px; border-top:1px solid var(--border); }
 .software-check-inventory button { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:9px; min-height:42px; padding:8px; border-color:transparent; border-radius:5px; }
 .software-check-inventory .software-item-meta { padding-left:0; align-items:center; }
-.software-release-blockers { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--pending); margin:0 0 8px; }
-.software-release-blockers>span { min-width:0; overflow-wrap:anywhere; }
+.software-release-blockers { display:flex; align-items:start; gap:6px; font-size:11px; color:var(--pending); margin:0 0 5px; }
+.software-release-blockers>ul { min-width:0; overflow-wrap:anywhere; margin:0; padding:0; list-style:none; }
+.software-release-blockers li+li { margin-top:3px; }
 .software-release-gate .software-release-detail { margin-top:0; padding-top:8px; border-top:0; }
 @container software (min-width:620px) {
   .software-investigation { display:grid; grid-template-columns:minmax(220px,36%) minmax(0,1fr); gap:14px; align-items:start; }

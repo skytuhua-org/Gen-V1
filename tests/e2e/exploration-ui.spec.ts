@@ -124,9 +124,11 @@ test('incident actions keep their original event when selection and source chang
   await expect(page.getByText('Original request failed',{exact:true})).toHaveCount(0);
   await send.click();
   await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload)).toEqual([{eventId:'one',correlationId:'request-17'},{eventId:'unknown'}]);
+  await expect(page.getByText('Investigation requested',{exact:true})).toBeVisible();
   host.setInput('logs',{...suppliedLogs,events:suppliedLogs.events});await host.publish();
   await expect(send).toBeDisabled();
   await expect(evidence).not.toContainText('Imported text without metadata');
+  await expect(page.getByText('Investigation requested',{exact:true})).toHaveCount(0);
  }finally{release();}
 });
 test('explicitly expanded logs follow locally until manual scrolling and retain keyboard selection',async({page})=>{

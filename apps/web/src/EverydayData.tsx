@@ -21,19 +21,19 @@ function metricValue(metric:StatsData['metrics'][number],value=metric.value){
   if(metric.format==='currency'){const code=metric.currency!;let format=currencyFormats.get(code);if(!format){format=new Intl.NumberFormat(undefined,{style:'currency',currency:code,maximumFractionDigits:2});currencyFormats.set(code,format);}return format.format(value);}
   return number(value)+(metric.format==='percent'?'%':'');
 }
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="everyday-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
+function Source({text,label='Source'}:{text?:string;label?:string}){const source=artifactSourceContent(text);return source?<details className="everyday-source"><summary>{label}</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function useSelectionMotion(identity:string|undefined){
   const ref=useRef<HTMLDivElement>(null),previous=useRef(identity);
   useEffect(()=>{const changed=previous.current!==identity;previous.current=identity;if(!changed)return;const animation=animateTask(ref.current,[{opacity:.7,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],200);return()=>animation?.cancel();},[identity]);return ref;
 }
-function Trend({metric}:{metric:StatsData['metrics'][number]}){
+function Trend({metric,compact=false}:{metric:StatsData['metrics'][number];compact?:boolean}){
   const series=metric.series??[],known=series.filter((point):point is typeof point&{value:number}=>point.value!==null);
   const low=Math.min(...known.map(point=>point.value)),high=Math.max(...known.map(point=>point.value)),spread=high-low;let drawing=false;
   const x=(index:number)=>18+(series.length>1?index/(series.length-1):.5)*684,y=(value:number)=>spread?160-(value-low)/spread*132:94;
   const path=series.map((point,index)=>{if(point.value===null){drawing=false;return '';}const command=drawing?'L':'M';drawing=true;return `${command}${x(index).toFixed(2)} ${y(point.value).toFixed(2)}`;}).join(' ');
   if(!series.length)return <p className="everyday-empty">No trend values supplied.</p>;
   const scaleValue=(value:number)=>metricValue(metric,value)+(metric.unit&&metric.format!=='percent'?` ${metric.unit}`:'');
-  return <><div className="everyday-trend" data-scaled={known.length>0}>{known.length>0&&<div className={`everyday-trend-scale${spread?'':' is-flat'}`} role="group" aria-label="Trend scale"><span className="is-upper">{scaleValue(high)}</span>{spread>0&&<span className="is-lower">{scaleValue(low)}</span>}</div>}<svg viewBox="0 0 720 192" role="img" aria-label={`${metric.label} trend`}><title>{metric.label} trend</title><path className="everyday-trend-baseline" d="M18 169H702"/>{known.length>0&&<path className="everyday-trend-line" d={path}/>} {series.map((point,index)=>point.value===null?null:<circle className="everyday-trend-point" key={index} cx={x(index)} cy={y(point.value)} r={3}><title>{point.label}: {scaleValue(point.value)}</title></circle>)}</svg>{!known.length&&<span className="everyday-trend-missing">Trend unavailable</span>}</div>
+  return <><div className="everyday-trend" data-scaled={known.length>0}>{known.length>0&&<div className={`everyday-trend-scale${spread?'':' is-flat'}`} role="group" aria-label="Trend scale"><span className="is-upper">{scaleValue(high)}</span>{spread>0&&<span className="is-lower">{scaleValue(low)}</span>}</div>}<svg viewBox="0 0 720 192" preserveAspectRatio={compact?'none':undefined} role="img" aria-label={`${metric.label} trend`}><title>{metric.label} trend</title><path className="everyday-trend-baseline" d="M18 169H702"/>{known.length>0&&<path className="everyday-trend-line" d={path}/>} {series.map((point,index)=>point.value===null?null:<circle className="everyday-trend-point" key={index} cx={x(index)} cy={y(point.value)} r={3}><title>{point.label}: {scaleValue(point.value)}</title></circle>)}</svg>{!known.length&&<span className="everyday-trend-missing">Trend unavailable</span>}</div>
     <div className="everyday-trend-labels" aria-hidden="true"><span>{series[0].label}</span><span>{series.at(-1)?.label}</span></div>
     <details className="everyday-source-values"><summary>View source values</summary><TableScroll label={`${metric.label} source values`}><table><caption>{metric.label} source values</caption><thead><tr><th scope="col">Period</th><th scope="col" className="number">Value{metric.unit?` (${metric.unit})`:''}</th></tr></thead><tbody>{series.map((point,index)=><tr key={index}><th scope="row">{point.label}</th><td className="number">{metricValue(metric,point.value)}</td></tr>)}</tbody></table></TableScroll></details></>;
 }
@@ -54,8 +54,8 @@ function StatsView({dataBinding,stateKey,compact=false}:{dataBinding:string;stat
     <div className="everyday-selected-stat" ref={detail} role="region" aria-label="Selected statistic" id={`${id}-selected`}>
       <div className="everyday-stat-summary"><p className="everyday-stat-label">{selected.label}</p><div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{selected.value!==null&&selected.unit&&selected.format!=='percent'&&<span>{selected.unit}</span>}</div>
       {delta&&<p className={`everyday-stat-comparison${delta.favorable===true?' is-favorable':delta.favorable===false?' is-unfavorable':''}`}><span>{delta.value===null?'Change unavailable':`${delta.value>0?'+':''}${number(delta.value)}${delta.unit==='percent'?'%':delta.unit==='percentage-points'?' pp':''}`}</span>{delta.label}</p>}{compact&&metrics.some(metric=>metric.id!==selected.id&&metric.value===null)&&<div className="everyday-missing-metrics">{metrics.filter(metric=>metric.id!==selected.id&&metric.value===null).map(metric=><span key={metric.id}>{metric.label} unavailable</span>)}</div>}</div>
-      <div className="everyday-stat-evidence"><Trend metric={selected}/></div>
-    </div><Source text={parsed.data.source}/></section>;
+      <div className="everyday-stat-evidence"><Trend metric={selected} compact={compact}/></div>
+    </div><Source text={parsed.data.source} label={compact?'Measurement source':undefined}/></section>;
 }
 type ComparisonState={selectedId?:string;differencesOnly?:boolean};
 type ComparisonOption=ComparisonData['options'][number];
@@ -89,6 +89,16 @@ export function Comparison({element:{props}}:ComponentRenderProps){
   const differencesOnly=record.differencesOnly===true,inlineChoices=Boolean(p.measurements||p.placeSelection);
   const detail=useSelectionMotion(inlineChoices?undefined:selected?.id),table=useRef<HTMLDivElement>(null),receipt=useRef<HTMLSpanElement>(null);
   const [acknowledged,setAcknowledged]=useState<string>(),[selectionError,setSelectionError]=useState('');
+  const [observed,setObserved]=useState(false);
+  const previousChoice=useRef(selected?.id);
+  useEffect(()=>{
+    const changed=previousChoice.current!==selected?.id;
+    previousChoice.current=selected?.id;
+    if(!inlineChoices||!changed||!selected?.id)return;
+    const activeHeader=table.current?.querySelector('[role="columnheader"].is-selected');
+    const motion=animateTask(activeHeader??null,[{opacity:.62},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+    return ()=>motion?.cancel();
+  },[inlineChoices,selected?.id]);
   const identity=selected?comparisonIdentity(p.dataBinding,p.actionId,selected,selectedPoint):undefined;
   const proposed=Boolean(inlineChoices&&identity&&identity===acknowledged);
   useEffect(()=>{
@@ -150,7 +160,7 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     if(await action.run(p.actionId,{optionId:selected.id,label:selected.label})&&inlineChoices)setAcknowledged(identity);
   };
   const comparisonTable=<div className="everyday-diff" ref={inlineChoices?table:detail} role="table" aria-label="Compare options"
-    style={{gridTemplateColumns:`${inlineChoices?'minmax(78px,.9fr)':'minmax(110px,auto)'} repeat(${options.length},minmax(0,1fr))`,minWidth:p.placeSelection?78+options.length*88:undefined}}>
+    style={{gridTemplateColumns:`${inlineChoices?'minmax(78px,.9fr)':'minmax(110px,auto)'} repeat(${options.length},minmax(0,1fr))`,minWidth:p.placeSelection?68+options.length*74:undefined}}>
     <div className="everyday-diff-row is-head" role="row"><span role="columnheader"/>
       {options.map(option=><span key={option.id} role="columnheader" className={option.id===selected?.id?'is-selected':''}>{inlineChoices?choose(option):option.label}</span>)}
     </div>
@@ -162,16 +172,19 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </div>)}
   </div>;
   return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison} aria-label={data.title??'Comparison'}>
-    {p.measurements&&<StatsView {...p.measurements} compact/>}
     <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Differences only</label></header>
     {!inlineChoices&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
     {p.placeSelection?<TableScroll label="Place comparison columns">{comparisonTable}</TableScroll>:comparisonTable}
     {!criteria.length&&<p className="everyday-empty"><Minus size={13}/>The supplied values are the same for every option.</p>}
     {p.placeSelection&&!selected&&<p className="everyday-place-notice" role="status">Select a place with comparison evidence.</p>}
     {p.actionId&&<footer className="everyday-comparison-footer">
-      {inlineChoices&&selected&&<p aria-live="polite"><strong>{selectedPoint?.label??selected.label}</strong>{proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}</p>}
+      {inlineChoices&&selected&&<p aria-live="polite"><span>{p.placeSelection?'Selected place':'Selected plan'}</span><strong>{selectedPoint?.label??selected.label}</strong>{proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}</p>}
       <button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>
     </footer>}
-    {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}<Source text={data.source}/></section>;
+    {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}<Source text={data.source}/>
+    {p.measurements&&<details className="everyday-measurements" onToggle={event=>{if(event.currentTarget.open)setObserved(true);}}>
+      <summary>Measurements</summary>{observed&&<StatsView {...p.measurements} compact/>}
+    </details>}
+  </section>;
 }
 export const EVERYDAY_REGISTRY:ComponentRegistry={Stats,Comparison,CredentialEntry:({element:{props}})=><CredentialEntry {...props as CredentialEntryProps}/>};

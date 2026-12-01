@@ -12,7 +12,8 @@ import type { PdfDraft as Draft } from './pdf-draft-protocol';
 import { documentExportEvidence, type VerifiedExportEvidence } from '../../../packages/ui-catalog/document-export-evidence';
 import { useDocumentEvidence, type DocumentEvidence, type DocumentHandoffState } from './document-evidence';
 import './document-preview.css';
-import { ArtifactInline } from './task-context';
+import { ArtifactInline, ArtifactTitle } from './task-context';
+import { observeMotionPolicy, readMotionPolicy } from './motion-policy';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {toast} from '../../../packages/ui-shell/Toast';
 
@@ -73,7 +74,6 @@ const grantIdentity = (grant: DocumentEvidence['resources'][number] | undefined)
 function documentNavigation(view: HTMLDivElement) {
   let request = 0, lastTime = 0, x = view.scrollLeft, y = view.scrollTop, vx = 0, vy = 0;
   let left = x, top = y, intent = '', manual = false, frequency = 26;
-  const preference = matchMedia('(prefers-reduced-motion: reduce)');
   const bounded = (value: number, maximum: number) => Math.max(0, Math.min(value, Math.max(0, maximum)));
   const position = (nextLeft: number, nextTop: number) => {
     if (Math.abs(view.scrollLeft - nextLeft) > .1 || Math.abs(view.scrollTop - nextTop) > .1) view.scrollTo({ left: nextLeft, top: nextTop });
@@ -101,22 +101,23 @@ function documentNavigation(view: HTMLDivElement) {
     left = nextLeft; top = nextTop;
     if (!request) { x = view.scrollLeft; y = view.scrollTop; }
     const distance = Math.hypot(bounded(left, view.scrollWidth - view.clientWidth) - x, bounded(top, view.scrollHeight - view.clientHeight) - y);
-    if (preference.matches) { finish(); return; }
+    if (readMotionPolicy() !== 'full') { finish(); return; }
     if (distance < .5 && Math.abs(vx) < 3 && Math.abs(vy) < 3) { stop(); return; }
     frequency = 28 - Math.min(7, distance / 70);
     if (!request && !document.hidden) { lastTime = performance.now(); request = requestAnimationFrame(step); }
   };
   const override = () => { manual = true; stop(); };
   const key = (event: KeyboardEvent) => { if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) override(); };
-  const motionPreference = () => { if (preference.matches && !manual) finish(); };
+  const stopObservingMotion = observeMotionPolicy(policy => { if (policy !== 'full' && !manual) finish(); });
   const visibility = () => { if (document.hidden) { if (manual) stop(); else finish(); } };
   view.addEventListener('wheel', override, { passive: true }); view.addEventListener('pointerdown', override, { passive: true }); view.addEventListener('keydown', key);
-  preference.addEventListener('change', motionPreference); document.addEventListener('visibilitychange', visibility);
-  return { navigate, setIntent, stop, dispose() { stop(); view.removeEventListener('wheel', override); view.removeEventListener('pointerdown', override); view.removeEventListener('keydown', key); preference.removeEventListener('change', motionPreference); document.removeEventListener('visibilitychange', visibility); } };
+  document.addEventListener('visibilitychange', visibility);
+  return { navigate, setIntent, stop, dispose() { stop(); view.removeEventListener('wheel', override); view.removeEventListener('pointerdown', override); view.removeEventListener('keydown', key); stopObservingMotion(); document.removeEventListener('visibilitychange', visibility); } };
 }
 
 export function DocumentPreview(props: DocumentPreviewProps) {
   const store = useStateStore(), assets = useDocumentAssets(), evidence = useDocumentEvidence(), validation = DOCUMENT_SCHEMAS.DocumentPreview.safeParse(props);
+  const artifactTitle = useContext(ArtifactTitle);
   const inline = useContext(ArtifactInline);
   const sourceUrl = validation.success ? resourceContentUrl(props.resourceId, props.resourcePath) : '';
   const [source, setSource] = useState<Uint8Array | null>(null), [frame, setFrame] = useState<Frame | null>(null);
@@ -340,7 +341,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   const changePage = (next: number) => { setFocusField(false); setCurrentPage(next); };
   const overlay = (rect: Rectangle) => ({ left: `${rect.left / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, top: `${rect.top / Math.max(1, (frame?.height ?? 1) * factor) * 100}%`, width: `${rect.width / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, height: `${rect.height / Math.max(1, (frame?.height ?? 1) * factor) * 100}%` });
   return <section className="document-preview" aria-label={title} aria-busy={busy} data-fit={displayedFit} data-export-handoff={handoffState ?? undefined} data-preview-state={activity.includes('paused') ? 'suspended' : busy ? 'updating' : error ? 'error' : 'ready'} data-failure={error && !frame ? 'compact' : undefined}>
-    <div className="document-preview-toolbar"><span className="document-preview-title" title={title}>{title}</span>{frame && <div className="document-preview-tools">
+    <div className="document-preview-toolbar"><span className="document-preview-title" title={title}>{title === artifactTitle ? 'PDF preview' : title}</span>{frame && <div className="document-preview-tools">
       {activeName && <button type="button" aria-label="Focus active PDF field" title="Focus active field" aria-pressed={focusField} onClick={() => setFocusField(value => !value)}><Focus size={14} /></button>}
       <button type="button" className="document-preview-fit-page" aria-label="Fit PDF page" aria-pressed={displayedFit === 'page'} disabled={!frame} onClick={() => { setFocusField(false); setZoom(1); }}>Fit page</button>
       <button type="button" aria-label="Zoom out PDF" title="Zoom out" disabled={displayedZoom <= .5 || !frame} onClick={() => setZoom(Math.max(.5, displayedZoom - .25))}><Minus size={14} /></button><button type="button" aria-label="Zoom in PDF" title={inline ? 'Expand the preview for closer zoom' : 'Zoom in'} disabled={displayedZoom >= (inline ? 1 : 3) || !frame} onClick={() => setZoom(Math.min(inline ? 1 : 3, displayedZoom + .25))}><Plus size={14} /></button>

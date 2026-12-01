@@ -11,11 +11,12 @@ export function CredentialEntry(props:CredentialEntryProps){
   const [metadata,setMetadata]=useState<CredentialMetadata|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[hasInput,setHasInput]=useState(false),[revealed,setRevealed]=useState(false),[replacing,setReplacing]=useState(false);
   const sequence=useRef(0),current=useRef(scope),status=useRef<HTMLDivElement>(null);
   const present=metadata?.present,previousPresence=useRef<boolean | undefined>(undefined);
+  const followReceipt=useRef<HTMLButtonElement>(null),controlGroup=useRef<HTMLDivElement>(null),controlFocus=useRef(false);
   const receiptMode=declaration.presentation==='receipt',showReceipt=receiptMode&&present===true&&!replacing;
   const identity=JSON.stringify([scope?.artifactId,scope?.threadId,declaration.slotKey,declaration.service,declaration.label,declaration.purpose]);
   const active=useRef(identity);
   useLayoutEffect(()=>{if(active.current!==identity||current.current?.active!==scope?.active||current.current?.revision!==scope?.revision){sequence.current++;setError('');}current.current=scope;active.current=identity;});
-  useLayoutEffect(()=>{const input=field.current;if(input)input.value='';setHasInput(false);setRevealed(false);setReplacing(false);return()=>{if(input)input.value='';};},[identity,scope?.active,receiptMode]);
+  useLayoutEffect(()=>{const input=field.current;if(input)input.value='';setHasInput(false);setRevealed(false);setReplacing(false);controlFocus.current=false;return()=>{if(input)input.value='';};},[identity,scope?.active,receiptMode]);
   const refresh=async()=>{
     if(!scope||scope.active===false)return;const generation=++sequence.current;setBusy(true);
     try{const next=await getCredentialSlot(scope,declaration.slotKey);if(sequence.current===generation){setMetadata(next);setError('');}}
@@ -34,11 +35,17 @@ export function CredentialEntry(props:CredentialEntryProps){
   },[present]);
   useLayoutEffect(()=>{
     if(replacing)field.current?.focus({preventScroll:true});
-    if(showReceipt){if(field.current)field.current.value='';setHasInput(false);setRevealed(false);}
+    if(showReceipt){
+      if(field.current)field.current.value='';
+      setHasInput(false);setRevealed(false);
+      if(controlFocus.current&&(document.activeElement===document.body||controlGroup.current?.contains(document.activeElement)))followReceipt.current?.focus({preventScroll:true});
+      controlFocus.current=false;
+    }
   },[replacing,showReceipt]);
-  const cancelReplace=()=>{if(field.current)field.current.value='';setHasInput(false);setRevealed(false);setReplacing(false);};
+  const cancelReplace=()=>{controlFocus.current=true;if(field.current)field.current.value='';setHasInput(false);setRevealed(false);setReplacing(false);};
   const mutate=async(remove=false)=>{
     if(!scope||scope.active===false||busy||!metadata)return;
+    if(receiptMode&&!remove)controlFocus.current=true;
     const token=remove?'':field.current?.value??'';
     if(!remove&&(!token.trim()||new TextEncoder().encode(token).length>8192)){setError('Enter a token no larger than 8 KiB.');return;}
     // Password bytes remain only in this invocation and its single dedicated
@@ -60,21 +67,21 @@ export function CredentialEntry(props:CredentialEntryProps){
       <div><strong>{declaration.service}</strong>{declaration.purpose&&<p>{declaration.purpose}</p>}</div>
       <span className="credential-host">Local host</span>
     </header>
-    <div className="credential-scope" role="group" aria-label="Local host storage" data-saved={present===true} data-receipt={showReceipt}>
-      <div className="credential-status" role="status" ref={status}>{busy?<><LoaderCircle size={12} className="spinning"/><span>Checking private token…</span></>:!metadata?<span>Status unavailable</span>:present?<><Check size={13}/><span>Saved for this host session</span></>:<><span className="credential-empty-dot"/><span>No token saved</span></>}</div>
+    <div ref={controlGroup} className="credential-scope" role="group" aria-label="Local host storage" data-saved={present===true} data-receipt={showReceipt}>
+      <div className="credential-information"><div className="credential-status" role="status" ref={status}>{busy?<><LoaderCircle size={12} className="spinning"/><span>Checking private token…</span></>:!metadata?<span>Status unavailable</span>:present?<><Check size={13}/><span>Saved for this host session</span></>:<><span className="credential-empty-dot"/><span>No token saved</span></>}</div>
+      <p className="credential-lifetime">Stored in memory on this host. Clears after one hour or a host restart.</p></div>
       <div className="credential-controls">
         <div className="credential-field" hidden={showReceipt}>
           <label className="credential-label" htmlFor={id}>{declaration.label}</label>
           <div className="credential-input"><input ref={field} id={id} type={revealed?'text':'password'} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={8192} disabled={scope.active===false||busy||!metadata||showReceipt} placeholder={present?'Enter a replacement token':'Paste your token'} onInput={event=>setHasInput(Boolean(event.currentTarget.value))} onKeyDown={event=>{if(event.key==='Enter'){if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return;event.preventDefault();event.stopPropagation();void mutate();}}}/><button type="button" className="icon-button" aria-label={revealed?'Hide token':'Show token'} disabled={scope.active===false||busy} onClick={()=>setRevealed(value=>!value)}>{revealed?<EyeOff size={14}/>:<Eye size={14}/>}</button></div>
         </div>
         <div className="credential-actions">
-          {showReceipt?<button type="button" className="secondary" disabled={scope.active===false||busy} onClick={()=>setReplacing(true)}>Replace token</button>:<button type="button" className="primary" disabled={scope.active===false||busy||!metadata||!hasInput} onClick={()=>void mutate()}>{present?'Replace token':'Save token'}</button>}
+          {showReceipt?<button ref={followReceipt} type="button" className="secondary" disabled={scope.active===false||busy} onClick={()=>setReplacing(true)}>Replace token</button>:<button type="button" className="primary" disabled={scope.active===false||busy||!metadata||!hasInput} onClick={()=>void mutate()}>{present?'Replace token':'Save token'}</button>}
           {replacing?<button type="button" className="quiet" disabled={busy} onClick={cancelReplace}>Cancel</button>:present&&<button type="button" className="quiet" disabled={scope.active===false||busy} onClick={()=>void mutate(true)}><Trash2 size={12}/>Remove token</button>}
           {!metadata&&!busy&&<button type="button" className="quiet" onClick={()=>void refresh()}>Refresh status</button>}
         </div>
       </div>
       {error&&<p className="credential-error error-text" role="status">{error}</p>}
     </div>
-    <p className="credential-lifetime">Stored in memory on this host. Clears after one hour or a host restart.</p>
   </section>;
 }

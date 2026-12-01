@@ -30,3 +30,10 @@
 .document-text-window[data-placement=embedded] .document-window-prose {padding:12px;}
 .document-window-heading {display:flex;align-items:center;gap:7px;flex:1;min-width:0;padding:6px;font-size:12px;overflow-wrap:anywhere;}
 .document-window-heading svg {flex:none;color:var(--muted);}
+.document-text-window .document-edit-toggle {flex:none;min-height:30px;padding:4px 8px;color:var(--text);font-size:12px;}
+.document-text-window :is(.document-text-editor,.document-window-prose)[hidden] {display:none;}
+.document-text-window[data-placement=embedded]>footer {flex-direction:row;flex-wrap:wrap;gap:4px 12px;padding:8px 12px;}
+.document-text-window[data-placement=embedded] .document-window-prose .markdown {font-size:inherit;line-height:1.55;}
+.document-text-window[data-placement=embedded] .document-window-prose .markdown :is(h1,h2,h3) {font-size:13px;margin-block:10px 4px;}
+.document-text-window[data-placement=embedded] .document-window-prose .markdown :is(h1,h2,h3):first-child {margin-top:0;}
+.document-text-window[data-placement=embedded] .document-window-prose .markdown :is(p,ul,ol) {margin-block:5px 7px;}

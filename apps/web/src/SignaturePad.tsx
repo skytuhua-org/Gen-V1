@@ -5,6 +5,7 @@ import type { SignaturePadProps } from '../../../packages/ui-catalog/documents';
 import { MAX_SIGNATURE_POINTS, readVisualSignature, signatureStrokes, validateSignaturePng, type SignaturePoint, type VisualSignature } from '../../../packages/ui-catalog/signature-data';
 import { pngDataUrl, useDocumentAssets } from './signature-assets';
 import {useSecureArtifact} from './secure-artifact-context';
+import {observeMotionPolicy,readMotionPolicy} from './motion-policy';
 import '@fontsource/caveat/400.css';
 import '@fontsource/dancing-script/400.css';
 import './document-preview.css';
@@ -36,6 +37,7 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
   const reveal = useRef<HTMLDivElement>(null), revealAnimation = useRef<Animation | null>(null), revealRequest = useRef(0), revealed = useRef(0);
   const inkBounds = useRef({ left: 0, right: 1 });
   useEffect(() => () => { uploadGeneration.current++; cancelQueuedGenerate(); revealAnimation.current?.cancel(); }, []);
+  useEffect(() => observeMotionPolicy(policy => { if (policy !== 'full') revealAnimation.current?.cancel(); }), []);
   const section = useRef<HTMLElement>(null), [visible, setVisible] = useState(false);
   const serialized = JSON.stringify(signature), pendingUrl = assets?.preview(stateKey);
   useEffect(() => { const target = section.current; if (!target) return; const observer = new IntersectionObserver(entries => setVisible(entries[0].isIntersecting)); observer.observe(target); return () => observer.disconnect(); }, []);
@@ -135,7 +137,7 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
   const revealGenerated = (image: HTMLImageElement) => {
     if (mode !== 'generate' || revealRequest.current === revealed.current) return;
     revealed.current = revealRequest.current; revealAnimation.current?.cancel();
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches && reveal.current) {
+    if (readMotionPolicy() === 'full' && reveal.current) {
       const outer = reveal.current.getBoundingClientRect(), box = image.getBoundingClientRect();
       const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight), renderedWidth = image.naturalWidth * scale;
       const start = box.left - outer.left + (box.width - renderedWidth) / 2;

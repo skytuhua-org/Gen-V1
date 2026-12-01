@@ -44,7 +44,7 @@ test('export workbench retains its pixels and proposal while pinning feedback to
   const requests = host.requests();
   await page.getByRole('spinbutton', { name: 'Width' }).fill('1920');
   await page.getByRole('button', { name: 'Image feedback', exact: true }).click();
-  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('1920');
+  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveCount(0);
   const target = page.getByRole('button', { name: 'Add pin to image', exact: true });
   await expect(target).toBeEnabled();
   const bounds = (await target.boundingBox())!;
@@ -60,6 +60,29 @@ test('export workbench retains its pixels and proposal while pinning feedback to
   expect(await stage.evaluate((node, prior) => node === prior, previousStage)).toBe(true);
   expect(await page.getByRole('img', { name: 'After', exact: true }).evaluate((node, prior) => node === prior, after)).toBe(true);
   expect(host.requests()).toBe(requests);
+  await page.getByRole('button', { name: 'Compare supplied images', exact: true }).click();
+  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('1920');
+  await expect(page.getByRole('textbox', { name: 'Pin feedback' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Image feedback', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Pin feedback' })).toHaveValue('Inspect the elevation detail.');
+  host.snapshot.settings.preferences = { motion: 'off' };
+  await host.publish();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
+  const pin = page.getByRole('button', { name: 'Pin 1', exact: true });
+  await page.getByRole('button', { name: 'Add pin', exact: true }).click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await pin.scrollIntoViewIfNeeded();
+  const beforePress = (await pin.boundingBox())!;
+  const pressX = beforePress.x + beforePress.width / 2, pressY = beforePress.y + beforePress.height / 2;
+  await page.mouse.move(pressX, pressY);
+  await page.mouse.down();
+  try {
+    const pressed = (await pin.boundingBox())!;
+    expect(pressed.x + pressed.width / 2).toBeCloseTo(pressX, 1);
+    expect(pressed.y + pressed.height / 2).toBeCloseTo(pressY, 1);
+  } finally {
+    await page.mouse.up();
+  }
 });
 test('another pointer losing capture cannot end the active comparison drag', async ({ page }) => {
   await fixture(page); await page.goto('/'); await ready(page);

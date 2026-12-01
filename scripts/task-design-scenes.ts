@@ -9,7 +9,14 @@ import {graphData,graphSpec} from './review-pr.ts';
 export const TASK_DESIGN_PROVENANCE='Actual local renderer with intercepted, synthetic protocol sources. No subscription inference, live calendar, GitHub/CI, API request, external delivery, purchase or deployment. Recorded source transitions are fixture publications, not execution evidence.';
 const n=(type:string,props:Record<string,unknown>,children?:string[]):ElementSpec=>({type,props,...(children?{children}:{})});
 const example=(id:string)=>structuredClone(COMPOSITION_EXAMPLES.find(item=>item.id===id)!.spec);
-export type TaskDesignScene={id:string;title:string;request:string;spec:SurfaceSpec;inputs:Record<string,unknown>;values?:Record<string,unknown>;theme?:'light'|'dark';caption?:string};
+export type TaskDesignScene={id:string;title:string;threadTitle?:string;request:string;spec:SurfaceSpec;inputs:Record<string,unknown>;values?:Record<string,unknown>;theme?:'light'|'dark';caption?:string};
+const threadTitles:Record<string,string>={
+ 'time-offered':'Review planning','time-visits':'Studio visits','place-comparison':'Visit options','log-incident':'Checkout operations',
+ 'review-copy':'Release notes','review-patch':'Quantity calculation','investigation-failure':'Checkout tests','investigation-latency':'Document performance',
+ 'software-release':'Checkout rollout','image-work':'Export feedback','measurements':'Project options','private-entry':'Project connection',
+ document:'Agreement details','pr-dark':'Session changes','pr-light':'Session changes',questions:'Order contract',migration:'Ownership migration',
+ 'work-objects':'Document processing',delivery:'Agreement delivery',records:'Delivery records',
+};
 const windows={title:'Design review',timeZone:'America/Los_Angeles',slots:[
  {id:'early',start:'2026-11-03T09:00:00-08:00',end:'2026-11-03T09:30:00-08:00',label:'Design review',availability:'available'},
  {id:'occupied',start:'2026-11-03T10:00:00-08:00',end:'2026-11-03T11:00:00-08:00',label:'Team review',availability:'unavailable'},
@@ -21,12 +28,15 @@ const quantityPatch={file:'src/total.ts',before:'return sum + item.price;',after
 const patchQuestions={...passages,items:passages.items.map(item=>item.id==='signature'?{...item,patch:quantityPatch}:item)};
 
 export const TASK_DESIGN_SELECTORS:Record<string,string>={
- Stack:'.surface-layout',Grid:'.surface-layout[style*="grid-template-columns"]',Split:'.surface-split',Tabs:'.surface-tabs',Panel:'.surface-section',Disclosure:'.disclosure-node',Steps:'.task-steps',Form:'.surface-form',Input:'.field input,.field textarea',Select:'.field select,.field [role=combobox]',Toggle:'.check-field',Button:'.surface-action>button',ChoiceList:'.task-choices',Text:'.surface-text',Markdown:'.markdown',Document:'.document',Code:'.code-block',Diff:'.diff',EvidenceList:'.evidence-list',Image:'.surface-image',Tree:'.tree',Metric:'.surface-metric',Progress:'.surface-progress',Timeline:'.timeline',Table:'.table-scroll',Chart:'.chart',Status:'.task-status',
+ Stack:'.surface-layout,.question-navigation',Grid:'.surface-layout[style*="grid-template-columns"]',Split:'.surface-split',Tabs:'.surface-tabs',Panel:'.surface-section',Disclosure:'.disclosure-node',Steps:'.task-steps',Form:'.surface-form',Input:'.field input,.field textarea',Select:'.field select,.field [role=combobox]',Toggle:'.check-field',Button:'.surface-action>button',ChoiceList:'.task-choices',Text:'.surface-text',Markdown:'.markdown',Document:'.document',Code:'.code-block',Diff:'.diff',EvidenceList:'.evidence-list',Image:'.surface-image',Tree:'.tree',Metric:'.surface-metric',Progress:'.surface-progress',Timeline:'.timeline',Table:'.table-scroll',Chart:'.chart',Status:'.task-status',
  DocumentPreview:'.document-preview',SignaturePad:'.signature-pad',RelationshipGraph:'.task-graph',MapView:'.task-map',Diagnostics:'.software-diagnostics',ChangeSet:'.software-changes',ApiExplorer:'.software-api',Pipeline:'.software-pipeline',ImageCompare:'.image-compare',Stats:'.everyday-stats',Comparison:'.everyday-comparison',CredentialEntry:'.credential-entry',ReviewQueue:'.review-queue',EditableTable:'.editable-table',ParameterControls:'.parameter-controls',ImageAnnotator:'.image-annotator',SchedulePicker:'.schedule-picker',LogExplorer:'.log-explorer',WorkflowBoard:'.workflow-board',ArchitectureCanvas:'.architecture-canvas',TraceWaterfall:'.trace-waterfall',
 };
 
 export function taskDesignScenes():TaskDesignScene[]{
- const latency=example('investigation-latency');latency.elements.latency.children!.push('logs');latency.elements.logs=n('LogExplorer',{dataBinding:'logs',stateKey:'event',actionId:'investigateEvent'});
+ const latency=example('investigation-latency');
+ latency.elements.latency.children!.push('additionalLogs');
+ latency.elements.additionalLogs=n('Disclosure',{title:'Other logs',stateKey:'otherLogsOpen'},['logs']);
+ latency.elements.logs=n('LogExplorer',{dataBinding:'logs',stateKey:'event',actionId:'investigateEvent'});
  const visitWindows={...windows,slots:windows.slots.map(slot=>
   slot.id==='early'?{...slot,placeIds:['boathouse']}:slot.id==='long'?{...slot,placeIds:['fern']}:slot)};
  const placeFacts={
@@ -67,7 +77,7 @@ export function taskDesignScenes():TaskDesignScene[]{
  delivery.elements.files=n('Tree',{rowsBinding:'files'});
  delivery.elements.noteText=n('Text',{text:'The original file stays attached.',size:'sm'});
  const rows=Object.fromEntries(['workspaces','users','projects','messages'].flatMap((name,index)=>[[name,[{id:`${name}-1`,name:['Acme Studio','Ada','Design system','Welcome to the workspace'][index],...(index?{workspace:null}:{})},{id:`${name}-2`,name:['Fieldwork','Lin','Data export','Review the migration'][index],...(index?{workspace:null}:{})}]],[name+'Changes',{revision:0,rows:[]}]]));
- return [
+ const scenes:TaskDesignScene[]=[
   {id:'time-offered',title:'Choose a review window',request:'Find a time for the design review.',spec:example('time-offered'),inputs:{windows}},
   {id:'time-visits',title:'Arrange a studio visit',request:'Help arrange a visit to the studio.',spec:example('time-visits'),inputs:{windows:visitWindows,places:MAP_DATA}},
   {id:'place-comparison',title:'Compare places for a visit',request:'Compare these places using the supplied notes.',spec:example('place-comparison'),inputs:{places:MAP_DATA,placeFacts},values:{selectedPlace:'fern'}},
@@ -88,4 +98,5 @@ export function taskDesignScenes():TaskDesignScene[]{
   {id:'delivery',title:'Prepare the delivery handoff',request:'Help prepare a local document handoff.',spec:delivery,inputs:{handoff:'# Agreement handoff\n\nPlease review the completed service agreement before saving the delivery bundle.\n\n## Included files\n\n- Service agreement.pdf\n- Original agreement\n\n## Next step\n\nConfirm the recipient and delivery note, then prepare the local download.',files:[{label:'Agreement bundle',children:[{label:'agreement.pdf'},{label:'original.pdf'}]}],evidence:[{label:'Synthetic source PDF',source:'Bundled review fixture'}]},values:{format:'pdf',original:true}},
   {id:'records',title:'Adjust the delivery list',request:'Adjust the quantities before proposing the delivery.',spec:example('records'),inputs:{records:INTERACTION_REVIEW_DATA.EditableTable}},
  ];
+ return scenes.map(scene=>({...scene,threadTitle:threadTitles[scene.id]}));
 }

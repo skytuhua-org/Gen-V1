@@ -6,7 +6,7 @@ import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readB
 import {EXPLORATION_DATA_SCHEMAS,boundedExplorationData} from '../../../packages/ui-catalog/exploration';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
-import {MotionRegion,reducedMotion} from './task-motion';
+import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {createSpringValue} from './motion-spring';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
 import {Select} from '../../../packages/ui-shell/Select';
@@ -108,8 +108,26 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   store.set(path,{...saved,sourceRevision:linked.data.revision,selectedId:linked.span.id,query:'',status:'all',collapsedIds});
   store.set(statePath(related.inspectorStateKey),traceTarget.tabLabel);
  };
+ const relatedLinks=(architecture||trace)&&<div className="workflow-related" aria-label="Related evidence" role="group">
+  {architecture&&<button className="secondary" type="button" aria-label={`Inspect architecture: ${architecture.label}`} onClick={inspectArchitecture}><Workflow size={13}/>{architecture.label}<ArrowRight size={12}/></button>}
+  {trace&&<button className="secondary" type="button" aria-label={`Inspect trace: ${trace.span.name}`} onClick={inspectTrace}><span>{trace.span.name}</span><ArrowRight size={12}/></button>}
+ </div>;
+ const proposalReady=Boolean(proposal&&!stale);
+ const proposalSummary=<MotionRegion open={proposalReady}>
+  {proposal&&!stale&&<section className="workflow-move-proposal" aria-label={related?undefined:'Proposed lane changes'}>
+   <h4>Proposed lane changes</h4>
+   <ul>{proposal.moves.map(({cardId,fromLaneId,toLaneId})=><li key={cardId}>
+    <strong>{data.cards.find(card=>card.id===cardId)?.title}</strong>
+    <span>{data.lanes.find(lane=>lane.id===fromLaneId)?.label} → {data.lanes.find(lane=>lane.id===toLaneId)?.label}</span>
+   </li>)}</ul>
+  </section>}
+ </MotionRegion>;
+ const moveAction=<footer className="work-object-footer">
+  {(!related||!proposalReady)&&<span>{proposal?`${proposal.moves.length} local ${proposal.moves.length===1?'move':'moves'}`:related?'Move a card to preview a change.':'Drag cards or use Alt + Left / Right'}</span>}
+  {p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Send move proposal'}</button></>}
+ </footer>;
  return <section className="work-object workflow-board" data-related-evidence={Boolean(related)||undefined} aria-label={data.title??'Workflow board'}>
-  <Heading title={data.title} caption={`${data.cards.length} cards \u00b7 local draft`}/>
+  <Heading title={data.title} caption={related?`${data.cards.length} ${data.cards.length===1?'card':'cards'}`:`${data.cards.length} cards \u00b7 local draft`}/>
   <div className="workflow-lanes-scroll"><div className="workflow-lanes" ref={stage} style={{gridTemplateColumns:inline?'repeat(auto-fit,minmax(min(100%,170px),1fr))':`repeat(${data.lanes.length},minmax(170px,1fr))`}}>
    {data.lanes.map((lane,index)=>{
     const cards=data.cards.filter(card=>placements.get(card.id)===lane.id);
@@ -121,22 +139,12 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
     </section>;
    })}
   </div></div>
-  <MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<><div><strong>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}</div><label><span>Move to</span><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>move(selected.id,laneId)} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></label></>}</div></MotionRegion>
-  {(architecture||trace)&&<div className="workflow-related" aria-label="Related evidence" role="group">
-   {architecture&&<button className="secondary" type="button" aria-label={`Inspect architecture: ${architecture.label}`} onClick={inspectArchitecture}><Workflow size={13}/>{architecture.label}<ArrowRight size={12}/></button>}
-   {trace&&<button className="secondary" type="button" aria-label={`Inspect trace: ${trace.span.name}`} onClick={inspectTrace}><span>{trace.span.name}</span><ArrowRight size={12}/></button>}
-  </div>}
+  <MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<>
+   <div><strong>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}{relatedLinks}</div>
+   <label><span>Move to</span><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>move(selected.id,laneId)} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></label>
+  </>}</div></MotionRegion>
   {stale&&<div className="workflow-stale"><p>The source changed. Reset the local draft before proposing moves.</p><button type="button" className="secondary" onClick={()=>{const {previous,...checkpoint}=current();save({sourceRevision:data.revision,selectedId:null,placements:data.cards.map(card=>({cardId:card.id,laneId:card.laneId})),previous:checkpoint});}}>Reset to source</button></div>}
-  <MotionRegion open={Boolean(proposal&&!stale)}>
-   {proposal&&!stale&&<section className="workflow-move-proposal" aria-label="Proposed lane changes">
-    <h4>Proposed lane changes</h4>
-    <ul>{proposal.moves.map(({cardId,fromLaneId,toLaneId})=><li key={cardId}>
-     <strong>{data.cards.find(card=>card.id===cardId)?.title}</strong>
-     <span>{data.lanes.find(lane=>lane.id===fromLaneId)?.label} → {data.lanes.find(lane=>lane.id===toLaneId)?.label}</span>
-    </li>)}</ul>
-   </section>}
-  </MotionRegion>
-  <footer className="work-object-footer"><span>{proposal?`${proposal.moves.length} local ${proposal.moves.length===1?'move':'moves'}`:'Drag cards or use Alt + Left / Right'}</span>{p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Send move proposal'}</button></>}</footer>
+  {related?<section className="workflow-change-control" data-proposed={proposalReady} aria-label={proposalReady?'Proposed lane changes':undefined}>{proposalSummary}{moveAction}</section>:<>{proposalSummary}{moveAction}</>}
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>
  </section>;
 }
@@ -191,9 +199,12 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
   if(!latest?.success||current.sourceRevision!==latest.data.revision||!latest.data.nodes.some(node=>node.id===current.selectedId)){setSelectionError('This graph changed. Select a current node before sending.');return;}
   if(p.actionId)void action.run(p.actionId,{sourceRevision:latest.data.revision,nodeId:current.selectedId});
  };
+ const heading=<Heading title={data.title} caption={`${data.nodes.length} nodes \u00b7 ${data.edges.length} connections`}/>;
+ const focusButton=<button type="button" className="secondary" aria-pressed={focus} disabled={!selected} onClick={()=>save({neighborsOnly:!focus})}><Focus size={13}/>{compact?'Highlight connected nodes':'Focus neighbors'}</button>;
  return <section className="work-object architecture-canvas" data-presentation={p.presentation} aria-label={data.title??'Architecture schematic'}>
-  <Heading title={data.title} caption={`${data.nodes.length} nodes \u00b7 ${data.edges.length} connections`}/>
-  <div className="architecture-toolbar"><span><Workflow size={14}/>Supplied architecture</span><button type="button" className="secondary" aria-pressed={focus} disabled={!selected} onClick={()=>save({neighborsOnly:!focus})}><Focus size={13}/>Focus neighbors</button></div>
+  {compact
+   ? <div className="architecture-toolbar architecture-toolbar-compact">{heading}{focusButton}</div>
+   : <>{heading}<div className="architecture-toolbar"><span><Workflow size={14}/>Supplied architecture</span>{focusButton}</div></>}
   <div className="architecture-scroll" ref={viewport}><div className="architecture-stage" ref={stage} style={{width:layout.width,height:layout.height}}>
    {data.layers.map(layer=>{const point=layout.labels.get(layer.id)!;return <span className="architecture-layer-label" key={layer.id} style={{left:point.x,top:point.y}}>{layer.label}</span>;})}
    <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} aria-label="Supplied directed connections" role="img"><defs><marker id={markerId} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6"/></marker></defs>{data.edges.map(edge=>{
@@ -222,8 +233,8 @@ function TraceEvents({span,events}:{span:Span;events:TraceEvent[]|undefined}){
   {event.detail&&<p>{event.detail}</p>}
  </details>;
  return <div className="trace-events">
-  <h5>Correlated events</h5>
-  {related.length>0?related.map(row):<p className="trace-evidence-empty">{!events?'Log events are unavailable from the connected source.':span.correlationId?'No supplied event matches this correlation.':'No event correlation was supplied for this span.'}</p>}
+  <h5>Related log events</h5>
+  {related.length>0?related.map(row):<p className="trace-evidence-empty">{!events?'Log events are unavailable from the connected source.':span.correlationId?'No log event has the same correlation ID.':'No log link was supplied for this step.'}</p>}
   {other.length>0&&<details className="trace-events-other"><summary>Other supplied events ({other.length})</summary>{other.map(row)}</details>}
  </div>;
 }
@@ -249,12 +260,14 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.TraceWaterfall.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),tree=useRef<HTMLDivElement>(null),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),[viewportWidth,setViewportWidth]=useState(0);
+ const evidence=useRef<HTMLElement>(null),evidenceMotion=useRef<Animation|undefined>(undefined);
  const parsed=useMemo(()=>boundedWorkObjectData('TraceWaterfall',raw)?WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),query=typeof saved.query==='string'?saved.query.slice(0,200):'',status=['ok','error','unknown'].includes(String(saved.status))?String(saved.status):'all',zoom=[1,2,4].includes(Number(saved.zoom))?Number(saved.zoom):1;
  const collapsed=useMemo(()=>new Set(Array.isArray(saved.collapsedIds)&&saved.collapsedIds.length<=200?saved.collapsedIds.filter((value):value is string=>typeof value==='string'&&value.length<=160):[]),[saved.collapsedIds]),layout=useMemo(()=>data?traceLayout(data.spans,query,status,collapsed):null,[data,query,status,collapsed]),selected=data?.spans.find(span=>span.id===saved.selectedId);
  const inspected=selected??(p.eventsBinding&&!saved.selectedId?data?.spans.find(span=>!span.parentId):undefined);
  const rawEvents=p.eventsBinding?store.get(inputPath(p.eventsBinding)):undefined;
  const events=useMemo(()=>boundedExplorationData('LogExplorer',rawEvents)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(rawEvents).data?.events:undefined,[rawEvents]);
  useLayoutEffect(()=>{const node=scroll.current;if(!node)return;const measure=()=>setViewportWidth(node.clientWidth);measure();const observer=new ResizeObserver(measure);observer.observe(node);return()=>observer.disconnect();},[Boolean(data)]);
+ useLayoutEffect(()=>()=>evidenceMotion.current?.cancel(),[]);
  if(!data||!layout)return <p role="status" className="work-object-empty">Trace data is unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const toggle=(spanId:string)=>{
@@ -267,19 +280,30 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
   }
   save({collapsedIds:[...next]});
  };
- const select=(span:Span)=>{save({selectedId:span.id});const target=tree.current?.querySelector<HTMLButtonElement>(`[data-trace-span="${span.id}"]`);selectionHalo(target?.querySelector('.trace-bar')??null);target?.focus();};
+ const select=(span:Span,target:HTMLButtonElement|null)=>{
+  save({selectedId:span.id});
+  if(!p.eventsBinding){selectionHalo(target?.querySelector('.trace-bar')??null);return;}
+  if(inspected?.id===span.id)return;
+  evidenceMotion.current?.cancel();
+  evidenceMotion.current=animateTask(evidence.current,[{opacity:.62},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+ };
+ const focusSpan=(span:Span)=>{
+  const target=tree.current?.querySelector<HTMLButtonElement>(`[data-trace-span="${span.id}"]`)??null;
+  select(span,target);
+  target?.focus();
+ };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
   if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();
   const row=layout.rows[index];
   if(event.key==='ArrowRight'){
    if(row.hasChildren&&!row.expanded&&!layout.filtering){toggle(row.span.id);return;}
-   const child=layout.rows[index+1];if(child?.span.parentId===row.span.id)select(child.span);return;
+   const child=layout.rows[index+1];if(child?.span.parentId===row.span.id)focusSpan(child.span);return;
   }
   if(event.key==='ArrowLeft'){
    if(row.expanded&&!layout.filtering){toggle(row.span.id);return;}
-   const parent=layout.rows.find(candidate=>candidate.span.id===row.span.parentId);if(parent)select(parent.span);return;
+   const parent=layout.rows.find(candidate=>candidate.span.id===row.span.parentId);if(parent)focusSpan(parent.span);return;
   }
-  const next=event.key==='Home'?0:event.key==='End'?layout.rows.length-1:Math.max(0,Math.min(layout.rows.length-1,index+(event.key==='ArrowDown'?1:-1)));select(layout.rows[next].span);
+  const next=event.key==='Home'?0:event.key==='End'?layout.rows.length-1:Math.max(0,Math.min(layout.rows.length-1,index+(event.key==='ArrowDown'?1:-1)));focusSpan(layout.rows[next].span);
  };
  const submit=()=>{
   const raw=store.get(inputPath(p.dataBinding)),latest=boundedWorkObjectData('TraceWaterfall',raw)?WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse(raw):null,current=object(store.get(statePath(p.stateKey)));
@@ -289,18 +313,18 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const labelWidth=inline?Math.min(220,Math.max(120,viewportWidth*.45)):220;
  const range=layout.end>layout.start?layout.end-layout.start:1,tabEntry=layout.rows.some(row=>row.span.id===inspected?.id)?inspected?.id:layout.rows[0]?.span.id,trackWidth=inline?Math.max(1,viewportWidth-labelWidth):Math.max(360,viewportWidth-220)*zoom;
  const waterfall=<div className="trace-scroll" ref={scroll}><div className="trace-timeline" style={{minWidth:labelWidth+trackWidth}}>
-   <div className="trace-ruler"><span>Span / service</span><div style={{width:trackWidth}}>{layout.timed?[0,.25,.5,.75,1].map(tick=><span key={tick} style={{left:`${tick*100}%`}}>{milliseconds(layout.start+(layout.end-layout.start)*tick)}</span>):<span className="trace-no-time">Timing unavailable</span>}</div></div>
+   <div className="trace-ruler"><span>{p.eventsBinding?'Request step / service':'Span / service'}</span><div style={{width:trackWidth}}>{layout.timed?[0,.25,.5,.75,1].map(tick=><span key={tick} style={{left:`${tick*100}%`}}>{milliseconds(layout.start+(layout.end-layout.start)*tick)}</span>):<span className="trace-no-time">Timing unavailable</span>}</div></div>
    <div className="trace-tree" role="tree" aria-label="Supplied spans" ref={tree}>{layout.rows.map(({span,depth,hasChildren,expanded},index)=>{
     const timed=span.startMs!==undefined&&span.durationMs!==undefined;
-    return <div className="trace-row" key={span.id} data-selected={inspected?.id===span.id}><button type="button" className="trace-collapse" tabIndex={-1} style={{left:Math.min(depth,8)*12+3}} disabled={!hasChildren} aria-label={`${expanded?'Collapse':'Expand'} ${span.name}`} onClick={()=>toggle(span.id)}>{hasChildren?(expanded?<ChevronDown size={12}/>:<ChevronRight size={12}/>):<span/>}</button><button type="button" className="trace-span" role="treeitem" data-trace-span={span.id} aria-label={span.name} aria-selected={inspected?.id===span.id} aria-level={depth+1} aria-expanded={hasChildren?expanded:undefined} tabIndex={tabEntry===span.id?0:-1} onClick={event=>{save({selectedId:span.id});selectionHalo(event.currentTarget.querySelector('.trace-bar'));}} onKeyDown={event=>keyboard(event,index)}><span className="trace-span-label" style={{paddingLeft:Math.min(depth,8)*12+22}}><span className={`trace-status is-${span.status}`} aria-label={span.status}>{span.status==='ok'&&<Check size={8}/>}</span><span><strong>{span.name}</strong>{span.service&&<small>{span.service}</small>}</span></span><span className="trace-track" style={{width:trackWidth}}>{timed?<><span className={`trace-bar is-${span.status}`} style={{left:`${(span.startMs!-layout.start)/range*100}%`,width:Math.max(2,span.durationMs!/range*trackWidth)}} title={`${milliseconds(span.startMs!)} start 路 ${milliseconds(span.durationMs!)} duration`}/><span className="trace-duration">{milliseconds(span.durationMs!)}</span></>:<span className="trace-unknown">Timing unavailable</span>}</span></button></div>;
+    return <div className="trace-row" key={span.id} data-selected={inspected?.id===span.id}><button type="button" className="trace-collapse" tabIndex={-1} style={{left:Math.min(depth,8)*12+3}} disabled={!hasChildren} aria-label={`${expanded?'Collapse':'Expand'} ${span.name}`} onClick={()=>toggle(span.id)}>{hasChildren?(expanded?<ChevronDown size={12}/>:<ChevronRight size={12}/>):<span/>}</button><button type="button" className="trace-span" role="treeitem" data-trace-span={span.id} aria-label={span.name} aria-selected={inspected?.id===span.id} aria-level={depth+1} aria-expanded={hasChildren?expanded:undefined} tabIndex={tabEntry===span.id?0:-1} onClick={event=>select(span,event.currentTarget)} onKeyDown={event=>keyboard(event,index)}><span className="trace-span-label" style={{paddingLeft:Math.min(depth,8)*12+22}}><span className={`trace-status is-${span.status}`} aria-label={span.status}>{span.status==='ok'&&<Check size={8}/>}</span><span><strong>{span.name}</strong>{span.service&&<small>{span.service}</small>}</span></span><span className="trace-track" style={{width:trackWidth}}>{timed?<><span className={`trace-bar is-${span.status}`} style={{left:`${(span.startMs!-layout.start)/range*100}%`,width:Math.max(2,span.durationMs!/range*trackWidth)}} title={`${milliseconds(span.startMs!)} start 路 ${milliseconds(span.durationMs!)} duration`}/><span className="trace-duration">{milliseconds(span.durationMs!)}</span></>:<span className="trace-unknown">Timing unavailable</span>}</span></button></div>;
    })}</div>
    {!layout.rows.length&&<p className="work-object-empty">{data.spans.length?'No supplied spans match these filters.':'No trace spans were supplied.'}</p>}
   </div></div>
- return <section className="work-object trace-waterfall" aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
-  <Heading title={data.title} caption={`${data.spans.length} supplied spans`}/>
-  <div className="trace-toolbar"><label className="trace-filter"><Search size={14}/><input type="search" aria-label="Filter spans" placeholder="Filter spans..." value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>
-  {p.eventsBinding?<div className="trace-evidence-layout">{waterfall}<aside className="trace-evidence" aria-label="Selected span evidence" role="region">
-   {inspected?<><SpanDetail span={inspected}/><TraceEvents key={inspected.id} span={inspected} events={events}/></>:<p className="trace-evidence-empty">Select a span to inspect its evidence.</p>}
+ return <section className="work-object trace-waterfall" data-evidence={Boolean(p.eventsBinding)||undefined} aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
+  <Heading title={data.title} caption={p.eventsBinding?`${data.spans.length} recorded ${data.spans.length===1?'step':'steps'}`:`${data.spans.length} supplied spans`}/>
+  <div className="trace-toolbar"><label className="trace-filter"><Search size={14}/><input type="search" aria-label={p.eventsBinding?'Filter request steps':'Filter spans'} placeholder={p.eventsBinding?'Find a request step…':'Filter spans...'} value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>
+  {p.eventsBinding?<div className="trace-evidence-layout">{waterfall}<aside ref={evidence} className="trace-evidence" aria-label="Selected span evidence" role="region">
+   {inspected?<><SpanDetail span={inspected}/><TraceEvents key={inspected.id} span={inspected} events={events}/></>:<p className="trace-evidence-empty">Choose a step to see its timing and logs.</p>}
   </aside></div>:<>{waterfall}<MotionRegion open={Boolean(selected)}>{selected&&<SpanDetail span={selected}/>}</MotionRegion></>}
   {p.actionId&&<footer className="work-object-footer"><span>{selected&&saved.sourceRevision!==data.revision?'Select a span again after the source changed.':'Times come from the supplied trace.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Ask about span'}</button></footer>}
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>

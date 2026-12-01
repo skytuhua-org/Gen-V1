@@ -263,7 +263,12 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
         })}</ol>
       </div>
     </div>
-    {selectedNode && <div className="task-graph-selection" role="region" aria-label={`${selectedNode.label} details`}><div className="task-node-details"><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div></div>}
+    {selectedNode && (horizontal && props.highlightSelection === true
+      ? <details className="task-graph-selection task-graph-selection-disclosure">
+          <summary>Selected relationship details</summary>
+          <div className="task-node-details" role="region" aria-label={`${selectedNode.label} details`}><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div>
+        </details>
+      : <div className="task-graph-selection" role="region" aria-label={`${selectedNode.label} details`}><div className="task-node-details"><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div></div>)}
     <MotionRegion open={Boolean(checkView.items.length || summary || conflictCount || hasActions)} duration={TASK_MOTION.status} className="task-graph-footer">
       {checkView.items.length ? <div className={`task-graph-checks${checkView.leaving ? ' is-leaving' : ''}`} aria-label="Source check summaries" aria-hidden={checkView.leaving || undefined} inert={checkView.leaving}>{checkView.items.map((check, index) => <span key={check.label} className={`task-graph-check status-${check.status}`} tabIndex={0} style={{ animationDelay: `${index * TASK_MOTION.check}ms` }} aria-describedby={`${id}-check-${index}`}><StatusIcon status={check.status} /><span>{check.label}</span>{check.detail && <GraphTooltip id={`${id}-check-${index}`} compact>{check.detail}</GraphTooltip>}</span>)}</div> : null}
       <div className="task-graph-footer-row">

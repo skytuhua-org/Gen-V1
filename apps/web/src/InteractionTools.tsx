@@ -1,4 +1,4 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
@@ -35,8 +35,9 @@ function ReviewPatch({ item }: { item: ReviewItem }) {
     return () => animation?.cancel();
   }, [item.id]);
   const patch = item.patch;
+  if (!patch) return null;
   return <div className="review-patch-slot" ref={container}>
-    {patch ? <figure className="review-hunk" aria-label="Selected patch">
+    <figure className="review-hunk" aria-label="Selected patch">
       <figcaption><strong>{item.label}</strong><code>{patch.file}</code></figcaption>
       <div className="review-hunk-lines">
         {([['Before', patch.before, patch.beforeStart, '−'], ['After', patch.after, patch.afterStart, '+']] as const).map(([side, excerpt, start, marker]) =>
@@ -49,7 +50,7 @@ function ReviewPatch({ item }: { item: ReviewItem }) {
             </div>
           ))}
       </div>
-    </figure> : <p className="interaction-note">No patch supplied for this item.</p>}
+    </figure>
   </div>;
 }
 
@@ -73,6 +74,24 @@ function ReviewEditor({ value, group, update }: { value: Review; group: string; 
 
 function ReviewMark({ value }: { value: ReviewDecision }) {
   return <span className="review-item-marker" aria-hidden="true">{value === 'approve' ? <Check size={14}/> : value === 'revise' ? <MessageSquare size={13}/> : value === 'defer' ? <Pause size={13}/> : <Circle size={13}/>}</span>;
+}
+
+function ReviewDecisionPanel({ item, value, group, update, pagination }: {
+  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previous = useRef(item.id);
+  useLayoutEffect(() => {
+    if (previous.current === item.id) return;
+    previous.current = item.id;
+    const animation = animateTask(heading.current, [{ opacity: .5, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }], 160, { duration: '--ui-motion-status', easing: '--ui-ease-enter' });
+    return () => animation?.cancel();
+  }, [item.id]);
+  return <section className="review-decision-panel" aria-label="Review decision">
+    <h4 ref={heading}>{item.label}</h4>
+    <ReviewEditor value={value} group={group} update={update}/>
+    {pagination}
+  </section>;
 }
 
 function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number];index:number;count:number}){
@@ -112,26 +131,27 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
   {p.presentation ? <>
     {p.presentation === 'patch-notes' && <ReviewPatch item={selected}/>}
-    <div className="review-evidence-layout">
-      {data.items.map(item => {
-        const active = item.id === selected.id, value = reviewValue(reviews[item.id]);
-        return <article className="review-evidence-item" data-selected={active} key={item.id} aria-labelledby={`${group}-item-${item.id}`}>
-          <div className="review-evidence-material">
-            <h4 id={`${group}-item-${item.id}`}>{item.label}</h4>
+    <div className="review-task-layout">
+      <div className="review-evidence-layout">
+        {data.items.map(item => {
+          const active = item.id === selected.id, value = reviewValue(reviews[item.id]);
+          return <article className="review-evidence-item" data-selected={active} key={item.id} aria-labelledby={`${group}-item-${item.id}`}>
+            <header className="review-evidence-heading">
+              <h4 id={`${group}-item-${item.id}`}>{item.label}</h4>
+              <button type="button" className={`quiet review-evidence-selection decision-${value.decision ?? 'none'}`} aria-label={`Review ${item.label}`} aria-current={active ? 'step' : undefined} onClick={() => select(item.id)}>
+                <ReviewMark value={value.decision}/>
+                <span>{value.decision ? decisionName(value.decision) : active ? 'Reviewing' : 'Review'}</span>
+              </button>
+            </header>
+            {active && p.presentation === 'patch-notes' && !item.patch && <p className="interaction-note review-evidence-context">No code hunk supplied for this item.</p>}
             {item.detail && <p className="review-item-description">{item.detail}</p>}
             <ReviewExcerpts item={item}/>
-          </div>
-          <div className="review-evidence-margin">
-            <button type="button" className={`quiet review-evidence-selection decision-${value.decision ?? 'none'}`} aria-label={`Review ${item.label}`} aria-current={active ? 'step' : undefined} onClick={() => select(item.id)}>
-              <ReviewMark value={value.decision}/>
-              <span>{decisionName(value.decision)}</span>
-            </button>
-            {active ? <ReviewEditor value={value} group={group} update={update}/> : value.comment && <p className="review-margin-comment">{value.comment}</p>}
-          </div>
-        </article>;
-      })}
+            {!active && value.comment && <p className="review-margin-comment">{value.comment}</p>}
+          </article>;
+        })}
+      </div>
+      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination}/>
     </div>
-    {pagination}
   </> : <div className="review-queue-layout">
    <div className="review-item-detail"><ReviewMaterial item={selected} index={index} count={data.items.length}/>
     <ReviewEditor value={current} group={group} update={update}/>
@@ -170,7 +190,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
  const outerTitle=useContext(ArtifactTitle),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
  const raw=store.get(inputPath(p.dataBinding)),artifact=useSecureArtifact();
  const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
- const table=useRef<HTMLDivElement>(null);
+ const table=useRef<HTMLDivElement>(null),notice=useRef<HTMLSpanElement>(null);
  const parsed=useMemo(()=>boundedInteractionData('EditableTable',raw)?INTERACTION_DATA_SCHEMAS.EditableTable.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:undefined,edits=object(object(store.get(statePath(p.stateKey))).edits);
  const value=(rowId:string,column:InteractionField,source:unknown)=>column.readOnly?source:own(object(edits[rowId]),column.id,source);
@@ -186,8 +206,13 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   reviewGeneration.current++;
   setReceipt(null);
  },[changeKey]);
- if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
  const acknowledged=receipt===changeKey&&changes.length>0;
+ useEffect(()=>{
+  if(!acknowledged)return;
+  const motion=animateTask(notice.current,[{opacity:.5},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  return ()=>motion?.cancel();
+ },[acknowledged]);
+ if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
  const unavailable=action.busy||!changes.length||acknowledged;
  const label=p.actionLabel??'Review changes';
  const actionLabel=action.busy?'Sending…':acknowledged?'Review sent':label;
@@ -232,7 +257,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   {!data.rows.length&&<p className="interaction-note">No records supplied.</p>}
   <MotionRegion open={changes.length>0}>
    {changes.length>0&&<section className="editable-record-proposal" aria-label="Proposed record changes">
-    <div className="editable-proposal-heading"><strong>Proposed record changes</strong>{acknowledged&&<span role="status">Review sent</span>}</div>
+    <div className="editable-proposal-heading"><strong>Proposed record changes</strong>{acknowledged&&<span ref={notice} role="status">Review sent</span>}</div>
     {data.rows.map(row=>{
      const rowChanges=changes.filter(change=>change.rowId===row.id);
      if(!rowChanges.length)return null;
@@ -241,7 +266,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
       <div className="editable-proposal-heading"><strong>{label}</strong><button type="button" className="quiet" aria-label={`Revert changes to ${label}`} onClick={()=>revert(row.id)}>Revert row</button></div>
       <dl>{rowChanges.map(change=>{
        const field=data.columns.find(column=>column.id===change.columnId)!;
-       return <div key={change.columnId}><dt>{field.label}</dt><dd><span className="editable-proposal-source">{showField(field,change.previous)}</span><span aria-hidden="true">→</span><span className={change.error?'error-text':undefined}>{change.error??showField(field,change.value)}</span></dd></div>;
+       return <div key={change.columnId}><dt>{field.label}</dt><dd><span className="editable-proposal-source"><span className="sr-only">Current: </span>{showField(field,change.previous)}</span><span aria-hidden="true">→</span><span className={change.error?'error-text':undefined}><span className="sr-only">Proposed: </span>{change.error??showField(field,change.value)}</span></dd></div>;
       })}</dl>
      </div>;
     })}
@@ -250,7 +275,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   <div className="interaction-footer">
    <span className="interaction-note" role="status">{acknowledged
     ?`${changes.length} ${changes.length===1?'change':'changes'} sent for review`
-    :`${changes.length} ${changes.length===1?'cell':'cells'} changed`}</span>
+    :changes.length?`${changes.length} ${changes.length===1?'cell':'cells'} changed`:'0 cells changed. Edit a value to review it.'}</span>
    {p.actionId&&<button type="button" className="primary editable-review-action" aria-disabled={unavailable||undefined}
     aria-busy={action.busy||undefined} aria-label={actionLabel} onClick={()=>void submit()}>
     {[...new Set([label,'Sending…','Review sent'])].map(text=><span key={text} data-active={text===actionLabel||undefined} aria-hidden="true">{text}</span>)}

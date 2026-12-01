@@ -7,7 +7,7 @@
 .task-map-themes button { padding:5px 8px; font-size:10px; border-radius:5px; color:var(--muted); }
 .task-map-themes button[aria-pressed="true"] { background:var(--surface); color:var(--text); box-shadow:0 1px 3px #0001; }
 .task-map-plan { position:relative; height:300px; overflow:hidden; border:1px solid var(--border); border-radius:10px; isolation:isolate; }
-.task-map-vector { position:absolute; inset:0; width:100%; height:100%; }
+.task-map-vector { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .task-map-vector * { transition:fill var(--ui-motion-status) var(--ui-ease-enter),stroke var(--ui-motion-status) var(--ui-ease-enter); }
 .map-land { fill:var(--map-land); }
 .map-park { fill:var(--map-park); }
@@ -18,6 +18,7 @@
 .map-street-labels { fill:var(--map-ink); font-family:inherit; font-size:10px; letter-spacing:2px; }
 .task-map-route { fill:none; stroke:var(--map-route); stroke-width:4; stroke-linecap:round; stroke-linejoin:round; animation:task-map-route-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
 .task-map-point { position:absolute; display:flex; align-items:center; justify-content:center; width:32px; height:32px; padding:6px; border-radius:50%; transform:translate(-50%,-50%); color:var(--text); background:var(--surface); border:1px solid var(--control-border); box-shadow:0 2px 6px #0002; transition:box-shadow var(--ui-motion-hover) var(--ui-ease-enter),color var(--ui-motion-hover) var(--ui-ease-enter),background var(--ui-motion-hover) var(--ui-ease-enter); z-index:1; }
+:root:is([data-motion="reduced"],[data-motion="off"]) .task-map-point { transform:none; translate:-50% -50%; }
 .task-map .task-map-point { transition:box-shadow var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }
 .task-map-point svg { stroke:var(--surface); }
 .task-map-point:hover,.task-map-point:focus-visible,.task-map-point.is-selected { z-index:3; color:var(--surface); background:var(--text); box-shadow:0 3px 12px #0003; }
@@ -46,3 +47,31 @@
 @keyframes task-map-route-in { from { stroke-dasharray:1; stroke-dashoffset:1; } to { stroke-dasharray:1; stroke-dashoffset:0; } }
 @media(max-width:600px) { .task-map-plan { height:245px; } .task-map-heading { align-items:flex-start; flex-direction:column; } .task-map-point-label { max-width:180px; overflow:hidden; text-overflow:ellipsis; } }
 @media(prefers-reduced-motion:reduce) { .task-map-route { animation:none; } .task-map * { transition-duration:1ms!important; } .task-map-point-label { transition:none; } .task-map-feedback { animation:none; } }
+
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map {
+ align-self:start;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map-heading {
+ flex-flow:row wrap;align-items:center;gap:5px 8px;margin-bottom:7px;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map-plan {
+ height:clamp(182px,23vw,220px);
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map-carousel {
+ margin-top:8px;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map-footer {
+ padding-top:5px;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map-source {
+ margin-top:4px;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map:not(:has(.task-map-footer>.quiet)) {
+ display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map:not(:has(.task-map-footer>.quiet)) :is(.task-map-heading,.task-map-plan,.task-map-source) {
+ grid-column:1/-1;
+}
+.surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map:not(:has(.task-map-footer>.quiet)) .task-map-footer {
+ align-self:center;
+}

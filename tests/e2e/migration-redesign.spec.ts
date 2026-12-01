@@ -33,6 +33,11 @@ test('migration leads with workspace relationships, visible value changes and in
   await expect(page.locator('.task-graph path[data-from="projects"][data-to="workspaces"]')).toHaveAttribute('data-selected','true');
   await expect(page.locator('.task-graph path[data-from="users"][data-to="workspaces"]')).not.toHaveAttribute('data-selected','true');
   await page.getByRole('button', { name: 'users.workspace_id', exact: true }).click();
+  const relationshipDetails=page.getByText('Selected relationship details',{exact:true});
+  await expect(relationshipDetails).toBeVisible();
+  await expect(page.getByRole('region',{name:'users.workspace_id details',exact:true})).not.toBeVisible();
+  await relationshipDetails.click();
+  await expect(page.getByRole('region',{name:'users.workspace_id details',exact:true})).toContainText('To workspaces.id');
   const table = page.getByRole('tabpanel').filter({ visible: true }).locator('.task-table');
   await expect(table.locator('.task-table-summary')).toContainText('2 updated');
   const changed = table.locator('tr[data-row-id="1"] td[data-column-key="workspace"]');

@@ -5,7 +5,8 @@ import { disclosureData } from '../../../packages/ui-catalog/workflow';
 import { inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { animateTask, IncomingAnswer, MotionRegion, reducedMotion, TASK_MOTION } from './task-motion';
 import {useSecureArtifact} from './secure-artifact-context';
-import {QuestionNavigationKeys} from './QuestionNavigation';
+import {QuestionNavigationFocus} from './QuestionNavigation';
+import {Markdown} from './Markdown';
 
 function FollowupBranch({ pending, children }: { pending: boolean; children: ReactNode }) {
   const branch = useRef<HTMLDivElement>(null), placeholder = useRef<HTMLDivElement>(null);
@@ -41,7 +42,10 @@ function FollowupBranch({ pending, children }: { pending: boolean; children: Rea
 
 export function Disclosure({ element: { props }, children, bindings }: ComponentRenderProps) {
   const store = useStateStore(), action = useTaskAction(), active = useSecureArtifact()?.active !== false;
-  const navigated = useContext(QuestionNavigationKeys)?.has(String(props.stateKey));
+  const navigation = useContext(QuestionNavigationFocus), questionKey = String(props.stateKey);
+  const navigated = navigation?.keys.has(questionKey);
+  const focused = !navigated || navigation?.activeKey === questionKey;
+  const onTrail = !navigated || navigation?.trail.has(questionKey);
   const [local, setLocal] = useState(props.defaultOpen === true);
   const field = bindings?.value ?? statePath(props.stateKey);
   const value = store.get(field);
@@ -51,7 +55,16 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   const data = source?.success ? source.data : undefined;
   const text = data?.answer ?? (typeof props.text === 'string' ? props.text : typeof props.content === 'string' ? props.content : '');
   const requested = useRef(false);
-  const id = useId();
+  const id = useId(), answerBody = useRef<HTMLDivElement>(null);
+  const showAnswer = Boolean(navigated && focused && open && text);
+  const wasShowingAnswer = useRef(showAnswer);
+  useLayoutEffect(() => {
+    const reveal = showAnswer && !wasShowingAnswer.current;
+    wasShowingAnswer.current = showAnswer;
+    if (!reveal) return;
+    const motion = animateTask(answerBody.current, [{opacity:.55},{opacity:1}], 160, {duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+    return () => motion?.cancel();
+  }, [showAnswer]);
   const error = action.error || (data?.status === 'error' ? data.error || 'The answer could not be prepared. Try again.' : '') || (source && !source.success ? 'The connected answer is unavailable.' : '');
   const ready = data?.status === 'ready' || (!bound && Boolean(text));
   const pending = action.busy || data?.status === 'pending' || (requested.current && !ready && !error);
@@ -64,18 +77,18 @@ export function Disclosure({ element: { props }, children, bindings }: Component
     if (props.stateKey) store.set(field, !open); else setLocal(!open);
     if (!open && !requested.current && !error) request();
   };
-  useEffect(() => { if (open && !requested.current && !error) request(); }, [open, ready, pending, props.onOpenActionId, active]);
-  return <div className="disclosure-node" data-question-navigated={navigated || undefined} data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
+  useEffect(() => { if (open && onTrail && !requested.current && !error) request(); }, [open, onTrail, ready, pending, props.onOpenActionId, active]);
+  return <div className="disclosure-node" hidden={!onTrail} data-question-navigated={navigated || undefined} data-question-focused={navigated ? focused : undefined} data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
     <div className="disclosure">
       <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={`${id}-answer ${id}-branches`} onClick={toggle}><span className="disclosure-question-mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12">{Array.from({ length: 9 }, (_, index) => <rect key={index} x={index % 3 * 4} y={Math.floor(index / 3) * 4} width="3" height="3" rx=".45" opacity={.35 + index % 3 * .3} />)}</svg></span><span className="disclosure-question-title">{String(props.title ?? props.label ?? '')}</span><ChevronDown size={14} className={open ? 'rotated' : ''} /></button>
-      <MotionRegion open={open} id={`${id}-answer`}>
-        <div className="disclosure-body">
-          <IncomingAnswer text={text} pending={pending} />
+      <MotionRegion open={open && focused} id={`${id}-answer`} animate={!navigated}>
+        <div className="disclosure-body" ref={answerBody}>
+          {navigated ? <Markdown text={text} /> : <IncomingAnswer text={text} pending={pending} />}
           {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{!text && <span className="disclosure-loading-mark" aria-hidden="true" />}<span className="sr-only">{text ? 'Updating answer…' : 'Preparing an answer…'}</span></span>}
           {error && <div className="disclosure-error" role="status"><span>{error}</span>{Boolean(props.onOpenActionId) && <button type="button" className="quiet" disabled={pending} onClick={request}><RotateCcw size={12} />Try again</button>}</div>}
         </div>
       </MotionRegion>
     </div>
-    <MotionRegion open={open} id={`${id}-branches`} duration={TASK_MOTION.branch} className="disclosure-branch-region"><FollowupBranch pending={data?.followupsPending === true}>{children}</FollowupBranch></MotionRegion>
+    <MotionRegion open={open && Boolean(onTrail)} id={`${id}-branches`} duration={TASK_MOTION.branch} className="disclosure-branch-region"><FollowupBranch pending={data?.followupsPending === true}>{children}</FollowupBranch></MotionRegion>
   </div>;
 }

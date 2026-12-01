@@ -79,6 +79,10 @@
 .task-graph-branch-label { position:absolute; color:var(--muted); font-family:var(--font-mono,monospace); font-size:10px; line-height:1.3; white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis; transition:color 320ms; pointer-events:none; }
 .task-graph-footer { overflow:visible; }
 .task-graph-selection { margin-top:8px; padding:11px 14px; border:1px solid var(--border); border-radius:8px; background:var(--subtle); font-size:13px; }
+.task-graph-selection-disclosure { margin-top:4px; padding:0 9px; font-size:11px; }
+.task-graph-selection-disclosure summary { cursor:pointer; padding:8px 0; }
+.task-graph-selection-disclosure .task-node-details { padding:7px 0 10px; border-top:1px solid var(--border); }
+@media (pointer:coarse) { .task-graph-selection-disclosure summary { min-height:44px; align-content:center; } }
 .task-graph-checks { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:10px 0 7px; }
 .task-graph-checks.is-leaving { animation:task-checks-out var(--ui-motion-panel-exit) var(--ui-ease-move) both; pointer-events:none; }
 .task-node.task-node-merge-pulse { animation:task-merge-pulse 700ms var(--ui-ease-enter) both; }
