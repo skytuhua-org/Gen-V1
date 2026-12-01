@@ -6,7 +6,7 @@ import {join, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, Thread} from '../packages/contracts/index.ts';
-import {AgentWorkCoordinator, type AgentWorkChild} from '../packages/core/agent-work.ts';
+import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
 import {agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {AgentWorkAdmissionV1, AgentWorkV1} from '../packages/contracts/agent-work.ts';
@@ -19,11 +19,11 @@ afterEach(async () => {
 });
 
 class FakeChild implements AgentWorkChild {
-  sent: {inputId: string; kind: string; text: string}[] = [];
+  sent: AgentWorkSend[] = [];
   cancelled = false;
   disposed = false;
-  constructor(readonly supportsLiveSteer: boolean, private readonly onSend?: (input: {inputId: string; kind: string; text: string}) => Promise<void> | void) {}
-  async send(input: {inputId: string; kind: string; text: string}) { this.sent.push(input); await this.onSend?.(input); }
+  constructor(readonly supportsLiveSteer: boolean, private readonly onSend?: (input: AgentWorkSend) => Promise<void> | void) {}
+  async send(input: AgentWorkSend) { this.sent.push(input); await this.onSend?.(input); return {inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const}; }
   async cancel() { this.cancelled = true; }
   async dispose() { this.disposed = true; }
 }
@@ -46,7 +46,7 @@ function fixture(options: {
   roleHandlers?: ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleHandlers'];
   resourceResolver?: ConstructorParameters<typeof AgentWorkCoordinator>[0]['resourceResolver'];
   globalBudget?: {tokens: number | null; ms: number | null};
-  onSend?: (input: {inputId: string; kind: string; text: string}) => Promise<void> | void;
+  onSend?: (input: AgentWorkSend) => Promise<void> | void;
   grants?: Partial<ResourceGrant>[];
   runtimeFactory?: () => Promise<AgentWorkChild> | AgentWorkChild;
 } = {}) {
@@ -203,13 +203,19 @@ describe('output schema, repair and verification', () => {
     }
   });
 
-  it('settles the work even when child teardown rejects', async () => {
-    const rejecting: AgentWorkChild = {supportsLiveSteer: false, send: async () => {}, cancel: async () => { throw new Error('unconfirmed broker close'); }, dispose: async () => { throw new Error('unconfirmed broker close'); }};
+  it('settles the work even when child teardown is unconfirmed, then retries cleanup', async () => {
+    const rejecting = new FakeChild(false);
+    const cancel = vi.spyOn(rejecting, 'cancel').mockRejectedValueOnce(new Error('unconfirmed broker close'));
+    const dispose = vi.spyOn(rejecting, 'dispose').mockRejectedValueOnce(new Error('unconfirmed broker close'));
     const f = fixture({runtimeFactory: () => rejecting});
     const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
     f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
+    await f.coordinator.dispose();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(dispose).toHaveBeenCalledTimes(2);
+    expect(rejecting.disposed).toBe(true);
   });
 
   it('fails work when the child run settles without submitting a result', async () => {
@@ -438,6 +444,104 @@ describe('stop, revocation, resume and restart', () => {
 });
 
 describe('live-steer semantics, revocation revalidation and dispatch race', () => {
+  it('fences and tears down the live child when initial dispatch rejects', async () => {
+    const child = new FakeChild(true, () => { throw new Error('synthetic START failure'); });
+    const f = fixture({runtimeFactory: () => child});
+    const spec = f.admission();
+    await expect(f.coordinator.admit(f.ctx, spec, new AbortController().signal)).rejects.toMatchObject({code: 'RUNTIME_FAILURE'});
+    expect(f.coordinator.inspect(spec.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
+    expect(f.coordinator.supportsLiveSteer(spec.workId)).toBe(false);
+    expect(child.cancelled).toBe(true);
+    expect(child.disposed).toBe(true);
+  });
+
+  it('surfaces unconfirmed adapter cleanup and retains the child for shutdown retry', async () => {
+    const child = new FakeChild(true);
+    const cancelError = new Error('synthetic cancel failure');
+    const disposeError = new Error('synthetic dispose failure');
+    const cancel = vi.spyOn(child, 'cancel').mockRejectedValueOnce(cancelError);
+    const dispose = vi.spyOn(child, 'dispose').mockRejectedValueOnce(disposeError);
+    const f = fixture({runtimeFactory: vi.fn(() => new FakeChild(false)).mockReturnValueOnce(child)});
+    const signal = new AbortController().signal;
+    const work = await f.coordinator.admit(f.ctx, f.admission(), signal);
+    await expect(f.coordinator.stop(f.ctx, work.workId)).rejects.toMatchObject({errors: [cancelError, disposeError]});
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'CANCELLED'});
+    await expect(f.coordinator.resume(f.ctx, work.workId)).rejects.toMatchObject({errors: [cancelError, disposeError]});
+    await f.coordinator.admit(f.ctx, f.admission({}, 1), signal);
+    await f.coordinator.admit(f.ctx, f.admission({}, 2), signal);
+    await expect(f.coordinator.admit(f.ctx, f.admission({}, 3), signal)).rejects.toMatchObject({code: 'AGENT_LIMIT'});
+    await f.coordinator.dispose();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats cancellation failure as unconfirmed even when disposal succeeds', async () => {
+    const child = new FakeChild(true), cancelError = Error('synthetic cancel failure');
+    const cancel = vi.spyOn(child, 'cancel').mockRejectedValueOnce(cancelError);
+    const f = fixture({runtimeFactory: () => child});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await expect(f.coordinator.stop(f.ctx, work.workId)).rejects.toMatchObject({errors: [cancelError]});
+    await f.coordinator.dispose();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(child.disposed).toBe(true);
+  });
+
+  it('keeps a resumed epoch live when the previous START acknowledgement rejects late', async () => {
+    let rejectStart!: (error: Error) => void;
+    const initialStart = new Promise<void>((_resolve, reject) => { rejectStart = reject; });
+    const first = new FakeChild(true, () => initialStart);
+    const next = new FakeChild(true);
+    const f = fixture({runtimeFactory: vi.fn(() => next).mockReturnValueOnce(first)});
+    const spec = f.admission();
+    const pending = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    const observed = pending.then(() => null, error => error);
+    await vi.waitFor(() => expect(first.sent).toHaveLength(1));
+    await f.coordinator.stop(f.ctx, spec.workId);
+    const resumed = await f.coordinator.resume(f.ctx, spec.workId);
+    rejectStart(new Error('synthetic late START failure'));
+    expect(await observed).toMatchObject({code: 'RUNTIME_FAILURE'});
+    expect(f.coordinator.inspect(spec.workId)).toEqual(resumed);
+    expect(next.cancelled).toBe(false);
+    expect(next.disposed).toBe(false);
+  });
+
+  it.each(['stop', 'revoke'] as const)('does not acknowledge %s before a late child is closed', async action => {
+    let resolveFactory!: (child: AgentWorkChild) => void;
+    const factory = vi.fn(() => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; }));
+    const f = fixture({runtimeFactory: factory}), spec = f.admission();
+    const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    await vi.waitFor(() => expect(factory).toHaveBeenCalledOnce());
+    const child = new FakeChild(false), disposeError = Error('synthetic late adapter disposal failure');
+    vi.spyOn(child, 'dispose').mockRejectedValueOnce(disposeError);
+    const stopping = action === 'stop' ? f.coordinator.stop(f.ctx, spec.workId) : f.coordinator.revokeForParent(f.ctx.threadId);
+    const outcome = stopping.catch(error => error);
+    resolveFactory(child);
+    await admission;
+    expect(child.sent).toHaveLength(0);
+    expect(await outcome).toMatchObject({errors: [disposeError]});
+    await f.coordinator.dispose();
+    expect(child.disposed).toBe(true);
+  });
+
+  it('drains a child that arrives after coordinator shutdown without sending START', async () => {
+    let resolveFactory!: (child: AgentWorkChild) => void;
+    const factory = vi.fn(() => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; }));
+    const f = fixture({runtimeFactory: factory});
+    const admission = f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await vi.waitFor(() => expect(factory).toHaveBeenCalledOnce());
+    const child = new FakeChild(false);
+    let closed = false;
+    const closing = f.coordinator.dispose().then(() => { closed = true; });
+    await Promise.resolve();
+    const waitedForOwner = !closed;
+    resolveFactory(child);
+    await admission;
+    await closing;
+    expect(waitedForOwner).toBe(true);
+    expect(child.sent).toHaveLength(0);
+    expect(child.disposed).toBe(true);
+  });
+
   it('keeps steering queued-after-current when the adapter cannot live-steer', async () => {
     const f = fixture({steer: false});
     const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
@@ -455,13 +559,13 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(f.children[0].sent.filter(input => input.kind === 'STEER')).toHaveLength(1);
     expect(f.coordinator.inbox.inspect('in-steer2')).toMatchObject({delivery: 'ENTERED_RUNTIME'});
   });
-  it('marks follow-up UNKNOWN instead of returning a stale ACCEPTED snapshot', async () => {
+  it('rejects a follow-up whose work is already terminal instead of returning a stale ACCEPTED snapshot', async () => {
     const f = fixture();
     const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
     await f.coordinator.stop(f.ctx, work.workId);
     const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-late', workId: work.workId, kind: 'FOLLOW_UP', text: 'still there?', dedupeKey: 'k-late'});
-    expect(record.delivery).toBe('UNKNOWN');
-    expect(f.coordinator.inbox.inspect('in-late')).toMatchObject({delivery: 'UNKNOWN'});
+    expect(record.delivery).toBe('REJECTED');
+    expect(f.coordinator.inbox.inspect('in-late')).toMatchObject({delivery: 'REJECTED'});
   });
   it('never dispatches work cancelled while the runtime was still starting', async () => {
     let resolveFactory!: (child: AgentWorkChild) => void;
@@ -469,14 +573,89 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     const spec = f.admission();
     const pending = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
     await vi.waitFor(() => expect(f.coordinator.inspect(spec.workId)).toBeTruthy());
-    await f.coordinator.revokeForParent(f.ctx.threadId);
+    const revoking = f.coordinator.revokeForParent(f.ctx.threadId);
     const child = new FakeChild(false);
     resolveFactory(child);
     const work = await pending;
+    await revoking;
     expect(work.state).toBe('CANCELLED');
     expect(child.disposed).toBe(true);
     expect(child.sent).toHaveLength(0);
   });
+  it('keeps input ACCEPTED while startup is pending, then enters the same identity after adapter acknowledgment', async () => {
+    let resolveFactory!: (child: AgentWorkChild) => void;
+    const child = new FakeChild(false);
+    const f = fixture({runtimeFactory: () => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; })});
+    const spec = f.admission();
+    const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    await vi.waitFor(() => expect(f.coordinator.inspect(spec.workId)).toBeTruthy());
+    const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-starting', workId: spec.workId, kind: 'FOLLOW_UP', text: 'after current', dedupeKey: 'k-starting'});
+    expect(record.delivery).toBe('ACCEPTED');
+    resolveFactory(child);
+    await admission;
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-starting')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+    expect(child.sent.filter(input => input.inputId === 'in-starting')).toHaveLength(1);
+    expect(f.coordinator.inbox.text('in-starting')).toBe('after current');
+  });
+
+  it('marks entered input HANDLED only from the native input-processing boundary', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await f.coordinator.sendInput(f.ctx, {inputId: 'in-native', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue', dedupeKey: 'k-native'});
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-native')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+    expect(f.coordinator.inbox.inspect('in-native')!.delivery).not.toBe('HANDLED');
+    f.coordinator.onChildEvent(work.workId, {type: 'input.processing', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, inputIds: ['in-native']});
+    expect(f.coordinator.inbox.inspect('in-native')).toMatchObject({delivery: 'HANDLED'});
+  });
+
+  it('reconciles UNKNOWN from a native processing receipt without resending the prompt', async () => {
+    const child = new FakeChild(false, input => { if (input.inputId === 'in-ambiguous') throw new Error('synthetic ambiguous acknowledgement'); });
+    const f = fixture({runtimeFactory: () => child});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await f.coordinator.sendInput(f.ctx, {inputId: 'in-ambiguous', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue', dedupeKey: 'k-ambiguous'});
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-ambiguous')).toMatchObject({delivery: 'UNKNOWN'}));
+    f.coordinator.onChildEvent(work.workId, {type: 'input.processing', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, inputIds: ['in-ambiguous']});
+    expect(f.coordinator.inbox.inspect('in-ambiguous')).toMatchObject({delivery: 'HANDLED'});
+    expect(child.sent.filter(input => input.inputId === 'in-ambiguous')).toHaveLength(1);
+  });
+
+  it('denies cancellation after native dispatch begins and preserves adapter entry', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const child = new FakeChild(false, input => input.inputId === 'in-race' ? gate : undefined);
+    const f = fixture({runtimeFactory: () => child});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await f.coordinator.sendInput(f.ctx, {inputId: 'in-race', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue', dedupeKey: 'k-race'});
+    await vi.waitFor(() => expect(child.sent.map(input => input.inputId)).toContain('in-race'));
+    expect(() => f.coordinator.cancelInput(work.childOwner.threadId, 'in-race')).toThrow(/entered native dispatch/);
+    release();
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-race')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+  });
+
+  it('edits and reorders only ACCEPTED queue entries with exact revisions', async () => {
+    let resolveFactory!: (child: AgentWorkChild) => void;
+    const child = new FakeChild(false);
+    const f = fixture({runtimeFactory: () => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; })});
+    const spec = f.admission();
+    const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    await vi.waitFor(() => expect(f.coordinator.inspect(spec.workId)).toBeTruthy());
+    await f.coordinator.sendInput(f.ctx, {inputId: 'in-a', workId: spec.workId, kind: 'FOLLOW_UP', text: 'first', dedupeKey: 'k-a'});
+    await f.coordinator.sendInput(f.ctx, {inputId: 'in-b', workId: spec.workId, kind: 'FOLLOW_UP', text: 'second', dedupeKey: 'k-b'});
+    const edited = f.coordinator.editInput(spec.childThreadId, 'in-a', 'first edited', 1);
+    expect(edited.textRef.revision).toBe(2);
+    f.coordinator.reorderInputs(spec.childThreadId, ['in-b', 'in-a']);
+    expect(f.coordinator.inbox.queue(spec.childThreadId).map(record => record.inputId)).toEqual(['in-b', 'in-a']);
+    f.coordinator.reorderInputs(spec.childThreadId, ['in-a', 'in-b']);
+    expect(f.coordinator.inbox.queue(spec.childThreadId).map(record => record.inputId)).toEqual(['in-a', 'in-b']);
+    expect(() => f.coordinator.editInput(spec.childThreadId, 'in-a', 'stale edit', 1)).toThrow(/revision/);
+    resolveFactory(child);
+    await admission;
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-b')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-a')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+    expect(child.sent.map(input => input.inputId)).toEqual([`start:${spec.workId}`, 'in-a', 'in-b']);
+    expect(child.sent.find(input => input.inputId === 'in-a')?.text).toBe('first edited');
+  });
+
   it('denies child calls on grants the parent no longer holds', async () => {
     const resolver = vi.fn(async () => ({bytes: 4}));
     const f = fixture({resourceResolver: resolver});

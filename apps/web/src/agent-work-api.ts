@@ -25,13 +25,13 @@ export interface AgentWorkRow {
   updatedAt: string; revision: number;
 }
 export interface AgentWorkList {
-  enabled: boolean; works: AgentWorkRow[]; budget: {reservedTokens: number; spentTokens: number; admitted: number; completed: number; failed: number; cancelled: number; interrupted: number};
+  enabled: boolean; works: AgentWorkRow[]; budget: {reservedTokens: number; reservedMs: number; spentTokens: number; spentMs: number; admitted: number; completed: number; failed: number; cancelled: number; interrupted: number; limits: {tokens: number | null; ms: number | null}};
   roles: Record<string, {available: boolean; reason?: string}>;
   resources: {id: string; label: string; writable: boolean}[];
 }
 export interface AgentInputRow {
   inputId: string; workId?: string; targetOwner: {threadId: string}; kind: 'STEER' | 'FOLLOW_UP' | 'MESSAGE';
-  order: number; delivery: 'ACCEPTED' | 'ENTERED_RUNTIME' | 'HANDLED' | 'REJECTED' | 'UNKNOWN'; error?: string; text: string | null; editable: boolean; createdAt: string;
+  order: number; delivery: 'ACCEPTED' | 'ENTERED_RUNTIME' | 'HANDLED' | 'REJECTED' | 'UNKNOWN'; error?: string; text: string | null; editable: boolean; createdAt: string; revision: number;
 }
 export interface AgentMessageRow {
   messageId: string; taskId: string; senderOwner: {threadId: string}; recipientOwner: {threadId: string};
@@ -69,5 +69,7 @@ export const sendAgentInput = (threadId: string, args: {workId: string; kind: 'S
 export const stopAgentWork = (threadId: string, workId: string) => command('agentWork.stop', {workId}, threadId);
 export const resumeAgentWork = (threadId: string, workId: string) => command('agentWork.resume', {workId}, threadId);
 export const cancelAgentInput = (threadId: string, targetThreadId: string, inputId: string) => command('agentWork.input.cancel', {targetThreadId, inputId}, threadId);
+export const editAgentInput = (threadId: string, targetThreadId: string, inputId: string, text: string, expectedRevision: number) => command('agentWork.input.edit', {targetThreadId, inputId, text, expectedRevision}, threadId);
+export const reorderAgentInputs = (threadId: string, targetThreadId: string, orderedIds: string[]) => command('agentWork.input.reorder', {targetThreadId, orderedIds}, threadId);
 export const postAgentMessage = (threadId: string, args: {recipientThreadId: string; topic: string; text: string; messageId?: string}) =>
   command('agentWork.message', {...args, messageId: args.messageId ?? crypto.randomUUID()}, threadId);

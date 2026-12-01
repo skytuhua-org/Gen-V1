@@ -1,11 +1,11 @@
 import {useCallback, useRef, useState} from 'react';
 import {useDisposal, usePolling, type PollingTaskState} from '../usePolling.ts';
-import {Ban, Eye, Play, Square} from 'lucide-react';
+import {ArrowDown, ArrowUp, Ban, Eye, Pencil, Play, Square} from 'lucide-react';
 import {Select} from '../../../../packages/ui-shell/Select';
 import {Modal} from '../../../../packages/ui-shell/Modal';
 import {
   getAgentWork, getAgentWorkInputs, getAgentWorkMessages, getAgentWorkOutput, getAgentWorkPlan,
-  createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, postAgentMessage,
+  createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 
@@ -22,6 +22,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [output, setOutput] = useState<Awaited<ReturnType<typeof getAgentWorkOutput>> | null>(null);
   const [drafts, setDrafts] = useState<Record<string, {text: string}>>({});
   const [pendingInputs, setPendingInputs] = useState<ReadonlySet<string>>(() => new Set());
+  const [editingInput, setEditingInput] = useState<{inputId: string; text: string} | null>(null);
   const [post, setPost] = useState({recipientThreadId: '', topic: '', text: ''});
   const [posting, setPosting] = useState(false);
   const [open, setOpen] = useState(false);
@@ -83,6 +84,26 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         return next;
       }));
   };
+  const saveInputEdit = (input: AgentInputRow) => {
+    if (!editingInput || editingInput.inputId !== input.inputId || !editingInput.text.trim()) return;
+    void editAgentInput(threadId, input.targetOwner.threadId, input.inputId, editingInput.text.trim(), input.revision)
+      .then(() => { setEditingInput(null); return refresh(); })
+      .catch(e => setError(e instanceof Error ? e.message : 'Edit failed'));
+  };
+  const moveInput = (input: AgentInputRow, delta: -1 | 1) => {
+    const queue = inputs
+      .filter(item => item.targetOwner.threadId === input.targetOwner.threadId && item.delivery === 'ACCEPTED')
+      .sort((a, b) => a.order - b.order);
+    const index = queue.findIndex(item => item.inputId === input.inputId);
+    const other = queue[index + delta];
+    if (index < 0 || !other) return;
+    const ordered = queue.map(item => item.inputId);
+    [ordered[index], ordered[index + delta]] = [ordered[index + delta], ordered[index]];
+    void reorderAgentInputs(threadId, input.targetOwner.threadId, ordered)
+      .then(() => refresh())
+      .catch(e => setError(e instanceof Error ? e.message : 'Reorder failed'));
+  };
+
   const submitCreate = () => {
     if (!list || creating) return;
     const prompt = create.prompt.trim();
@@ -151,17 +172,35 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   };
   const workspaceLabel = (work: AgentWorkRow) => {
     const workspace = work.workspace;
+    if (!workspace) return `${work.worktree ?? 'unbound repository'} · unbound branch · unbound worktree · owner ${work.owner.threadId}`;
     const branch = workspace.branch ?? 'unbound branch';
     const worktree = workspace.worktreeId ?? 'unbound worktree';
     const retention = workspace.retained ? ' · retained worktree' : '';
     return `${workspace.repository} · ${branch} · ${worktree} · owner ${workspace.ownerThreadId}${retention}`;
   };
+  const amount = (value: number | null, unit: string) => value === null ? null : `${value}${unit}`;
+  const budgetLabel = (work: AgentWorkRow) => {
+    const reserved = [amount(work.budget.tokens, 'tok'), amount(work.budget.ms, 'ms')].filter(Boolean).join('/');
+    const priorEpochs = Math.max(0, work.owner.epoch - 1);
+    const priorAmount = [
+      work.budget.tokens === null ? null : amount(work.budget.tokens * priorEpochs, 'tok'),
+      work.budget.ms === null ? null : amount(work.budget.ms * priorEpochs, 'ms'),
+    ].filter(Boolean).join('/');
+    const chargedPrior = priorEpochs === 0 ? '' : ` · prior epochs charged ${priorAmount}`;
+    return work.state === 'QUEUED' || work.state === 'RUNNING' || work.state === 'WAITING_HUMAN' ? `${reserved} reserved · used/remaining unknown${chargedPrior}` : `${reserved} conservatively charged · no reservation remaining${chargedPrior}`;
+  };
+  const ledgerLabel = list ? [amount(list.budget.reservedTokens, 'tok'), amount(list.budget.reservedMs, 'ms')].filter(Boolean).join('/') : '';
+  const chargedLabel = list ? [amount(list.budget.spentTokens, 'tok'), amount(list.budget.spentMs, 'ms')].filter(Boolean).join('/') : '';
+  const remainingLabel = list ? [
+    list.budget.limits.tokens === null ? null : amount(Math.max(0, list.budget.limits.tokens - list.budget.reservedTokens - list.budget.spentTokens), 'tok'),
+    list.budget.limits.ms === null ? null : amount(Math.max(0, list.budget.limits.ms - list.budget.reservedMs - list.budget.spentMs), 'ms'),
+  ].filter(Boolean).join('/') || 'uncapped' : '';
   return <div className="agents-work" role="group" aria-label="Agent work">
     <button type="button" className="agents-disclosure" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Agent work · {list ? list.works.length : '…'}</button>
     <Modal open={open} title={`Agent work · ${list ? list.works.length : '…'}`} onClose={() => setOpen(false)} className="agents-work-modal">
     <div className="agents-work-body">
       {!list && !error && <p className="agents-work-meta">Loading agent work…</p>}
-      {list && <div className="agents-work-meta">roles: {Object.entries(list.roles).map(([role, r]) => `${role}${r.available ? '' : ` (unavailable${r.reason ? `: ${r.reason}` : ''})`}`).join(', ')} · budget reserved {list.budget.reservedTokens}tok</div>}
+      {list && <div className="agents-work-meta">roles: {Object.entries(list.roles).map(([role, r]) => `${role}${r.available ? '' : ` (unavailable${r.reason ? `: ${r.reason}` : ''})`}`).join(', ')} · global budget reserved {ledgerLabel} · lifetime charged {chargedLabel} · remaining {remainingLabel}</div>}
       {progress && <div className="agents-work-progress">
         <progress aria-label="Task progress" aria-valuetext={progressLabel} max={progress.total || 1} value={progress.completed}/><span>{progressLabel}</span>
         <PlanTree plan={plan!}/>
@@ -192,9 +231,9 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       {list?.works.map(work => <article key={work.workId} className="agents-work-row" data-state={work.state}>
         <header>
           <strong>{work.role}</strong>
-          <span className="agents-work-meta" title={`${workspaceLabel(work)}${work.workspace.path ? ` · ${work.workspace.path}` : ''}`}>{workspaceLabel(work)}</span>
+          <span className="agents-work-meta" title={`${workspaceLabel(work)}${work.workspace?.path ? ` · ${work.workspace.path}` : ''}`}>{workspaceLabel(work)}</span>
           <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? `: ${work.blockedReason}` : ''}</span>
-          <span className="agents-work-meta">{work.budget.tokens !== null ? `${work.budget.tokens}tok ` : ''}{evidenceLabel(work)}</span>
+          <span className="agents-work-meta">{budgetLabel(work)} · {evidenceLabel(work)}</span>
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
           {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
           {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
@@ -206,10 +245,20 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         </div>
       </article>)}
       {inputs.length > 0 && <div className="agents-work-queue" aria-label="Queued inputs">
-        {inputs.filter(input => input.delivery === 'ACCEPTED' || input.delivery === 'ENTERED_RUNTIME').map(input => <div key={input.inputId} className="agents-work-input" data-delivery={input.delivery}>
-          <span className="agents-work-meta">#{input.order}</span><span className="agents-input-kind">{input.kind}</span><span className="agents-input-text">{input.text}</span>
-          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}</span>
-          {input.editable && <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>}
+        {inputs.map(input => <div key={input.inputId} className="agents-work-input" data-delivery={input.delivery}>
+          <span className="agents-work-meta">#{input.order}</span><span className="agents-input-kind">{input.kind}</span>
+          {editingInput?.inputId === input.inputId ? <>
+            <input aria-label={`Edit input ${input.inputId}`} value={editingInput.text} onChange={event => setEditingInput({inputId: input.inputId, text: event.target.value})}/>
+            <button type="button" onClick={() => saveInputEdit(input)}>Save</button>
+            <button type="button" onClick={() => setEditingInput(null)}>Keep original</button>
+          </> : <span className="agents-input-text">{input.text}</span>}
+          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}{input.delivery === 'UNKNOWN' ? ' — awaiting native receipt reconciliation' : ''}{input.error ? `: ${input.error}` : ''}</span>
+          {input.editable && editingInput?.inputId !== input.inputId && <>
+            <button type="button" className="agents-icon" aria-label="Move input earlier" onClick={() => moveInput(input, -1)}><ArrowUp size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Move input later" onClick={() => moveInput(input, 1)}><ArrowDown size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Edit input" onClick={() => setEditingInput({inputId: input.inputId, text: input.text ?? ''})}><Pencil size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>
+          </>}
         </div>)}
       </div>}
       {output && <section className="agents-work-output" aria-label="Work output evidence">

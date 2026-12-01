@@ -17,12 +17,27 @@ import {
 
 /** Live-dispatch surface over the native runtime adapter. The coordinator
  * owns ordering, dedupe and bookkeeping; the adapter owns model history. */
+export interface AgentWorkSend {
+  inputId: string;
+  kind: string;
+  text: string;
+  /** Exact child run authority under which the adapter is asked to accept the input. */
+  owner: RunContext;
+}
+export interface AgentWorkSendReceipt {
+  inputId: string;
+  owner: RunContext;
+  /** Stable adapter/native receipt identity; transport success alone is not delivery. */
+  receiptId: string;
+  entered: true;
+}
 export interface AgentWorkChild {
   /** True only when the adapter declares a demonstrated live-steer channel. */
   supportsLiveSteer: boolean;
-  /** Resolves with the adapter's dispatch acknowledgement (entry), rejects on ambiguity or failure. */
-  send(input: {inputId: string; kind: string; text: string}): Promise<void>;
+  /** Resolves with an explicit adapter input-entry receipt, rejects on ambiguity or failure. */
+  send(input: AgentWorkSend): Promise<AgentWorkSendReceipt>;
   cancel(): Promise<void>;
+  /** Resolves once the adapter has released its native resources. */
   dispose(): Promise<void>;
 }
 
@@ -59,6 +74,7 @@ export interface AgentWorkHooks {
 }
 
 interface LiveWork { child: AgentWorkChild; runId: string; delivery: Promise<void> }
+interface ClosingWork { child: AgentWorkChild; cancel: boolean; result: Promise<void>; failed: boolean }
 interface BudgetLedger { reservedTokens: number; reservedMs: number; spentTokens: number; spentMs: number; admitted: number; completed: number; failed: number; cancelled: number; interrupted: number }
 interface AdmissionRecord { workId: string; commandId: string; admission: AgentWorkAdmissionV1; bindingDigest: string; grants: ResourceGrant[]; proofMeta: Record<string, unknown>; createdAt: string }
 interface WorkArtifact { id: string; workId: string; kind: 'raw-output' | 'late-output'; value: string; createdAt: string }
@@ -105,11 +121,18 @@ const EMPTY_LEDGER: BudgetLedger = {reservedTokens: 0, reservedMs: 0, spentToken
 export class AgentWorkCoordinator {
   readonly inbox: AgentInbox;
   private readonly live = new Map<string, LiveWork>();
+  private readonly starting = new Map<string, Promise<AgentWorkChild>>();
+  private readonly closing = new Map<string, ClosingWork>();
+  /** Inputs whose native adapter send is in flight. Cancellation/reorder/edit
+   * must not race an authority-bearing dispatch after it has begun. */
+  private readonly dispatchingInputs = new Map<string, string>();
+  private closed = false;
   constructor(private readonly hooks: AgentWorkHooks) {
     this.inbox = new AgentInbox({store: hooks.store});
   }
 
   private enabled(): boolean { return this.hooks.isEnabled('agents.workV1'); }
+  private assertOpen(): void { if (this.closed) throw new HarnessError('RUNTIME_DISPOSED', 'The agent work coordinator has closed.'); }
 
   private parent(ctx: RunContext): Thread {
     const thread = this.hooks.store.get<Thread>('thread', ctx.threadId);
@@ -138,7 +161,8 @@ export class AgentWorkCoordinator {
   private stored(workId: string): AgentWorkV1 | null { return this.hooks.store.get<AgentWorkV1>(WORK_KIND, workId); }
 
   private worksLive(threadId: string): AgentWorkV1[] {
-    return this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(work => work.parentOwner.threadId === threadId && !AGENT_WORK_TERMINAL_STATES.has(work.state));
+    return this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(work => work.parentOwner.threadId === threadId &&
+      (!AGENT_WORK_TERMINAL_STATES.has(work.state) || this.starting.has(work.workId) || this.closing.has(work.workId)));
   }
 
   /** Grants the child may actually hold right now: named parent resources
@@ -169,6 +193,7 @@ export class AgentWorkCoordinator {
   }
 
   async admit(ctx: RunContext, raw: unknown, signal: AbortSignal): Promise<AgentWorkV1> {
+    this.assertOpen();
     if (!this.enabled()) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
     this.hooks.assertRun(ctx);
     const parent = this.parent(ctx);
@@ -189,6 +214,7 @@ export class AgentWorkCoordinator {
     // computed against the current parent so revoked or re-scoped rights
     // never reach the child. Role proofs are bound into the admission.
     const {grants: effectiveGrants, proofMeta, worktreeProof: admittedWorktreeProof} = await this.admittedAuthority(ctx, spec, 'CAPABILITY_DENIED');
+    this.assertOpen();
     this.hooks.assertRun(ctx);
 
     // Global budget reservation; completed, failed and cancelled work all
@@ -254,38 +280,59 @@ export class AgentWorkCoordinator {
   }
 
   private async dispatch(work: AgentWorkV1, spec: AgentWorkAdmissionV1, grants: ResourceGrant[]): Promise<AgentWorkV1> {
+    const {workId} = work;
+    const existing = this.starting.get(workId);
+    if (existing) { await existing; return this.stored(workId) ?? work; }
+    let child: AgentWorkChild | undefined;
+    let live: LiveWork | undefined;
     try {
       // No typed runtime registered => nothing can receive START. Record an
       // honest FAILED instead of minting a phantom RUNNING behind a no-op.
-      const factory = this.hooks.runtimeFactory;
-      if (!factory) {
-        this.finish(work.workId, 'FAILED', {failureReason: 'RUNTIME_FAILURE'});
-        throw new HarnessError('RUNTIME_FAILURE', 'No typed agent-work runtime is registered on this host; the admission cannot record RUNNING');
-      }
-      const child = await factory(work, {prompt: spec.prompt, grants, allowSpawn: false,
-        ctx: () => {
-          const current = this.stored(work.workId);
-          if (!current?.childOwner.runId) throw new HarnessError('RUNTIME_FAILURE', 'The child run context is unavailable before RUNNING is recorded');
-          return {threadId: current.childOwner.threadId, runId: current.childOwner.runId, epoch: current.childOwner.epoch};
-        }});
+      const opening = Promise.resolve().then(() => {
+        this.assertOpen();
+        const factory = this.hooks.runtimeFactory;
+        if (!factory) throw new HarnessError('RUNTIME_FAILURE', 'No typed agent-work runtime is registered on this host; the admission cannot record RUNNING');
+        return factory(work, {prompt: spec.prompt, grants, allowSpawn: false,
+          ctx: () => {
+            const current = this.stored(work.workId);
+            if (!current?.childOwner.runId) throw new HarnessError('RUNTIME_FAILURE', 'The child run context is unavailable before RUNNING is recorded');
+            return {threadId: current.childOwner.threadId, runId: current.childOwner.runId, epoch: current.childOwner.epoch};
+          }});
+      });
+      this.starting.set(workId, opening);
+      try { child = await opening; } finally { this.starting.delete(workId); }
       // A stop/revocation landing while the runtime started cancels the work;
       // a late startup must never overwrite that terminal state or send START.
-      const current = this.stored(work.workId);
-      if (!current || current.state !== 'QUEUED') { void child.dispose(); return current ?? work; }
+      const current = this.stored(workId);
+      if (this.closed || !current || current.state !== 'QUEUED' || current.childOwner.epoch !== work.childOwner.epoch) {
+        this.closeChild(workId, child, false);
+        return current ?? work;
+      }
       const runId = randomUUID();
-      this.live.set(work.workId, {child, runId, delivery: Promise.resolve()});
+      live = {child, runId, delivery: Promise.resolve()};
+      this.live.set(workId, live);
       const running: AgentWorkV1 = {...current, state: 'RUNNING', childOwner: {...current.childOwner, runId}, updatedAt: new Date().toISOString(), revision: current.revision + 1};
       this.hooks.store.internal('agentWork.running', current.parentOwner.threadId, () => {
         this.hooks.store.put(WORK_KIND, work.workId, current.parentOwner.threadId, running);
         const thread = this.hooks.store.get<Thread>('thread', current.childOwner.threadId);
         if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, runId, status: 'working'});
       });
-      try { await child.send({inputId: `start:${work.workId}`, kind: 'START', text: spec.prompt}); }
-      catch (error) { this.finish(work.workId, 'FAILED', {failureReason: 'RUNTIME_FAILURE'}); throw new HarnessError('RUNTIME_FAILURE', 'Child dispatch failed', error); }
+      if (this.live.get(workId) !== live) return this.stored(workId) ?? running;
+      const startInput = {inputId: `start:${work.workId}`, kind: 'START', text: spec.prompt, owner: {threadId: current.childOwner.threadId, runId, epoch: current.childOwner.epoch}};
+      try {
+        const receipt = await child.send(startInput);
+        if (!this.validReceipt(receipt, startInput)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact START receipt');
+      }
+      catch (error) { throw new HarnessError('RUNTIME_FAILURE', 'Child dispatch failed', error); }
+      this.pumpInputs(work.workId);
       return this.stored(work.workId)!;
     } catch (error) {
-      if (error instanceof HarnessError) throw error;
-      this.finish(work.workId, 'FAILED', {failureReason: 'RUNTIME_FAILURE'});
+      const ownsLive = live !== undefined && this.live.get(workId) === live;
+      if (ownsLive) this.releaseLive(workId, true);
+      else if (child && !live) this.closeChild(workId, child, false);
+      const current = this.stored(workId);
+      if (current?.childOwner.epoch === work.childOwner.epoch && (ownsLive || (!live && current.state === 'QUEUED')))
+        this.finish(workId, 'FAILED', {failureReason: 'RUNTIME_FAILURE'});
       throw error;
     }
   }
@@ -310,10 +357,21 @@ export class AgentWorkCoordinator {
     const live = this.live.get(workId);
     if (!live) return;
     this.live.delete(workId);
-    // Teardown is best-effort: a rejected cancel/dispose (e.g. an unconfirmed
-    // broker close) must not surface as an unhandled rejection on the host.
-    const release = (): void => { void live.child.dispose().catch(() => {}); };
-    void (cancel ? live.child.cancel() : Promise.resolve()).then(release, release);
+    this.closeChild(workId, live.child, cancel);
+  }
+
+  private closeChild(workId: string, child: AgentWorkChild, cancel: boolean): void {
+    // Claim cleanup before calling into the adapter. Only successful disposal
+    // releases its capacity slot, even if the durable work is already terminal.
+    const result = Promise.resolve().then(async () => {
+      const errors: unknown[] = [];
+      try { if (cancel) await child.cancel(); } catch (error) { errors.push(error); }
+      try { await child.dispose(); } catch (error) { errors.push(error); }
+      if (errors.length) throw new AggregateError(errors, 'Agent work adapter cleanup could not be confirmed.');
+    });
+    const closing: ClosingWork = {child, cancel, result, failed: false};
+    this.closing.set(workId, closing);
+    void result.then(() => { this.closing.delete(workId); }, () => { closing.failed = true; });
   }
 
   private artifact(workId: string, kind: WorkArtifact['kind'], value: unknown): WorkArtifact {
@@ -349,7 +407,9 @@ export class AgentWorkCoordinator {
         const repairing: AgentWorkV1 = {...work, repairAttempts: 1, updatedAt: new Date().toISOString(), revision: work.revision + 1};
         this.hooks.store.internal('agentWork.repair', work.parentOwner.threadId, () => this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, repairing));
         this.artifact(workId, 'raw-output', raw);
-        await live.child.send({inputId: `repair:${workId}`, kind: 'REPAIR', text: `Your result was rejected by the declared output contract: ${verdict.issues}. Submit once more against the same schema.`});
+        const repairInput = {inputId: `repair:${workId}`, kind: 'REPAIR', text: `Your result was rejected by the declared output contract: ${verdict.issues}. Submit once more against the same schema.`, owner: {threadId: work.childOwner.threadId, runId: live.runId, epoch: work.childOwner.epoch}};
+        const receipt = await live.child.send(repairInput);
+        if (!this.validReceipt(receipt, repairInput)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact repair-input receipt');
         return this.stored(workId)!;
       }
       this.artifact(workId, 'raw-output', raw);
@@ -449,6 +509,23 @@ export class AgentWorkCoordinator {
       });
       return;
     }
+    if (event.type === 'input.processing') {
+      // The native inference boundary is the handling receipt. If a processing
+      // observation arrives while the host still considers delivery UNKNOWN,
+      // it is also the authoritative reconciliation for entry.
+      const ids = Array.isArray(event.inputIds) ? event.inputIds.filter((id): id is string => typeof id === 'string') : [];
+      for (const inputId of ids) {
+        const record = this.inbox.inspect(inputId);
+        if (!record || record.targetOwner.threadId !== work.childOwner.threadId || record.targetOwner.epoch !== work.childOwner.epoch
+          || (record.targetOwner.runId !== null && record.targetOwner.runId !== live.runId)) continue;
+        try {
+          if (record.delivery === 'UNKNOWN') this.inbox.reconcileUnknown(inputId, 'entered');
+          const current = this.inbox.inspect(inputId);
+          if (current && (current.delivery === 'ACCEPTED' || current.delivery === 'ENTERED_RUNTIME')) this.inbox.markHandled(inputId);
+        } catch { /* One stale receipt must not discard the rest of the batch. */ }
+      }
+      return;
+    }
     if (event.type === 'error') {
       this.releaseLive(workId, true);
       this.finish(workId, 'FAILED', {failureReason: 'RUNTIME_FAILURE'});
@@ -503,7 +580,9 @@ export class AgentWorkCoordinator {
     return this.hooks.roleHandlers.codeWorktree(call, work);
   }
 
-  /** Ordered, deduplicated input delivery to a live child. */
+  /** Ordered, deduplicated input delivery to a live child. Host acceptance
+   * is only a queue position: native adapter acceptance marks ENTERED_RUNTIME
+   * and a native input-processing observation marks HANDLED. */
   sendInput(ctx: RunContext, args: {inputId: string; workId: string; kind: 'STEER' | 'FOLLOW_UP' | 'MESSAGE'; text: string; dedupeKey: string; sourceRefs?: {id: string; revision: number}[]}) {
     this.hooks.assertRun(ctx);
     const work = this.stored(args.workId);
@@ -514,34 +593,108 @@ export class AgentWorkCoordinator {
       kind: args.kind, text: args.text, dedupeKey: args.dedupeKey, sourceRefs: args.sourceRefs,
     }, {liveSteer: live?.child.supportsLiveSteer === true && work.state === 'RUNNING'});
     if (record.delivery !== 'ACCEPTED') return record;
-    if (!live || AGENT_WORK_TERMINAL_STATES.has(work.state)) return this.inbox.markUnknown(record.inputId);
+    if (AGENT_WORK_TERMINAL_STATES.has(work.state)) return this.inbox.rejectQueued(record.inputId, `Work ${args.workId} is ${work.state}; input cannot be delivered`);
+    if (!live) return record; // QUEUED/starting work keeps a durable queue position.
+    this.dispatchInput(args.workId, record.inputId);
+    return record;
+  }
+
+  /** Queue mutation is revision/state checked and fenced against an adapter
+   * send already in flight. Direct inbox helpers remain lower-level test/API
+   * primitives; production commands go through these custody checks. */
+  cancelInput(targetThreadId: string, inputId: string): void {
+    if (this.dispatchingInputs.has(inputId)) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} already entered native dispatch`);
+    this.inbox.cancel(targetThreadId, inputId);
+  }
+
+  editInput(targetThreadId: string, inputId: string, text: string, expectedRevision: number) {
+    if (this.dispatchingInputs.has(inputId)) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} already entered native dispatch`);
+    // A command retry after a crash between effect and receipt replays the
+    // already-applied exact edit instead of failing on the advanced revision.
+    const current = this.inbox.inspect(inputId);
+    if (current?.targetOwner.threadId === targetThreadId && current.revision === expectedRevision + 1 && this.inbox.text(inputId) === text) return current;
+    return this.inbox.edit(targetThreadId, inputId, text, expectedRevision);
+  }
+
+  reorderInputs(targetThreadId: string, orderedIds: string[]): void {
+    const dispatching = orderedIds.find(inputId => this.dispatchingInputs.has(inputId));
+    if (dispatching) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${dispatching} already entered native dispatch`);
+    this.inbox.reorder(targetThreadId, orderedIds);
+  }
+
+  /** Attach every durable ACCEPTED input for this exact live owner to the
+   * serialized native delivery chain. Requeued/retried identities remain the
+   * same records; no prompt is duplicated. */
+  private pumpInputs(workId: string): void {
+    const work = this.stored(workId), live = this.live.get(workId);
+    if (!work || !live) return;
+    for (const record of this.inbox.queue(work.childOwner.threadId)) this.dispatchInput(workId, record.inputId);
+  }
+
+  private validReceipt(receipt: AgentWorkSendReceipt | void, input: AgentWorkSend): receipt is AgentWorkSendReceipt {
+    return !!receipt && receipt.entered === true && receipt.inputId === input.inputId && typeof receipt.receiptId === 'string' && receipt.receiptId.length > 0
+      && receipt.owner.threadId === input.owner.threadId && receipt.owner.runId === input.owner.runId && receipt.owner.epoch === input.owner.epoch;
+  }
+
+  private dispatchInput(workId: string, inputId: string): void {
+    const work = this.stored(workId), live = this.live.get(workId);
+    if (!work || !live) return;
     live.delivery = live.delivery.then(async () => {
-      const current = this.inbox.inspect(record.inputId);
+      const current = this.inbox.inspect(inputId);
       if (!current || current.delivery !== 'ACCEPTED') return;
+      // Inputs admitted while startup was pending carry runId=null for this
+      // same child epoch; the minted run completes that owner. A non-null or
+      // older-epoch owner remains fenced and can never ride a later epoch.
+      if (this.live.get(work.workId) !== live || current.targetOwner.threadId !== work.childOwner.threadId
+        || (current.targetOwner.runId !== null && current.targetOwner.runId !== live.runId) || current.targetOwner.epoch !== work.childOwner.epoch) {
+        this.inbox.markUnknown(inputId);
+        return;
+      }
       // Steering without a declared and demonstrated live-steer adapter stays
       // queued after current; it is never relabelled or forced through send().
       if (current.kind === 'STEER' && !live.child.supportsLiveSteer) return;
-      const text = this.inbox.text(record.inputId) ?? '';
-      try { await live.child.send({inputId: record.inputId, kind: record.kind, text}); this.inbox.markEntered(record.inputId); }
-      catch { this.inbox.markUnknown(record.inputId); }
+      const text = this.inbox.text(inputId) ?? '';
+      this.dispatchingInputs.set(inputId, workId);
+      try {
+        const request = {inputId, kind: current.kind, text, owner: {threadId: work.childOwner.threadId, runId: live.runId, epoch: work.childOwner.epoch}};
+        const receipt = await live.child.send(request);
+        if (!this.validReceipt(receipt, request)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact input-entry receipt');
+        const latest = this.inbox.inspect(inputId);
+        if (!latest || latest.delivery !== 'ACCEPTED') return;
+        if (this.live.get(work.workId) === live) this.inbox.markEntered(inputId);
+        else this.inbox.markUnknown(inputId);
+      } catch {
+        const latest = this.inbox.inspect(inputId);
+        if (latest?.delivery === 'ACCEPTED') this.inbox.markUnknown(inputId);
+      } finally {
+        this.dispatchingInputs.delete(inputId);
+      }
     }).catch(() => {});
-    return record;
+  }
+
+  private async awaitChildCleanup(workId: string): Promise<void> {
+    const opening = this.starting.get(workId);
+    if (opening) await opening.catch(() => {});
+    await this.closing.get(workId)?.result;
   }
 
   /** Parent stop/archive: revoke dispatch first, then cancel the child and
    * confirm teardown. Late results become historical artifacts only. */
   async revokeForParent(parentThreadId: string): Promise<void> {
-    for (const work of this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(item => item.parentOwner.threadId === parentThreadId)) {
+    const works = this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(item => item.parentOwner.threadId === parentThreadId);
+    for (const work of works) {
       if (AGENT_WORK_TERMINAL_STATES.has(work.state)) continue;
       this.releaseLive(work.workId, true);
       this.finish(work.workId, 'CANCELLED', {failureReason: 'PERMISSION_REVOKED'});
     }
+    await Promise.all(works.map(work => this.awaitChildCleanup(work.workId)));
   }
 
   async stop(ctx: RunContext, workId: string): Promise<AgentWorkV1> {
     const work = this.stored(workId);
     if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
     if (!AGENT_WORK_TERMINAL_STATES.has(work.state)) { this.releaseLive(workId, true); this.finish(workId, 'CANCELLED', {}); }
+    await this.awaitChildCleanup(workId);
     return this.stored(workId)!;
   }
 
@@ -549,12 +702,16 @@ export class AgentWorkCoordinator {
    * after the durable admission's account, project, schema and grant bindings
    * all re-verify against the current parent. */
   async resume(ctx: RunContext, workId: string): Promise<AgentWorkV1> {
+    this.assertOpen();
     if (!this.enabled()) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
     this.hooks.assertRun(ctx);
     const work = this.stored(workId);
     if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
     if (work.state === 'COMPLETED_REPORTED' || work.state === 'VERIFIED') throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} already reported`);
     if (!AGENT_WORK_TERMINAL_STATES.has(work.state)) throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} is still ${work.state}`);
+    if (this.starting.has(workId)) throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} still has an adapter starting.`);
+    await this.closing.get(workId)?.result;
+    this.assertOpen();
     const parent = this.parent(ctx);
     const admission = this.hooks.store.get<AdmissionRecord>(ADMISSION_KIND, workId);
     if (!admission) throw new HarnessError('STALE_AGENT_AUTHORITY', `No durable admission for ${workId}`);
@@ -570,6 +727,7 @@ export class AgentWorkCoordinator {
     const {grants: effectiveGrants, proofMeta} = await this.admittedAuthority(ctx, {role: work.role, grantSubset: work.grantSubset, workId: work.workId, childThreadId: work.childOwner.threadId, approvalId: admission.admission.approvalId, allocationOperationId: admission.admission.allocationOperationId}, 'STALE_AGENT_AUTHORITY');
     // A parent stop during the awaited authority check must not let this
     // pending resume start a child on the revoked run.
+    this.assertOpen();
     this.hooks.assertRun(ctx);
 
     const ledger = this.ledger();
@@ -587,7 +745,7 @@ export class AgentWorkCoordinator {
       // Concurrent resumes cannot both reserve: the state re-check and the
       // reservation commit inside one transaction.
       const current = this.stored(workId);
-      if (!current || !AGENT_WORK_TERMINAL_STATES.has(current.state))
+      if (!current || current.revision !== work.revision || !AGENT_WORK_TERMINAL_STATES.has(current.state))
         throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} is already ${current?.state ?? 'missing'}`);
       // The live-cap check above also ran before the awaited authority proof;
       // re-verify it inside the reservation transaction.
@@ -643,10 +801,17 @@ export class AgentWorkCoordinator {
   }
   lateArtifacts(workId: string): WorkArtifact[] { return this.hooks.store.all<WorkArtifact>(ARTIFACT_KIND).filter(item => item.workId === workId && item.kind === 'late-output'); }
   budgetLedger(): BudgetLedger { return this.ledger(); }
+  budgetLimits(): {tokens: number | null; ms: number | null} { return this.hooks.globalBudget ?? {tokens: null, ms: null}; }
 
   async cancel(ctx: RunContext): Promise<void> { await this.revokeForParent(ctx.threadId); }
 
   async dispose(): Promise<void> {
+    this.closed = true;
     for (const workId of [...this.live.keys()]) this.releaseLive(workId, false);
+    for (const [workId, closing] of this.closing) if (closing.failed) this.closeChild(workId, closing.child, closing.cancel);
+    await Promise.allSettled([...this.starting.values()]);
+    const results = await Promise.allSettled([...this.closing.values()].map(closing => closing.result));
+    const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new AggregateError(failures, 'Could not confirm cleanup of every agent work adapter.');
   }
 }

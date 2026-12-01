@@ -14,7 +14,7 @@ export function memoryErrorField(cause: unknown, key: string): 'key' | 'content'
   return MEMORY_KEY_RE.test(key) ? 'content' : 'key';
 }
 const utf8Bytes=(value:string)=>new TextEncoder().encode(value).length;
-const totalNoteBytes=(notes:{key:string;content:string}[])=>utf8Bytes(JSON.stringify(notes.map(({key,content})=>({key,content}))));
+export const totalNoteBytes=(notes:{key:string;content:string}[])=>notes.length===0?0:utf8Bytes(JSON.stringify(notes.map(({key,content})=>({key,content}))));
 /** Relative age for a saved-note header (static per render — no ticking).
  * Buckets: <60 s "just now"; <60 min "{m}m ago"; <24 h "{h}h ago";
  * <30 d "{d}d ago"; else the note's local-calendar YYYY-MM-DD. */
