@@ -2377,13 +2377,13 @@
      ],
      "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T08:03:09.613672Z",
-     "endedAt": "2026-12-01T08:03:56.310832Z",
+     "startedAt": "2026-12-01T08:11:00.396209Z",
+     "endedAt": "2026-12-01T08:11:47.841301Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/fork-final.log",
-     "logDigest": "ea8d6d99e75b4ed95c6bdc048889db77cd282a077377ed7d66d406c0e3b06a29"
+     "boundedLogRef": "logs/m10-current/fork-latest.log",
+     "logDigest": "fd46c9a5e24b0b0bde101d8300722980b9480c546afb32183c48d462dfc51e7d"
     },
     {
      "argv": [
@@ -2451,6 +2451,7 @@
     }
    ],
    "artifactRefs": [
+    "logs/m10-current/fork-latest.log",
     "logs/m10-current/fork-final.log",
     "logs/m10-current/typecheck-final.log",
     "logs/m10-current/lint-final.log",
@@ -2494,7 +2495,9 @@
   "logs/m10-current/fork-final.log",
   "logs/m10-current/typecheck-final.log",
   "logs/m10-current/lint-final.log",
-  "logs/m10-current/public-final.log"
+  "logs/m10-current/public-final.log",
+  "logs/m10-current/fork-latest.log",
+  "logs/m10-current/fork-latest.exit"
  ],
  "dependencyContracts": [
   {
@@ -2589,7 +2592,7 @@
  "remainingGates": [
   "#2049-A01 retention/recovery collision: unresolved intakeApprovalClaim command receipts were not pinned on the verified main cut; corrective repair requires post-merge re-verification before PASS.",
   "HOLD_SUPERVISOR: APPROVED_SERVICE lifetime unavailable; no installed supervisor with target-platform PASS evidence.",
-  "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody now passes (193/193 focused tests), but no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance; production fork host-tool scope is intentionally empty until parent resource custody can be re-entered safely.",
+  "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody now passes (194/194 focused tests), but no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance; production fork host-tool scope is intentionally empty until parent resource custody can be re-entered safely.",
   "HOLD_EXECUTION_PROFILE: production command launch requires an operator-approved M03 profile, trust and installed backend; none is configured on this host.",
   "Full pnpm test on the merged cut: 304 failed / 4115 passed / 62 skipped (4481) vs same-base baseline at 56749856: 306 failed / 4053 passed / 62 skipped (4421). All 304 candidate failure identities are shared with the baseline run â€” zero candidate-only failures; the 60-test delta is the new M10 suites, all passing. The 2 baseline-only identities (desktop-host startup collision, dev-plugin-runtime) are the same environmental/flaky class as the prior cut. Dominant causes unchanged: python3.14 absent (Hermes source worker), linux-path-guard denials, native/platform-specific suites.",
   "Full pnpm test:browser on the merged cut: terminal FAIL exit 1 at 19:41Z (tbf receipt, ~1.9h wall, 29.7k-line log). 68/78 suite groups failed â€” dominant class is environmental: 545x browserType.launch 'msedge' channel absent at /opt/microsoft/msedge, 24x ERR_CONNECTION_REFUSED fixture servers, 4x page.goto fixture timeouts. The M10-scoped suite failed 2/9 in-run â€” both page.goto 30s timeouts to the fixed-port 127.0.0.1:5821 fixture (fixture-server collision under the full suite), while the focused receipt pnpm test:browser --suite background-work exits 0 (11/11) on this cut and 12/12 on Windows ff38c62c. Missing Edge channel and shared-host fixture-port collisions are recorded, not waived; a green whole-repo browser run remains an unmet gate on this host.",
@@ -2604,7 +2607,8 @@
   "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
   "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
   "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
-  "Current branch evidence supplement: build PASS on the post-review cut; focused fork/background/executor lane 193/193 PASS, typecheck PASS, lint PASS, public-source lane 13/13 PASS. CI and Devin Review are still settling; no full-repo green gate or merge completion is claimed."
+  "Current branch evidence supplement: build PASS on the post-review cut; focused fork/background/executor lane 194/194 PASS, typecheck PASS, lint PASS, public-source lane 13/13 PASS. CI and Devin Review are still settling; no full-repo green gate or merge completion is claimed.",
+  "Post-review HEAD 80536e31dccb325f69f85ab2548d0c73cc9a96c8: CI 17 passed/0 failed/0 pending and Devin Review completed with no open findings before this evidence-only refresh; external acceptance gates remain open."
  ],
  "reviewerApproval": false
 }
