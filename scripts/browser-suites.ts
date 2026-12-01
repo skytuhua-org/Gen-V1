@@ -34,6 +34,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('file-checkpoints'),
   suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts']),
   suite('files-reading', undefined, {project:'files-reading'}),
+  suite('project-files-image'),
   suite('file-policy-mentions'),
 	suite('settings-file-policy'),
   suite('files-editing'),
