@@ -97,6 +97,23 @@ export async function seedInstalledMemoryProfile(directory: string): Promise<Ins
   } finally {store.close();}
 }
 
+/** Bind the seeded established thread to an explicitly advertised loopback model before the installed launch. */
+export async function bindInstalledMemoryModel(seed: InstalledMemorySeed): Promise<string | null> {
+  const modelId = await localOpenAiModel();
+  if (!modelId) return null;
+  await assertInstalledMemoryProfile(seed);
+  const store = new Store(seed.profile.path);
+  try {
+    store.internal('installed.memory.model.fixture', seed.threadId, () => {
+      const thread = store.get<Thread>('thread', seed.threadId);
+      if (!thread) throw Error('The installed memory thread fixture is unavailable.');
+      store.put('thread', thread.id, thread.id, {...thread, modelId});
+      return {modelId};
+    });
+  } finally {store.close();}
+  return modelId;
+}
+
 export async function assertInstalledMemoryProfile(seed: InstalledMemorySeed) {
   for (const expected of [seed.evidenceRoot, seed.profile, seed.project]) {
     const actual = await directoryIdentity(expected.path);
