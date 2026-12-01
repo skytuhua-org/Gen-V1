@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cases, categories } from '../evals/token-efficiency/cases.ts';
-import { createManifest, trackedSuiteMatchesCommit } from '../evals/token-efficiency/runner.ts';
-import { replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
+import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
+import { analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 
 const roots: string[] = [];
@@ -138,4 +138,108 @@ it('checks locked original, package and lockfile changes for committed source pr
     await writeFile(join(root, path), 'original\n');
   }
   expect(trackedSuiteMatchesCommit(root)).toBe(true);
+});
+
+function ablationReceipt(id: string, input: number, output = 10) {
+  const cacheRead = Math.floor(input / 2);
+  return {
+    version: 1, attemptDigest: sha256(id), phase: 'foreground', attemptScope: 'physical_attempt',
+    dispatch: 'dispatched', outcome: 'completed', source: 'provider_response', usageComplete: true,
+    normalized: { logicalInput: input, uncachedInput: input - cacheRead, cacheReadInput: cacheRead,
+      cacheWriteInput: 0, totalOutput: output, reasoningSubset: 0 },
+    cost: { reported: 0.002, reportedCurrency: 'USD', derived: 0.003, derivedCurrency: 'USD', pricingVersion: 'fixture-v1' },
+  };
+}
+
+function ablationRows(manifest: Manifest) {
+  const tasks = new Map(cases.map(task => [task.id, task]));
+  return manifest.slots.map(slot => ({
+    slotId: slot.id, execution: 'COMPLETED', fixtureDigest: slot.fixtureDigest,
+    harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit,
+    evidence: { captures: tasks.get(slot.caseId)!.checks.map(check => ({ channel: check.channel, key: check.key, value: check.expected })) },
+    usageCoverage: 'complete', usage: [ablationReceipt(slot.id, slot.arm === 'baseline' ? 120 : 80)], elapsedMs: 50,
+  }));
+}
+
+async function ablationFixture() {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-ablation-'));
+  roots.push(root);
+  const commit = '1'.repeat(40), digest = '2'.repeat(64);
+  const arm = { harness: 'gen-v1', version: 'fixture-v1', commit,
+    driver: { protocolVersion: 1 as const, commandId: 'fixture', argvDigest: digest } };
+  const manifest = await createManifest(join(root, 'plan'), { split: 'development', config: {
+    provider: 'fixture', model: 'fixture/model', effort: 'fixture', accountScopeDigest: digest,
+    authorizationReceiptDigest: digest, authorizationExpiresAt: '2026-12-31T00:00:00Z', pricingVersion: 'fixture-v1', currency: 'USD',
+    hardwareDigest: digest, cacheProtocol: { coldReceipt: 'fixture-cold', warmupReceipt: 'fixture-warm', maxAgeMs: 4000 },
+    budget: { attempts: 4, inputTokens: 1000, outputTokens: 100, costOrAllowance: 0, taskTimeoutMs: 5000, taskRetries: 0 },
+    arms: { baseline: { ...arm, flags: { candidate: false, shared: true } }, candidate: { ...arm, flags: { candidate: true, shared: true } } },
+  } });
+  const input = { manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: ablationRows(manifest), overhead: [] };
+  const design = { manifestDigest: manifest.digest, flag: 'candidate', metric: 'logicalTokens', overhead: [],
+    approval: { digest, minTaskClusters: 20, maxQualityLoss: 0.025, minImprovement: 0.2 } };
+  return { manifest, input, design };
+}
+
+it('computes reproducible paired task-cluster intervals without selecting a synthetic candidate', async () => {
+  const { manifest, input, design } = await ablationFixture();
+  const result = analyzeAblation(manifest, input, design);
+  expect(result).toMatchObject({ status: 'HOLD_LIVE_AUTHORIZATION', evidenceClass: 'SYNTHETIC_OFFLINE',
+    syntheticDecision: 'QUALIFIES_SYNTHETIC_GATES', availability: { scheduled: 180, matchedPairs: 90, notRun: 0, setupFailures: 0 },
+    paired: { taskClusters: 30, resamples: 10_000, successDifference: 0, ratio: 90 / 130,
+      interval95: { successDifference: [0, 0], ratio: [90 / 130, 90 / 130] } },
+    arms: { baseline: { verifiedSuccesses: 90, metrics: { logicalTokens: { known: 11_700, total: 11_700 } } },
+      candidate: { verifiedSuccesses: 90, metrics: { logicalTokens: { known: 8_100, total: 8_100 } } } } });
+  expect(result.strata.length).toBeGreaterThan(6);
+  expect(analyzeAblation(manifest, { ...input, rows: [...input.rows].reverse() }, design)).toEqual(result);
+  expect(() => analyzeAblation(manifest, { ...input, evidenceClass: 'LIVE' }, design)).toThrow();
+});
+
+it('counts failed and abandoned paid work, declared warmup and unmatched availability', async () => {
+  const { manifest, input, design } = await ablationFixture();
+  const candidate = manifest.slots.find(slot => slot.arm === 'candidate')!;
+  const partner = manifest.slots.find(slot => slot.pairId === candidate.pairId && slot.arm === 'baseline')!;
+  const remaining = input.rows.filter(row => row.slotId !== partner.id).map(row => row.slotId === candidate.id
+    ? { ...row, execution: 'ABANDONED', usage: [...row.usage, { ...ablationReceipt('optional-child', 40, 5), phase: 'child', outcome: 'failed' }] }
+    : row);
+  const overhead = [{ id: 'warm-start', slotId: candidate.id, phase: 'warmup' }];
+  const recording = { ...input, rows: remaining, overhead: [{ id: 'warm-start', usageCoverage: 'complete', usage: [ablationReceipt('allocated-warm', 20, 0)] }] };
+  const result = analyzeAblation(manifest, recording, { ...design, overhead });
+  expect(result).toMatchObject({ syntheticDecision: 'HOLD_INCOMPLETE', availability: { matchedPairs: 89, notRun: 1, setupFailures: 0 },
+    arms: { candidate: { validStarts: 90, verifiedSuccesses: 89, metrics: { logicalTokens: { known: 8165 } } } } });
+  expect(result.sensitivity.withoutOverhead.candidate).toEqual(8145);
+  const doubleCount = { ...recording, overhead: [{ ...recording.overhead[0], usage: [remaining.find(row => row.slotId === candidate.id)!.usage[0]] }] };
+  expect(() => analyzeAblation(manifest, doubleCount, { ...design, overhead })).toThrow(/duplicate/i);
+  const setup = input.rows.map(row => row.slotId === partner.id ? { slotId: partner.id, execution: 'SETUP_FAILED' } : row);
+  expect(analyzeAblation(manifest, { ...input, rows: setup }, design)).toMatchObject({ availability: { setupFailures: 1, matchedPairs: 89 } });
+});
+
+it('holds unknown coverage, cache and prices and rejects a critical quality regression before a favorable point estimate', async () => {
+  const { manifest, input, design } = await ablationFixture();
+  const candidate = manifest.slots.find(slot => slot.arm === 'candidate')!;
+  const unknown = input.rows.map(row => row.slotId === candidate.id ? { ...row, usageCoverage: 'partial', usage: row.usage.map(attempt => ({
+    ...attempt, normalized: { ...attempt.normalized, cacheReadInput: null }, cost: { ...attempt.cost, derived: null },
+  })) } : row);
+  expect(analyzeAblation(manifest, { ...input, rows: unknown }, { ...design, metric: 'derivedCost' })).toMatchObject({ syntheticDecision: 'HOLD_INCOMPLETE',
+    arms: { candidate: { metrics: { cacheReadInput: { total: null }, derivedCost: { total: null } } } } });
+  const task = cases.find(item => item.id === candidate.caseId)!;
+  const critical = task.checks.find(check => check.critical)!;
+  const degraded = input.rows.map(row => row.slotId === candidate.id ? { ...row, evidence: { captures: row.evidence.captures.map(capture =>
+    capture.key === critical.key && capture.channel === critical.channel ? { ...capture, value: { incorrect: true } } : capture) } } : row);
+  expect(analyzeAblation(manifest, { ...input, rows: degraded }, design)).toMatchObject({ syntheticDecision: 'REJECT_QUALITY' });
+  expect(analyzeAblation(manifest, input, { ...design, approval: null })).toMatchObject({ syntheticDecision: 'HOLD_PREREGISTRATION' });
+  expect(analyzeAblation(manifest, input, { ...design, flag: 'shared' })).toMatchObject({ syntheticDecision: 'HOLD_ABLATION_CONFIGURATION' });
+  expect(analyzeAblation(manifest, input, { ...design, approval: { ...design.approval, minTaskClusters: 31 } }))
+    .toMatchObject({ syntheticDecision: 'HOLD_INCOMPLETE' });
+});
+
+it('keeps cross-task token overflow and undefined success denominators out of intervals', async () => {
+  const { manifest, input, design } = await ablationFixture();
+  const candidateIds = new Set(manifest.slots.filter(slot => slot.arm === 'candidate').map(slot => slot.id));
+  const overflow = input.rows.map(row => candidateIds.has(row.slotId) ? { ...row, usage: [ablationReceipt(row.slotId, Number.MAX_SAFE_INTEGER - 100)] } : row);
+  const report = analyzeAblation(manifest, { ...input, rows: overflow }, design);
+  expect(report).toMatchObject({ syntheticDecision: 'HOLD_INCOMPLETE', paired: { ratio: null, interval95: { ratio: null } },
+    arms: { candidate: { metrics: { logicalTokens: { known: null, total: null } } } } });
+  const failed = input.rows.map(row => ({ ...row, execution: 'FAILED' }));
+  expect(analyzeAblation(manifest, { ...input, rows: failed }, design)).toMatchObject({ syntheticDecision: 'HOLD_INCOMPLETE',
+    paired: { ratio: null, interval95: { ratio: null } }, arms: { candidate: { perVerifiedSuccess: null, validStarts: 90 } } });
 });
