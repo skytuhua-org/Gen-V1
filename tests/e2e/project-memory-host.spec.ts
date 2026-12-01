@@ -281,6 +281,7 @@ test('R10-M05 IME editor input and same-owner draft survive review navigation', 
       element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
     }, key);
     await expect(composer(page)).toHaveValue(composerText);
+    await expect(composer(page)).toBeFocused();
     expect(memoryHost.runtime.deliveries.length).toBe(deliveriesBefore);
   }
   await composer(page).evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
@@ -1000,7 +1001,18 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   await expect(review(page).getByRole('tabpanel')).toContainText('No accepted memories.');
   await expect(acceptedTab).toBeFocused();
   expect((await memoryHost.memory(thread.id)).tombstones.map(value => value.itemId)).toEqual([proposed.id]);
-  await info.attach('memory-r10-focus-identity-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-09 partial'],itemId:proposed.id,observed:['keyboard open remains covered by empty-state test','logical edit action retained through refresh and revision replacement','accepted mutation and deleted action use the selected owned tab as fallback','no index-based focus transfer'],unexecuted:['read-only source viewing surface','ContextInspector exclusion/reopen focus assertion','installed Windows row'],scope:'Actual browser App and real memory host. Focus was placed with keyboard before mutations; refresh activation was DOM-clicked after keyboard focus placement.'},null,2)),contentType:'application/json'});
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await expect(review(page)).toHaveCount(0);
+  const inspectorPrompt = 'Recall the forgotten project memory revision.';
+  const inspectorPrepared = await preview(page, memoryHost, thread.id, inspectorPrompt);
+  expect(inspectorPrepared.items).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(inspector(page)).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Inspect context usage', exact: true})).toBeFocused();
+  await composer(page).click();
+  await expect(composer(page)).toHaveValue(inspectorPrompt);
+  await expect(composer(page)).toBeFocused();
+  await info.attach('memory-r10-focus-identity-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-09 partial'],itemId:proposed.id,observed:['keyboard open remains covered by empty-state test','logical edit action retained through refresh and revision replacement','accepted mutation and deleted action use the selected owned tab as fallback','no index-based focus transfer','ContextInspector exclusion closed without losing composer text/focus'],unexecuted:['read-only source viewing surface','installed Windows row'],scope:'Actual browser App and real memory host. Focus was placed with keyboard before mutations; refresh activation was DOM-clicked after keyboard focus placement.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 stale revision refresh preserves the draft and admits a conflict without overwrite', async ({page, memoryHost}, info) => {

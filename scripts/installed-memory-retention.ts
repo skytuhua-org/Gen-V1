@@ -194,14 +194,6 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     observations.push({step: 'installed-live-memory-foreground', status: 'NOT_RUN', reason: 'GEN_LOCAL_OPENAI_BASE_URL did not advertise a loopback local model to the verifier.'});
     return;
   }
-  const isPrepareResponse = (response: import('@playwright/test').Response) => {
-    const url = new URL(response.url());
-    return response.request().method() === 'POST' && url.pathname.endsWith('/memory/requests/prepare');
-  };
-  const isExcludeResponse = (response: import('@playwright/test').Response) => {
-    const url = new URL(response.url());
-    return response.request().method() === 'POST' && url.pathname.includes('/memory/requests/') && url.pathname.endsWith('/exclude');
-  };
   try {
     const modelName = modelId.split('/').slice(1).join('/');
     await page.getByRole('combobox', {name: 'Model'}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
@@ -212,22 +204,49 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     const prompt = INSTALLED_MEMORY_LIVE_PROMPT;
     const composer = page.getByRole('textbox', {name: 'Message', exact: true});
     await composer.fill(prompt);
-    const prepareResponse = page.waitForResponse(isPrepareResponse, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
-    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
-    const prepared = memoryPreparedRequestSchema.parse(await (await prepareResponse).json());
+    let preparedPayload: unknown;
+    const preparePath = (url: URL) => url.pathname.endsWith('/memory/requests/prepare');
+    await page.route(preparePath, async route => {
+      const response = await route.fetch();
+      preparedPayload = await response.json();
+      await route.fulfill({response});
+    });
+    try {
+      await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+      await expect.poll(() => preparedPayload !== undefined, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(true);
+    } finally {
+      await page.unroute(preparePath);
+    }
+    const prepared = memoryPreparedRequestSchema.parse(preparedPayload);
     expect(prepared.phase).toBe('PREPARING');
     expect(prepared.items.length).toBeLessThanOrEqual(8);
     expect(prepared.injectedBytes).toBeLessThanOrEqual(4096);
     expect(prepared.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
     expect(prepared.items.some(item => item.id === seed.items.accept.id && item.revision === 2)).toBe(true);
     const inspector = page.getByRole('dialog', {name: 'Context inspector', exact: true});
-    const excludeResponse = page.waitForResponse(isExcludeResponse, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
-    await inspector.locator('article').filter({hasText: fixture.acceptText}).getByRole('button', {name: 'Exclude from this request', exact: true}).click();
-    const excluded = memoryPreparedRequestSchema.parse(await (await excludeResponse).json());
+    let excludedPayload: unknown;
+    const excludePath = (url: URL) => url.pathname.includes('/memory/requests/') && url.pathname.endsWith('/exclude');
+    await page.route(excludePath, async route => {
+      const response = await route.fetch();
+      excludedPayload = await response.json();
+      await route.fulfill({response});
+    });
+    try {
+      await inspector.locator('article').filter({hasText: fixture.acceptText}).getByRole('button', {name: 'Exclude from this request', exact: true}).click();
+      await expect.poll(() => excludedPayload !== undefined, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(true);
+    } finally {
+      await page.unroute(excludePath);
+    }
+    const excluded = memoryPreparedRequestSchema.parse(excludedPayload);
     expect(excluded.requestId).toBe(prepared.requestId);
     expect(excluded.items.some(item => item.id === seed.items.accept.id)).toBe(false);
     expect(excluded.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
     await page.keyboard.press('Escape');
+    await expect(inspector).toHaveCount(0);
+    await expect(page.getByRole('button', {name: 'Inspect context usage', exact: true})).toBeFocused();
+    await composer.click();
+    await expect(composer).toHaveValue(prompt);
+    await expect(composer).toBeFocused();
     const send = page.getByRole('button', {name: 'Send message', exact: true});
     await expect(send).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const before = await snapshotThread(page, seed.threadId);
@@ -362,7 +381,19 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
     const memoryButton = overview.getByRole('button', {name: 'Project memory', exact: true});
     await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const installedComposerDraft = 'インストール記憶下書き';
-    if (iteration === 1) await page.getByRole('textbox', {name: 'Message', exact: true}).fill(installedComposerDraft);
+    if (iteration === 1) {
+      const installedComposer = page.getByRole('textbox', {name: 'Message', exact: true});
+      await installedComposer.fill(installedComposerDraft);
+      for (const key of ['ArrowRight', 'Enter', 'Escape']) {
+        await installedComposer.evaluate((element, key) => {
+          element.dispatchEvent(new CompositionEvent('compositionstart', {data: 'プ', bubbles: true, cancelable: true}));
+          element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
+        }, key);
+        await expect(installedComposer).toHaveValue(installedComposerDraft);
+        await expect(installedComposer).toBeFocused();
+      }
+      await installedComposer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
+    }
     if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
     await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
     await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
@@ -421,6 +452,16 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
     } else {
       await expect(panel.getByRole('button', {name: 'Enable for this project', exact: true})).toBeDisabled();
       await expect(panel).toContainText('Project memory is disabled by this host. Existing records remain reviewable.');
+      await panel.getByRole('button', {name: 'Close dialog', exact: true}).focus();
+      const unavailableFocus = {close: false, refresh: false};
+      for (let step = 0; step < 80 && (!unavailableFocus.close || !unavailableFocus.refresh); step++) {
+        const label = await page.evaluate(() => document.activeElement instanceof HTMLElement ? (document.activeElement.textContent?.trim() || document.activeElement.getAttribute('aria-label') || '') : '');
+        if (label === 'Close dialog') unavailableFocus.close = true;
+        if (label === 'Refresh') unavailableFocus.refresh = true;
+        await page.keyboard.press('Tab');
+      }
+      expect(unavailableFocus).toEqual({close: true, refresh: true});
+      observations.push({iteration, step: 'r10-installed-unavailable-keyboard-actions', visibleDisabledReason: true, enableRejected: true, closeFocusReached: unavailableFocus.close, refreshFocusReached: unavailableFocus.refresh});
     }
     const row = (id: string) => panel.getByRole('article', {name: 'Memory ' + id, exact: true});
     if (iteration === 1) {
@@ -485,13 +526,19 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
       await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toHaveAttribute('aria-selected', 'true');
       if (mode === 'enabled') {
+        await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        const deniedSourceChoice = panel.getByRole('checkbox', {name: fixture.threadTitle, exact: true});
+        await deniedSourceChoice.uncheck();
+        await expect(deniedSourceChoice).not.toBeChecked();
         const deniedStatus = await page.evaluate(async ({projectId, scope, itemId, revision}) => {
           const response = await fetch(`/api/projects/${projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'accept', itemId, baseRevision: revision}})});
           return response.status;
         }, {projectId: seed.projectId, scope: before.scope, itemId: seed.items.accept.id, revision: seed.items.accept.revision});
         expect(deniedStatus).toBe(403);
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(seed.items.accept.revision);
-        observations.push({iteration, step: 'r10-installed-denied-csrf', status: deniedStatus, mutation: false, itemId: seed.items.accept.id});
+        await expect(deniedSourceChoice).not.toBeChecked();
+        await deniedSourceChoice.check();
+        observations.push({iteration, step: 'r10-installed-denied-csrf', status: deniedStatus, mutation: false, dirtySourceChoicePreserved: true, itemId: seed.items.accept.id});
 
         const foreignScope = (await readView(page, seed, {available: true, enabled: true}, {projectId: fixture.emptyProjectId, projectIdentity: seed.empty.projectIdentity, threadId: fixture.emptyThreadId, sourceThreadIds: [fixture.emptyThreadId]})).scope;
         const foreignDenied = await page.evaluate(async ({projectId, scope, itemId, revision}) => {
@@ -519,10 +566,18 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           await expect(panel).toBeVisible();
         }
         await imeEditor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
+        await panel.getByRole('tab', {name: 'Conflicts', exact: true}).click();
+        await expect(imeEditor).toHaveValue(imeText);
+        await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'View source ' + seed.items.edit.id + ' 1', exact: true}).click();
+        await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toContainText(fixture.sourceText);
+        await expect(imeEditor).toHaveValue(imeText);
+        await panel.getByRole('button', {name: 'Close source', exact: true}).click();
+        await expect(imeEditor).toHaveValue(imeText);
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
         await expect(panel.getByRole('textbox', {name: 'Memory text', exact: true})).toHaveCount(0);
         await expect(row(seed.items.edit.id)).toContainText(fixture.initialText);
-        observations.push({iteration, step: 'r10-installed-ime-cancel-edit', utf8Bytes: 36, compositionKeys: ['ArrowRight', 'Enter', 'Escape'], mutation: false, itemId: seed.items.edit.id});
+        observations.push({iteration, step: 'r10-installed-ime-cancel-edit', utf8Bytes: 36, compositionKeys: ['ArrowRight', 'Enter', 'Escape'], tabDraftPreserved: true, sourceInspectionDraftPreserved: true, mutation: false, itemId: seed.items.edit.id});
 
         await row(seed.items.edit.id).getByRole('button', {name: 'Forget ' + seed.items.edit.id, exact: true}).click();
         const cancelledForget = panel.getByRole('region', {name: 'Forget preview', exact: true});
@@ -540,16 +595,48 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           keyboardAcceptFocused = await page.evaluate(itemId => document.activeElement instanceof HTMLElement && document.activeElement.getAttribute('aria-label') === 'Accept ' + itemId, seed.items.accept.id);
         }
         expect(keyboardAcceptFocused).toBe(true);
-        await page.keyboard.press('Enter');
-        await expect.poll(async () => (await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(2);
+        const actionPath = '/api/projects/' + seed.projectId + '/memory/actions';
+        const actionBodies: {commandId?: string; operation?: {action?: string; itemId?: string}}[] = [];
+        let droppedActionResponse = 0;
+        const uncertainAction = (url: URL) => url.pathname === actionPath;
+        await page.route(uncertainAction, async route => {
+          const body = route.request().postDataJSON() as {commandId?: string; operation?: {action?: string; itemId?: string}};
+          actionBodies.push(body);
+          if (droppedActionResponse === 0 && body.operation?.action === 'accept' && body.operation.itemId === seed.items.accept.id) {
+            droppedActionResponse++;
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            await route.abort();
+            return;
+          }
+          await route.continue();
+        });
+        const acceptControl = row(seed.items.accept.id).getByRole('button', {name: 'Accept ' + seed.items.accept.id, exact: true});
+        try {
+          await page.keyboard.press('Enter');
+          await acceptControl.evaluate((button: HTMLButtonElement) => button.click());
+          await expect.poll(() => actionBodies.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(2);
+          await expect.poll(async () => (await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(2);
+        } finally {
+          await page.unroute(uncertainAction);
+        }
+        expect(droppedActionResponse).toBe(1);
+        expect(actionBodies.filter(body => body.operation?.action === 'accept' && body.operation.itemId === seed.items.accept.id)).toHaveLength(2);
+        expect(actionBodies[1]?.commandId).toBe(actionBodies[0]?.commandId);
+        expect((await readView(page, seed, expected)).items.filter(item => item.item.id === seed.items.accept.id)).toHaveLength(1);
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item).toMatchObject({state: 'ACCEPTED', revision: 2});
         await expect.poll(() => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.getAttribute('role') === 'tab' && document.activeElement.getAttribute('aria-selected') === 'true')).toBe(true);
         observations.push({iteration, step: 'r10-installed-keyboard-mutation', itemId: seed.items.accept.id, keyboardFocusReached: true, mutation: 'accept', revision: 2, focusFallback: 'selected-owned-tab', focusRemainedInDialog: true});
+        observations.push({iteration, step: 'r10-installed-uncertain-idempotency', transport: 'owned installed memory action response fetched after host execution then aborted before browser receipt', itemId: seed.items.accept.id, droppedActionResponse, retriedSameCommandId: true, duplicateActivationBlocked: true, revision: 2, duplicateRevision: false});
 
         await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
         const offlineEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), offlineDraft = 'Installed correction retained while the owned transport is offline.';
         await offlineEditor.fill(offlineDraft);
+        await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        const offlineSourceChoice = panel.getByRole('checkbox', {name: fixture.threadTitle, exact: true});
+        await offlineSourceChoice.uncheck();
+        await expect(offlineSourceChoice).not.toBeChecked();
         const memoryTransport = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory' || url.pathname.startsWith('/api/projects/' + seed.projectId + '/memory/');
         await page.route(memoryTransport, route => route.abort());
         try {
@@ -562,8 +649,11 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
         await expect(row(seed.items.edit.id)).toContainText(fixture.initialText);
         await expect(offlineEditor).toHaveValue(offlineDraft);
+        await panel.locator('summary', {hasText: 'Source conversations'}).click();
+        await expect(offlineSourceChoice).not.toBeChecked();
+        await offlineSourceChoice.check();
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
-        observations.push({iteration, step: 'r10-installed-offline-retry-draft', transport: 'owned installed memory transport aborted then restored', errorShown: true, retryRecovered: true, draftPreserved: true, mutation: false, itemId: seed.items.edit.id});
+        observations.push({iteration, step: 'r10-installed-offline-retry-draft', transport: 'owned installed memory transport aborted then restored', errorShown: true, retryRecovered: true, draftPreserved: true, sourceChoicePreserved: true, mutation: false, itemId: seed.items.edit.id});
       }
       await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
       await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill(fixture.editedText);
@@ -675,6 +765,33 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
         await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
         await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+
+        await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+        const workbenchOpener = page.getByRole('button', {name: 'Sources and evidence', exact: true});
+        await expect(workbenchOpener).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await workbenchOpener.click();
+        const workbench = page.getByRole('dialog', {name: 'Sources and evidence', exact: true});
+        await workbench.getByRole('tab', {name: 'Evidence', exact: true}).click();
+        await expect(workbench).toContainText('M05: Memory review');
+        await workbench.getByRole('button', {name: 'Open memory review', exact: true}).click();
+        await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await expect(panel).toContainText('Read-only review. Manage memory from the project overview.');
+        await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+        const readonlyRow = row(seed.items.edit.id);
+        await expect(readonlyRow.getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true})).toBeDisabled();
+        await expect(readonlyRow.getByRole('button', {name: 'Forget ' + seed.items.edit.id, exact: true})).toBeDisabled();
+        await readonlyRow.getByRole('button', {name: 'View source ' + seed.items.edit.id + ' 1', exact: true}).click();
+        await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toContainText(fixture.sourceText);
+        observations.push({iteration, step: 'r10-installed-readonly-workbench', readOnlyCaption: true, mutationControlsDisabled: true, pinnedSourceAvailable: true, itemId: seed.items.edit.id});
+        await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+        await expect(workbench).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await workbench.getByRole('button', {name: 'Close dialog', exact: true}).click();
+        if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
+        await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+        await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await expect(panel).not.toContainText('Read-only review. Manage memory from the project overview.');
         await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
       }
       await row(seed.items.forget.id).getByRole('button', {name: 'Forget ' + seed.items.forget.id, exact: true}).click();

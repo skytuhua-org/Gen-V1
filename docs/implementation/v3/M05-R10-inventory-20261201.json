@@ -10,8 +10,8 @@
       "case": "R10-M05-01 loading",
       "appStatus": "EXECUTED",
       "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist; new held-response actual App tests prove refresh loading/disabled mutation controls/keyboard traversal/second-refresh invalidation and held pinned-source detail non-publication; held list and detail reads are both covered; mutation/export controls remain disabled during refresh while an explicit second refresh supersedes the first read; post-serialization held response test proves a real host-owned foreground binding change cannot authorize a stale mutation and explicit refresh reloads the fresh scope; actual App foreign-owner test proves a serialized owner response held through close/reopen cannot populate an independently opened foreign project review or cause any additional mutation; actual installed matrix10 executed held list refresh with loading status, export/mutation blocking, keyboard focus retention, second-refresh invalidation, and close/reopen during a held pinned-source detail without late publication",
-      "missing": "owner-crossing late detail/export and double-submit mutation proof"
+      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist; new held-response actual App tests prove refresh loading/disabled mutation controls/keyboard traversal/second-refresh invalidation and held pinned-source detail non-publication; held list and detail reads are both covered; mutation/export controls remain disabled during refresh while an explicit second refresh supersedes the first read; post-serialization held response test proves a real host-owned foreground binding change cannot authorize a stale mutation and explicit refresh reloads the fresh scope; actual App foreign-owner test proves a serialized owner response held through close/reopen cannot populate an independently opened foreign project review or cause any additional mutation; actual installed matrix10 executed held list refresh with loading status, export/mutation blocking, keyboard focus retention, second-refresh invalidation, and close/reopen during a held pinned-source detail without late publication; actual installed matrix14 additionally proved a repeated activation during the admitted keyboard mutation did not create a second revision while the post-commit uncertain response retried the same command receipt",
+      "missing": "owner-crossing late detail/export proof"
     },
     {
       "case": "R10-M05-02 empty",
@@ -23,9 +23,9 @@
     {
       "case": "R10-M05-03 denied",
       "appStatus": "EXECUTED",
-      "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text; new matrix-specific test proves dirty source-selection draft retention through real 403 and refresh with zero accept mutation; matrix-specific actual App receipt now covers foreign scope and repeated stale revision rejection through the authorized host boundary; actual installed matrix10 executed CSRF denial, foreign-scope denial with zero mutation, missing-source mutation denial preserving its same-owner editor draft, and stale retry as conflict rather than silent approval",
-      "missing": "installed dirty source-selection draft retention through denial"
+      "installedStatus": "EXECUTED",
+      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text; new matrix-specific test proves dirty source-selection draft retention through real 403 and refresh with zero accept mutation; matrix-specific actual App receipt now covers foreign scope and repeated stale revision rejection through the authorized host boundary; actual installed matrix10 executed CSRF denial, foreign-scope denial with zero mutation, missing-source mutation denial preserving its same-owner editor draft, and stale retry as conflict rather than silent approval; actual installed matrix14 proved the dirty source-selection draft remained unchecked through the real CSRF denial and was then restored without mutation",
+      "missing": "none for the installed denial row"
     },
     {
       "case": "R10-M05-04 stale",
@@ -38,36 +38,36 @@
       "case": "R10-M05-05 unavailable",
       "appStatus": "EXECUTED",
       "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence; new actual App default-off test proves disabled reason, disabled enable control, keyboard reachability and zero mutation; actual App test proves pinned-source snapshot loss renders unavailable evidence rather than stale bytes, rejects mutation with zero revision advance, preserves the same-owner draft until cancel, and keeps Forget preview/cancellation available; actual installed matrix10 executed missing pinned-source unavailable evidence, mutation denial with draft retention/revision 2, and preserved deletion fence; default-off lane continues to prove disabled review/enable denial",
-      "missing": "keyboard focus explicitly reaching every unavailable status/permitted action"
+      "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence; new actual App default-off test proves disabled reason, disabled enable control, keyboard reachability and zero mutation; actual App test proves pinned-source snapshot loss renders unavailable evidence rather than stale bytes, rejects mutation with zero revision advance, preserves the same-owner draft until cancel, and keeps Forget preview/cancellation available; actual installed matrix10 executed missing pinned-source unavailable evidence, mutation denial with draft retention/revision 2, and preserved deletion fence; default-off lane continues to prove disabled review/enable denial; actual installed matrix14 default-off lanes proved keyboard traversal reaches the permitted Close dialog and Refresh actions while the disabled reason remains visible and enablement is rejected",
+      "missing": "focusable unavailable status/export traversal beyond the executed Close/Refresh permitted actions"
     },
     {
       "case": "R10-M05-06 cancelled",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only; new actual App browser test proves close source/cancel edit/cancel forget make zero mutation and preserve composer draft; held pinned-source close test proves late detail is not published and causes zero mutation; actual installed matrix10 executed close/reopen during held source detail without late publication, cancel edit, cancel Forget, and a real native Save cancel with cancelled status/no success claim/no output file while preserving composer draft",
-      "missing": "explicit composer focus restoration proof"
+      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only; new actual App browser test proves close source/cancel edit/cancel forget make zero mutation and preserve composer draft; held pinned-source close test proves late detail is not published and causes zero mutation; actual installed matrix10 executed close/reopen during held source detail without late publication, cancel edit, cancel Forget, and a real native Save cancel with cancelled status/no success claim/no output file while preserving composer draft; actual installed matrix14 preserved composer text/focus across composition negatives and ContextInspector close, while retaining the already proven cancel edit/forget/native-export evidence",
+      "missing": "explicit composer focus restoration after each cancel path rather than the executed inspector/composition focus proof"
     },
     {
       "case": "R10-M05-07 offline/retry",
       "appStatus": "EXECUTED",
-      "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh; replaying the exact successful accept command twice through the authorized boundary returned identical receipts and left revision 2 with no later revision; actual App host-owned response-loss test proves an uncertain admitted mutation retries the exact immutable command envelope and reuses the stored receipt with at most one revision; offline refresh also preserves the same-owner dirty source-selection draft; actual installed matrix10 executed owned transport abort, visible error, same-owner unsent correction preservation, reconnect refresh recovery, and zero mutation",
-      "missing": "installed dirty source-choice preservation and post-commit uncertain-response idempotency receipt"
+      "installedStatus": "EXECUTED",
+      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh; replaying the exact successful accept command twice through the authorized boundary returned identical receipts and left revision 2 with no later revision; actual App host-owned response-loss test proves an uncertain admitted mutation retries the exact immutable command envelope and reuses the stored receipt with at most one revision; offline refresh also preserves the same-owner dirty source-selection draft; actual installed matrix10 executed owned transport abort, visible error, same-owner unsent correction preservation, reconnect refresh recovery, and zero mutation; actual installed matrix14 preserved the dirty source choice through offline abort/retry and proved post-commit response loss: the response was fetched after host execution, aborted before browser receipt, retried with the identical commandId, and admitted revision 2 at most once",
+      "missing": "none for the installed offline/retry row"
     },
     {
       "case": "R10-M05-08 IME/drafts",
       "appStatus": "EXECUTED",
-      "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival; actual App editor test proves non-Latin composition key negatives, exact UTF-8 byte count, and same-owner draft survival across tabs/source inspection/reopen; ordinary composer synthetic-composition negatives now prove Enter/Escape/Arrow do not send navigate or discard the draft; actual installed matrix10 executed non-Latin composition text/key negatives, exact UTF-8 byte bound, cancel without mutation, and composer draft preservation across close/reopen",
-      "missing": "installed tab/source-inspection draft-retention traversal"
+      "installedStatus": "EXECUTED",
+      "existing": "tab keyboard ignores composition; editor draft is React state; new actual App browser test covers composition keydown non-navigation and ordinary composer draft survival; actual App editor test proves non-Latin composition key negatives, exact UTF-8 byte count, and same-owner draft survival across tabs/source inspection/reopen; ordinary composer synthetic-composition negatives now prove Enter/Escape/Arrow do not send navigate or discard the draft; actual installed matrix10 executed non-Latin composition text/key negatives, exact UTF-8 byte bound, cancel without mutation, and composer draft preservation across close/reopen; actual installed matrix14 proved the same-owner non-Latin editor draft survived tab traversal and pinned-source inspection, and composer composition keys did not navigate/send/discard",
+      "missing": "none for the installed IME/drafts row"
     },
     {
       "case": "R10-M05-09 focus/identity",
       "appStatus": "EXECUTED",
-      "installedStatus": "EXECUTED_PARTIAL",
-      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch; actual App browser test now proves logical Edit focus survives refresh and revision replacement, and removed Accept/Forget actions fall back to the selected owned tab rather than an index or dialog-close control; enabled-memory test now proves ContextInspector exclusion/reopen preserves composer text and restores focus to the inspector opener; actual SourceWorkbench evidence opens the typed read-only memory review, disables mutations, and preserves pinned-source viewing; actual installed matrix10 keyboard-opened Project memory, reached Accept by keyboard, admitted exactly revision 2, and observed selected owned-tab focus fallback",
-      "missing": "installed read-only SourceWorkbench and ContextInspector focus proof"
+      "installedStatus": "EXECUTED",
+      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch; actual App browser test now proves logical Edit focus survives refresh and revision replacement, and removed Accept/Forget actions fall back to the selected owned tab rather than an index or dialog-close control; enabled-memory test now proves ContextInspector exclusion/reopen preserves composer text and restores focus to the inspector opener; actual SourceWorkbench evidence opens the typed read-only memory review, disables mutations, and preserves pinned-source viewing; actual installed matrix10 keyboard-opened Project memory, reached Accept by keyboard, admitted exactly revision 2, and observed selected owned-tab focus fallback; actual installed matrix14 opened the production SourceWorkbench evidence module, verified read-only review caption/disabled mutation controls/pinned source viewing, and verified ContextInspector close preserves composer text with focus first restored to the inspector opener and then deliberately returned to the composer",
+      "missing": "none for the installed focus/identity row"
     }
   ],
   "notes": [
@@ -85,7 +85,8 @@
     "Browser fallback export has no cancellation control: it returns download-started with admitted=false. Native cancelled-export proof therefore belongs to the installed Windows surface and remains unexecuted, not substituted by browser coverage.",
     "R10-M05 binding-change coverage uses a post-serialization host-owned response hold, then a real foreground message command to change epoch/binding. It proves mutation safety and fresh recovery; it does not claim foreign-project visual row replacement evidence.",
     "Installed matrix10 verifier .harness-e-2dde748c8974 is a clean top-level PASS with the enabled-memory flag, including every new installed step and all four live-memory observations. Its receipt is copied to docs/implementation/v3/m05-logs/m05-r10-installed-matrix10-clean-20261201.json. Earlier matrix9 composite evidence is superseded as the clean-pass caveat, while row completion remains limited to explicitly executed subassertions.",
-    "Installed matrix10 native cancellation evidence is real Windows UI Automation against the owned Save dialog: the cancel-invoked action was labeled honestly, cancellation status was admitted, no output file was created, and no download-success claim remained."
+    "Installed matrix10 native cancellation evidence is real Windows UI Automation against the owned Save dialog: the cancel-invoked action was labeled honestly, cancellation status was admitted, no output file was created, and no download-success claim remained.",
+    "Installed matrix14 verifier .harness-e-a2fc357935ca is a clean top-level PASS with enabled memory and ui.sourceWorkbenchV1 activation. Its receipt is copied to docs/implementation/v3/m05-logs/m05-r10-installed-matrix14-clean-20261201.json. It newly executed dirty source-choice denial/offline retention, post-commit uncertain idempotency with duplicate activation blocked, IME tab/source traversal, composer composition/focus, ContextInspector close focus semantics, and read-only SourceWorkbench review. Rows R01/R04/R05/R06 remain partial for the exact gaps recorded here; no row is closed by inference."
   ],
-  "updatedAt": "2026-12-01T19:35:00Z"
+  "updatedAt": "2026-12-01T20:32:47.602602Z"
 }
