@@ -1987,12 +1987,12 @@
     },
     {
       "id": "m10.issue-2049-t04-postmerge-windows-live-intake",
-      "status": "FAIL",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "#2049-A01",
-          "status": "NOT_RUN",
-          "evidence": "The exact retention collision identified post-merge is now covered and passes in t04-intake-a01-reverify.log (54/54 with external-intake and background-contract-decisions), but complete A01 crash-at-every-boundary acceptance still lacks a bounded boundary inventory/matrix and remains unclaimed."
+          "status": "PASS",
+          "evidence": "Bounded crash-boundary inventory is now explicit in tests/external-intake-v3.test.ts and passes in t04-intake-a01-final-tests.log (73/73 with external-intake, store, and background-contract-decisions): after durable claim before thread creation, after thread creation before input admission, after input admission before decision, and after decision before delivery. The same real-Service matrix also covers rejection after durable input, exact same-command replay without redispatch, second-host/model/project conflicts, and retention recovery."
         },
         {
           "id": "#2049-A02",
@@ -2143,6 +2143,58 @@
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t04-intake-a01-reverify.log",
           "logDigest": "2a2c622d7db412eacde10a81fbf29b32805e5138f35967118659e22fedfff955"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/external-intake-v3.test.ts",
+            "tests/store.test.ts",
+            "tests/background-contract-decisions-v6.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:43:45.969Z",
+          "endedAt": "2026-12-01T22:43:53.066Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-final-tests.log",
+          "logDigest": "2dcec55283070f2b6c78d57ad5dbfa9e42bed0b5abf402fefd572ed78be5c1d5"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:43:53.080Z",
+          "endedAt": "2026-12-01T22:43:54.397Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-final-typecheck.log",
+          "logDigest": "69cbaff3780e3f5b5fa6dca18f00259dca4e5c70615048febd5b8e98304441e1"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:41:59.045Z",
+          "endedAt": "2026-12-01T22:42:22.856Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-final-lint.log",
+          "logDigest": "760f2548cad61983a8f8e87d4ce67f889097617c32e5dc781828a809d42a28b2"
         }
       ],
       "artifactRefs": [
@@ -2157,7 +2209,16 @@
         "docs/implementation/v6/M10/issue-2049-build.log",
         "logs/m10-current/t04-intake-a01-reverify.exit",
         "logs/m10-current/t04-intake-a01-reverify.log",
-        "logs/m10-current/t04-intake-a01-reverify.times"
+        "logs/m10-current/t04-intake-a01-reverify.times",
+        "logs/m10-current/t04-intake-a01-final-tests.times",
+        "logs/m10-current/t04-intake-a01-final-tests.exit",
+        "logs/m10-current/t04-intake-a01-final-tests.log",
+        "logs/m10-current/t04-intake-a01-final-typecheck.times",
+        "logs/m10-current/t04-intake-a01-final-typecheck.exit",
+        "logs/m10-current/t04-intake-a01-final-typecheck.log",
+        "logs/m10-current/t04-intake-a01-final-lint.times",
+        "logs/m10-current/t04-intake-a01-final-lint.exit",
+        "logs/m10-current/t04-intake-a01-final-lint.log"
       ]
     },
     {
@@ -3335,7 +3396,18 @@
     "logs/m10-current/t05-actual-host-r10-public-source.times",
     "logs/m10-current/t05-actual-host-r10-typecheck.exit",
     "logs/m10-current/t05-actual-host-r10-typecheck.log",
-    "logs/m10-current/t05-actual-host-r10-typecheck.times"
+    "logs/m10-current/t05-actual-host-r10-typecheck.times",
+    "packages/core/external-intake.ts",
+    "tests/external-intake-v3.test.ts",
+    "logs/m10-current/t04-intake-a01-final-tests.log",
+    "logs/m10-current/t04-intake-a01-final-tests.times",
+    "logs/m10-current/t04-intake-a01-final-tests.exit",
+    "logs/m10-current/t04-intake-a01-final-typecheck.log",
+    "logs/m10-current/t04-intake-a01-final-typecheck.times",
+    "logs/m10-current/t04-intake-a01-final-typecheck.exit",
+    "logs/m10-current/t04-intake-a01-final-lint.log",
+    "logs/m10-current/t04-intake-a01-final-lint.times",
+    "logs/m10-current/t04-intake-a01-final-lint.exit"
   ],
   "dependencyContracts": [
     {

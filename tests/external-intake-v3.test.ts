@@ -380,6 +380,11 @@ it("keeps valid intake records when the upstream list also contains a null item"
 });
 
 describe("M10 durable approval identity across crash and rejection races", () => {
+  // Crash-boundary inventory: after the durable claim but before thread creation;
+  // after thread creation but before input admission; after input admission but
+  // before the intake decision; and after the decision but before delivery.
+  // Store transactions make "during" a commit atomic, so those commit boundaries
+  // are the complete interruption matrix for this flow.
   const propose = async (intake: ExternalIntakeCoordinator) => {
     await intake.pollOnce();
     const record = intake.records()[0]!;
@@ -416,6 +421,51 @@ describe("M10 durable approval identity across crash and rejection races", () =>
     expect(f.store.all("thread").filter(t => (t as { kind?: string }).kind === "delegate")).toHaveLength(1);
     expect(approved.decision?.threadId).toBe(created[0]);
   });
+  it("crash after the durable claim but before the first side effect reuses the same command identity", async () => {
+    const f = fixture();
+    const record = await propose(f.intake);
+    const never = new Promise<{ threadId: string }>(() => {});
+    const crashing = new ExternalIntakeCoordinator({ store: f.store, createTask: async () => never });
+    cleanups.push(() => crashing.stop());
+    const abandoned = crashing.approve(command("intake.approve"), { intakeId: record.intakeId, modelId: "test/model" });
+    void abandoned.catch(() => {});
+    const claimKey = `approve:${record.intakeId}`;
+    await vi.waitFor(() => expect(f.store.get<{ threadCommandId: string; messageCommandId: string }>("intakeApprovalClaim", claimKey)).toBeTruthy());
+    const claim = f.store.get<{ threadCommandId: string; messageCommandId: string }>("intakeApprovalClaim", claimKey)!;
+
+    const requests: { threadCommandId: string; messageCommandId: string }[] = [];
+    const restarted = new ExternalIntakeCoordinator({ store: f.store, createTask: async request => { requests.push(request); return { threadId: "recovered-thread" }; } });
+    cleanups.push(() => restarted.stop());
+    const approved = await restarted.approve(command("intake.approve"), { intakeId: record.intakeId, modelId: "test/model" });
+    expect(approved.disposition).toBe("APPROVED");
+    expect(requests).toEqual([{ threadCommandId: claim.threadCommandId, messageCommandId: claim.messageCommandId, intakeId: record.intakeId, title: record.proposedTask.title, sourceUrl: record.proposedTask.sourceUrl, projectId: null, modelId: "test/model", content: expect.stringContaining(record.proposedTask.sourceUrl) }]);
+  });
+  it("real-Service recovery after the durable claim but before thread creation admits exactly one task and input", async () => {
+    const f = realServiceFixture();
+    await f.service.intake.pollOnce();
+    const record = f.service.intake.records()[0]!;
+    const input = { intakeId: record.intakeId, modelId: "test/model" };
+    const never = new Promise<never>(() => {});
+    const original = f.service.command.bind(f.service);
+    vi.spyOn(f.service, "command").mockImplementation(async cmd => cmd.type === "thread.create" ? never : original(cmd));
+    const abandoned = f.service.intake.approve(command("intake.approve"), input);
+    void abandoned.catch(() => {});
+    const claimKey = `approve:${record.intakeId}`;
+    await vi.waitFor(() => expect(f.store.get<{ threadCommandId: string; messageCommandId: string }>("intakeApprovalClaim", claimKey)).toBeTruthy());
+    const claim = f.store.get<{ threadCommandId: string; messageCommandId: string }>("intakeApprovalClaim", claimKey)!;
+    expect(receiptBody(f.store, claim.threadCommandId)).toBeNull();
+    expect(receiptBody(f.store, claim.messageCommandId)).toBeNull();
+
+    await f.reopen();
+    const approved = await f.service.intake.approve(command("intake.approve"), input);
+    expect(approved.disposition).toBe("APPROVED");
+    expect(f.store.all("thread")).toHaveLength(1);
+    expect(f.store.all<Message>("message").filter(message => message.role === "user")).toHaveLength(1);
+    expect(receiptBody(f.store, claim.threadCommandId)).toBeTruthy();
+    expect(receiptBody(f.store, claim.messageCommandId)).toBeTruthy();
+    expect(f.store.get("intakeApprovalClaim", claimKey)).toBeNull();
+  });
+
   it("a rejection landing during task creation is not overwritten by the in-flight approval", async () => {
     let release!: () => void;
     const barrier = new Promise<void>(resolve => { release = resolve; });
@@ -443,6 +493,7 @@ describe("M10 durable approval identity across crash and rejection races", () =>
     const otherHost = new ExternalIntakeCoordinator({ store: f.store, createTask: async () => ({ threadId: "other" }) });
     cleanups.push(() => otherHost.stop());
     await expect(otherHost.approve(command("intake.approve"), { intakeId: record.intakeId, modelId: "other/model" })).rejects.toMatchObject({ code: "STALE_REVISION" });
+    await expect(otherHost.approve(command("intake.approve"), { intakeId: record.intakeId, modelId: "test/model", projectId: "other-project" })).rejects.toMatchObject({ code: "STALE_REVISION" });
     release();
     await approval;
     expect(f.intake.records()[0]!.disposition).toBe("APPROVED");
@@ -616,6 +667,33 @@ describe("M10 durable approval identity across crash and rejection races", () =>
     f.store.retentionSweep({ keepEvents: 1, batchSize: 100 });
     expect(receiptBody(f.store, claim.threadCommandId)?.expired).toBe(true);
     expect(receiptBody(f.store, claim.messageCommandId)?.expired).toBe(true);
+  });
+
+  it("rejection after durable input admission stays authoritative and same-command replay does not redispatch", async () => {
+    const f = realServiceFixture();
+    await f.service.intake.pollOnce();
+    const record = f.service.intake.records()[0]!;
+    const input = { intakeId: record.intakeId, modelId: "test/model" };
+    const original = f.service.command.bind(f.service);
+    const rejectAfterInput = vi.spyOn(f.service, "command").mockImplementation(async cmd => {
+      const receipt = await original(cmd);
+      if (cmd.type === "message.send") f.service.intake.reject(command("intake.reject"), { intakeId: record.intakeId, reason: "USER_REJECTED" });
+      return receipt;
+    });
+    const approvalCommand = command("intake.approve");
+    const settled = await f.service.intake.approve(approvalCommand, input);
+    rejectAfterInput.mockRestore();
+
+    expect(settled.disposition).toBe("REJECTED");
+    expect(settled.decision?.threadId).toEqual(expect.any(String));
+    expect(f.service.intake.records()[0]).toMatchObject({ disposition: "REJECTED", rejectionReason: "USER_REJECTED" });
+    expect(f.store.all("thread")).toHaveLength(1);
+    expect(f.store.all<Message>("message").filter(message => message.role === "user")).toHaveLength(1);
+    expect(f.store.get("intakeApprovalClaim", `approve:${record.intakeId}`)).toBeNull();
+
+    expect(await f.service.intake.approve(approvalCommand, input)).toEqual(settled);
+    expect(f.store.all("thread")).toHaveLength(1);
+    expect(f.store.all<Message>("message").filter(message => message.role === "user")).toHaveLength(1);
   });
 
   it("recovery re-delivers a persisted input that a crash left on an approved task", async () => {
