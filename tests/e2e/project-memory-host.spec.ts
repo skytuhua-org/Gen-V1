@@ -1,12 +1,14 @@
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
 import { memoryPreparedRequestSchema, type MemoryPreparedRequest, type MemoryTombstoneV1 } from '../../packages/contracts/project-memory.ts';
+import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../packages/contracts/model-request.ts';
 import { MEMORY_STUDY_POLICY, runMemoryStudy } from '../../evals/project-memory-study.ts';
-import { MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_URL, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
+import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT, MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_URL, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
 
 const review = (page: Page) => page.getByRole('dialog', { name: 'Project memory', exact: true });
 const inspector = (page: Page) => page.getByRole('dialog', { name: 'Context inspector', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+const memoryResponseTimeout = process.env.CI ? 60_000 : 10_000;
 async function writeDraft(page: Page, prompt: string) {
   // Use the normal pointer gesture after modal focus restoration. A bare fill
   // can race the launcher's queued focus without delivering an input event.
@@ -26,7 +28,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
     if (!value.url().endsWith('/memory/requests/prepare') || value.request().method() !== 'POST') return false;
     const body = value.request().postDataJSON() as { threadId?: unknown; prompt?: unknown } | null;
     return body?.threadId === threadId && body.prompt === prompt;
-  }, { timeout: 10_000 });
+  }, { timeout: memoryResponseTimeout });
   await page.getByRole('button', { name: 'Inspect context usage', exact: true }).click();
   const result = await response; expect(result.status()).toBe(200);
   expect(memoryHost.preparedResponseCaptureError).toBeNull();
@@ -39,7 +41,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
   return prepared;
 }
 
-async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
+async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await page.goto(MEMORY_HOST_URL);
   await expect(composer(page)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText(MEMORY_FIXTURE_LABEL);
@@ -49,14 +51,24 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await page.getByRole('button', { name: 'New thread', exact: true }).click();
   await page.getByRole('button', { name: 'Add project', exact: true }).click();
   const connection = page.getByRole('dialog', { name: 'Connect project', exact: true });
-  await connection.getByRole('textbox', { name: 'Project name', exact: true }).fill('Memory lifecycle project');
+  const projectName = 'Memory lifecycle project';
+  await connection.getByRole('textbox', { name: 'Project name', exact: true }).fill(projectName);
   await connection.getByRole('textbox', { name: 'Local folder', exact: true }).fill(memoryHost.projectPath);
   await connection.getByRole('button', { name: 'Connect project', exact: true }).click();
-  await page.getByRole('option', { name: 'Memory lifecycle project', exact: true }).click();
+  await expect(connection).toHaveCount(0);
+  await expect(page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })).toHaveText(projectName);
   await expect(page.getByRole('dialog', { name: 'Select project', exact: true })).toHaveCount(0);
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(1);
   const thread = memoryHost.store.snapshot().threads[0]!;
+  expect(thread).toMatchObject({ projectId: expect.any(String), projectName });
+  expect(memoryHost.store.get('workspaceProject', thread.projectId!)).toMatchObject({
+    id: thread.projectId, name: projectName, authority: { kind: 'local' },
+  });
+  return thread;
+}
 
+async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
+  const thread = await connectMemoryProject(page, memoryHost);
   await openReview(page);
   await expect(review(page)).toContainText('Not enabled for this project');
   await review(page).getByRole('checkbox', { name: thread.title, exact: true }).check();
@@ -78,6 +90,287 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await expect.poll(() => memoryHost.extractions[0]!.disposed).toBe(true);
   return { thread, proposed };
 }
+
+test('keeps the project defaults catalog across same-thread snapshot updates', async ({page, memoryHost}) => {
+  const thread = await connectMemoryProject(page, memoryHost);
+  const scopedModelPath = `/api/models?threadId=${encodeURIComponent(thread.id)}`;
+  const hostReads = () => memoryHost.requests.filter(request => request.method === 'GET' && request.url === scopedModelPath).length;
+  const overviewTrigger = page.locator('.workspace-overview-trigger');
+  const overview = page.getByRole('region', {name: 'Project overview window', exact: true});
+  await overviewTrigger.evaluate(node => { if (node.getAttribute('aria-expanded') !== 'true') (node as HTMLElement).click(); });
+  await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+  const defaults = overview.getByRole('button', {name: /^New thread defaults/});
+  await defaults.evaluate(node => { if (node.getAttribute('aria-expanded') !== 'true') (node as HTMLElement).click(); });
+  await expect(defaults).toHaveAttribute('aria-expanded', 'true');
+  await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+  const model = overview.getByRole('combobox', {name: 'Project default model', exact: true});
+  await model.click();
+  await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const readsBefore = hostReads();
+  expect(readsBefore).toBeGreaterThan(0);
+  const pageReads: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname === '/api/models' && url.searchParams.get('threadId') === thread.id)
+      pageReads.push(url.search);
+  });
+  for (const nextTitle of ['Draft notes', 'Review notes', 'Final notes']) {
+    await memoryHost.service.command({
+      id: `project-memory-${thread.id}-${nextTitle}`,
+      type: 'thread.rename',
+      threadId: thread.id,
+      payload: {title: nextTitle},
+    });
+    await expect(page.getByRole('button', {name: `Options for ${nextTitle}`, exact: true})).toHaveCount(1);
+    await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+  }
+  await expect(defaults).toHaveAttribute('aria-expanded', 'true');
+  await model.click();
+  await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
+  expect(pageReads).toHaveLength(0);
+  expect(hostReads()).toBe(readsBefore);
+});
+
+for (const compilerObservation of [true, false]) test.describe(`manual compaction through the real App and host with compiler observation ${compilerObservation ? 'on' : 'off'}`, () => {
+  test.use({memoryCompaction: true, memoryCompilerObservation: compilerObservation});
+  test('retains the applied compaction panel after the admitted maintenance epoch and inspector reopen', async ({page, memoryHost}, info) => {
+    const {thread} = await createMemoryProject(page, memoryHost);
+    for (const prompt of [COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT]) {
+      const deliveries = memoryHost.runtime.deliveries.length;
+      await writeDraft(page, prompt);
+      await page.getByRole('button', {name: 'Send message', exact: true}).click();
+      await expect.poll(() => memoryHost.runtime.deliveries.length).toBe(deliveries + 1);
+      await expect.poll(() => memoryHost.service.thread(thread.id).runId).toBeNull();
+      await expect(composer(page)).toHaveValue('');
+    }
+    const before = memoryHost.service.thread(thread.id);
+    const priorRequest = memoryHost.store.snapshot().usage[thread.id].lastRequest;
+    if (compilerObservation) expect(priorRequest?.epoch).toBe(before.epoch);
+    else expect(priorRequest).toBeUndefined();
+    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+    if (compilerObservation) await inspector(page).getByRole('tab', {name: 'Compaction', exact: true}).click();
+    const response = page.waitForResponse(value => value.url().endsWith('/api/commands') &&
+      value.request().method() === 'POST' && value.request().postDataJSON()?.type === 'run.compact');
+    await inspector(page).getByRole('button', {name: 'Compact now', exact: true}).click();
+    expect((await response).status()).toBe(200);
+    expect(memoryHost.runtime.compactions).toHaveLength(1);
+    const observed = memoryHost.runtime.compactions[0]!;
+    expect(observed.ctx).toMatchObject({threadId: thread.id, epoch: before.epoch + 1});
+    expect(observed.envelope.plan.owner).toMatchObject({...observed.ctx});
+    expect(observed.checkpoint.persisted).toBe(true);
+    expect(observed.admission).toEqual({version: 1, accepted: true, planDigest: observed.envelope.planDigest});
+    expect(memoryHost.service.thread(thread.id)).toMatchObject({epoch: before.epoch + 1, runId: null, status: 'ready'});
+    expect(memoryHost.store.get<{nativeReceipt: unknown}>('compactionUsage', observed.receipt.candidateId)?.nativeReceipt).toEqual(observed.receipt);
+    expect(memoryHost.store.snapshot().usage[thread.id].lastRequest).toEqual(priorRequest);
+    expect(memoryHost.store.snapshot().usage[thread.id].compaction?.candidates).toEqual([
+      expect.objectContaining({status: 'APPLIED', verdict: 'APPLIED', measuredBeforeBytes: observed.receipt.beforeBytes, measuredAfterBytes: observed.receipt.afterBytes}),
+    ]);
+    const retainedPanel = async () => {
+      const tab = inspector(page).getByRole('tab', {name: 'Compaction', exact: true});
+      await expect(tab).toBeVisible(); await tab.click();
+      const candidates = inspector(page).getByRole('list', {name: 'Compaction candidates', exact: true});
+      await expect(candidates).toContainText(`candidate ${observed.receipt.candidateId.slice(0, 8)} · applied`);
+      const displayedBytes = await page.evaluate(values => {
+        const format = new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 1});
+        return values.map(value => format.format(value));
+      }, [observed.receipt.beforeBytes, observed.receipt.afterBytes!]);
+      await expect(candidates).toContainText(`Measured source: ${displayedBytes[0]} bytes; measured result: ${displayedBytes[1]} bytes.`);
+      await inspector(page).getByRole('tab', {name: 'Last request', exact: true}).click();
+      await expect(inspector(page)).toContainText('Current request observation unavailable.');
+      await expect(inspector(page)).not.toContainText('observed prompt bytes.');
+      await tab.click();
+    };
+    await retainedPanel();
+    await page.keyboard.press('Escape'); await expect(inspector(page)).toHaveCount(0);
+    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+    await retainedPanel();
+    expect(memoryHost.runtime.compactions).toHaveLength(1);
+    expect(memoryHost.requests.filter(value => value.method === 'POST' && value.url === '/api/commands' &&
+      (value.body as {type?: string} | null)?.type === 'run.compact')).toEqual([expect.objectContaining({status: 200, csrf: true})]);
+    await page.screenshot({path: info.outputPath('manual-compaction-retained-panel.png'), fullPage: true});
+  });
+});
+
+test.describe('compaction cancellation through the real App and host', () => {
+  test.use({memoryCompaction: true, memoryCompilerObservation: true});
+  test('pending activation is single-owner, stop prevents native commit and the composer draft survives', async ({page, memoryHost}) => {
+    const {thread} = await createMemoryProject(page, memoryHost);
+    for (const prompt of [COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT]) {
+      const deliveries = memoryHost.runtime.deliveries.length;
+      await writeDraft(page, prompt);
+      await page.getByRole('button', {name: 'Send message', exact: true}).click();
+      await expect.poll(() => memoryHost.runtime.deliveries.length).toBe(deliveries + 1);
+      await expect.poll(() => memoryHost.service.thread(thread.id).runId).toBeNull();
+    }
+    const before = memoryHost.service.thread(thread.id), sourceOwner = memoryHost.runtime.deliveries.at(-1)!;
+    const sourceBefore = await memoryHost.runtime.nativeHistoryDigest(sourceOwner, before.sessionPath!);
+    const delivered = memoryHost.runtime.deliveries.length, draft = String.fromCharCode(0x3053, 0x308c, 0x306f, 0x672a, 0x9001, 0x4fe1, 0x306e, 0x30e1, 0x30e2, 0x3067, 0x3059) + ' ✍️';
+    await writeDraft(page, draft);
+    await composer(page).dispatchEvent('compositionstart');
+    await composer(page).dispatchEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 229, isComposing: true});
+    expect(memoryHost.runtime.deliveries).toHaveLength(delivered);
+    await composer(page).dispatchEvent('compositionend');
+    await expect(composer(page)).toHaveValue(draft);
+
+    const opener = page.getByRole('button', {name: 'Inspect context usage', exact: true});
+    await opener.click();
+    const compact = inspector(page).getByRole('button', {name: 'Compact now', exact: true});
+    await expect(compact).toBeEnabled();
+    await compact.focus();
+    await expect(compact).toBeFocused();
+    let release!: () => void;
+    memoryHost.holdCompaction = new Promise(resolve => {
+      const timeout = setTimeout(resolve, 10_000);
+      release = () => { clearTimeout(timeout); resolve(); };
+    });
+    const compactCommands: unknown[] = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/commands' && request.postDataJSON()?.type === 'run.compact') compactCommands.push(request.postDataJSON());
+    });
+    const response = page.waitForResponse(value => value.url().endsWith('/api/commands') &&
+      value.request().method() === 'POST' && value.request().postDataJSON()?.type === 'run.compact');
+    await compact.click();
+    const pending = inspector(page).getByRole('button', {name: 'Compacting…', exact: true});
+    await expect(pending).toBeDisabled();
+    await expect(inspector(page).getByRole('status')).toContainText('Compacting context');
+    await expect.poll(() => memoryHost.runtime.compactionApplyStarts.length).toBe(1);
+    await pending.dispatchEvent('click');
+    expect(compactCommands).toHaveLength(1);
+    await expect.poll(() => page.evaluate(() => {
+      const active = document.activeElement;
+      return Boolean(active && active.closest('[aria-label="Context inspector"]'));
+    })).toBe(true);
+
+    await page.keyboard.press('Escape'); await expect(inspector(page)).toHaveCount(0);
+    await expect(composer(page)).toHaveValue(draft);
+    const stop = page.getByRole('button', {name: 'Stop agent', exact: true});
+    await expect(stop).toBeVisible();
+    await stop.click();
+    await expect.poll(() => memoryHost.service.thread(thread.id).status).toBe('stopped');
+    release(); memoryHost.holdCompaction = null;
+    const failed = await response;
+    expect(failed.status()).toBe(400);
+    expect((await failed.json()).error.code).toBe('COMPACTION_FAILED');
+    expect(memoryHost.runtime.compactions).toEqual([]);
+    expect(memoryHost.runtime.compactionApplyStarts).toHaveLength(1);
+    expect(compactCommands).toHaveLength(1);
+    expect(await memoryHost.runtime.nativeHistoryDigest(sourceOwner, before.sessionPath!)).toEqual(sourceBefore);
+    await expect(composer(page)).toHaveValue(draft);
+
+    await opener.click();
+    await inspector(page).getByRole('tab', {name: 'Compaction', exact: true}).click();
+    const candidates = inspector(page).getByRole('list', {name: 'Compaction candidates', exact: true});
+    await expect(candidates).toBeVisible();
+    await expect(candidates).not.toContainText('· applied');
+    await page.keyboard.press('Escape'); await expect(inspector(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await expect(composer(page)).toHaveValue(draft);
+  });
+});
+
+test.describe('compaction request costs through the real App and host', () => {
+  test.use({memoryCompaction: true, memoryCompilerObservation: true, memoryCompactionModelCosts: true});
+  test('retains failed, zero and unavailable costs by candidate after retry and SQLite restart', async ({page, memoryHost}, info) => {
+    const {thread} = await createMemoryProject(page, memoryHost);
+    for (const prompt of [COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT]) {
+      const deliveries = memoryHost.runtime.deliveries.length;
+      await writeDraft(page, prompt); await page.getByRole('button', {name: 'Send message', exact: true}).click();
+      await expect.poll(() => memoryHost.runtime.deliveries.length).toBe(deliveries + 1);
+      await expect.poll(() => memoryHost.service.thread(thread.id).runId).toBeNull();
+      await expect(composer(page)).toHaveValue('');
+    }
+    const before = memoryHost.service.thread(thread.id), sourceOwner = memoryHost.runtime.deliveries.at(-1)!;
+    const sourceBefore = await memoryHost.runtime.nativeHistoryDigest(sourceOwner, before.sessionPath!);
+    const generationBefore = memoryHost.store.get('requestContextGeneration', thread.id);
+    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+    await inspector(page).getByRole('tab', {name: 'Compaction', exact: true}).click();
+    const compactionResponse = () => page.waitForResponse(value => value.url().endsWith('/api/commands') &&
+      value.request().method() === 'POST' && value.request().postDataJSON()?.type === 'run.compact');
+    const failureResponse = compactionResponse();
+    await inspector(page).getByRole('button', {name: 'Compact now', exact: true}).click();
+    const failed = await failureResponse;
+    expect(failed.status()).toBe(400);
+    expect(await failed.json()).toEqual({error: {code: 'COMPACTION_FAILED', message: COMPACTION_COST_FAILURE}});
+    expect(memoryHost.runtime.compactions).toEqual([]);
+    expect(await memoryHost.runtime.nativeHistoryDigest(sourceOwner, before.sessionPath!)).toEqual(sourceBefore);
+    expect(memoryHost.store.get('requestContextGeneration', thread.id)).toEqual(generationBefore);
+    expect(memoryHost.runtime.compactionModelRequests).toHaveLength(1);
+    const failedCandidateId = memoryHost.runtime.compactionModelRequests[0]!.candidateId;
+    expect(memoryHost.store.get('compactionAttempt', failedCandidateId)).toMatchObject({
+      candidate: {status: 'FAILED'}, metadata: {usageObservationRef: null}, verdict: 'FAILED'});
+    await expect.poll(() => memoryHost.service.thread(thread.id).runId).toBeNull();
+    await page.keyboard.press('Escape'); await expect(inspector(page)).toHaveCount(0);
+    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+    await inspector(page).getByRole('tab', {name: 'Compaction', exact: true}).click();
+    await expect(inspector(page).getByRole('list', {name: 'Compaction candidates', exact: true})).toContainText(`candidate ${failedCandidateId.slice(0, 8)} · failed`);
+    const retryResponse = compactionResponse();
+    await inspector(page).getByRole('button', {name: 'Compact now', exact: true}).click();
+    expect((await retryResponse).status()).toBe(200);
+    expect(memoryHost.runtime.compactions).toHaveLength(1);
+    const applied = memoryHost.runtime.compactions[0]!, appliedCandidateId = applied.receipt.candidateId;
+    expect(appliedCandidateId).not.toBe(failedCandidateId);
+    expect(applied.checkpoint.persisted).toBe(true); expect(applied.admission.accepted).toBe(true);
+    expect(memoryHost.store.get('compactionAttempt', appliedCandidateId)).toMatchObject({
+      candidate: {status: 'APPLIED'}, metadata: {usageObservationRef: `compactionUsage:${appliedCandidateId}`}, verdict: 'APPLIED'});
+    expect(memoryHost.service.thread(thread.id)).toMatchObject({epoch: before.epoch + 2, runId: null, status: 'ready'});
+    const recorded = memoryHost.store.all<{candidateId: string; value: ModelRequestObservationV1}>('compactionModelRequest', thread.id);
+    expect(recorded.map(row => ({candidateId: row.candidateId, observation: row.value}))).toEqual(memoryHost.runtime.compactionModelRequests);
+    expect(recorded.map(row => row.value.usage.cost)).toEqual([0.125, 0, null]);
+    expect(recorded.map(row => row.value.outcome)).toEqual(['failed', 'completed', 'failed']);
+    for (const row of recorded) expect(row.value.owner).toMatchObject({threadId: thread.id, runId: `compaction:${row.candidateId}`});
+    const httpReceipts: {candidateId: string; observations: ModelRequestObservationV1[]}[] = [];
+    const showCosts = async (candidateId: string, capturePrefix?: string) => {
+      await inspector(page).getByRole('tab', {name: 'Compaction', exact: true}).click();
+      const candidate = inspector(page).locator(`[data-compaction-candidate="${candidateId}"]`);
+      const path = `/api/threads/${encodeURIComponent(thread.id)}/compaction/${encodeURIComponent(candidateId)}/model-requests`;
+      const observedBefore = memoryHost.compactionCostResponses.length;
+      const response = page.waitForResponse(value => value.url() === new URL(path, MEMORY_HOST_URL).href && value.request().method() === 'GET');
+      await candidate.getByRole('button', {name: 'Load model request costs', exact: true}).click();
+      const received = await response; expect(received.status()).toBe(200);
+      expect(memoryHost.compactionCostResponseCaptureError).toBeNull();
+      const captures = memoryHost.compactionCostResponses.slice(observedBefore).filter(value => value.url === path);
+      expect(captures).toHaveLength(1);
+      expect(captures[0]).toMatchObject({ status: received.status(), captureError: null });
+      const observations = modelRequestObservationV1Schema.array().parse(captures[0]!.response);
+      expect(observations).toEqual(recorded.filter(row => row.candidateId === candidateId).map(row => row.value).reverse());
+      httpReceipts.push({candidateId, observations});
+      await expect(candidate).toContainText('Retained request observations may omit unreported or interrupted requests. Complete spend is unavailable.');
+      for (const observation of observations) {
+        const card = candidate.getByRole('region', {name: `Model request ${observation.owner.sequence}`, exact: true});
+        await expect(card).toContainText(observation.outcome);
+        const cost = card.locator('.usage-request-metrics > li').filter({has: page.locator('.usage-request-chip-label', {hasText: /^Cost$/})}).locator('.usage-request-chip-value');
+        const amount = observation.usage.cost === null ? null : await page.evaluate(value =>
+          new Intl.NumberFormat(undefined, {maximumSignificantDigits: 12}).format(value), observation.usage.cost);
+        await expect(cost).toHaveText(amount === null ? '\u2014' : `${amount} (currency not reported)`);
+        if (capturePrefix) {
+          await cost.scrollIntoViewIfNeeded();
+          await expect(cost).toBeVisible();
+          await expect(cost).toBeInViewport();
+          await page.screenshot({path: info.outputPath(`${capturePrefix}-${observation.owner.sequence}.png`), fullPage: true});
+        }
+      }
+      return candidate;
+    };
+    await showCosts(failedCandidateId, 'compaction-failed-request-cost');
+    await showCosts(appliedCandidateId);
+    const endpoint = `/api/threads/${encodeURIComponent(thread.id)}/compaction/${encodeURIComponent(appliedCandidateId)}/model-requests`;
+    expect(await page.evaluate(async path => (await fetch(path, {credentials: 'omit'})).status, endpoint)).toBe(401);
+    await page.keyboard.press('Escape'); await expect(inspector(page)).toHaveCount(0);
+    await memoryHost.restart(); await page.reload(); await expect(composer(page)).toBeVisible();
+    expect(memoryHost.store.all('compactionModelRequest', thread.id)).toEqual(recorded);
+    expect(memoryHost.runtime.deliveries).toEqual([]); expect(memoryHost.runtime.compactions).toEqual([]);
+    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+    await showCosts(failedCandidateId);
+    await showCosts(appliedCandidateId, 'compaction-retained-request-costs-restart');
+    expect(memoryHost.requests.filter(value => value.method === 'POST' && value.url === '/api/commands' &&
+      (value.body as {type?: string} | null)?.type === 'run.compact').map(value => ({status: value.status, csrf: value.csrf}))).toEqual([
+      {status: 400, csrf: true}, {status: 200, csrf: true}]);
+    await info.attach('compaction-model-cost-http-receipts', {body: Buffer.from(JSON.stringify({httpReceipts,
+      scope: 'Actual App, authenticated HTTP, Service, SQLite and restart with injected M11 observations. No provider, native compressor, installed build, measured spend total or observation completeness proof.'}, null, 2)), contentType: 'application/json'});
+  });
+});
 
 test('enabled project memory uses real HTTP through proposal, recall, request exclusion, Forget and Store restart', async ({ page, memoryHost }, info) => {
   // No page.route(), injected fetch/EventSource or seeded memory records.
@@ -108,7 +401,7 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
   const prepared = await preview(page, memoryHost, thread.id, draft);
   expect(prepared.items.map(item => item.id)).toEqual([proposed.id]);
   expect(prepared.injectedBytes).toBeGreaterThan(0); expect(prepared.injectedBytes).toBeLessThanOrEqual(4096);
-  const exclusion = page.waitForResponse(value => value.url().endsWith(`/memory/requests/${encodeURIComponent(prepared.requestId)}/exclude`), { timeout: 10_000 });
+  const exclusion = page.waitForResponse(value => value.url().endsWith(`/memory/requests/${encodeURIComponent(prepared.requestId)}/exclude`), { timeout: memoryResponseTimeout });
   await inspector(page).getByRole('button', { name: 'Exclude from this request', exact: true }).click();
   expect((await exclusion).status()).toBe(200);
   await expect(inspector(page)).toContainText('No memory was selected for this request.');

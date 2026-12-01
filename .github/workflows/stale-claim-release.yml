@@ -1,0 +1,314 @@
+name: Claim and issue delivery audit
+
+on:
+  schedule:
+    # Advisory only: agreed leases can expire; legacy silence never releases ownership.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compatibility input; every run is read-only, including false"
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  issues: read
+
+jobs:
+  audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: stale-claim-release
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Report overdue scopes and delivery recovery candidates
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const STALE_MINUTES = 60;
+            const LEASE_MINUTES = 120;
+            const expiredAt = (record, timestamp) => record.leaseId != null && timestamp - record.created >= LEASE_MINUTES * 60000;
+            const trustedAuthor = (comment) => comment.user?.type === 'Bot' ||
+              ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(comment.author_association);
+            const escape = (value) => String(value).replace(/[&<>"']/g, (char) =>
+              ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
+            const liveLines = (body) => {
+              const lines = [];
+              let fence = null, quote = false;
+              for (const line of String(body || '').split(/\r?\n/)) {
+                if (/^\s*>/.test(line)) { quote = true; continue; }
+                if (!line.trim()) { quote = false; continue; }
+                const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+                if (marker) {
+                  if (!fence) fence = marker;
+                  else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+                  continue;
+                }
+                // Blockquotes continue through un-prefixed paragraph lines until a
+                // blank line; a quoted older record must never read as live fields.
+                if (!fence && !quote && !/^(?: {4}|\t)/.test(line)) lines.push(line.trim());
+              }
+              return lines;
+            };
+            const parseScopes = (fields) => {
+              const scopes = new Set();
+              for (const value of fields.SCOPE || []) {
+                for (const part of value.split(/[,;]/).map((scope) => scope.trim()).filter(Boolean)) {
+                  const range = /^T(\d+)\s*-\s*T(\d+)$/i.exec(part);
+                  if (range) {
+                    const start = Number(range[1]), end = Number(range[2]);
+                    if (!Number.isSafeInteger(end) || start > end || end - start > 99) return null;
+                    for (let task = start; task <= end; task++) scopes.add('T' + String(task).padStart(range[1].length, '0'));
+                  } else scopes.add(/^T\d+(?:[._-][a-z0-9]+)*$/i.test(part) || /^ALL$/i.test(part) ? part.toUpperCase() : part);
+                }
+              }
+              // SCOPE is explicit custody metadata. TASKS is only a work journal:
+              // the required full task matrix would refresh untouched scopes, so
+              // TASKS-derived custody is never inferred — see the record loop.
+              return scopes.has('ALL') && scopes.size > 1 ? null : [...scopes];
+            };
+            const permissionCache = new Map();
+            const authorizedMaintainer = async (comment) => {
+              if (comment.author_association === 'OWNER') return true;
+              const login = comment.user?.login;
+              if (!login || !['MEMBER', 'COLLABORATOR'].includes(comment.author_association)) return false;
+              if (!permissionCache.has(login)) {
+                let allowed = false;
+                try {
+                  const {data} = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username: login});
+                  allowed = ['admin', 'maintain'].includes(data?.permission) || ['admin', 'maintain'].includes(data?.role_name);
+                } catch (error) {
+                  core.info('Maintainer permission lookup failed; preserving existing ownership: ' + String(error?.status || error?.name || 'unknown'));
+                }
+                permissionCache.set(login, allowed);
+              }
+              return permissionCache.get(login);
+            };
+            const overdue = [], review = [], expired = [], delivery = [];
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', per_page: 100,
+            });
+            const openPulls = issues.filter(issue => issue.pull_request);
+            const openPullNumbers = new Set(openPulls.map(pr => pr.number));
+            const sameRepo = (owner, repo) => owner.toLowerCase() === context.repo.owner.toLowerCase() && repo.toLowerCase() === context.repo.repo.toLowerCase();
+            const candidatePulls = (issue, comments) => {
+              const found = new Set();
+              for (const body of [issue.body, ...comments.map(comment => comment.body)]) {
+                for (const match of String(body || '').matchAll(/https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)\b/gi)) {
+                  if (sameRepo(match[1], match[2]) && openPullNumbers.has(Number(match[3]))) found.add(Number(match[3]));
+                }
+                for (const match of String(body || '').matchAll(/\bPR\s*(?:[=#]\s*)*(\d+)\b/gi)) {
+                  if (openPullNumbers.has(Number(match[1]))) found.add(Number(match[1]));
+                }
+              }
+              for (const pr of openPulls) {
+                for (const match of String(pr.body || '').matchAll(/\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|related issue\s*:)\s*(?:#(\d+)|https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+))\b/gi)) {
+                  if ((match[1] && Number(match[1]) === issue.number) || (match[4] && sameRepo(match[2], match[3]) && Number(match[4]) === issue.number)) found.add(pr.number);
+                }
+              }
+              return [...found].sort((a, b) => a - b);
+            };
+            core.info('Read-only claim and delivery audit: no issue, assignment, label or comment writes. Legacy dry_run does not change this.');
+            for (const issue of issues) {
+              if (issue.pull_request) continue;
+              const owners = new Map();
+              const reviewStart = review.length;
+              const diagnose = (comment, worker, reason) => review.push({issue, comment, worker, reason});
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                ...context.repo, issue_number: issue.number, per_page: 100,
+              });
+              const records = [];
+              for (const comment of comments) {
+                if (!trustedAuthor(comment)) continue;
+                const lines = liveLines(comment.body);
+                const header = /^\[?([a-z0-9]+(?:-[a-z0-9]+){2,})\]?\s+((?:(?:(?:RESUME|SCOPE)\s+)?CLAIM|CHECKPOINT|RELEASED?|CLAIM_WITHDRAWN|MAINTAINER_RELEASE)\b[^|]*)/i.exec(lines[0] || '');
+                if (!header) {
+                  if (/^(?:\[[^\]]+\]\s+)?(?:(?:(?:RESUME|SCOPE)\s+)?CLAIM|CHECKPOINT|RELEASED?|CLAIM_WITHDRAWN|MAINTAINER_RELEASE)\b/i.test(lines[0] || '')) diagnose(comment, 'UNKNOWN', 'Unparseable worker header');
+                  continue;
+                }
+                const worker = header[1], created = Date.parse(comment.created_at);
+                if (!Number.isFinite(created)) { diagnose(comment, worker, 'Invalid creation timestamp'); continue; }
+                const fields = {};
+                for (const line of lines) {
+                  // Fields are whole `KEY=value` segments between ; or | separators.
+                  // OWNER accepts only a single token, so prose like "; OWNER=NONE
+                  // would be required" never registers as an ownership field.
+                  for (const segment of line.split(/\||;\s*(?=[A-Za-z][A-Za-z0-9_]*\s*=)/)) {
+                    const m = /^\s*(OWNER|SCOPE|TASKS|LEASE|CLAIM_ID|TARGET_WORKER|RECORD_ID)\s*=\s*(.*?)\s*$/i.exec(segment);
+                    if (!m) continue;
+                    const key = m[1].toUpperCase(), value = m[2].replace(/[;|]+$/, '');
+                    if (key === 'OWNER' && /\s/.test(value)) continue;
+                    (fields[key] ||= []).push(value);
+                  }
+                }
+                records.push({comment, worker, created, fields, header: header[2]});
+              }
+              records.sort((left, right) => left.created - right.created || left.comment.id - right.comment.id);
+              for (const record of records) {
+                const {comment, worker, fields, header, created} = record;
+                const ownerFields = fields.OWNER || [];
+                const exact = (key, value) => fields[key]?.length === 1 && fields[key][0] === String(value);
+                const edited = comment.updated_at != null && comment.updated_at !== comment.created_at;
+                if (edited && (fields.LEASE?.length || fields.CLAIM_ID?.length || /^MAINTAINER_RELEASE\s*$/i.test(header))) {
+                  diagnose(comment, worker, 'Edited custody record is ambiguous; existing scopes preserved');
+                  continue;
+                }
+                if (/^MAINTAINER_RELEASE\s*$/i.test(header)) {
+                  const target = fields.TARGET_WORKER?.length === 1 ? fields.TARGET_WORKER[0] : null;
+                  const scopes = parseScopes(fields);
+                  const scope = scopes?.length === 1 && scopes[0] !== 'ALL' ? scopes[0] : null;
+                  const current = target && scope ? owners.get(target)?.get(scope) : null;
+                  if (!await authorizedMaintainer(comment) || !exact('OWNER', 'NONE') ||
+                      !current || !exact('RECORD_ID', current.comment.id)) {
+                    diagnose(comment, worker, 'Maintainer release requires verified admin/maintain authority and the exact current target worker/scope/record; existing scopes preserved');
+                    continue;
+                  }
+                  owners.get(target).delete(scope);
+                  continue;
+                }
+                if (new Set(ownerFields).size > 1 || ownerFields.some((owner) => owner !== worker && owner.toUpperCase() !== 'NONE')) {
+                  diagnose(comment, worker, 'OWNER conflict; existing scopes preserved'); continue;
+                }
+                let scopes = parseScopes(fields);
+                if (!scopes) { diagnose(comment, worker, 'Invalid or ambiguous scope fields'); continue; }
+                const active = owners.get(worker) || new Map();
+                owners.set(worker, active);
+                const released = /(?:^|[+/])\s*(?:RELEASED?|CLAIM_WITHDRAWN)\b/i.test(header) || ownerFields.some((owner) => owner.toUpperCase() === 'NONE');
+                const claimed = /(?:^|[+/])\s*(?:(?:RESUME|SCOPE)\s+)?CLAIM\b/i.test(header) && !released;
+                if (
+                  !fields.SCOPE?.length && fields.TASKS?.length &&
+                  !(released && active.size === 1)
+                ) {
+                  diagnose(comment, worker, 'TASKS is a work journal, not custody; SCOPE= required to refresh claim scope');
+                  continue;
+                }
+                if (scopes.includes('ALL')) {
+                  if (!released) { diagnose(comment, worker, 'SCOPE=ALL requires an explicit release'); continue; }
+                  scopes = [...active.keys()];
+                } else if (!scopes.length) {
+                  if (active.size === 1) scopes = [...active.keys()];
+                  else if (claimed && active.size === 0) {
+                    scopes = ['UNSPECIFIED'];
+                    diagnose(comment, worker, 'Claim has no structured scope; manual review required');
+                  } else {
+                    diagnose(comment, worker, 'Ambiguous scope-less record; existing scopes preserved'); continue;
+                  }
+                }
+                const hasLeaseMetadata = fields.LEASE?.length || fields.CLAIM_ID?.length;
+                for (const scope of scopes) {
+                  const current = active.get(scope);
+                  if (claimed) {
+                    if (hasLeaseMetadata) {
+                      if (!exact('LEASE', '120M') || fields.CLAIM_ID?.length || !exact('OWNER', worker) || !fields.SCOPE?.length ||
+                          !Number.isSafeInteger(comment.id) || comment.id <= 0 || !Number.isSafeInteger(comment.user?.id) || comment.user.id <= 0 ||
+                          (current && !expiredAt(current, created))) {
+                        diagnose(comment, worker, 'Invalid or overlapping leased claim for ' + scope + '; existing scope preserved');
+                        continue;
+                      }
+                      active.set(scope, {...record, leaseId: comment.id, authorId: comment.user.id});
+                    } else if (current?.leaseId != null) {
+                      diagnose(comment, worker, 'Legacy claim cannot replace an explicit lease for ' + scope);
+                    } else active.set(scope, record);
+                    continue;
+                  }
+                  if (!current) {
+                    diagnose(comment, worker, 'Unmatched scope ' + scope + '; existing scopes preserved');
+                    continue;
+                  }
+                  if (current.leaseId != null) {
+                    if (!fields.SCOPE?.length || scopes.includes('UNSPECIFIED') || (fields.SCOPE || []).some(value => /\bALL\b/i.test(value)) ||
+                        !exact('CLAIM_ID', current.leaseId) || comment.user?.id !== current.authorId ||
+                        (released ? !exact('OWNER', 'NONE') : (!exact('OWNER', worker) || !exact('LEASE', '120M')))) {
+                      diagnose(comment, worker, 'Lease record must match exact scope, owner and original CLAIM_ID for ' + scope);
+                      continue;
+                    }
+                    if (released) active.delete(scope);
+                    else if (expiredAt(current, created)) diagnose(comment, worker, 'Late checkpoint cannot revive expired lease for ' + scope);
+                    else active.set(scope, {...record, leaseId: current.leaseId, authorId: current.authorId});
+                  } else if (hasLeaseMetadata) {
+                    diagnose(comment, worker, 'Legacy claim cannot become a lease through a checkpoint; existing scope preserved');
+                  } else if (released) active.delete(scope);
+                  else active.set(scope, record);
+                }
+              }
+              let activeCount = 0, overdueCount = 0, expiredCount = 0;
+              const observedAt = Date.now();
+              for (const [worker, scopes] of owners) {
+                for (const [scope, record] of scopes) {
+                  const ageMinutes = (observedAt - record.created) / 60000;
+                  if (expiredAt(record, observedAt)) {
+                    expiredCount++;
+                    expired.push({issue, worker, scope, comment: record.comment, ageMinutes, claimId: record.leaseId});
+                    continue;
+                  }
+                  activeCount++;
+                  if (ageMinutes > STALE_MINUTES) {
+                    overdueCount++;
+                    overdue.push({issue, worker, scope, comment: record.comment, ageMinutes, kind: record.leaseId == null ? 'legacy' : 'lease'});
+                  }
+                }
+              }
+              const diagnosticCount = review.length - reviewStart;
+              const candidates = candidatePulls(issue, comments);
+              const stage = diagnosticCount ? 'REVIEW_JOURNAL' : expiredCount ? 'RECOVER_EXPIRED_SCOPE' : overdueCount ? 'REVIEW_OVERDUE_SCOPE' : activeCount ? 'ACTIVE_SCOPE' : candidates.length ? 'REVIEW_EXISTING_PR' : 'VERIFY_OR_BACKLOG';
+              const next = {
+                REVIEW_JOURNAL: 'Resolve ambiguous records and preserve effective ownership before recovery.',
+                RECOVER_EXPIRED_SCOPE: 'Re-read ledger and PRs; claim only eligible expired scopes without overlap.',
+                REVIEW_OVERDUE_SCOPE: 'Check owner and work; exact maintainer release for abandoned legacy scope.',
+                ACTIVE_SCOPE: 'Continue existing owner/handoff; verify remaining delivery gates.',
+                REVIEW_EXISTING_PR: 'Verify linked implementation, exact head, CI, merge and acceptance.',
+                VERIFY_OR_BACKLOG: 'Read plan and journal; verify merged work, dependencies or eligible next task.',
+              }[stage];
+              delivery.push({issue, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next});
+            }
+            const issueLink = (issue) => `<a href="${escape(issue.html_url)}">#${issue.number} ${escape(issue.title)}</a>`;
+            const commentLink = (comment) => `<a href="${escape(comment.html_url)}">comment ${escape(comment.id)}</a>`;
+            core.info(`Read ${delivery.length} open issue(s); found ${overdue.length} overdue effective scope record(s), ${expired.length} expired agreed lease(s) and ${review.length} record(s) requiring manual review. No writes performed.`);
+            // Logs retain the complete audit; the Actions job summary is a bounded preview.
+            for (const {issue, worker, scope, ageMinutes, comment, kind} of overdue) core.info('Overdue: ' + JSON.stringify({issue: issue.number, worker, scope, ageMinutes, kind, evidence: comment.html_url}));
+            for (const {issue, worker, reason, comment} of review) core.info('Manual review: ' + JSON.stringify({issue: issue.number, worker, reason, evidence: comment.html_url}));
+            for (const {issue, worker, scope, ageMinutes, claimId, comment} of expired) core.info('Expired: ' + JSON.stringify({issue: issue.number, worker, scope, ageMinutes, claimId, evidence: comment.html_url}));
+            for (const {issue, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next} of delivery) core.info('Delivery: ' + JSON.stringify({issue: issue.number, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next}));
+            // GitHub rejects the entire step summary above 1 MiB. Budget rendered
+            // HTML conservatively (UTF-8 <= 3 bytes per UTF-16 code unit, plus
+            // generous overhead for the table tags). A single oversize row
+            // must not crowd out later rows. All rows remain in the job logs.
+            const boundedTable = (heading, header, rows, budget) => {
+              const cost = row => 64 + row.reduce((sum, cell) => sum + 64 + 3 * String(cell).length, 0);
+              let remaining = budget - 1024 - cost(header);
+              const visible = [];
+              for (const row of rows) {
+                const size = cost(row);
+                if (size > remaining) continue;
+                visible.push(row);
+                remaining -= size;
+              }
+              core.summary.addHeading(heading, 2);
+              core.summary.addRaw(`Showing ${visible.length} of ${rows.length} records. ${visible.length < rows.length ? 'The complete untruncated records are in the job logs.' : 'All records also appear in the job logs.'}\n`);
+              core.summary.addTable([header, ...visible]);
+            };
+            core.summary.addHeading('Claim and delivery audit');
+            core.summary.addRaw('Read-only. Overdue legacy claims remain owned; explicit leases expire at 120 minutes. Expiry is a recovery candidate only: reread current ownership, PR heads and dependencies before claiming. No issue is marked accepted or closed by this report.\n');
+            core.summary.addRaw('Counts reflect the full audit, not the bounded summary tables. Open PR references are candidates, not verified implementation links; merged PRs and acceptance require manual source-bound verification.\n');
+            // Combined budgets: 120 + 120 + 120 + 480 KiB = 840 KiB,
+            // leaving ample headroom below the 1 MiB GitHub limit.
+            boundedTable('Overdue scope records',
+              ['Issue', 'Worker', 'Scope', 'Age in minutes', 'Last matching record'],
+              overdue.map(({issue, worker, scope, ageMinutes, comment}) => [issueLink(issue), escape(worker), escape(scope), ageMinutes.toFixed(1), commentLink(comment)]),
+              120 * 1024);
+            boundedTable('Records requiring manual review',
+              ['Issue', 'Worker', 'Reason', 'Record'],
+              review.map(({issue, worker, reason, comment}) => [issueLink(issue), escape(worker), escape(reason), commentLink(comment)]),
+              120 * 1024);
+            boundedTable('Expired explicit leases (recovery candidates)',
+              ['Issue', 'Worker', 'Scope', 'Age in minutes', 'Original claim ID', 'Last matching record'],
+              expired.map(({issue, worker, scope, ageMinutes, claimId, comment}) => [issueLink(issue), escape(worker), escape(scope), ageMinutes.toFixed(1), escape(claimId), commentLink(comment)]),
+              120 * 1024);
+            boundedTable('All open issues: delivery reconciliation',
+              ['Issue', 'Active', 'Overdue', 'Expired', 'Ambiguous', 'Referenced open PRs', 'Stage', 'Next action'],
+              delivery.map(({issue, activeCount, overdueCount, expiredCount, diagnosticCount, candidates, stage, next}) => [issueLink(issue), String(activeCount), String(overdueCount), String(expiredCount), String(diagnosticCount), candidates.map(n => '<a href="' + escape('https://github.com/' + context.repo.owner + '/' + context.repo.repo + '/pull/' + n) + '">#' + n + '</a>').join(', ') || 'None found', stage, next]),
+              480 * 1024);
+            await core.summary.write();

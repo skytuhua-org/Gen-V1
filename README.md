@@ -103,13 +103,13 @@ Use the [development setup guide](docs/public/getting-started.md#develop-from-a-
 
 - OpenAI has recorded live task verification. Other provider routes need their own entitlement and inference checks.
 - Installed upgrade/update acceptance, the broader generation-quality pilot and physical mixed-DPI/multi-monitor acceptance remain open.
-- On desktop, conversations can detach into pinned windows. Canvas panel detachment is unavailable; context and usage tools minimize within the workspace.
+- On desktop, conversations and canvas panels can detach into pinned windows. Context and usage tools minimize within the workspace.
 - The composer can browse installed skills. Binding a selected skill to a new message is unavailable.
 - Gemini/Cursor native compaction, the separate OpenCode agent runtime and Meta/Muse access are unavailable.
 - Generated-code interfaces use opaque workers, validated messages and a termination watchdog. This is not a hard operating-system memory quota. Approved native runtimes and project tests execute with local-user privileges.
 - Existing installations retain the `GenerativeHarness` storage namespace for compatibility.
 
-Read [release status](docs/public/release-notes.md), [security and local data](SECURITY.md), and the [historical acceptance report](docs/2026-11-01-product-completion.md) for the scope behind these statements.
+Read [release status](docs/public/release-notes.md), [security and local data](SECURITY.md), and the [historical acceptance report](docs/archive/2026-11-01-product-completion.md) for the scope behind these statements.
 
 </details>
 
