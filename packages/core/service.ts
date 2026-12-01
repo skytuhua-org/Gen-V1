@@ -209,6 +209,10 @@ export class Service {
   private readonly backgroundSourceOwners=new Map<string,{ctx:RunContext;threadEpoch:number}>();
   private readonly publishingStops=new Set<string>();
   private readonly runEndHooks=new Set<(threadId:string,status:'cancelled'|'failed'|'interrupted')=>void>();
+  private readonly completedWriteHooks=new Set<(operation:Operation,evidence:{path:string;sha256:string;bytes:number})=>void|Promise<void>>();
+  private readonly preparedOperationHooks=new Set<(operation:Operation)=>void>();
+  private readonly terminalOperationHooks=new Set<(operation:Operation)=>void>();
+  private readonly operationApprovalGuards=new Set<(operation:Operation)=>void|Promise<void>>();
 
   /** Subscribes to a thread run ending cancelled, failed or interrupted — the
    * surfaces owner-scoped registries (edit previews) use to discard run-bound
@@ -217,6 +221,65 @@ export class Service {
     this.runEndHooks.add(hook);
     return ()=>{this.runEndHooks.delete(hook);};
   }
+
+  /** Trusted host subscription to a successfully committed guarded file write.
+   * The hook runs after the operation ledger transaction commits, with the
+   * exact operation receipt and postimage evidence; it is never a tool or model
+   * callback and cannot mutate the already-committed write outcome. */
+  onCompletedWrite(hook:(operation:Operation,evidence:{path:string;sha256:string;bytes:number})=>void|Promise<void>):()=>void{
+    this.completedWriteHooks.add(hook);
+    return ()=>{this.completedWriteHooks.delete(hook);};
+  }
+  private publishCompletedWrite(operation:Operation,evidence:{path:string;sha256:string;bytes:number}):void{
+    for(const hook of this.completedWriteHooks){
+      try{this.background(Promise.resolve().then(()=>hook({...operation,args:structuredClone(operation.args)},{...evidence})));}catch{/* observation hooks never change write outcomes */}
+    }
+  }
+
+  /** Trusted host subscription to a newly prepared guarded operation. Hooks
+   * run after the durable operation transaction and cannot alter approval or
+   * execution; failures are observational only. */
+  onOperationPrepared(hook:(operation:Operation)=>void):()=>void{
+    this.preparedOperationHooks.add(hook);
+    return ()=>{this.preparedOperationHooks.delete(hook);};
+  }
+  private publishPreparedOperation(operation:Operation):void{
+    const copy={...operation,args:structuredClone(operation.args)};
+    for(const hook of this.preparedOperationHooks)try{hook(copy);}catch{/* preview observers never block operation preparation */}
+  }
+  /** Trusted host subscription to a terminal operation ledger state. Hooks are
+   * observational only and cannot rewrite the already committed outcome. */
+  onOperationTerminal(hook:(operation:Operation)=>void):()=>void{
+    this.terminalOperationHooks.add(hook);
+    return ()=>{this.terminalOperationHooks.delete(hook);};
+  }
+  private publishTerminalOperation(operation:Operation):void{
+    const copy={...operation,args:structuredClone(operation.args)};
+    for(const hook of this.terminalOperationHooks)try{hook(copy);}catch{/* terminal observers never change operation outcomes */}
+  }
+  /** Trusted host guard run before an operation approval becomes durable.
+   * Unlike observers, a guard may reject approval; it runs outside the ledger
+   * transaction and receives an immutable argument copy. */
+  onOperationApprovalGuard(guard:(operation:Operation)=>void|Promise<void>):()=>void{
+    this.operationApprovalGuards.add(guard);
+    return ()=>{this.operationApprovalGuards.delete(guard);};
+  }
+  private async assertOperationApprovalGuards(operation:Operation):Promise<void>{
+    const copy={...operation,args:structuredClone(operation.args)};
+    for(const guard of this.operationApprovalGuards)await guard(copy);
+  }
+  /** Trusted server-side preparation for a code-intelligence operation whose
+   * executor is implemented by the host. Preparation is inert; the normal
+   * operation review/approval/admission path remains the sole authorization. */
+  prepareCodeIntelligenceOperation(threadId:string,kind:string,args:Record<string,unknown>,preconditions:Record<string,string>,description:string):Operation{
+    if(!kind.startsWith('code-intelligence.'))throw new HarnessError('INVALID_OPERATION','Only code-intelligence host operations can be prepared here.');
+    this.assertMutation(threadId);
+    const op:Operation={id:randomUUID(),threadId,revision:1,kind,args,resourceIds:[],preconditions,description,status:'prepared',approved:false,createdAt:now()};
+    this.store.internal('operation.prepared',threadId,()=>{this.store.put('operation',op.id,threadId,op);this.projectTrust.markPrepared(op);this.executionAdvice.recordPrepared(op,this.thread(threadId));this.operationData(op);return op;});
+    this.publishPreparedOperation(op);
+    return op;
+  }
+
   private endRun(ctx:RunContext,status:'cancelled'|'failed'|'interrupted'|'review_required'):void{
     this.planning.endRun(ctx,status);
     if(status!=='review_required')for(const hook of this.runEndHooks)try{hook(ctx.threadId,status);}catch{/* run-bound discard hooks never break the run ledger */}
@@ -1252,7 +1315,7 @@ export class Service {
   private context(threadId: string, signal?: AbortSignal, operationId?: string, authority?: RunContext, completedWrite?:(evidence:{path:string;sha256:string;bytes:number})=>void, preWrite?:(evidence:{path:string;bytes:Uint8Array;sha256:string})=>Promise<void>) {
     const assertAuthority = () => { if (authority) this.assertRun(authority); };
     return {
-      threadId, signal: signal ?? new AbortController().signal,completedWrite,preWrite,
+      threadId, signal: signal ?? new AbortController().signal,completedWrite,preWrite,harnessDataDir:this.store.dataDir,
       assertRepositoryTestTrust: (operation: Operation, binding: import('../capabilities/repository-test-binding.ts').RepositoryTestBinding) => this.projectTrust.assertLaunch(operation, binding),
       managedGitFamily: (cwd: string) => {
         assertAuthority();
@@ -1282,7 +1345,7 @@ export class Service {
         for (const id of resourceIds) { const grant = this.store.get<ResourceGrant>("resource", id); if (!grant || grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted"); }
         const op: Operation = { id: randomUUID(), threadId, revision: 1, kind, args, resourceIds, preconditions, description, status: "prepared", approved: false, createdAt: now() };
         const thread=this.thread(threadId),capture=this.options.approvedWriteHooks&&kind==='file.replace'?{revision:op.revision,origin:this.writeOrigin(thread,authority),unavailable:thread.projectId&&thread.workspaceId?'scope_unavailable' as const:'no_project' as const}:undefined;
-        this.store.internal("operation.prepared", threadId, () => { this.store.put("operation", op.id, threadId, op); this.projectTrust.markPrepared(op); this.executionAdvice.recordPrepared(op,thread); if(capture)this.store.put('operationWriteOrigin',op.id,threadId,capture);this.operationData(op); return op; }); return op;
+        this.store.internal("operation.prepared", threadId, () => { this.store.put("operation", op.id, threadId, op); this.projectTrust.markPrepared(op); this.executionAdvice.recordPrepared(op,thread); if(capture)this.store.put('operationWriteOrigin',op.id,threadId,capture);this.operationData(op); return op; }); this.publishPreparedOperation(op); return op;
       },
       progress: (message: string, counts?: unknown) => {
         if (this.closed || signal?.aborted || this.store.get("archivedThread", threadId)) return;
@@ -1544,6 +1607,13 @@ export class Service {
       const grant: ResourceGrant = { id: command.id, threadId: thread.id, path, label: name, kind: "attachment", writable: false, createdAt: now() };
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
     }
+    if (command.type === 'operation.approve') {
+      const op = this.store.get<Operation>('operation', text(p, 'operationId', 200));
+      if (op && op.threadId === thread.id && op.revision === p.revision && op.status === 'prepared') {
+        this.projectTrust.assertApproval(op, thread);
+        await this.assertOperationApprovalGuards(op);
+      }
+    }
     const receipt = this.store.command(command, () => this.applyCommand(command, this.thread(thread.id)));
     if (["request.respond","request.detail","action.submit","operation.reject"].includes(command.type)) this.background(this.deliverOutbox(thread.id));
     if (["request.respond","request.detail","action.submit","operation.approve"].includes(command.type)) this.dispatchApprovedPrepared(thread.id);
@@ -1713,7 +1783,7 @@ export class Service {
         const op = this.store.get<Operation>("operation", text(p, "operationId", 200));
         if (!op || op.threadId !== thread.id || op.status !== "prepared" || op.revision !== p.revision) throw new HarnessError("STALE_REVISION", "This prepared operation is no longer available");
         const next: Operation = { ...op, status: "cancelled", approved: false };
-        this.store.put("operation", op.id, thread.id, next); this.operationData(next);
+        this.store.put("operation", op.id, thread.id, next); this.operationData(next); this.publishTerminalOperation(next);
         const input: Outbox = { id: command.id, threadId: thread.id, content: "The user declined prepared operation " + op.id + ": " + op.description, status: "persisted", runId: null };
         this.enqueueInput(input); return next;
       }
@@ -2659,15 +2729,19 @@ export class Service {
         throw new HarnessError("OPERATION_FAILED", "The check did not finish successfully", result);
       }
       const renewedGrant = await this.replacementGrant(op, result);
-      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = { ...op, status: "succeeded", result }; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
+      const succeeded: Operation = { ...op, status: "succeeded", result };
+      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = succeeded; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
       // Journal receipts append in their own transactions — Store rejects a
       // nested transaction, so they must run after the success commit returns.
       for(const pending of this.m08PendingReceipts.splice(0))this.recordEditReceipt(pending.operation,pending.evidence);
+      if(writeEvidence)this.publishCompletedWrite(succeeded,writeEvidence);
       if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) this.effects.settle("operation:" + id + "@" + op.revision, { value: result }, "SUCCEEDED");
       this.background(this.deliverOutbox(op.threadId));
       return result;
     } catch (error) {
-      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const ended: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) }; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
+      const terminalOperation: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) };
+      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const ended: Operation = terminalOperation; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
+      this.publishTerminalOperation(terminalOperation);
       if ((this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) && this.effects.get("operation:" + id + "@" + op.revision)) this.effects.settle("operation:" + id + "@" + op.revision, { error: error instanceof Error ? error.message : String(error) }, control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
       this.background(this.deliverOutbox(op.threadId));
       throw error;

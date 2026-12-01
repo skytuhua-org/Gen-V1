@@ -38,7 +38,7 @@ beforeAll(async()=>{
  const parentJs=await bundle(`import React from 'react';import {flushSync} from 'react-dom';import {createRoot} from 'react-dom/client';import {PluginFrame} from './apps/web/src/PluginFrame.tsx';import {prepareEditorHandoff} from './apps/web/src/editor-handoff.ts';
   const manifest=${JSON.stringify(manifest)};window.__lastFlush='';window.__globalRequests=[];addEventListener('message',event=>{if(event.data?.type==='gen.plugin.request')window.__globalRequests.push(event.data.id);});const original=MessagePort.prototype.postMessage;MessagePort.prototype.postMessage=function(value,...rest){if(value?.type==='gen.plugin.flush')window.__lastFlush=value.id;return original.call(this,value,...rest);};
   const surface=location.search.includes('scoped')?{kind:'plugin',pluginId:'sample-plugin',scopeId:'project-a',surfaceId:'plan',resourceId:'order-a'}:undefined;
-  window.__portCloses=0;const close=MessagePort.prototype.close;MessagePort.prototype.close=function(){window.__portCloses++;return close.call(this);};window.__readyOwners=[];const held=new Promise(()=>{});function Block({mode}){if(mode){window.__blockedMode=mode;throw held;}return null;}
+  window.__portCloses=0;const close=MessagePort.prototype.close;MessagePort.prototype.close=function(){window.__portCloses++;return close.call(this);};window.__readyOwners=[];window.__pluginFrameLoads=0;document.addEventListener('load',event=>{if(event.target instanceof HTMLIFrameElement)window.__pluginFrameLoads++;},true);const held=new Promise(()=>{});function Block({mode}){if(mode){window.__blockedMode=mode;throw held;}return null;}
   function Harness(){const[mode,setMode]=React.useState(0);React.useEffect(()=>{window.__committedMode=mode;},[mode]);window.__speculate=()=>React.startTransition(()=>setMode(1));window.__hide=()=>flushSync(()=>setMode(2));window.__reveal=()=>flushSync(()=>setMode(0));return <React.Suspense fallback={<p id="suspended">Suspended</p>}><PluginFrame plugin={manifest} surface={surface} theme="dark" active={mode!==1} onReady={()=>{window.__readyOwners.push(mode?'uncommitted':'committed');document.body.dataset.ready='true';}}/><Block mode={mode}/></React.Suspense>;}
   const root=createRoot(document.getElementById('root'));root.render(<React.StrictMode><Harness/></React.StrictMode>);window.__unmount=()=>root.unmount();
   document.getElementById('flush').onclick=()=>{document.getElementById('saved').textContent='pending';void prepareEditorHandoff().then(()=>{document.getElementById('saved').textContent='saved';},()=>{document.getElementById('saved').textContent='blocked';});};`,true);
@@ -186,6 +186,7 @@ it('accepts a trusted initial bootstrap that arrives after the post-load recover
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;
   await expect.poll(()=>child.evaluate(()=>(window as unknown as {lateConnected?:boolean}).lateConnected),{timeout:10_000}).toBe(true);
   await expect.poll(()=>page.locator('body').getAttribute('data-ready')).toBe('true');
+  expect(await page.evaluate(()=>(window as unknown as {__pluginFrameLoads?:number}).__pluginFrameLoads)).toBe(1);
   await expect.poll(()=>page.locator('[role="alert"]').count()).toBe(0);
  }finally{await page.close();}
 });
