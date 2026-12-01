@@ -26,13 +26,14 @@ export const INSTALLED_MEMORY_CASE = Object.freeze({
   acceptText: 'Keep the installed retention checklist with the project.',
   rejectText: 'Proposed: publish the disposable retention checklist globally.',
   sensitiveText: 'Private disposable retention note: keep the amber launch schedule local.',
+  staleText: 'Stale fixture: preserve the conflict rather than overwriting installed memory.',
 });
 type DirectoryIdentity = {path: string; dev: string; ino: string};
 type SeedItem = {id: string; revision: number; source: MemorySourceRefV1};
 export interface InstalledMemorySeed {
   evidenceRoot: DirectoryIdentity; profile: DirectoryIdentity; project: DirectoryIdentity;
   profileId: string; projectIdentity: string; projectId: string; threadId: string;
-  items: Record<'edit' | 'accept' | 'reject' | 'forget', SeedItem>;
+  items: Record<'edit' | 'accept' | 'reject' | 'forget' | 'stale', SeedItem>;
 }
 export type InstalledMemoryObservation = Record<string, unknown>;
 export type InstalledMemoryMode = 'default-off' | 'enabled';
@@ -63,7 +64,7 @@ export async function seedInstalledMemoryProfile(directory: string): Promise<Ins
   try {
     const fixture = INSTALLED_MEMORY_CASE;
     const thread: Thread = {id: fixture.threadId, title: fixture.threadTitle, projectId: fixture.projectId, projectName: fixture.projectName, createdAt: stamp, updatedAt: stamp, status: 'completed', epoch: 1, runId: null, modelId: null, accountId: null, sessionPath: null, kind: 'main'};
-    const sources = {edit: fixture.sourceText, accept: fixture.acceptText, reject: fixture.rejectText, forget: fixture.sensitiveText};
+    const sources = {edit: fixture.sourceText, accept: fixture.acceptText, reject: fixture.rejectText, forget: fixture.sensitiveText, stale: fixture.staleText};
     store.internal('installed.memory.fixture', null, () => {
       store.put('workspaceProject', fixture.projectId, null, {id: fixture.projectId, name: fixture.projectName, authority: {kind: 'local'}, rootPath: project.path, createdAt: stamp});
       store.put('workspaceProjectRoot', fixture.projectId, null, {path: project.path, identity: {dev: project.dev, ino: project.ino}});
@@ -72,18 +73,18 @@ export async function seedInstalledMemoryProfile(directory: string): Promise<Ins
         const id = 'installed-memory-source-' + kind;
         store.put('message', id, thread.id, {id, threadId: thread.id, role: 'user', content, createdAt: stamp, runId: null} satisfies Message);
       }
-      return {fixture: 'installed-memory-retention', sourceCount: 4};
+      return {fixture: 'installed-memory-retention', sourceCount: 5};
     });
     // This constructor-local predicate never changes the process capability registry.
     const memory = new ProjectMemory(store, {enabled: () => true}), access = await memory.access(fixture.projectId, fixture.threadId);
     const review = (operation: MemoryAction) => memory.review(access, {id: randomUUID(), type: 'project.memory.review', threadId: thread.id, payload: {operation}}, 'installed-retention-fixture');
     review({action: 'configure', baseRevision: 0, enabled: true, sourceThreadIds: [thread.id]});
     const items = {} as InstalledMemorySeed['items'];
-    for (const kind of ['edit', 'accept', 'reject', 'forget'] as const) {
+    for (const kind of ['edit', 'accept', 'reject', 'forget', 'stale'] as const) {
       const source = memory.captureMessage(access, 'installed-memory-source-' + kind);
       const item = memory.propose(access, {kind: 'CONSTRAINT', text: kind === 'edit' ? fixture.initialText : sources[kind], sourceRefs: [source], sensitivity: kind === 'forget' ? 'SENSITIVE' : 'NORMAL'}, {kind: 'USER', id: 'installed-retention-fixture'});
-      if (kind === 'edit' || kind === 'forget') review({action: 'accept', itemId: item.id, baseRevision: item.revision});
-      items[kind] = {id: item.id, revision: kind === 'edit' || kind === 'forget' ? 2 : 1, source};
+      if (kind === 'edit' || kind === 'forget' || kind === 'stale') review({action: 'accept', itemId: item.id, baseRevision: item.revision});
+      items[kind] = {id: item.id, revision: kind === 'edit' || kind === 'forget' || kind === 'stale' ? 2 : 1, source};
     }
     // The installed source view must resolve the captured bytes, not today's message body.
     store.internal('installed.memory.source.changed', thread.id, () => {
@@ -396,6 +397,37 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await row(seed.items.reject.id).scrollIntoViewIfNeeded();
       observations.push({iteration, step: 'rejected-record-retained', screenshot: await screenshot(page, directory, 'installed-memory-rejected.png')});
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+      if (mode === 'enabled') {
+        const staleRow = row(seed.items.stale.id), staleUnsent = 'Installed same-owner correction typed while another revision landed.';
+        await staleRow.getByRole('button', {name: 'Edit ' + seed.items.stale.id, exact: true}).click();
+        const staleEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true});
+        await staleEditor.fill(staleUnsent);
+        const externalText = 'External installed same-owner host correction.';
+        const currentScope = (await readView(page, seed, expected)).scope;
+        const external = await page.evaluate(async ({projectId, scope, itemId, text}) => {
+          const launch = new URLSearchParams(location.hash.slice(1)).get('launch');
+          const bootstrapResponse = await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launch ? {'x-harness-launch': launch} : {}});
+          if (!bootstrapResponse.ok) return {status: bootstrapResponse.status, body: {error: 'BOOTSTRAP_FAILED'}};
+          const bootstrap = await bootstrapResponse.json() as {csrfToken: string};
+          const response = await fetch(`/api/projects/${projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'edit', itemId, baseRevision: 2, text, expiresAt: null}})});
+          return {status: response.status, body: await response.json()};
+        }, {projectId: seed.projectId, scope: currentScope, itemId: seed.items.stale.id, text: externalText});
+        expect(external.status).toBe(200);
+        expect(external.body).toMatchObject({result: {itemId: seed.items.stale.id, revision: 3}});
+        await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+        await expect(staleRow).toContainText('Accepted · revision 3');
+        await expect(staleRow).toContainText(externalText);
+        await expect(staleEditor).toHaveValue(staleUnsent);
+        await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
+        await expect(panel.getByRole('tab', {name: 'Conflicts', exact: true})).toHaveAttribute('aria-selected', 'true');
+        await expect(staleRow).toContainText('Conflict · revision 4');
+        await expect(staleRow).toContainText(externalText);
+        await expect(staleRow).toContainText(staleUnsent);
+        const staleView = await readView(page, seed, expected);
+        expect(staleView.items.find(item => item.item.id === seed.items.stale.id)?.item).toMatchObject({revision: 4, state: 'CONFLICT', text: staleUnsent});
+        observations.push({iteration, step: 'r10-installed-stale-conflict', itemId: seed.items.stale.id, externalRevision: 3, conflictRevision: 4, overwrite: false, draftPreserved: true});
+        await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+      }
       // connectOverCDP implicitly installs allowAndName. Restore Electron's real Save flow before proof.
       const browser = page.context().browser(); if (!browser) throw Error('The owned installed browser is unavailable.');
       const downloadControl = await browser.newBrowserCDPSession();
