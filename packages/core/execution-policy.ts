@@ -25,6 +25,11 @@ export interface PlatformProof {
   status: 'PASS' | 'FAIL' | 'BLOCKED' | 'UNTESTED';
   recordedAt: string;
   evidenceRef?: string;
+  /** Backend-specific immutable custody binding, when the backend exposes one. */
+  backendId?: string;
+  backendConfigurationSha256?: string;
+  backendSourceBlobSha256?: string;
+  proofScriptBlobSha256?: string;
 }
 
 interface ExecutionHandle { id: string; terminate(): Promise<void> }
@@ -42,13 +47,20 @@ export interface ExecutionBackend {
   /** Independently approved by the operator/source lock — not by this code. */
   approved: boolean;
   proof: PlatformProof | null;
+  /** Immutable digest of the operator-approved backend configuration, when
+   * the backend has configuration whose exact custody is security relevant. */
+  configurationDigest?: string;
   launch(request: ApprovedLaunch): Promise<ExecutionHandle>;
 }
 
 /** A proof is valid only for the backend and host platform that it tested. */
 export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
-  return backend.platform === process.platform && backend.proof?.status === 'PASS' &&
-    backend.proof.platform === backend.platform;
+  if (backend.platform !== process.platform || backend.proof?.status !== 'PASS' || backend.proof.platform !== backend.platform) return false;
+  if (backend.configurationDigest && (
+    backend.proof.backendId !== backend.backendId ||
+    backend.proof.backendConfigurationSha256 !== backend.configurationDigest
+  )) return false;
+  return true;
 }
 
 /** Every host launch boundary — execution, debugger, language server — needs
