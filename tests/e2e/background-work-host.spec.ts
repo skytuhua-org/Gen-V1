@@ -42,8 +42,10 @@ test('actual App binds one human response to the exact background request', asyn
   const beforeCommands = humanCommands(host, 'background.human.respond').length;
   const answer = owned.getByLabel('Answer');
   await answer.fill('proceed through the real host');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await owned.getByRole('button', { name: 'Respond', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await expect(owned.locator('.background-human')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting');
   expect(humanCommands(host, 'background.human.respond')).toHaveLength(beforeCommands + 1);
   expect(host.store.all('outbox')).toHaveLength(1);
@@ -98,4 +100,42 @@ test('actual App supersedes a dirty old revision instead of transferring its dra
   expect(outbox).toHaveLength(1);
   expect(outbox[0]!.content).toContain('answer for current revision');
   expect(outbox[0]!.content).not.toContain('draft for superseded revision');
+});
+
+
+test('actual App exposes empty and unavailable-intake states before work exists', async ({ page, host }) => {
+  await host.service.command(command('thread.create', { title: 'M10 human handoff' }));
+  await openBackgroundWork(page);
+  await expect(page.locator('.background-empty')).toContainText('No background work yet');
+  await expect(page.locator('.background-intake')).toContainText('Intake is unavailable');
+  await expect(page.locator('.background-card')).toHaveCount(0);
+});
+
+test('actual App keeps offline failure distinct and retries to success', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  let failNext = true;
+  await page.route('**/api/background**', async route => {
+    if (failNext) { failNext = false; await route.abort(); return; }
+    await route.continue();
+  });
+  await openBackgroundWork(page);
+  const alert = page.locator('.background-work [role="alert"]').first();
+  await expect(alert).toBeVisible();
+  await expect(page.locator('.background-empty')).toHaveCount(0);
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(card(page, seeded.work.workId)).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+test('actual App cancel settles live human work without approval or follow-up', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  await owned.getByRole('button', { name: 'Cancel' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(owned.locator('.background-outcome')).toHaveText('Cancelled');
+  expect(humanCommands(host, 'background.work.cancel')).toHaveLength(1);
+  expect(host.store.all('outbox')).toHaveLength(0);
+  expect(host.store.all('approval')).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
 });
