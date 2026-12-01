@@ -35,6 +35,7 @@ it('executes a registered read-only fork tool only under exact current owner cus
  expect(effects).toHaveLength(1);
  expect(effects[0]).toMatchObject({toolId:'repository_read',state:'SUCCEEDED',owner:f.owner});
  expect(f.store.all<Message>('message',f.thread.id).filter(message=>message.role==='activity')).toHaveLength(0);
+ expect(f.store.all<DataRecord>('data',f.thread.id)).toHaveLength(0);
 });
 
 it('denies writes, stale owners and cancelled fork signals before execution',async()=>{
