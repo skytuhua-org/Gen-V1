@@ -1,0 +1,101 @@
+import { randomUUID } from 'node:crypto';
+import { openHost, test, expect, type HostFixture } from '../host-fixture.ts';
+import type { Page, Locator } from '@playwright/test';
+import type { Thread } from '../../packages/contracts/index.ts';
+import type { BackgroundWorkRecord } from '../../packages/core/background-work.ts';
+import { __setCapabilityFlagForTests } from '../../packages/core/capability-flags.ts';
+
+const SCHEMA = { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] };
+const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
+
+async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`) {
+  __setCapabilityFlagForTests('jobs.backgroundV1', true);
+  const thread = (await host.service.command(command('thread.create', { title: 'M10 human handoff' }))).result as Thread;
+  const work = (await host.service.command(command('background.work.admit', { kind: 'EXTERNAL_TASK', title: 'Blocked host step' }, thread.id))).result as BackgroundWorkRecord;
+  await host.service.command(command('background.human.request', { requestId, questionRevision: 1, responseSchema: SCHEMA, requiredAction: 'answer', workId: work.workId }, thread.id));
+  return { thread, work, requestId };
+}
+
+async function openBackgroundWork(page: Page, threadTitle = 'M10 human handoff'): Promise<Locator> {
+  await openHost(page);
+  await page.getByRole('button', { name: new RegExp(threadTitle) }).first().click();
+  await page.getByRole('button', { name: 'Area actions', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Editor: Background work', exact: true }).click();
+  const surface = page.locator('.background-work');
+  await expect(surface).toBeVisible();
+  return surface;
+}
+
+const card = (page: Page, workId: string) => page.locator(`.background-card[data-work-id="${workId}"]`);
+const humanCommands = (host: HostFixture, type: string) => host.commands.filter(value => value.type === type);
+
+test.afterEach(() => { __setCapabilityFlagForTests('jobs.backgroundV1', undefined); });
+
+test('actual App binds one human response to the exact background request', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  await expect(owned).toContainText(seeded.requestId);
+  await expect(owned).toContainText('revision 1');
+  await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+
+  const beforeCommands = humanCommands(host, 'background.human.respond').length;
+  const answer = owned.getByLabel('Answer');
+  await answer.fill('proceed through the real host');
+  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await expect(owned.locator('.background-human')).toHaveCount(0);
+  await expect(owned.locator('.background-state').first()).toHaveText('Waiting');
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(beforeCommands + 1);
+  expect(host.store.all('outbox')).toHaveLength(1);
+  expect(host.store.all('approval')).toHaveLength(0);
+});
+
+test('actual App decline records cancellation without approval or follow-up', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  await owned.getByRole('button', { name: 'Decline' }).click();
+  await expect(owned.locator('.background-outcome')).toHaveText('Cancelled');
+  expect(humanCommands(host, 'background.human.decline')).toHaveLength(1);
+  expect(host.store.all('outbox')).toHaveLength(0);
+  expect(host.store.all('approval')).toHaveLength(0);
+});
+
+test('actual App IME composition cannot submit before composition end', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  const answer = owned.getByLabel('Answer');
+  await answer.fill('han');
+  await answer.focus();
+  await answer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { data: 'han', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
+  await expect(answer).toHaveValue('han');
+  await answer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(1);
+  expect(host.store.all('outbox')).toHaveLength(1);
+});
+
+test('actual App supersedes a dirty old revision instead of transferring its draft', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  await owned.getByLabel('Answer').fill('draft for superseded revision');
+  await host.service.command(command('background.human.request', {
+    requestId: seeded.requestId, questionRevision: 2, responseSchema: SCHEMA, requiredAction: 'answer', workId: seeded.work.workId,
+  }, seeded.thread.id));
+  await expect(owned.locator('.background-human')).toContainText('revision 2');
+  await expect(owned.getByLabel('Answer')).toHaveValue('');
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
+
+  await owned.getByLabel('Answer').fill('answer for current revision');
+  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(1);
+  const outbox = host.store.all<{ id: string; content: string }>('outbox');
+  expect(outbox).toHaveLength(1);
+  expect(outbox[0]!.content).toContain('answer for current revision');
+  expect(outbox[0]!.content).not.toContain('draft for superseded revision');
+});

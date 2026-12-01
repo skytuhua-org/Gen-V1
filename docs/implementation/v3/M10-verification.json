@@ -2708,6 +2708,26 @@
           "evidence": "t05-human-response-browser.log"
         },
         {
+          "id": "R10-M10-02 actual App binds one human response to the exact request, owner thread and durable follow-up without creating an approval",
+          "status": "PASS",
+          "evidence": "t05-actual-host-browser.log"
+        },
+        {
+          "id": "R10-M10-07 actual App decline settles cancellation without approval or follow-up",
+          "status": "PASS",
+          "evidence": "t05-actual-host-browser.log"
+        },
+        {
+          "id": "R10-M10-05 actual App browser composition Enter/Escape cannot submit during composition; post-composition Enter submits once",
+          "status": "PASS",
+          "evidence": "t05-actual-host-browser.log"
+        },
+        {
+          "id": "R10-M10-06 actual App superseding revision clears a dirty draft instead of transferring it",
+          "status": "PASS",
+          "evidence": "t05-actual-host-browser.log"
+        },
+        {
           "id": "R10-M10-01/02/03/07/08 complete actual App exposed-state, denial, unavailable, cancellation and focus matrix",
           "status": "NOT_RUN",
           "evidence": "outside this focused deterministic slice"
@@ -2769,6 +2789,43 @@
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-human-response-public-source.log",
           "logDigest": "82f06ff5e4195669a00c13ddffb019b6c3bea6e49dfdabea6e67e260cb6145d6"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:11:33.724Z",
+          "endedAt": "2026-12-01T17:11:43.480Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-build.log",
+          "logDigest": "d1b3101b070e0d47e2fd68fd432cd82da455f6a19e851e9ac366dec590259cf9"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "--config",
+            "playwright.config.ts",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1",
+            "--reporter=list"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:11:43.493Z",
+          "endedAt": "2026-12-01T17:11:54.732Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-browser.log",
+          "logDigest": "5bc3cdaff98c745bd5b2fd752d347459301685a203055856005510379ee79996"
         }
       ],
       "artifactRefs": [
@@ -2780,7 +2837,16 @@
         "logs/m10-current/t05-human-response-public-source.times",
         "logs/m10-current/t05-human-response-typecheck.exit",
         "logs/m10-current/t05-human-response-typecheck.log",
-        "logs/m10-current/t05-human-response-typecheck.times"
+        "logs/m10-current/t05-human-response-typecheck.times",
+        "logs/m10-current/t05-actual-host-typecheck.exit",
+        "logs/m10-current/t05-actual-host-typecheck.log",
+        "logs/m10-current/t05-actual-host-typecheck.times",
+        "logs/m10-current/t05-actual-host-build.exit",
+        "logs/m10-current/t05-actual-host-build.log",
+        "logs/m10-current/t05-actual-host-build.times",
+        "logs/m10-current/t05-actual-host-browser.exit",
+        "logs/m10-current/t05-actual-host-browser.log",
+        "logs/m10-current/t05-actual-host-browser.times"
       ]
     }
   ],
@@ -2859,7 +2925,18 @@
     "tests/hermes-idle-tools.test.ts",
     "tests/hermes-runtime.test.ts",
     "tests/repository-test-binding-check.test.ts",
-    "tests/run-admission-v1.test.ts"
+    "tests/run-admission-v1.test.ts",
+    "logs/m10-current/t05-actual-host-browser.exit",
+    "logs/m10-current/t05-actual-host-browser.log",
+    "logs/m10-current/t05-actual-host-browser.times",
+    "logs/m10-current/t05-actual-host-build.exit",
+    "logs/m10-current/t05-actual-host-build.log",
+    "logs/m10-current/t05-actual-host-build.times",
+    "logs/m10-current/t05-actual-host-typecheck.exit",
+    "logs/m10-current/t05-actual-host-typecheck.log",
+    "logs/m10-current/t05-actual-host-typecheck.times",
+    "scripts/browser-suites.ts",
+    "tests/e2e/background-work-host.spec.ts"
   ],
   "dependencyContracts": [
     {
