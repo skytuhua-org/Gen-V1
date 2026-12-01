@@ -95,3 +95,143 @@ test('desktop delivery keeps the form reachable beside the same docked and float
     document: { text: draft, baseHash: createHash('sha256').update(source).digest('hex'), sourceId: 'binding:handoff' },
   });
 });
+
+test('desktop saved delivery keeps compact source, exact choices and the same handoff draft together', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const scene = taskDesignScenes().find(item => item.id === 'delivery')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+  snapshot.resources.push({
+    id: 'agreement', threadId: snapshot.threads[0].id, kind: 'attachment',
+    path: 'C:/synthetic-recording/agreement', label: 'agreement.pdf', writable: false, createdAt: snapshot.threads[0].createdAt,
+  });
+  snapshot.artifacts[0].actions.proposeDelivery = { kind: 'agent' };
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  const sourceRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/resources/agreement/content') sourceRequests.push(request.url());
+  });
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+
+  const handoff = page.getByRole('region', { name: 'Delivery handoff document window', exact: true });
+  await handoff.getByRole('button', { name: 'Edit draft', exact: true }).click();
+  const editor = handoff.getByRole('textbox', { name: 'Document text', exact: true });
+  const originalEditor = await editor.elementHandle();
+  const base = String(scene.inputs.handoff);
+  const draft = base + '\n\nKeep these reviewed delivery details.';
+  await editor.fill(draft);
+
+  const note = page.getByRole('textbox', { name: 'Delivery note', exact: true });
+  const prepare = page.getByRole('button', { name: 'Prepare download', exact: true });
+  const initialNoteHeight = (await note.boundingBox())!.height;
+  const message = 'Share this local packet with the internal review group. Keep all comments in the handoff, preserve the original review and delivery details, and wait for the recipient to confirm receipt before making any follow-up arrangements.';
+  await note.fill(message);
+  await expect(note).toHaveValue(message);
+  const wrapped = await note.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return { height: bounds.height, width: bounds.width, form: node.closest('form')!.getBoundingClientRect().width,
+      hiddenHeight: node.scrollHeight - node.clientHeight };
+  });
+  expect(wrapped.width / wrapped.form).toBeGreaterThan(.95);
+  expect(wrapped.height).toBeGreaterThan(initialNoteHeight + 12);
+  expect(wrapped.hiddenHeight).toBeLessThanOrEqual(1);
+
+  const includeOriginal = page.getByRole('checkbox', { name: 'Include original in download', exact: true });
+  await expect(includeOriginal).toBeChecked();
+  await includeOriginal.uncheck();
+  await page.getByRole('combobox', { name: 'Format', exact: true }).click();
+  await page.getByRole('option', { name: 'PDF and source', exact: true }).click();
+  await page.evaluate(() => document.fonts.ready);
+  const geometry = () => prepare.evaluate(button => {
+    const form = button.closest('form')!;
+    const rect = (node: Element) => {
+      const box = node.getBoundingClientRect();
+      return [box.left, box.top, box.width, box.height].map(Math.round);
+    };
+    return { button: rect(button), form: rect(form), note: rect(form.querySelector('textarea,input[type=text]')!) };
+  });
+  const anchored = await geometry();
+  const source = page.getByRole('button', { name: 'Source files', exact: true });
+  const sourceBranch = page.locator('.disclosure-node').filter({ has: source }).locator('.disclosure-branch-region');
+  await expect(source).toHaveAttribute('aria-expanded', 'false');
+  await expect(sourceBranch).toHaveAttribute('inert', '');
+  await source.press('Enter');
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAttribute('aria-expanded', 'true');
+  await expect(sourceBranch).toHaveAttribute('data-motion-phase', 'open');
+  expect((await sourceBranch.boundingBox())!.height).toBeLessThan(255);
+  expect(await geometry()).toEqual(anchored);
+  await expect(prepare).toBeInViewport({ ratio: 1 });
+  expect(await editor.evaluate((node, first) => node === first, originalEditor)).toBe(true);
+
+  await expect(sourceBranch.getByText('Agreement bundle', { exact: true })).toHaveCount(1);
+  await expect(sourceBranch.getByText('Service agreement.pdf', { exact: true })).toBeVisible();
+  for (const name of ['agreement.pdf', 'original.pdf']) {
+    await expect(sourceBranch.getByText(name, { exact: true })).toBeVisible();
+    expect(await sourceBranch.locator('summary').allTextContents()).not.toContain(name);
+    await expect(sourceBranch.getByRole('link', { name, exact: true })).toHaveCount(0);
+  }
+  const provenance = sourceBranch.locator('.evidence-list').getByRole('listitem');
+  await expect(provenance).toBeVisible();
+  await expect(provenance).toHaveText(/^Synthetic source PDF\s*Bundled review fixture$/);
+  await expect(sourceBranch.getByText('Chat attachments are managed separately.', { exact: true })).toBeVisible();
+  const pdf = sourceBranch.getByRole('link', { name: 'Open source PDF', exact: true });
+  await expect(pdf).toHaveAttribute('href', '/api/resources/agreement/content');
+  await expect(pdf).toHaveAttribute('target', '_blank');
+  await source.press('Tab');
+  await expect(pdf).toBeFocused();
+
+  await source.press('Enter');
+  await expect(source).toBeFocused();
+  await expect(sourceBranch).toHaveAttribute('inert', '');
+  await expect(sourceBranch).toHaveAttribute('data-motion-phase', 'closed');
+  await expect(pdf).toHaveCount(0);
+  expect(await geometry()).toEqual(anchored);
+  await source.press('Enter');
+  await expect.poll(() => host.snapshot.userStates[0].values).toMatchObject({
+    bundleSources: true, note: message, format: 'source', original: false, handoffDraft: { text: draft },
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(source).toHaveAttribute('aria-expanded', 'true');
+  await expect(sourceBranch).toHaveAttribute('data-motion-phase', 'open');
+  await expect(pdf).toBeVisible();
+  await expect(note).toHaveValue(message);
+  await expect(includeOriginal).not.toBeChecked();
+  await source.press('Enter');
+  await expect(source).toBeFocused();
+  await expect(sourceBranch).toHaveAttribute('data-motion-phase', 'closed');
+  await expect.poll(() => host.snapshot.userStates[0].values.bundleSources).toBe(false);
+
+  const submissions = () => host.commands.filter(command => command.type === 'action.submit');
+  expect(submissions()).toHaveLength(0);
+  expect(sourceRequests).toEqual([]);
+  await prepare.click();
+  await expect.poll(submissions).toHaveLength(1);
+  expect(submissions()[0].payload.actionId).toBe('proposeDelivery');
+  expect(submissions()[0].payload.payload).toEqual({
+    note: message, format: 'source', includeOriginal: false,
+    document: { text: draft, baseHash: createHash('sha256').update(base).digest('hex'), sourceId: 'binding:handoff' },
+  });
+});
+
+test('desktop source uses the ordinary renderer without a linked handoff form', async ({ page }) => {
+  const scene = taskDesignScenes().find(item => item.id === 'delivery')!;
+  const spec = structuredClone(scene.spec);
+  delete spec.elements.form.props.documentDraft;
+  const snapshot = taskFixture(spec, scene.inputs, scene.values);
+  snapshot.artifacts[0].actions.proposeDelivery = { kind: 'agent' };
+  await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.goto('/');
+  await expect(page.getByRole('checkbox', { name: 'Include the original', exact: true })).toBeChecked();
+  const source = page.getByRole('button', { name: 'Source files', exact: true });
+  await source.press('Enter');
+  await expect(source).toBeFocused();
+  const sourceBranch = page.locator('.disclosure-node').filter({ has: source }).locator('.disclosure-branch-region');
+  await expect(sourceBranch).toHaveAttribute('data-motion-phase', 'open');
+  await expect(sourceBranch.getByText('Agreement bundle', { exact: true })).toHaveCount(2);
+  await expect(sourceBranch.getByRole('link', { name: 'Open source PDF', exact: true })).toHaveAttribute('href', '/api/resources/agreement/content');
+  await expect(sourceBranch.getByText('The original file stays attached.', { exact: true })).toBeVisible();
+});

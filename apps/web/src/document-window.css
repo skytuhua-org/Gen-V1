@@ -43,3 +43,23 @@
 .document-text-window[data-placement=embedded] .document-window-prose .markdown :is(h1,h2,h3) {font-size:13px;margin-block:10px 4px;}
 .document-text-window[data-placement=embedded] .document-window-prose .markdown :is(h1,h2,h3):first-child {margin-top:0;}
 .document-text-window[data-placement=embedded] .document-window-prose .markdown :is(p,ul,ol) {margin-block:5px 7px;}
+
+.surface-split[data-delivery-handoff] > .surface-layout > .surface-form {gap:10px;}
+.surface-split[data-delivery-handoff] [data-delivery-note] {grid-column:1/-1;min-width:0;}
+.surface-split[data-delivery-handoff] [data-delivery-note] > textarea {
+ field-sizing:content;resize:vertical;min-height:36px;max-height:12rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.surface-split[data-delivery-handoff] > .surface-layout > .disclosure-node .disclosure-children:has(>[data-delivery-sources]) {
+ margin-inline-start:8px;padding-inline-start:8px;
+}
+[data-delivery-sources] {display:grid;gap:7px;min-width:0;}
+[data-delivery-sources] > :is(h3,p,ul) {margin:0;}
+[data-delivery-sources] > .document:has(>.document-heading):has(>a):not(:has(.markdown)) {
+ display:grid;grid-template-columns:minmax(0,1fr) fit-content(42%);align-items:center;gap:4px 8px;padding:7px 8px;
+}
+[data-delivery-sources] > .document:not(:has(.markdown)) > .document-heading {margin:0;padding:0;border:0;min-width:0;overflow-wrap:anywhere;}
+[data-delivery-sources] > .document:not(:has(.markdown)) > a {font-size:11px;overflow-wrap:anywhere;}
+[data-delivery-sources] > .tree ul {padding-block:2px 0;}
+[data-delivery-sources] :is(h3,.surface-text) {font-size:12px;}
+[data-delivery-sources] > section:has(>.evidence-list) > h3 {margin:0;}
+[data-delivery-sources] .evidence-list {margin-block:3px 0;}

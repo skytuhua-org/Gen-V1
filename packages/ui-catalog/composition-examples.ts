@@ -54,7 +54,7 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
   architecture:node('ArchitectureCanvas',{dataBinding:'architecture',stateKey:'architecture',actionId:'inspectNode',presentation:'compact'}),
   trace:node('TraceWaterfall',{dataBinding:'trace',stateKey:'trace',actionId:'inspectSpan'}),
  }}},
- {id:'delivery',purpose:'Keep a single editable handoff visible while preparing its local format and source files. Submission prepares the proposal for the declared action.',components:['Document','Split','Stack','Form','Input','Select','Toggle','Disclosure','EvidenceList'],spec:{root:'delivery',elements:{
+ {id:'delivery',purpose:'Pair one editable handoff with its matching documentDraft and a passive source-files disclosure. Use inputType:textarea for the optional delivery note and label the mapped Boolean "Include original in download". Keep chat attachments separate from the proposed download.',components:['Document','Split','Stack','Form','Input','Select','Toggle','Disclosure','EvidenceList'],spec:{root:'delivery',elements:{
   delivery:node('Split',{ratio:.59,gap:'sm'},['handoff','inspector']),
   handoff:node('Document',{title:'Delivery handoff',dataBinding:'handoff',presentation:'embedded',editableStateKey:'handoffDraft',linkLabel:'Open handoff'}),
   inspector:node('Stack',{gap:'sm'},['form','sources']),

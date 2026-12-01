@@ -58,6 +58,11 @@ function useData(props: Record<string, unknown>) {
 export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
 const SavedMigrationGraph = createContext<ReactNode>(null);
+type DeliverySourcePanel = { children: string[]; fileBinding: string };
+type DeliveryHandoff = { note: string; original: string; formChildren: string[]; source?: DeliverySourcePanel };
+const DeliveryHandoffContext = createContext<DeliveryHandoff | null>(null);
+const DeliveryFieldsContext = createContext<DeliveryHandoff | null>(null);
+const DeliverySourceBinding = createContext<string | null>(null);
 const WorkflowTraceTab = createContext(-1);
 function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
   return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
@@ -65,6 +70,46 @@ function DocumentPair({ children, gap = 20, columns, split = false }: { children
 function childTypes(element: ComponentRenderProps['element'], elements: Record<string, { type: string }>, children: ReactNode) {
   const types = (element.children ?? []).filter(key => elements[key]).map(key => elements[key].type);
   return types.length === Children.count(children) ? types : [];
+}
+function sameChildren(children: string[] | undefined, expected: string[]) {
+  return children?.length === expected.length && expected.every((id, index) => children[index] === id);
+}
+function deliveryHandoff(element: ComponentRenderProps['element'], elements: SurfaceSpec['elements']): DeliveryHandoff | null {
+  if (element.children?.length !== 2) return null;
+  const [document, inspector] = element.children.map(id => elements[id]);
+  if (document?.type !== 'Document' || document.props.presentation !== 'embedded' ||
+      document.props.resourceId !== undefined || document.props.text !== undefined ||
+      typeof document.props.editableStateKey !== 'string' || typeof document.props.dataBinding !== 'string' ||
+      inspector?.type !== 'Stack' || inspector.children?.length !== 2) return null;
+  const [form, disclosure] = inspector.children.map(id => elements[id]);
+  if (form?.type !== 'Form' || disclosure?.type !== 'Disclosure' || disclosure.props.onOpenActionId !== undefined ||
+      disclosure.props.dataBinding !== undefined || !disclosure.children?.length) return null;
+  const draft = obj(form.props.documentDraft), fields = obj(form.props.payloadFromState);
+  if (draft.dataBinding !== document.props.dataBinding || typeof draft.payloadKey !== 'string' ||
+      fields[draft.payloadKey] !== document.props.editableStateKey ||
+      typeof fields.note !== 'string' || typeof fields.includeOriginal !== 'string' || fields.note === fields.includeOriginal) return null;
+  const controls = (form.children ?? []).flatMap(id => {
+    const node = elements[id];
+    return node?.type === 'Grid' ? (node.children ?? []).map(child => elements[child]) : [node];
+  });
+  const notes = controls.filter(node => node?.type === 'Input' && node.props.stateKey === fields.note);
+  const originals = controls.filter(node => (node?.type === 'Toggle' || node?.type === 'Checkbox') && node.props.stateKey === fields.includeOriginal);
+  if (notes.length !== 1 || originals.length !== 1) return null;
+  const noteType = notes[0]!.props.inputType ?? notes[0]!.props.type;
+  if (noteType !== undefined && noteType !== 'text' && noteType !== 'textarea') return null;
+  const handoff: DeliveryHandoff = { note: fields.note, original: fields.includeOriginal, formChildren: form.children ?? [] };
+  const panel = disclosure.children.length === 1 ? elements[disclosure.children[0]!] : undefined;
+  if (panel?.type !== 'Panel' || !panel.children) return handoff;
+  const evidence = panel.children.map(id => elements[id]);
+  const trees = evidence.filter(node => node?.type === 'Tree' || node?.type === 'FileTree');
+  const fileBinding = trees[0]?.props.rowsBinding;
+  if (trees.length === 1 && typeof fileBinding === 'string' &&
+      evidence.every(node => ['Document', 'Tree', 'FileTree', 'EvidenceList', 'Text'].includes(node?.type ?? '')) &&
+      evidence.some(node => node?.type === 'Document' && typeof node.props.resourceId === 'string' &&
+        node.props.presentation !== 'window' && node.props.presentation !== 'embedded')) {
+    handoff.source = { children: panel.children, fileBinding };
+  }
+  return handoff;
 }
 function isChangedRecordTabs(element: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
   if (element?.type !== 'Tabs' || !element.children?.length) return false;
@@ -145,6 +190,10 @@ function Split({ element, children }: ComponentRenderProps) {
   }
   const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5));
   const columns = recordsAndSource ? 'minmax(0, 1fr)' : `${ratio}fr ${1 - ratio}fr`;
+  const delivery = types.length === 2 ? deliveryHandoff(element, elements) : null;
+  if (delivery) return <DeliveryHandoffContext value={delivery}>
+    <div className="surface-split" data-delivery-handoff style={{ gridTemplateColumns: columns }}>{children}</div>
+  </DeliveryHandoffContext>;
   return types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1
     ? <DocumentPair columns={columns} split>{children}</DocumentPair>
     : <div className="surface-split" style={{ gridTemplateColumns: columns, gap: recordsAndSource ? 8 : undefined }}>{children}</div>;
@@ -156,17 +205,41 @@ function SignatureLoading({ label = 'Your signature' }: SignaturePadProps) {
     <div className="signature-well"/><div className="signature-controls"/><details className="signature-help"><summary>Signature help</summary></details>
   </div></section>;
 }
-function Text({ element: { props } }: ComponentRenderProps) { return <SentenceReveal text={string(props.text,string(props.content))} animate as="p" className={`surface-text tone-${string(props.tone)} size-${string(props.size)}`}>{string(props.text,string(props.content))}</SentenceReveal>; }
+function Text({ element: { props } }: ComponentRenderProps) {
+  const fileBinding = useContext(DeliverySourceBinding);
+  const supplied = string(props.text, string(props.content));
+  const text = fileBinding && supplied === 'The original file stays attached.' ? 'Chat attachments are managed separately.' : supplied;
+  return <SentenceReveal text={text} animate as="p" className={`surface-text tone-${string(props.tone)} size-${string(props.size)}`}>{text}</SentenceReveal>;
+}
 function Heading({ element: { props } }: ComponentRenderProps) { return <h3>{string(props.text, string(props.title))}</h3>; }
-function Panel({ element: { props }, children }: ComponentRenderProps) { const artifactTitle = useContext(ArtifactTitle); return <section className={`surface-section${props.align === 'center' ? ' surface-section-centered' : ''}`}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{props.description ? <p className="muted">{string(props.description)}</p> : null}{children}</section>; }
+function Panel({ element, children }: ComponentRenderProps) {
+  const { props } = element;
+  const artifactTitle = useContext(ArtifactTitle), delivery = useContext(DeliveryHandoffContext), store = useStateStore();
+  const branch = delivery?.source;
+  const source = branch && sameChildren(element.children, branch.children) ? branch : undefined;
+  const roots = source ? list(store.get(inputPath(source.fileBinding))) : [];
+  const repeated = roots.length === 1 && typeof props.title === 'string' && props.title === treeLabel(obj(roots[0]));
+  return <section className={`surface-section${props.align === 'center' ? ' surface-section-centered' : ''}`} data-delivery-sources={source ? true : undefined}>
+    {props.title && props.title !== artifactTitle && !repeated ? <h3>{string(props.title)}</h3> : null}
+    {props.description ? <p className="muted">{string(props.description)}</p> : null}
+    {source ? <DeliverySourceBinding value={source.fileBinding}>{children}</DeliverySourceBinding> : children}
+  </section>;
+}
 function Input({ element: { props }, bindings }: ComponentRenderProps) {
   const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy);
   const inputType = props.inputType ?? props.type;
-  const multiline = props.multiline === true || inputType === 'textarea';
+  const delivery = useContext(DeliveryFieldsContext);
+  const note = delivery !== null && props.stateKey === delivery.note;
+  const multiline = note || props.multiline === true || inputType === 'textarea';
   const control = multiline ? <textarea required={props.required === true} value={value == null ? '' : String(value)} placeholder={string(props.placeholder)} disabled={props.disabled === true || formBusy} onChange={event => setValue(event.target.value)} /> : <input required={props.required === true} type={['number', 'email', 'date', 'password', 'url'].includes(string(inputType)) ? string(inputType) : 'text'} value={value == null ? '' : String(value)} placeholder={string(props.placeholder)} disabled={props.disabled === true || formBusy} onChange={event => setValue(inputType === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} />;
-  return <label className="field">{string(props.label)}{control}{props.help ? <small>{string(props.help)}</small> : null}</label>;
+  return <label className="field" data-delivery-note={note || undefined}>{string(props.label)}{control}{props.help ? <small>{string(props.help)}</small> : null}</label>;
 }
-function Checkbox({ element: { props }, bindings }: ComponentRenderProps) { const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy), id = useId(); return <div className="check-field"><input id={id} type="checkbox" checked={value === true} required={props.required === true} disabled={props.disabled === true || formBusy} onChange={event => setValue(event.target.checked)} /><label htmlFor={id}>{string(props.label)}</label></div>; }
+function Checkbox({ element: { props }, bindings }: ComponentRenderProps) {
+  const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy), id = useId();
+  const delivery = useContext(DeliveryFieldsContext);
+  const label = delivery?.original === props.stateKey && props.label === 'Include the original' ? 'Include original in download' : string(props.label);
+  return <div className="check-field"><input id={id} type="checkbox" checked={value === true} required={props.required === true} disabled={props.disabled === true || formBusy} onChange={event => setValue(event.target.checked)} /><label htmlFor={id}>{label}</label></div>;
+}
 function Select({ element: { props }, bindings }: ComponentRenderProps) {
   const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy);
   const options = [{value: '', label: string(props.placeholder, 'Choose an option')}, ...list(props.options).map(option => { const item = obj(option); return {value: typeof option === 'string' ? option : display(item.value), label: typeof option === 'string' ? option : string(item.label, display(item.value))}; })];
@@ -209,12 +282,18 @@ function Chart({ element: { props } }: ComponentRenderProps) {
   }));
   return <figure className="chart"><figcaption>{string(props.title)}</figcaption>{!data.length ? <p className="muted">No chart data available.</p> : <><svg role="img" aria-label={string(props.title, 'Data chart')} viewBox={`0 0 600 ${line ? 250 : Math.max(80, data.length * 36)}`}><title>{string(props.title, 'Data chart')}</title>{line ? <><line x1="25" y1="215" x2="580" y2="215" stroke="var(--border)" />{props.kind === 'line' && <polyline fill="none" stroke="var(--accent)" strokeWidth="2" points={points.map(point => `${point.x},${point.y}`).join(' ')} />}{values.map((value, i) => <g key={i}><circle cx={points[i]!.x} cy={points[i]!.y} r="4" fill="var(--accent)"><title>{display(obj(data[i])[xKey])}: {value}</title></circle><text x={points[i]!.x} y="237" textAnchor="middle" fill="currentColor" fontSize="10">{display(obj(data[i])[xKey]).slice(0, 12)}</text></g>)}</> : data.map((row, i) => <g key={i} transform={`translate(0,${i * 36})`}><text x="0" y="23" fill="currentColor" fontSize="12">{display(obj(row)[xKey]).slice(0, 18)}</text><rect x="135" y="7" width={Math.abs(values[i]!) / max * 390} height="21" rx="3" fill="var(--accent)" /><text x="535" y="23" fill="currentColor" fontSize="12">{values[i]}</text></g>)}</svg><details><summary>View chart data</summary><pre>{JSON.stringify(data, null, 2)}</pre></details></>}</figure>;
 }
-function TreeNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
+function treeLabel(item: Record<string, unknown>) { return string(item.label, string(item.name, string(item.title, 'Item'))); }
+function TreeNode({ value, depth = 0, plainLeaves = false }: { value: unknown; depth?: number; plainLeaves?: boolean }) {
   if (depth > 12) return <span className="muted">Nested content exceeds display depth.</span>;
-  const item = obj(value);
-  return <li><details open={depth === 0}><summary>{string(item.label, string(item.name, string(item.title, 'Item')))}</summary>{item.content ? <p>{display(item.content)}</p> : null}{list(item.children).length > 0 && <ul>{list(item.children).map((child, i) => <TreeNode key={i} value={child} depth={depth + 1} />)}</ul>}</details></li>;
+  const item = obj(value), children = list(item.children), label = treeLabel(item);
+  const content = item.content ? <p>{display(item.content)}</p> : null;
+  if (plainLeaves && !children.length && !content) return <li><span>{label}</span></li>;
+  return <li><details open={depth === 0}><summary>{label}</summary>{content}{children.length > 0 && <ul>{children.map((child, i) => <TreeNode key={i} value={child} depth={depth + 1} plainLeaves={plainLeaves}/>)}</ul>}</details></li>;
 }
-function Tree({ element: { props } }: ComponentRenderProps) { const data = useData(props) ?? props.items; return <ul className="tree">{list(data).map((node, i) => <TreeNode key={i} value={node} />)}</ul>; }
+function Tree({ element: { props } }: ComponentRenderProps) {
+  const data = useData(props) ?? props.items, fileBinding = useContext(DeliverySourceBinding);
+  return <ul className="tree">{list(data).map((node, i) => <TreeNode key={i} value={node} plainLeaves={fileBinding !== null && props.rowsBinding === fileBinding}/>)}</ul>;
+}
 function Code({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <figure className="code-block">{props.title ? <figcaption>{string(props.title)}</figcaption> : null}<pre><code>{typeof data === 'string' ? data : string(props.code, string(props.content, data ? display(data) : ''))}</code></pre></figure>; }
 function Diff({ element: { props } }: ComponentRenderProps) { const data = useData(props); const pair = data && typeof data === 'object' ? obj(data) : props; const code = typeof data === 'string' ? data : typeof pair.before === 'string' || typeof pair.after === 'string' ? [...string(pair.before).split('\n').map(line => `- ${line}`), ...string(pair.after).split('\n').map(line => `+ ${line}`)].join('\n') : string(props.diff, string(props.content)); return <pre className="diff">{code.split('\n').map((line, i) => <div key={i} className={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''}>{line || ' '}</div>)}</pre>; }
 function Document({ element: { props }, children }: ComponentRenderProps) { const data = useData(props); const text=typeof props.text==='string'?props.text:typeof data==='string'?data:undefined;const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';if(props.presentation==='window'||props.presentation==='embedded')return <WindowDocument props={props} text={text}/>; return <section className={`document${props.download ? ' document-download' : ''}`}><div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>{props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>; }
@@ -277,7 +356,10 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
   </div>;
 }
 function Badge({ element: { props } }: ComponentRenderProps) { return <span className={`badge tone-${string(props.tone)}`}>{string(props.text, string(props.label))}</span>; }
-function Form({ element: { props }, children }: ComponentRenderProps) {
+function Form({ element, children }: ComponentRenderProps) {
+  const { props } = element;
+  const handoff = useContext(DeliveryHandoffContext);
+  const deliveryFields = handoff && sameChildren(element.children, handoff.formChildren) ? handoff : null;
   const action = useTaskAction(), store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -328,7 +410,7 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
     void action.run(string(props.actionId), payload).then(accepted => {
       if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}>{children}</FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}><DeliveryFieldsContext value={deliveryFields}>{children}</DeliveryFieldsContext></FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
