@@ -132,6 +132,7 @@ interface CommandSession {
    * chunks are never replaced with U+FFFD. */
   decoders: TextDecoder[];
   outputCursor: number;
+  streamCursor: [number, number];
   done: Promise<void>;
 }
 
@@ -465,6 +466,7 @@ export class BackgroundWorkCoordinator {
       workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null,
       decoders: [new TextDecoder("utf-8", { ignoreBOM: true }), new TextDecoder("utf-8", { ignoreBOM: true })],
       outputCursor: 0,
+      streamCursor: [0, 0],
       done: Promise.resolve(),
     };
     const deadlineTimer = setTimeout(() => {
@@ -477,20 +479,35 @@ export class BackgroundWorkCoordinator {
       let changed = false;
       if (processHandle.outputEvents) {
         const observed = await processHandle.outputEvents();
-        if (observed.start > session.outputCursor) {
-          session.start += observed.start - session.outputCursor;
-          session.outputCursor = observed.start;
+        let lostBeforeConsumption = 0;
+        for (const streamIndex of [0, 1] as const) {
+          const streamStart = observed.streamStart[streamIndex];
+          if (streamStart > session.streamCursor[streamIndex]) {
+            lostBeforeConsumption += streamStart - session.streamCursor[streamIndex];
+            session.streamCursor[streamIndex] = streamStart;
+            session.decoders[streamIndex] = new TextDecoder("utf-8", { ignoreBOM: true });
+          }
         }
-        let position = observed.start;
+        if (lostBeforeConsumption) {
+          // A plain output string cannot represent a hole in the middle of a
+          // retained buffer. Drop the older prefix as well so `start` remains
+          // the exact original-stream byte offset of a contiguous suffix.
+          session.output = "";
+          session.outputCursor += lostBeforeConsumption;
+          session.start = session.outputCursor;
+          changed = true;
+        }
+        const positions: [number, number] = [observed.streamStart[0], observed.streamStart[1]];
         for (const event of observed.events) {
-          const end = position + event.bytes.length;
-          if (end > session.outputCursor) {
-            const offset = Math.max(0, session.outputCursor - position);
-            session.output += session.decoders[event.stream]!.decode(Buffer.from(event.bytes.subarray(offset)), { stream: true });
-            session.outputCursor = end;
+          const stream = event.stream, eventStart = positions[stream], end = eventStart + event.bytes.length, cursor = session.streamCursor[stream];
+          if (end > cursor) {
+            const offset = Math.max(0, cursor - eventStart), bytes = event.bytes.subarray(offset);
+            session.output += session.decoders[stream]!.decode(Buffer.from(bytes), { stream: true });
+            session.outputCursor += end - Math.max(cursor, eventStart);
+            session.streamCursor[stream] = end;
             changed = true;
           }
-          position = end;
+          positions[stream] = end;
         }
         if (flush) for (const decoder of session.decoders) {
           const tail = decoder.decode();

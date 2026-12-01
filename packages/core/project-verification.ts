@@ -67,8 +67,10 @@ export interface LaunchedProcess {
   /** Retained ordered stdout/stderr byte observations when the backend can
    * preserve stream boundaries; 0 is stdout, 1 is stderr. `start` is the
    * absolute combined byte offset of the first retained byte, so eviction
-   * cannot be mistaken for a complete log. */
-  outputEvents?: () => Promise<{ start: number; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
+   * cannot be mistaken for a complete log. `streamStart` is the same offset
+   * per stream, allowing the consumer to discard an incomplete UTF-8 sequence
+   * whose continuation was evicted without inventing output. */
+  outputEvents?: () => Promise<{ start: number; streamStart: readonly [number, number]; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
 }
 
 /** The authorized launcher: the only execution path. The host composes it from

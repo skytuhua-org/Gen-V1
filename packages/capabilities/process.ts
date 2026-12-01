@@ -38,23 +38,48 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     // window large enough for the coordinator's retained output window without
     // letting a noisy child grow host memory without bound.
     const outputEventsByteLimit = 512 * 1024;
-    let outputEventsBytes = 0, outputEventsStart = 0;
+    let outputEventsBytes = 0;
+    const outputEventsStart: [number, number] = [0, 0];
+    const stripOrphanedUtf8Continuations = () => {
+      // Eviction can remove the leading bytes of a multibyte scalar while
+      // leaving its continuation suffix. Drop that suffix as part of the same
+      // loss instead of letting the decoder invent bytes at a wrong offset.
+      for (const streamIndex of [0, 1] as const) {
+        let stripping = true, index = 0;
+        while (stripping && index < outputEvents.length) {
+          const event = outputEvents[index]!;
+          if (event.stream !== streamIndex) { index += 1; continue; }
+          let dropped = 0;
+          while (dropped < event.bytes.length && (event.bytes[dropped]! & 0xc0) === 0x80) dropped += 1;
+          if (dropped) {
+            event.bytes = event.bytes.subarray(dropped);
+            outputEventsStart[streamIndex] += dropped;
+            outputEventsBytes -= dropped;
+          }
+          if (!event.bytes.length) outputEvents.splice(index, 1);
+          else { stripping = false; index += 1; }
+        }
+      }
+    };
     const pushOutputEvent = (streamIndex: 0 | 1, data: Buffer) => {
       if (!data.length) return;
       outputEvents.push({ stream: streamIndex, bytes: new Uint8Array(data) });
       outputEventsBytes += data.length;
+      let evicted = false;
       while (outputEventsBytes > outputEventsByteLimit && outputEvents.length) {
+        evicted = true;
         const excess = outputEventsBytes - outputEventsByteLimit, first = outputEvents[0]!;
         if (first.bytes.length <= excess) {
           outputEventsBytes -= first.bytes.length;
-          outputEventsStart += first.bytes.length;
+          outputEventsStart[first.stream] += first.bytes.length;
           outputEvents.shift();
         } else {
           first.bytes = first.bytes.subarray(excess);
           outputEventsBytes = outputEventsByteLimit;
-          outputEventsStart += excess;
+          outputEventsStart[first.stream] += excess;
         }
       }
+      if (evicted) stripOrphanedUtf8Continuations();
     };
     const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1) => {
       let text = '', bytes = 0, full = false;
@@ -68,7 +93,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
         bytes += data.length;
         text += decoder.write(data);
       });
-      return { current: () => text, final: () => text + decoder.end() };
+      return { current: () => text, final: () => text + (full ? "" : decoder.end()) };
     };
     const stdout = capture(child.stdout!, 0), stderr = capture(child.stderr!, 1);
     if (input!==undefined) {
@@ -111,7 +136,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       terminate: async () => { explicitTermination = true; stop(); await treeKill; },
       log: async () => ({ text: stdout.current() + stderr.current(), truncated }),
       stdioClosed: closed,
-      outputEvents: async () => ({ start: outputEventsStart, events: outputEvents }),
+      outputEvents: async () => ({ start: outputEventsStart[0] + outputEventsStart[1], streamStart: [...outputEventsStart] as [number, number], events: outputEvents }),
     };
     const timer = setTimeout(() => {
       if (settled) return;

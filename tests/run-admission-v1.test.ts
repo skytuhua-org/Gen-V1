@@ -40,7 +40,7 @@ function observedBackend(launches: ApprovedLaunch[]): ExecutionBackend & { launc
       });
       const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
       let text = '';
-      return { pid: child.pid ?? 0, tree: async () => [child.pid ?? 0], wait: () => waiting, terminate: async () => { if (child.exitCode === null) child.kill('SIGKILL'); }, log: async () => ({ text, truncated: false }), stdioClosed: closed, outputEvents: async () => ({ start: 0, events }) };
+      return { pid: child.pid ?? 0, tree: async () => [child.pid ?? 0], wait: () => waiting, terminate: async () => { if (child.exitCode === null) child.kill('SIGKILL'); }, log: async () => ({ text, truncated: false }), stdioClosed: closed, outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events }) };
     },
   };
 }
