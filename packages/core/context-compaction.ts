@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { Sha256Hex } from '../contracts/hashing.ts';
+import type { RunContext } from '../contracts/index.ts';
 import type { CompactionBindingV1, CompactionCandidateV1, CompactionMetadataV1 } from '../contracts/request-context.ts';
 
 const sameBinding = (a: CompactionBindingV1, b: CompactionBindingV1) =>
@@ -26,6 +29,139 @@ export function evaluateCompactionCandidate(input: {
     !exactBytes(input.retainedTailBytes) || !exactBytes(input.maxRetainedTailBytes) ||
     input.retainedTailBytes > input.maxRetainedTailBytes) return { status: 'DISCARDED' };
   return { status: input.nativeCasAvailable ? 'ELIGIBLE' : 'UNSUPPORTED_COMPACTION' };
+}
+
+const compactionApproaches = ['DETERMINISTIC_MASK', 'NATIVE_SUMMARY', 'HYBRID'] as const;
+type CompactionApproach = typeof compactionApproaches[number];
+type MoneyBasis = { readonly kind: 'MONEY_MICROS'; readonly currency: string; readonly pricingDigest: string };
+type CompactionCostBasis = MoneyBasis | { readonly kind: 'LOGICAL_TOKENS'; readonly modelRevision: string;
+  readonly tokenizerDigest: string; readonly framingDigest: string };
+
+interface CompactionCostCut {
+  readonly binding: CompactionBindingV1;
+  readonly owner: Readonly<RunContext>;
+  readonly requestId: string;
+  readonly grantDigest: string;
+  readonly configurationDigest: string;
+}
+
+interface CompactionCostBound {
+  readonly cut: CompactionCostCut;
+  readonly basis: CompactionCostBasis;
+}
+
+interface CompactionCostOffer extends CompactionCostBound {
+  /** Host proof that this exact projected arm preserves the complete protected source. */
+  readonly protectedProjectionRef: string | null;
+  /** Applies to each inference through the stated lower-bound horizon. */
+  readonly perInferenceUpperBound: number | null;
+  /** Complete incremental bounds over the comparison horizon, including failed attempts. */
+  readonly summaryCostUpperBound: number | null;
+  readonly cacheLossUpperBound: number | null;
+  readonly rereadAndRetryUpperBound: number | null;
+  readonly paidSummary: { readonly basis: MoneyBasis; readonly costUpperBoundMicros: number } | null;
+  readonly summaryApproval: {
+    readonly cut: CompactionCostCut;
+    readonly protectedProjectionRef: string;
+    readonly approvalRef: string;
+    readonly basis: MoneyBasis;
+    readonly approvedMicros: number;
+    readonly reservedMicros: number;
+  } | null;
+}
+
+/** Current host authority, foreground work proof and calibrated full-cost bounds for one protected cut. */
+export interface CompactionCostDecisionInput {
+  readonly candidate: CompactionCandidateV1;
+  readonly current: CompactionCostCut | null;
+  readonly nextInference: { readonly cut: CompactionCostCut; readonly phase: 'foreground';
+    readonly remainingInferencesLowerBound: number | null } | null;
+  readonly keep: (CompactionCostBound & { readonly perInferenceLowerBound: number | null }) | null;
+  readonly alternatives: Readonly<Record<CompactionApproach, CompactionCostOffer | null>>;
+  readonly cancelled: boolean;
+  readonly retainedTailBytes: number;
+  readonly maxRetainedTailBytes: number;
+  readonly nativeCasAvailable: boolean;
+}
+
+type CompactionCostVerdict = { readonly status: 'QUALIFIED'; readonly minimumSavings: number }
+  | { readonly status: 'HOLD_NATIVE_COMPACTION' | 'NO_POSITIVE_NET' };
+const knownCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const evidenceRef = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const digest = (value: unknown) => Sha256Hex.safeParse(value).success;
+
+function validCostBasis(basis: CompactionCostBasis | null | undefined): basis is CompactionCostBasis {
+  if (basis?.kind === 'LOGICAL_TOKENS') {
+    return evidenceRef(basis.modelRevision) && digest(basis.tokenizerDigest) && digest(basis.framingDigest);
+  }
+  return basis?.kind === 'MONEY_MICROS' && /^[A-Z]{3}$/.test(basis.currency) && digest(basis.pricingDigest);
+}
+
+function approvedSummary(offer: CompactionCostOffer, summaryCost: number): boolean {
+  const { paidSummary, summaryApproval } = offer;
+  if (!summaryApproval || paidSummary?.basis?.kind !== 'MONEY_MICROS') return false;
+  return validCostBasis(paidSummary.basis) && isDeepStrictEqual(paidSummary.basis, summaryApproval.basis) &&
+    isDeepStrictEqual(offer.cut, summaryApproval.cut) && offer.protectedProjectionRef === summaryApproval.protectedProjectionRef &&
+    evidenceRef(summaryApproval.approvalRef) && knownCount(paidSummary.costUpperBoundMicros) &&
+    knownCount(summaryApproval.approvedMicros) && knownCount(summaryApproval.reservedMicros) &&
+    paidSummary.costUpperBoundMicros <= summaryApproval.reservedMicros && summaryApproval.reservedMicros <= summaryApproval.approvedMicros &&
+    (offer.basis.kind !== 'MONEY_MICROS' || (isDeepStrictEqual(offer.basis, paidSummary.basis) && paidSummary.costUpperBoundMicros <= summaryCost));
+}
+
+/** Advisory comparison. Applying any approach still requires its own admission at the current source boundary. */
+export function evaluateCompactionCosts(input: CompactionCostDecisionInput): {
+  readonly recommendation: 'KEEP' | CompactionApproach;
+  readonly alternatives: Readonly<Record<CompactionApproach, CompactionCostVerdict>>;
+  readonly basis: CompactionCostBasis | null;
+} {
+  const held = { status: 'HOLD_NATIVE_COMPACTION' } as const;
+  const alternatives: Record<CompactionApproach, CompactionCostVerdict> = {
+    DETERMINISTIC_MASK: held, NATIVE_SUMMARY: held, HYBRID: held,
+  };
+  const { current, nextInference, keep } = input;
+  if (!current || !nextInference || !keep || nextInference.phase !== 'foreground' ||
+      !knownCount(nextInference.remainingInferencesLowerBound) || nextInference.remainingInferencesLowerBound === 0 ||
+      !knownCount(keep.perInferenceLowerBound) || !validCostBasis(keep.basis) ||
+      !isDeepStrictEqual(nextInference.cut, current) || !isDeepStrictEqual(keep.cut, current) ||
+      !evidenceRef(current.requestId) || !evidenceRef(current.owner.threadId) ||
+      !evidenceRef(current.owner.runId) || !knownCount(current.owner.epoch) ||
+      !knownCount(current.binding.generation) || !evidenceRef(current.binding.modelId) || !evidenceRef(current.binding.workspaceId) ||
+      ![current.grantDigest, current.configurationDigest, current.binding.sourceCut,
+        current.binding.instructionDigest, current.binding.toolRegistryDigest].every(digest)) {
+    return { recommendation: 'KEEP', alternatives, basis: null };
+  }
+
+  const eligibility = evaluateCompactionCandidate({ ...input, expected: nextInference.cut.binding, current: current.binding,
+    nativeCasAvailable: input.nativeCasAvailable === true });
+  if (eligibility.status === 'DISCARDED') return { recommendation: 'KEEP', alternatives, basis: null };
+  let recommendation: 'KEEP' | CompactionApproach = 'KEEP';
+  let best = 0;
+  for (const approach of compactionApproaches) {
+    const offer = input.alternatives[approach];
+    if (!offer || !isDeepStrictEqual(offer.cut, current) || !isDeepStrictEqual(offer.basis, keep.basis) ||
+        !evidenceRef(offer.protectedProjectionRef)) continue;
+    const { perInferenceUpperBound, summaryCostUpperBound, cacheLossUpperBound, rereadAndRetryUpperBound } = offer;
+    if (!knownCount(perInferenceUpperBound) || !knownCount(summaryCostUpperBound) ||
+        !knownCount(cacheLossUpperBound) || !knownCount(rereadAndRetryUpperBound)) continue;
+    if (approach === 'DETERMINISTIC_MASK') {
+      if (summaryCostUpperBound !== 0 || offer.paidSummary !== null) continue;
+    } else if (eligibility.status !== 'ELIGIBLE' || !approvedSummary(offer, summaryCostUpperBound)) continue;
+
+    const savingsPerInference = BigInt(keep.perInferenceLowerBound) - BigInt(perInferenceUpperBound);
+    const net = savingsPerInference * BigInt(nextInference.remainingInferencesLowerBound)
+      - BigInt(summaryCostUpperBound) - BigInt(cacheLossUpperBound) - BigInt(rereadAndRetryUpperBound);
+    if (net <= 0n) {
+      alternatives[approach] = { status: 'NO_POSITIVE_NET' };
+    } else if (net <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      const minimumSavings = Number(net);
+      alternatives[approach] = { status: 'QUALIFIED', minimumSavings };
+      if (minimumSavings > best) {
+        best = minimumSavings;
+        recommendation = approach;
+      }
+    }
+  }
+  return { recommendation, alternatives, basis: keep.basis };
 }
 
 const bindingKey = (binding: CompactionBindingV1) => JSON.stringify([binding.generation, binding.modelId, binding.accountId,
