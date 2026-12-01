@@ -263,13 +263,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     if (!targetPath) return;
     const content = args.content, expectedSha256 = args.expectedSha256;
     const owner = sha(`${thread.projectId}:${operation.threadId}`);
-    const raw = JSON.stringify({ files: [{ path: targetPath, content }] });
     let previewId: string | null = null;
     void (async () => {
       try {
         const canonicalTarget = await canonical(targetPath, true).catch(() => null);
         if (!canonicalTarget || (grantedRoot && canonicalTarget !== grantedRoot && !canonicalTarget.startsWith(grantedRoot + sep))) return;
         targetPath = canonicalTarget;
+        const raw = JSON.stringify({ files: [{ path: targetPath, content }] });
         const preview = previews.begin(owner, fileReplaceSchemaDigest);
         previewId = preview.previewId;
         previews.append(preview.previewId, owner, raw);
