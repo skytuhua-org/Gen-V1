@@ -5,11 +5,11 @@
   "inspectedPaths": [
     {
       "path": "apps/server/code-intelligence-routes.ts",
-      "blobSha": "6f1387c2d64af9d9cdc4c82d04be9e8408e5b803"
+      "blobSha": "677d97e623fbd670d6b65f81482713629aa1c421"
     },
     {
       "path": "apps/web/src/CodeIntelligencePanel.tsx",
-      "blobSha": "b5bcd6d3dfca155bf32e695ef3df81812e4c7c72"
+      "blobSha": "eda15d5f93c6d79b02e454ee2dfb620419ffa21c"
     },
     {
       "path": "apps/web/src/WorkspaceSurfaceBody.tsx",
@@ -73,7 +73,7 @@
     },
     {
       "path": "tests/code-intelligence-integration.test.ts",
-      "blobSha": "8d3513ee9caf370ad1ce0cae29afe410d43a92c9"
+      "blobSha": "edbd0f39513212777f82e25e49fcb6cf2ca0e5a2"
     },
     {
       "path": "tests/debug-policy-v3.test.ts",
@@ -85,7 +85,7 @@
     },
     {
       "path": "tests/e2e/code-intelligence.spec.ts",
-      "blobSha": "fc00e31eabd8ab47d72d9c63cf0a427d6801f595"
+      "blobSha": "b4497b878400dc9fed71b13b903e42ac0273409e"
     },
     {
       "path": "tests/e2e/workspace.playwright.config.ts",

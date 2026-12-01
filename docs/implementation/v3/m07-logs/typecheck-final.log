@@ -2,4 +2,4 @@
 > gen-v1@0.6.5 typecheck C:\Users\Administrator\repos\Gen-V1-m07
 > bun check --no-script
 
-✓ No type errors in 1,817 files [1077.87ms]
+✓ No type errors in 1,817 files [820.04ms]

@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M07",
   "baseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
-  "sourceLockDigest": "e1bebae987d7ad9bcd2e3ec52c1c4e87381ec70fec29045fa32dcbf637986db7",
+  "sourceLockDigest": "fef0ddb06b2b6405496059c7cf50414c64786b434f70a8c72f65a503956a26f5",
   "platform": "win32-x64 local Windows VM; Linux CI used for cross-platform selected validation",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -239,10 +239,10 @@
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/m07-logs/static-validation.log",
         "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
+        "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
         "docs/implementation/v3/m07-logs/integration-final.log",
-        "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log"
+        "docs/implementation/v3/m07-logs/static-validation.log"
       ]
     },
     {
@@ -337,9 +337,11 @@
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/m07-logs/static-validation.log",
+        "docs/implementation/v3/m07-logs/build-final.log",
         "docs/implementation/v3/m07-logs/lint-final.log",
-        "docs/implementation/v3/m07-logs/public-source.log"
+        "docs/implementation/v3/m07-logs/public-source.log",
+        "docs/implementation/v3/m07-logs/static-validation.log",
+        "docs/implementation/v3/m07-logs/typecheck-final.log"
       ]
     },
     {
@@ -432,6 +434,7 @@
     "docs/implementation/v3/M07-verification.json",
     "docs/implementation/v3/m07-logs/base-browser-workspace.log",
     "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
+    "docs/implementation/v3/m07-logs/build-final.log",
     "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
     "docs/implementation/v3/m07-logs/core-targeted-initial.log",
     "docs/implementation/v3/m07-logs/full-test-terminated.log",
