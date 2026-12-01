@@ -17,6 +17,70 @@ async function mount(page: Page) {
   return host;
 }
 
+async function mountModelState(page: Page, boundModel: string | null, catalog: typeof models | [] = []) {
+  const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic unavailable-model fixture' } } } });
+  snapshot.settings = { theme: 'dark', modelId: boundModel };
+  snapshot.threads[0].modelId = boundModel;
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/models*', route => route.fulfill({ json: { models: catalog } }));
+  await page.goto('/');
+  return host;
+}
+
+test('a bound thread with an empty catalog explains the unavailable model and recovers to model settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mountModelState(page, 'review/local-fixture');
+  const caption = page.locator('.composer-caption');
+  await expect(caption).toHaveText('The model used by this conversation is unavailable. Connect the original account to reply.');
+  const trigger = page.getByRole('combobox', { name: 'Model, review/local-fixture, unavailable', exact: true });
+  await expect(trigger).toContainText('review/local-fixture');
+  await expect(trigger).toHaveAttribute('data-unavailable', 'true');
+  await trigger.click();
+  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
+  await expect(search).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'No models available', exact: true })).toBeVisible();
+  await expect(page.getByText('Connect the original account to use this conversation.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('listbox', { name: 'Available models', exact: true })).toHaveCount(0);
+  await search.press('ArrowDown'); await expect(search).toBeFocused();
+  await search.press('ArrowUp'); await expect(search).toBeFocused();
+  await expect(search).not.toHaveAttribute('aria-activedescendant', /./);
+  const recovery = page.getByRole('button', { name: 'Open model settings', exact: true });
+  await search.press('Tab'); await expect(recovery).toBeFocused();
+  await recovery.click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('tab', { name: 'Models & Accounts', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+
+  await page.setViewportSize({ width: 430, height: 760 });
+  await expect(caption).toBeVisible();
+  expect(await caption.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+});
+
+test('a nonempty catalog missing the bound selection uses picker recovery instead of settings copy', async ({ page }) => {
+  await mountModelState(page, 'missing/bound-model', models);
+  const caption = page.locator('.composer-caption');
+  await expect(caption).toHaveText('The selected model is unavailable. Choose another model.');
+  await expect(caption.getByRole('button')).toHaveCount(0);
+  const trigger = page.getByRole('combobox', { name: 'Model, missing/bound-model, unavailable', exact: true });
+  await expect(trigger).toContainText('missing/bound-model');
+  await trigger.click();
+  await expect(page.getByRole('heading', { name: 'No models available', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option')).toHaveCount(3);
+  await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
+test('an unbound empty catalog keeps the existing connect-model caption', async ({ page }) => {
+  await mountModelState(page, null);
+  const caption = page.locator('.composer-caption');
+  await expect(caption).toHaveText('Connect a model to reply');
+  await expect(caption.getByRole('button', { name: 'Connect a model to reply', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /unavailable/ })).toHaveCount(0);
+});
+
 test('model search groups the advertised catalog and keyboard selection reaches the next message', async ({ page }) => {
   const host = await mount(page), trigger = page.getByRole('combobox', { name: 'Model', exact: true });
   await trigger.focus(); await trigger.press('ArrowDown');

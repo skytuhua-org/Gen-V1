@@ -250,7 +250,7 @@ test('bound thread catalogs follow their pinned account and ignore late discover
 test('a bound thread with no catalog keeps its saved model and offers explicit setup', async ({ page }) => {
   await host(page); await page.route('**/api/models*', route => route.fulfill({ json: { models: [], error: 'Sign in to this account to load its models.' } }));
   await page.goto('/'); await expect(page.locator('.composer-account')).toHaveText('Personal');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('openai/shared');
+  await expect(page.getByRole('combobox', { name: 'Model, openai/shared, unavailable', exact: true })).toHaveText('openai/shared');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this task pinned'); await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
 });
 
@@ -260,7 +260,7 @@ test('pre-account tasks stay pinned to the legacy connection when a named defaul
   await page.route('**/api/models*', route => { const url = new URL(route.request().url()); discoveries.push(url.search); return route.fulfill({ json: { models: [] } }); });
   await page.goto('/'); await expect(page.locator('.composer-account')).toHaveCount(0);
   await expect.poll(() => discoveries).toContain('?threadId=task-thread');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('openai/shared');
+  await expect(page.getByRole('combobox', { name: 'Model, openai/shared, unavailable', exact: true })).toHaveText('openai/shared');
 });
 
 test('account labels fit the existing settings layout across dark, light, and narrow views', async ({ page }, testInfo) => {
@@ -371,7 +371,7 @@ for(const failedRefresh of [false,true])test(`auth invalidation reaches the save
   await page.goto('/');await expect(page.getByRole('combobox',{name:'Model',exact:true})).toContainText('Personal model',{timeout:15000});
   const provider=await openAccounts(page);await provider.getByRole('button',{name:'Sign out locally',exact:true}).click();await expect(provider.locator('.connection-account-auth')).toHaveAttribute('data-state','signed-out');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(page.getByRole('combobox',{name:'Model',exact:true})).toContainText(failedRefresh?'openai/shared':'Refreshed Personal model');
+  await expect(page.getByRole('combobox',failedRefresh?{name:'Model, openai/shared, unavailable',exact:true}:{name:'Model',exact:true})).toContainText(failedRefresh?'openai/shared':'Refreshed Personal model');
   if(failedRefresh)await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
 });
 
@@ -406,9 +406,10 @@ test('auth refresh retains an unavailable explicit model and unsent draft until 
   const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep this unsent draft and my explicit model.');
   const provider=await openAccounts(page);await provider.getByRole('button',{name:'Sign out locally',exact:true}).click();await expect(provider.locator('.connection-account-auth')).toHaveAttribute('aria-busy','false');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(picker).toContainText('openai/shared');await expect(picker).not.toContainText('Other provider model');
+  const unavailablePicker=page.getByRole('combobox',{name:'Model, openai/shared, unavailable',exact:true});
+  await expect(unavailablePicker).toContainText('openai/shared');await expect(unavailablePicker).not.toContainText('Other provider model');
   await expect(draft).toHaveValue('Keep this unsent draft and my explicit model.');await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
-  await picker.click();await page.getByRole('option',{name:'Other provider model',exact:true}).click();await page.keyboard.press('Escape');
+  await unavailablePicker.click();await page.getByRole('option',{name:'Other provider model',exact:true}).click();await page.keyboard.press('Escape');
   await expect(picker).toContainText('Other provider model');await expect(draft).toHaveValue('Keep this unsent draft and my explicit model.');
 });
 

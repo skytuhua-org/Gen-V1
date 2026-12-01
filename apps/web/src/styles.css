@@ -162,6 +162,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .send-button:hover:not(:disabled) { background:var(--accent-hover); }
 .stop-button { background:var(--text); color:var(--surface); }
 .composer-caption { display:flex; justify-content:space-between; margin-top:6px; font-size:10px; color:var(--muted); padding:0 3px; }
+.composer-caption-copy { min-width:0; overflow-wrap:break-word; }
 .composer-caption button { padding:0; color:var(--muted); font-size:10px; gap:2px; }
 .composer-caption button:hover { color:var(--accent); }
 .resource-strip { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
