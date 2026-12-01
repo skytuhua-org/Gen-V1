@@ -205,7 +205,7 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
   useEffect(() => {
     if (!confirmingDeleteKey) return;
     if (!(snapshot.memory ?? []).some(note => note.threadId === threadId && note.key === confirmingDeleteKey)) { setConfirmingDeleteKey(null); return; }
-    const timer = setTimeout(() => setConfirmingDeleteKey(null), 5000);
+    const timer = setTimeout(() => { setConfirmingDeleteKey(null); setAnnounced('Forget cancelled; the note is unchanged.'); }, 5000);
     return () => clearTimeout(timer);
   }, [confirmingDeleteKey, snapshot.memory, threadId]);
   const totalBytes = totalNoteBytes(notes);

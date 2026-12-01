@@ -109,6 +109,36 @@ test('the UTF-8 byte cap gates submit and an exactly-full note still saves', asy
   expect(commands[0]).toMatchObject({ type: 'memory.save', payload: { key: 'bytecap', content: 'x'.repeat(768), baseRevision: 0 } });
 });
 
+test('delete confirmation timeout announces cancellation only on the timeout path', async ({ page }) => {
+  await page.clock.install();
+  const commands = await mount(page, {});
+  const live = page.locator('.task-memory > span[role="status"]');
+  const forget = page.getByRole('button', { name: 'Forget decision', exact: true });
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+
+  await expect(live).toHaveText('');
+  await forget.click(); await expect(confirm).toBeVisible(); await expect(confirm).toBeFocused();
+  await page.clock.fastForward(5000);
+  await expect(confirm).toHaveCount(0);
+  await expect(live).toHaveText('Forget cancelled; the note is unchanged.');
+  await expect(forget).toBeFocused();
+
+  await page.evaluate(() => window.memoryFixture.show(false)); await page.evaluate(() => window.memoryFixture.show(true));
+  await expect(live).toHaveText('');
+  await forget.click(); await expect(confirm).toBeVisible(); await confirm.press('Escape');
+  await expect(confirm).toHaveCount(0); await expect(forget).toBeFocused();
+  await page.clock.fastForward(5000);
+  await expect(live).toHaveText('');
+
+  await page.evaluate(() => window.memoryFixture.show(false)); await page.evaluate(() => window.memoryFixture.show(true));
+  await expect(live).toHaveText('');
+  await forget.click(); await confirm.click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  await expect(live).toHaveText('Note “decision” forgotten.');
+  await page.clock.fastForward(5000);
+  await expect(live).toHaveText('Note “decision” forgotten.');
+});
+
 test('Delete keeps the existing editor lock until its exact-revision acknowledgment', async ({ page }) => {
   const gate = deferred();
   const commands = await mount(page, {}, async (route, command) => { await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } }); });
