@@ -33,7 +33,18 @@ export interface HostCommand { id: string; type: string; threadId?: string; payl
 export interface CommandReceipt { commandId: string; eventSeq: number; result: unknown; /** Set by the retention sweep when the stored result was expired; the command still dedupes by id+hash. */ expired?: boolean }
 export interface ToolCall { name: string; args: Record<string, unknown> }
 export interface RuntimeEvent { type: string; threadId: string; runId: string; epoch: number; [key: string]: unknown }
-export interface RuntimeCallbacks { onEvent: (event: RuntimeEvent) => void; onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>; onMemoryCheckpoint?: (request: import('./memory-checkpoint.ts').MemoryCheckpointRequestV1) => Promise<import('./memory-checkpoint.ts').MemoryCheckpointAckV1>; onBeforeInference?: (request: import('./request-context.ts').InferenceAdmissionV1) => void | Promise<void>; onCompactionCommit?: (request: import('./native-compaction.ts').NativeCompactionAdmissionV1) => import('./native-compaction.ts').NativeCompactionAckV1 }
+export type NativeAttemptUsageV1 = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'>;
+export interface RuntimeCallbacks {
+  onEvent: (event: RuntimeEvent) => void;
+  onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>;
+  onMemoryCheckpoint?: (request: import('./memory-checkpoint.ts').MemoryCheckpointRequestV1) => Promise<import('./memory-checkpoint.ts').MemoryCheckpointAckV1>;
+  onBeforeInference?: (request: import('./request-context.ts').InferenceAdmissionV1) => void | Promise<void>;
+  onCompactionCommit?: (request: import('./native-compaction.ts').NativeCompactionAdmissionV1) => import('./native-compaction.ts').NativeCompactionAckV1;
+  /** Private accounting callbacks. These receipts never enter RuntimeEvent. */
+  onNativeAttemptUsage?(ctx: RunContext, receipt: NativeAttemptUsageV1): void;
+  onAttemptUsage?(receipt: import('./token-efficiency.ts').AttemptUsageInputV1): void;
+}
 export interface StartRun extends RunContext { prompt: string; modelId: string; thinkingLevel?:string|null; sessionPath: string | null; accountId?: string | null; inputId: string; inputIds?: string[]; resources: ResourceGrant[]; memory?: string; completedWrites?:CompletedWriteReceipt[]; requestContext?:import('./request-context.ts').RequestContextV1; memoryCheckpoint?:import('./memory-checkpoint.ts').MemoryCheckpointRequirementV1; automaticCompactionProtection?:import('./native-compaction.ts').AutomaticCompactionRequirementV1; sourceRefs?:import('./source-selection.ts').SourceRefV1[]; approvedProjectContext?:import('./request-context.ts').ApprovedProjectContextV1 }
 export interface RuntimeAdapter {
   configure(callbacks: RuntimeCallbacks): void;

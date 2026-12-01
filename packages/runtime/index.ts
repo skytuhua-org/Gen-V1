@@ -1,6 +1,6 @@
 import {requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement} from './memory-checkpoint.ts';
 import {isAbsolute,relative,resolve,sep} from 'node:path';
-import {HarnessError,type RuntimeAdapter,type RuntimeCallbacks,type RunContext,type StartRun} from '../contracts/index.ts';
+import {HarnessError,type NativeAttemptUsageV1,type RuntimeAdapter,type RuntimeCallbacks,type RunContext,type StartRun} from '../contracts/index.ts';
 import {createPiRuntime} from '../runtime-pi/index.ts';
 import {createOfficialRuntime} from '../runtime-official/index.ts';
 import {isConnectionProviderId,isOfficialRuntimeProviderId,SUBSCRIPTION_PROVIDER_IDS,OFFICIAL_RUNTIME_PROVIDER_IDS,type ConnectionProviderId,type OfficialRuntimeProviderId} from '../contracts/connections.ts';
@@ -37,6 +37,12 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
  function createAdapter(kind:'pi'|'official',dataDir:string):RuntimeAdapter {
   const adapterOptions=modelOnly?{dataDir,modelOnly:true,...(options.purpose&&(kind==='pi'||options.purpose!=='context-auxiliary')?{purpose:options.purpose}:{})}:{dataDir};
   const adapter=factories[kind](adapterOptions);
+  const reportNativeUsage=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
+   try{
+    const {threadId,runId,epoch}=owner(ctx,adapter).ctx;
+    void Promise.resolve(callbacks?.onNativeAttemptUsage?.({threadId,runId,epoch},receipt)).catch(()=>{});
+   }catch{/* Stale owners and observer failures cannot affect the native run. */}
+  };
   adapter.configure({
    onEvent(event){
     let current:Owner;try{current=owner(event,adapter);}catch{return;}
@@ -51,6 +57,8 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
     callbacks?.onEvent(event);
    },
    async onTool(call,ctx){owner(ctx,adapter);if(modelOnly)throw new HarnessError('MODEL_ONLY_TOOL_DENIED','Native tools are unavailable to the model transport.');if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const result=await callbacks.onTool(call,ctx);owner(ctx,adapter);return result;},
+   // Adapters are created before the host configures its optional collector.
+   get onNativeAttemptUsage(){return callbacks?.onNativeAttemptUsage ? reportNativeUsage : undefined;},
    async onMemoryCheckpoint(request){
     const current=owner(request.ctx,adapter);
     const check=()=>{const actual=owner(request.ctx,adapter);if(actual!==current||modelOnly||current.provider!=='pi'||!requiresMemoryCheckpoint(current.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_OWNER','The native checkpoint has no current conversation owner.');choose(current.modelId,request.sessionPath,current.accountId);};
