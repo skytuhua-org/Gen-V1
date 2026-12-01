@@ -34,11 +34,15 @@ export interface ToolResultProjection {
 }
 
 type RecordData = Record<string, unknown>;
+type ProcessStream = 'stderr' | 'stdout';
+type PageUnit = 'rows' | 'schema' | 'items' | 'pages';
 type Omission = {
   rawBytes: number | null;
+  /** Omission from captured stream strings, independent of canonical JSON bytes. */
+  outputBytes?: Partial<Record<ProcessStream, number>>;
   fields?: number;
   items?: {
-    unit: 'rows' | 'items' | 'pages';
+    unit: PageUnit;
     available: number;
     included: number;
     omitted: number;
@@ -123,7 +127,7 @@ function lineAt(text: string, offset: number): number {
 }
 
 function failureSpan(text: string): TextSpan | undefined {
-  const failure = /^(?:[ \t]*)(?:not ok\b|FAIL(?:ED)?\b|[\w.]*Error:|AssertionError\b)/m.exec(text);
+  const failure = /^(?:[ \t]*)(?:not ok\b|FAIL(?:ED)?\b|[\w.]*Error:|AssertionError\b|fatal:)/m.exec(text);
   if (!failure) return undefined;
   return { start: failure.index, end: countLines(text, failure.index, 8), lineStart: lineAt(text, failure.index) };
 }
@@ -162,20 +166,23 @@ function fittingPrefix<T>(text: string, span: TextSpan, maxBytes: number, attemp
 }
 
 function focusText(text: string, span: TextSpan, stream: string, metadata: RecordData, emit: EmitProjection,
-  options: { maxBytes: number; exactRaw: boolean }): ToolResultProjection | undefined {
+  options: { maxBytes: number; exactRaw: boolean; outputBytes?: Omission['outputBytes'] }): ToolResultProjection | undefined {
   const startByte = options.exactRaw ? byteLength(text.slice(0, span.start)) : null;
   const totalBytes = options.exactRaw ? byteLength(text) : null;
+  const streamBytes = stream === 'stdout' || stream === 'stderr' ? options.outputBytes?.[stream] : undefined;
   return fittingPrefix(text, span, options.maxBytes, selected => {
     const selectedBytes = byteLength(selected);
     const output = { stream, text: selected, lineStart: span.lineStart, startByte,
       endByte: startByte === null ? null : startByte + selectedBytes };
-    return emit({ ...metadata, output }, { rawBytes: totalBytes === null ? null : totalBytes - selectedBytes });
+    const omission: Omission = { rawBytes: totalBytes === null ? null : totalBytes - selectedBytes };
+    if (streamBytes !== undefined) omission.outputBytes = { ...options.outputBytes, [stream]: streamBytes - selectedBytes };
+    return emit({ ...metadata, output }, omission);
   });
 }
 
 type SelectedItem = { value: unknown; omittedFields: number };
 
-function paging(items: readonly unknown[], page: Page | undefined, unit: 'rows' | 'items' | 'pages', property: string,
+function paging(items: readonly unknown[], page: Page | undefined, unit: PageUnit, property: string,
   metadata: RecordData, project: (item: unknown, fits: (item: SelectedItem) => boolean) => SelectedItem | undefined,
   emit: EmitProjection): ToolResultProjection | undefined {
   const { offset, limit } = page ?? { offset: 0, limit: 30 };
@@ -212,16 +219,74 @@ function selectItem(item: unknown, fields?: readonly string[]) {
   return { value, omittedFields: Object.keys(object).length - Object.keys(value).length };
 }
 
+function processFailed(process: RecordData) {
+  return process.status === 'failed' || process.status === 'cancelled' || process.cancelled === true || process.timedOut === true
+    || (typeof process.exitCode === 'number' && process.exitCode !== 0);
+}
+
+function processOutputBytes(process: RecordData) {
+  const sizes: Partial<Record<ProcessStream, number>> = {};
+  for (const stream of ['stderr', 'stdout'] as const) {
+    const text = process[stream];
+    if (typeof text === 'string') sizes[stream] = byteLength(text);
+  }
+  return sizes;
+}
+
 function terminalText(value: unknown) {
   if (typeof value === 'string') return { stream: 'text', text: value, span: failureSpan(value) ?? lineSpan(value, { start: 1, count: 8 })! };
   const object = record(value);
   if (!object) return undefined;
+  const succeeded = object.exitCode === 0 && !processFailed(object);
   const streams = (['stderr', 'stdout'] as const).flatMap(stream => {
     const text = object[stream];
-    return typeof text === 'string' && text.length ? [{ stream, text, failure: failureSpan(text) }] : [];
+    return typeof text === 'string' && text.length ? [{ stream, text, failure: succeeded ? undefined : failureSpan(text) }] : [];
   });
-  const chosen = streams.find(({ failure }) => failure !== undefined) ?? streams[0];
+  const preferred = succeeded ? streams.find(({ stream }) => stream === 'stdout') : streams.find(({ failure }) => failure !== undefined);
+  const chosen = preferred ?? streams[0];
   return chosen && { ...chosen, span: chosen.failure ?? lineSpan(chosen.text, { start: 1, count: 8 })! };
+}
+
+function schemaItem(item: unknown, fits: (item: SelectedItem) => boolean): SelectedItem | undefined {
+  const definition = record(item);
+  if (!definition || typeof definition.name !== 'string' || typeof definition.type !== 'string'
+    || typeof definition.tableName !== 'string') return undefined;
+  const identity = ['type', 'name', 'tableName'];
+  const full = selectItem(definition, [...identity, 'sql'])!;
+  return fits(full) ? full : selectItem(definition, identity);
+}
+
+function selectPdfFields(forms: readonly unknown[], requested: readonly string[] | undefined, byteBudget: number) {
+  const names = requested && new Set(requested);
+  const selected: { value: RecordData; form: RecordData; bytes: number }[] = [];
+  let remaining = byteBudget;
+  let matched = 0, omittedFormFieldDetails = 0;
+  for (const entry of forms) {
+    const form = record(entry);
+    if (!form || typeof form.name !== 'string' || (names && !names.has(form.name))) continue;
+    matched++;
+    const value = pick(form, ['name', 'type', 'readOnly', 'supported']);
+    const bytes = byteLength(JSON.stringify(value));
+    if (bytes + 1 > remaining) continue;
+    selected.push({ value, form, bytes });
+    remaining -= bytes + 1;
+  }
+  // Fit optional values and choices only after retaining all feasible identities.
+  for (const entry of selected) {
+    for (const key of ['value', 'options']) {
+      if (!Object.hasOwn(entry.form, key)) continue;
+      const value = { ...entry.value, [key]: entry.form[key] };
+      const bytes = byteLength(JSON.stringify(value));
+      const extra = bytes - entry.bytes;
+      if (extra > remaining) { omittedFormFieldDetails++; continue; }
+      remaining -= extra;
+      entry.value = value;
+      entry.bytes = bytes;
+    }
+  }
+  if (matched && !selected.length) return undefined;
+  return { fields: selected.map(({ value }) => value), omittedFormFields: forms.length - selected.length,
+    ...(forms.length ? { omittedFormFieldDetails } : {}) };
 }
 
 function focus(value: unknown, input: ToolResultProjectionInput, emit: EmitProjection): ToolResultProjection | undefined {
@@ -239,10 +304,18 @@ function focus(value: unknown, input: ToolResultProjectionInput, emit: EmitProje
       const details = { exitCode: null, ...metadata, ...processMetadata };
       if (!selected) return body ? emit(details, { rawBytes: null }) : undefined;
       return focusText(selected.text, selected.span, selected.stream, details,
-        emit, { maxBytes, exactRaw: typeof value === 'string' && input.encoded.mediaType === 'text/plain' });
+        emit, { maxBytes, exactRaw: typeof value === 'string' && input.encoded.mediaType === 'text/plain',
+          ...(process ? { outputBytes: processOutputBytes(process) } : {}) });
     }
     case 'code':
     case 'git': {
+      const details = { ...metadata, ...(body ? pick(body, [...processKeys, 'path', 'sha256', 'resourceId']) : {}) };
+      const outputBytes = selection.kind === 'git' && body ? processOutputBytes(body) : undefined;
+      if (selection.kind === 'git' && body && processFailed(body)) {
+        const diagnostic = terminalText(body);
+        return diagnostic ? focusText(diagnostic.text, diagnostic.span, diagnostic.stream, details, emit,
+          { maxBytes, exactRaw: false, outputBytes }) : emit(details, { rawBytes: null });
+      }
       const text = selection.kind === 'git' ? body?.stdout : body?.text;
       if (typeof text !== 'string' || !body) return undefined;
       const span = selection.kind === 'git' && selection.hunk !== undefined ? gitHunkSpan(text, selection.hunk)
@@ -250,20 +323,26 @@ function focus(value: unknown, input: ToolResultProjectionInput, emit: EmitProje
       if (!span) return undefined;
       const coordinates = selection.kind === 'git' ? { hunk: selection.hunk } : { symbol: selection.symbol };
       return focusText(text, span, selection.kind === 'git' ? 'stdout' : 'text',
-        { ...metadata, ...pick(body, [...processKeys, 'path', 'sha256', 'resourceId']), ...coordinates }, emit, { maxBytes, exactRaw: false });
+        { ...details, ...coordinates }, emit, { maxBytes, exactRaw: false, outputBytes });
     }
     case 'database': {
       if (!body || !Array.isArray(body.rows)) return undefined;
-      return paging(body.rows, selection.page, 'rows', 'rows',
-        { ...metadata, ...pick(body, ['integrity', 'totalRows', 'rowsTruncated', 'journalMode']), totalRows: body.totalRows ?? null },
-        row => selectItem(row, selection.fields), emit);
+      const details = { ...metadata, ...pick(body, ['integrity', 'rowsTruncated', 'journalMode']), totalRows: body.totalRows ?? null };
+      // An empty SQLite sample can still carry useful schema. Keep the
+      // distinction between an unrequested row total and a checked empty table.
+      if ((body.totalRows === null || body.totalRows === 0) && body.rows.length === 0 && Array.isArray(body.schema)) {
+        return paging(body.schema, selection.page, 'schema', 'schema', { ...details, rows: body.rows }, schemaItem, emit);
+      }
+      return paging(body.rows, selection.page, 'rows', 'rows', details, row => selectItem(row, selection.fields), emit);
     }
     case 'pdf': {
       if (!body || !Array.isArray(body.pages)) return undefined;
       const forms = Array.isArray(body.fields) ? body.fields : [];
-      const fields = forms.filter(item => typeof record(item)?.name === 'string' && selection.fields?.includes(record(item)!.name as string));
+      // Reserve the larger share of the envelope for page evidence and provenance.
+      const fields = selectPdfFields(forms, selection.fields, Math.floor(maxBytes / 3));
+      if (!fields) return undefined;
       return paging(body.pages, selection.page, 'pages', 'pages', {
-        ...metadata, ...pick(body, ['pageCount', 'limitations', 'sha256', 'title', 'url', 'resourceId']), fields, omittedFormFields: forms.length - fields.length,
+        ...metadata, ...pick(body, ['pageCount', 'limitations', 'sha256', 'title', 'url', 'resourceId']), ...fields,
       }, (page, fits) => {
         const item = record(page);
         if (!item || typeof item.text !== 'string') return undefined;
