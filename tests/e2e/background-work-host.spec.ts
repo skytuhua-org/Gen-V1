@@ -57,11 +57,13 @@ test('actual App decline records cancellation without approval or follow-up', as
   const seeded = await seedHumanStep(host);
   await openBackgroundWork(page);
   const owned = card(page, seeded.work.workId);
-  await owned.getByRole('button', { name: 'Decline' }).click();
+  await owned.getByRole('button', { name: 'Decline' }).focus();
+  await page.keyboard.press('Enter');
   await expect(owned.locator('.background-outcome')).toHaveText('Cancelled');
   expect(humanCommands(host, 'background.human.decline')).toHaveLength(1);
   expect(host.store.all('outbox')).toHaveLength(0);
   expect(host.store.all('approval')).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
 });
 
 test('actual App IME composition cannot submit before composition end', async ({ page, host }) => {
@@ -142,6 +144,30 @@ test('actual App cancel settles live human work without approval or follow-up', 
   expect(host.store.all('outbox')).toHaveLength(0);
   expect(host.store.all('approval')).toHaveLength(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
+});
+test('actual App keeps focus identity across schedule pause and output disclosure controls', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  const registered = await host.service.command(command('background.wakeup.register', {
+    taskId: seeded.work.workId,
+    trigger: { kind: 'AT_UTC', dueAtMs: Date.now() + 24 * 60 * 60 * 1000 },
+  }, seeded.thread.id));
+  const wakeupId = (registered.result as { wakeupId: string }).wakeupId;
+  await openBackgroundWork(page);
+
+  const row = page.locator(`.background-schedule[data-wakeup-id="${wakeupId}"]`);
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Pause', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(row).toContainText('Paused');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-schedule')?.getAttribute('data-wakeup-id'))).toBe(wakeupId);
+
+  const owned = card(page, seeded.work.workId);
+  const outputButton = owned.getByRole('button', { name: 'Output for' });
+  await outputButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(owned.locator('.background-output')).toBeVisible();
+  await expect(outputButton).toHaveAttribute('aria-expanded', 'true');
+  await expect(outputButton).toBeFocused();
 });
 
 

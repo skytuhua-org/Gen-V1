@@ -2743,9 +2743,9 @@
           "evidence": "t05-actual-host-r10-browser.log"
         },
         {
-          "id": "R10-M10-08 actual App keyboard respond/cancel restore focus to the acted-on work card",
+          "id": "R10-M10-08 actual App keyboard respond/decline/cancel restore focus to the acted-on work card; schedule pause and output disclosure preserve logical focus identity",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-browser.log"
+          "evidence": "t05-actual-host-r10-focus-browser.log"
         },
         {
           "id": "R10-M10-01 actual App loading state remains distinct while real host data is gated",
@@ -2773,9 +2773,9 @@
           "evidence": "t05-actual-host-r10-browser.log"
         },
         {
-          "id": "R10-M10-03 remaining denial matrix and R10-M10-08 complete cross-control focus matrix",
+          "id": "R10-M10-03 remaining denial matrix",
           "status": "NOT_RUN",
-          "evidence": "installed/native delivery plus the remaining denial and full cross-control focus matrix are outside the completed deterministic actual host/App lane"
+          "evidence": "the remaining denial matrix is outside the completed deterministic actual host/App lane"
         },
         {
           "id": "installed OS IME and native human-delivery receipts",
@@ -2927,6 +2927,59 @@
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-public-source.log",
           "logDigest": "06c88889a345d42d64d9f7d74192e677fbb963af02daec3e892ada1dd9017094"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T19:33:21.897Z",
+          "endedAt": "2026-12-01T19:33:45.775Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-focus-browser.log",
+          "logDigest": "a721d56b016e5f1f75cc46462a41982625d7106c78ac271be9b200708ae221c1"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T19:34:12.510Z",
+          "endedAt": "2026-12-01T19:34:13.918Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-focus-typecheck.log",
+          "logDigest": "194fb84da8a444ad13b5d4990c5542daec74362ae47ff1bd5cb0787ca27d5914"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/public-source.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T19:34:13.933Z",
+          "endedAt": "2026-12-01T19:34:18.857Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-focus-public-source.log",
+          "logDigest": "8b8bf302dd8c4148f2c6c4de7efd14ced3a8a4604f2544b0f7b9f33b807f9e17"
         }
       ],
       "artifactRefs": [
@@ -2956,7 +3009,16 @@
         "logs/m10-current/t05-actual-host-r10-browser.times",
         "logs/m10-current/t05-actual-host-r10-public-source.exit",
         "logs/m10-current/t05-actual-host-r10-public-source.log",
-        "logs/m10-current/t05-actual-host-r10-public-source.times"
+        "logs/m10-current/t05-actual-host-r10-public-source.times",
+        "logs/m10-current/t05-actual-host-r10-focus-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-focus-browser.log",
+        "logs/m10-current/t05-actual-host-r10-focus-browser.times",
+        "logs/m10-current/t05-actual-host-r10-focus-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-focus-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-focus-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-focus-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-focus-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-focus-public-source.times"
       ]
     }
   ],
