@@ -593,6 +593,38 @@ it('admits the real repository-map schema only at the next frozen native request
  }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
 });
 
+it('defers rare candidate schemas without changing the default or native approval boundary',async()=>{
+ const hostTools=['pdf_prepare','operation_execute','task_finish','ui_request_input','ui_present','repository_status'].map(name=>({name,description:name,parameters:{ type:'object' }}));
+ const control=await fixture({hostTools}), candidate=await fixture({hostTools,progressiveSchemaCandidate:true});
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  await control.runtime.start(run());await candidate.runtime.start(run());
+  const call=(f:typeof control,name:string,args:Record<string,unknown>={})=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  const snapshot=(f:typeof control,sequence:number)=>call(f,'$context.tools.snapshot',{sequence}) as Promise<{names:string[];digest:string}>;
+  expect((await snapshot(control,1)).names).toContain('pdf_prepare');
+  const first=await snapshot(candidate,1);
+  expect(first.names).toEqual(expect.arrayContaining(['operation_execute','task_finish','ui_request_input','ui_present','context_result_read','context_discover_tools']));
+  expect(first.names).not.toContain('pdf_prepare');expect(first.names).not.toContain('repository_status');
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  expect(await call(candidate,'context_discover_tools',{query:'absent'})).toEqual([]);
+  expect(await call(candidate,'context_describe_tool',{name:'pdf_prepare'})).toMatchObject({name:'pdf_prepare',schema:{type:'object'}});
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  const second=await snapshot(candidate,2);
+  expect(second.names).toContain('pdf_prepare');expect(second.digest).not.toBe(first.digest);
+  const denied=vi.fn(async()=>{throw new Error('Fixture grant revoked by the host');});
+  candidate.runtime.configure({onEvent:event=>candidate.events.push(event),onTool:denied});
+  await expect(call(candidate,'pdf_prepare')).rejects.toThrow('Fixture grant revoked by the host');
+  expect(denied).toHaveBeenCalledWith({name:'pdf_prepare',args:{}},expect.objectContaining({threadId:'thread',runId:'run',epoch:1}));
+  __setCapabilityFlagForTests('tools.deferredV1',false);
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  await expect(snapshot(candidate,3)).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  await control.settle();await candidate.settle();
+ }finally{
+  __setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);
+  await Promise.all([control.runtime.dispose(),candidate.runtime.dispose()]);
+ }
+});
+
 const protectedMaintenance={threadId:'thread',runId:'protected-maintenance',epoch:2};
 function protectedEnvelope(owner:Partial<NativeCompactionOwnerV1>={}):NativeCompactionEnvelopeV1 {
  const plan:NativeCompactionPlanV1={version:1,candidateId:'protected-candidate',owner:{...protectedMaintenance,workspaceId:'workspace',modelId:'openai/model',accountId:null,generation:1,instructionDigest:'b'.repeat(64),toolRegistryDigest:'c'.repeat(64),...owner},
