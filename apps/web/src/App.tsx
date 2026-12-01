@@ -759,7 +759,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         // Detached windows never load the workspace envelope; fetch it once for
         // the project's authority when the live envelope does not carry it.
         let project=owner?.projectId?workspaceEnvelopeRef.current?.projects.find(item=>item.id===owner.projectId):undefined;
-        if(owner?.projectId&&!project){try{project=(await getWorkspace()).projects.find(item=>item.id===owner.projectId);}catch{}}
+        if(owner?.projectId&&!project){try{project=(await getWorkspace()).projects.find(item=>item.id===owner.projectId);}catch{/* Project model defaults are best-effort; explicit and global fallbacks still apply. */}}
         const projectDefault=project?projectModelDefaultFor(preferences,project.authority,project.id):null;
         const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
         if(request!==modelRequest.current||modelContextRef.current!==context)return;
