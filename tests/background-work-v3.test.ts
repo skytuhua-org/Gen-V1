@@ -1827,6 +1827,77 @@ describe("foreground process transfer runner foundation", () => {
     expect(f.coordinator.readOutput(work.workId, f.thread.id, 0).output).toContain("transferred-exit");
   });
 
+  it("admits the original process through Service and records a durable continue choice", async () => {
+    enable("jobs.backgroundV1");
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-service-"));
+    const store = new Store(join(root, "state"));
+    const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const service = new Service(store, runtime, {});
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const thread = (await service.command(command("thread.create", { title: "transfer" }))).result as Thread;
+    const argv = ["-e", "setTimeout(()=>process.stdout.write('service-transfer-done'),100)"];
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-continue", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
+    const control = new AbortController();
+    const result = await runProcess(process.execPath, argv, root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
+      (service as unknown as { offerForegroundTransfer: (operationId: string, offer: ForegroundProcessTimeoutOffer) => Promise<{ action: "continue"; workId?: string } | { action: "terminate" }> }).offerForegroundTransfer(operation.id, offer));
+    expect(result).toMatchObject({ transferred: true, transferWorkId: `foreground-transfer:${operation.id}` });
+    const offered = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)?.foregroundTransfer;
+    expect(offered).toMatchObject({ state: "PENDING", revision: 1, workId: `foreground-transfer:${operation.id}` });
+    expect(service.backgroundWork.work(offered!.workId)).toMatchObject({ state: "RUNNING", processIdentity: { pid: result.pid } });
+    const decision = (await service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "continue" }, thread.id))).result as { state: string; revision: number };
+    expect(decision).toMatchObject({ state: "CONTINUED", revision: 2 });
+    await expect(service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "terminate" }, thread.id))).rejects.toThrowError(expect.objectContaining({ code: "STALE_REVISION" }));
+    await waitFor(() => service.backgroundWork.work(offered!.workId).state === "SETTLED");
+    expect(service.backgroundWork.work(offered!.workId).outcome).toBe("SUCCEEDED");
+    expect(service.backgroundWork.readOutput(offered!.workId, thread.id, 0).output).toContain("service-transfer-done");
+  });
+
+  it("a process exit during the pending choice supersedes the button and refuses a late click", async () => {
+    enable("jobs.backgroundV1");
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-race-"));
+    const store = new Store(join(root, "state"));
+    const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const service = new Service(store, runtime, {});
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const thread = (await service.command(command("thread.create", { title: "transfer race" }))).result as Thread;
+    const argv = ["-e", "setTimeout(()=>process.stdout.write('race-done'),75)"];
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-race", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer race fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
+    const control = new AbortController();
+    const result = await runProcess(process.execPath, argv, root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
+      (service as unknown as { offerForegroundTransfer: (operationId: string, offer: ForegroundProcessTimeoutOffer) => Promise<{ action: "continue"; workId?: string } | { action: "terminate" }> }).offerForegroundTransfer(operation.id, offer));
+    expect(result.transferred).toBe(true);
+    const offered = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)?.foregroundTransfer!;
+    await waitFor(() => service.backgroundWork.work(offered.workId).state === "SETTLED");
+    await waitFor(() => store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)?.foregroundTransfer?.state === "SUPERSEDED");
+    await expect(service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "continue" }, thread.id))).rejects.toThrowError(expect.objectContaining({ code: "STALE_REVISION" }));
+    expect(service.backgroundWork.work(offered.workId).outcome).toBe("SUCCEEDED");
+  });
+
+  it("decline stops the exact transferred child and stale/foreign choices cannot resume it", async () => {
+    enable("jobs.backgroundV1");
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-decline-"));
+    const store = new Store(join(root, "state"));
+    const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const service = new Service(store, runtime, {});
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const thread = (await service.command(command("thread.create", { title: "transfer decline" }))).result as Thread;
+    const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-complete'),5000)"];
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-decline", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer decline fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
+    const control = new AbortController();
+    const result = await runProcess(process.execPath, argv, root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
+      (service as unknown as { offerForegroundTransfer: (operationId: string, offer: ForegroundProcessTimeoutOffer) => Promise<{ action: "continue"; workId?: string } | { action: "terminate" }> }).offerForegroundTransfer(operation.id, offer));
+    expect(result.transferred).toBe(true);
+    const offered = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)?.foregroundTransfer!;
+    await service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "terminate" }, thread.id));
+    expect(store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)?.foregroundTransfer).toMatchObject({ state: "TERMINATED", revision: 2 });
+    await waitFor(() => service.backgroundWork.work(offered.workId).state === "SETTLED" || service.backgroundWork.work(offered.workId).state === "UNKNOWN");
+    expect(service.backgroundWork.readOutput(offered.workId, thread.id, 0).output).not.toContain("must-not-complete");
+    await expect(service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 2, decision: "continue" }, thread.id))).rejects.toThrowError(expect.objectContaining({ code: "STALE_REVISION" }));
+  });
+
   it("keeps decline semantics as exact teardown rather than transfer", async () => {
     let offered: ForegroundProcessTimeoutOffer | undefined;
     const control = new AbortController();

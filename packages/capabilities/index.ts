@@ -7,7 +7,7 @@ import { HarnessError, type DataRecord, type Operation } from "../contracts/inde
 import { toolSchemas, descriptions, type ToolName, type PdfArgs } from "./schemas.ts";
 import { databaseJob, validateStatements } from "./database.ts";
 import { inspectPdf, renderPdf } from "./pdf.ts";
-import { gitExecutable, runProcess } from "./process.ts";
+import { gitExecutable, runProcess, type ForegroundProcessTimeoutDecision, type ForegroundProcessTimeoutOffer } from "./process.ts";
 import { readBoundFile, removeOwnedFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
@@ -23,6 +23,7 @@ export interface DomainContext {
   prepareOperation(kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string): Operation;
   progress(message: string, counts?: Record<string, number>): void;
   assertRepositoryTestTrust?(operation: Operation, binding: import('./repository-test-binding.ts').RepositoryTestBinding): void;
+  foregroundProcessTimeout?(offer: ForegroundProcessTimeoutOffer): Promise<ForegroundProcessTimeoutDecision>;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
 }
@@ -192,7 +193,7 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async (binding, signal) => {
           requireRepositoryTestBinding(a.executionBinding, binding, operation.preconditions.testSha256);
           ctx.assertRepositoryTestTrust?.(operation, binding);
-          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m));
+          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), 120_000, {}, 256 * 1024, undefined, ctx.foregroundProcessTimeout);
           publish(ctx, result, `operation:${operation.id}; resource:${a.resourceId}; node --test -- ${a.testFile}; test sha256:${binding.test.sha256}`); return result;
         });
       });

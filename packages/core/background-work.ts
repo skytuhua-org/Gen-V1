@@ -972,7 +972,12 @@ export class BackgroundWorkCoordinator {
     this.scheduler.recover();
     this.store.internal("background.work.recovered", null, () => {
       for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork")) {
-        if (work.state === "RUNNING" && work.kind === "COMMAND" && !this.store.get("backgroundExitReceipt", work.workId)) {
+        if (work.state === "QUEUED" && work.kind === "COMMAND" && work.effectId?.startsWith("operation:")) {
+          // A foreground handoff may commit its durable work row and then lose
+          // the host before the original child is adopted. That row is proof
+          // of interruption, never permission to spawn a replacement.
+          this.transition(work, "UNKNOWN", { error: "The host interrupted foreground transfer before process custody was recorded." });
+        } else if (work.state === "RUNNING" && work.kind === "COMMAND" && !this.store.get("backgroundExitReceipt", work.workId)) {
           // Host loss: no survival promise. The exact owned-process receipt
           // alone can resolve this uncertainty.
           this.transition(work, "UNKNOWN", { error: "The host restarted before an exit receipt was observed." });
