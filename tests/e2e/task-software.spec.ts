@@ -1,5 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
+import {SOFTWARE_DATA_SCHEMAS,type PipelineData} from '../../packages/ui-catalog/software-development';
 import {SOFTWARE_FIXTURE_DATA,softwareDevelopmentSpec,type SoftwareFixtureName} from '../../scripts/software-development-fixtures';
 
 async function open(page:Page,name:SoftwareFixtureName,input:unknown=structuredClone(SOFTWARE_FIXTURE_DATA[name])){
@@ -33,47 +35,203 @@ test('the selected assertion stays beside the check inventory as supplied result
   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 
-test('release dependencies remain mounted while reviewing source and return to the selected check',async({page})=>{
-  const spec={
-    root:'release',elements:{
-      release:{type:'Stack',props:{gap:'sm'},children:['gate','evidence']},
-      gate:{type:'Pipeline',props:{dataBinding:'pipeline',stateKey:'stage',presentation:'overview',detailView:{stateKey:'releaseView',label:'Check output'}}},
-      evidence:{type:'Tabs',props:{labels:['Check output','Changes','API contract'],stateKey:'releaseView'},children:['check','patch','api']},
-      check:{type:'Pipeline',props:{dataBinding:'pipeline',stateKey:'stage',presentation:'detail'}},
-      patch:{type:'ChangeSet',props:{dataBinding:'changes',stateKey:'file'}},
-      api:{type:'ApiExplorer',props:{dataBinding:'api',stateKey:'endpoint'}},
-    },
-  };
-  const host=await serveTaskFixture(page,taskFixture(spec,{pipeline:SOFTWARE_FIXTURE_DATA.Pipeline,changes:SOFTWARE_FIXTURE_DATA.ChangeSet,api:SOFTWARE_FIXTURE_DATA.ApiExplorer}));
-  await page.goto('/');
-  const gate=page.getByRole('group',{name:'Pipeline stages',exact:true});
-  const id=await gate.elementHandle();
-  await expect(page.getByRole('status').filter({hasText:'Build is blocked by Typecheck'})).toBeVisible();
-  await page.getByRole('tab',{name:'Changes',exact:true}).click();
-  await expect(page.getByLabel('Selected patch',{exact:true})).toBeVisible();
-  expect(await gate.evaluate((node,old)=>node===old,id)).toBe(true);
-  await page.getByRole('tab',{name:'API contract',exact:true}).click();
-  await expect(page.getByRole('region',{name:'Response example',exact:true})).toBeVisible();
-  const buildStage=gate.getByRole('button',{name:'Build',exact:true});
-  await buildStage.click();
-  await expect(buildStage).toBeFocused();
-  await expect(page.getByRole('tab',{name:'Check output',exact:true})).toHaveAttribute('aria-selected','true');
-  const build=page.getByRole('region',{name:'Build',exact:true});
-  const blocker=build.getByRole('group',{name:'Blocking prerequisites',exact:true});
-  await expect(blocker).toContainText('Typecheck');
-  await expect(build.getByText('Requires Typecheck',{exact:true})).toHaveCount(0);
-  await expect(build.getByText('Waiting for Typecheck.',{exact:true})).toHaveCount(0);
-  await expect(build).toContainText('pnpm build');
-  const inspect=blocker.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true});
-  await inspect.focus();
-  await inspect.press('Enter');
-  const typecheck=page.getByRole('region',{name:'Typecheck',exact:true});
-  await expect(typecheck.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
-  await expect(typecheck).toContainText('Requires Tests');
-  await expect(typecheck).toContainText('Type number is not assignable to type string');
-  await expect(page.getByRole('button',{name:'Inspect stage',exact:true})).toHaveCount(0);
-  await expect(gate.getByRole('button',{name:'Typecheck',exact:true})).toHaveAttribute('aria-pressed','true');
-  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+test.describe('native release blocker',()=>{
+  test.use({viewport:{width:1920,height:1080},deviceScaleFactor:1});
+
+  async function openRelease(page:Page,pipeline?:PipelineData,stage='types'){
+    const scene=taskDesignScenes().find(candidate=>candidate.id==='software-release')!;
+    const snapshot=taskFixture(scene.spec,{...scene.inputs,...(pipeline?{pipeline}:{})},{releaseView:'Changes',stage});
+    snapshot.artifacts[0].title=scene.title;
+    snapshot.messages[0].role='user';
+    snapshot.messages[0].content=scene.request;
+    snapshot.threads[0].title=scene.threadTitle??'Checkout rollout';
+    snapshot.threads[0].projectName='Task-specific interface review';
+    snapshot.settings.theme='dark';
+    snapshot.settings.preferences={motion:'system'};
+    const host=await serveTaskFixture(page,snapshot);
+    await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+    await page.goto('/');
+    return host;
+  }
+
+  const stageGraph=(page:Page)=>page.getByRole('group',{name:'Pipeline stages',exact:true});
+  const prerequisite=(page:Page)=>page.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true});
+
+  test('release dependencies remain mounted while inspecting the blocker from every view',async({page})=>{
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.addInitScript(()=>{
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        if(this.matches('.task-tab-panel')){
+          const data=document.documentElement.dataset;
+          data.releaseTabCues=String(Number(data.releaseTabCues??0)+1);
+        }
+        return animate.call(this,frames,options);
+      };
+    });
+    const host=await openRelease(page);
+    expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+
+    const gate=stageGraph(page),inspect=prerequisite(page),release=page.getByRole('region',{name:'Review the checkout release',exact:true});
+    const overview=gate.locator('xpath=ancestor::section[1]');
+    const gateSummary=overview.locator('.software-release-blockers');
+    const typeStage=gate.getByRole('button',{name:'Typecheck',exact:true});
+    const testStage=gate.getByRole('button',{name:'Tests',exact:true});
+    const buildStage=gate.getByRole('button',{name:'Build',exact:true});
+    const typecheck=release.getByRole('region',{name:'Typecheck',exact:true});
+    const checkTab=release.getByRole('tab',{name:'Check output',exact:true});
+    const changesTab=release.getByRole('tab',{name:'Changes',exact:true});
+    const apiTab=release.getByRole('tab',{name:'API contract',exact:true});
+    const cueCount=()=>page.locator('html').evaluate(node=>Number((node as HTMLElement).dataset.releaseTabCues??0));
+    const graphPosition=()=>gate.evaluate(node=>{
+      const graph=node.getBoundingClientRect(),card=node.closest('.artifact')!.getBoundingClientRect();
+      return {left:graph.left-card.left,top:graph.top-card.top,width:graph.width,height:graph.height};
+    });
+
+    await expect(changesTab).toHaveAttribute('aria-selected','true');
+    await expect(release.getByLabel('Selected patch',{exact:true})).toBeVisible();
+    await expect(typeStage).toHaveAttribute('aria-pressed','true');
+    await expect(typecheck).toHaveCount(0);
+    await expect(gate).toBeInViewport({ratio:1});
+    await expect(gateSummary).toContainText('Build blocked');
+    await expect(inspect,'the persistent prerequisite inspection action is available above Changes').toHaveCount(1);
+    await expect(inspect).toHaveText('Inspect Typecheck');
+    await expect(gateSummary.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true})).toBeVisible();
+    const [inspectBox,graphBox]=await Promise.all([inspect.boundingBox(),gate.boundingBox()]);
+    expect(inspectBox!.y+inspectBox!.height).toBeLessThanOrEqual(graphBox!.y);
+    await expect(testStage).toHaveAccessibleDescription(/Passed.*184\s*ms/i);
+    await expect(typeStage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
+    await expect(buildStage).toHaveAccessibleDescription(/Blocked.*After Typecheck/i);
+    await expect(gate.locator('.software-stage-after').filter({visible:true})).toHaveCount(0);
+    await expect(gate.locator('path[data-from="types"][data-to="build"]')).toHaveCount(1);
+    const originalGate=await gate.elementHandle(),originalSummary=await gateSummary.elementHandle(),origin=await graphPosition();
+
+    const showFailure=async()=>{
+      await expect(checkTab).toHaveAttribute('aria-selected','true');
+      await expect(typeStage).toHaveAttribute('aria-pressed','true');
+      await expect(typecheck.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
+      await expect(typecheck).toContainText('Requires Tests');
+      await expect(typecheck.locator('.software-command code')).toHaveText('pnpm typecheck');
+      const output=typecheck.locator('.software-log code');
+      await expect(output).toBeVisible();
+      await expect.poll(()=>output.textContent()).toBe(
+        'src/orders.ts:42: Type number is not assignable to type string.',
+      );
+      await expect(inspect).toHaveCount(1);
+      expect(await gate.evaluate((node,old)=>node===old,originalGate)).toBe(true);
+      expect(await gateSummary.evaluate((node,old)=>node===old,originalSummary)).toBe(true);
+      expect(await graphPosition()).toEqual(origin);
+    };
+
+    // The output view has not mounted, even though Typecheck is already the selected source stage.
+    await inspect.press('Enter');
+    await showFailure();
+    await expect.poll(cueCount).toBeGreaterThan(0);
+
+    const rawOutput=typecheck.locator('.software-log');
+    await rawOutput.locator('summary').click();
+    await expect(rawOutput).not.toHaveAttribute('open','');
+    await apiTab.click();
+    await expect(release.getByRole('region',{name:'Response example',exact:true})).toBeVisible();
+    await expect(typeStage).toHaveAttribute('aria-pressed','true');
+    await expect(inspect).toHaveCount(1);
+    await inspect.click();
+    await showFailure();
+    const beforeRepeat=await cueCount();
+    await inspect.press('Enter');
+    await showFailure();
+    expect(await cueCount()).toBe(beforeRepeat);
+
+    await buildStage.click();
+    await expect(buildStage).toBeFocused();
+    const build=release.getByRole('region',{name:'Build',exact:true});
+    await expect(build.locator('.software-command code')).toHaveText('pnpm build');
+    await expect(build.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true})).toHaveCount(0);
+    await expect(inspect).toHaveCount(1);
+
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const beforeReduced=await cueCount();
+    await changesTab.click();
+    await inspect.press('Enter');
+    await showFailure();
+    expect(await cueCount()).toBe(beforeReduced);
+    await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({stage:'types',releaseView:'Check output'});
+    await overview.getByText('Source',{exact:true}).click();
+    await expect(overview.getByText('Supplied CI log. Build and release executors are not connected',{exact:true})).toBeVisible();
+    await expect(release.getByRole('button',{name:'Inspect stage',exact:true})).toHaveCount(0);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('release blocker retains multiple direct prerequisites in the existing inspector',async({page})=>{
+    const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
+    pipeline.stages.find(stage=>stage.id==='test')!.status='failed';
+    pipeline.stages.find(stage=>stage.id==='build')!.dependsOn=['types','test'];
+    const host=await openRelease(page,pipeline,'build');
+    const gate=stageGraph(page);
+    await expect(page.getByRole('status').filter({hasText:'Build is blocked by Typecheck, Tests'})).toBeVisible();
+    await expect(prerequisite(page)).toHaveCount(0);
+    await expect(gate.getByText('After Typecheck, Tests',{exact:true})).toBeVisible();
+    await expect(gate.locator('path[data-from="test"][data-to="build"]')).toHaveCount(1);
+    await gate.getByRole('button',{name:'Build',exact:true}).click();
+    const existing=page.getByRole('group',{name:'Blocking prerequisites',exact:true});
+    await expect(existing.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true})).toBeVisible();
+    await expect(existing.getByRole('button',{name:'Inspect Tests prerequisite',exact:true})).toBeVisible();
+    await existing.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true}).press('Enter');
+    await expect(page.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('release blocker opens known prerequisites without supplied output',async({page})=>{
+    const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
+    delete pipeline.stages.find(stage=>stage.id==='types')!.log;
+    const host=await openRelease(page,pipeline);
+    const inspect=prerequisite(page);
+    await expect(inspect).toHaveText('Inspect Typecheck');
+    await inspect.press('Enter');
+    const typecheck=page.getByRole('region',{name:'Typecheck',exact:true});
+    await expect(typecheck.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
+    await expect(typecheck).toContainText('No stage output supplied.');
+    await expect(typecheck.locator('.software-log')).toHaveCount(0);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('release blocker keeps long stage names inside the linear rail',async({page})=>{
+    const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
+    const name='Typecheck generated checkout declarations and downstream public interfaces against supplied workspace constraints';
+    pipeline.stages.find(stage=>stage.id==='types')!.name=name;
+    await openRelease(page,pipeline);
+    const gate=stageGraph(page),stage=gate.getByRole('button',{name,exact:true});
+    await expect(stage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
+    await expect(stage).toBeInViewport({ratio:1});
+    await expect(page.getByRole('button',{name:`Inspect ${name} prerequisite`,exact:true})).toBeVisible();
+    expect(await stage.getByText(name,{exact:true}).evaluate(label=>{
+      const stage=label.closest('button')!.getBoundingClientRect();
+      const rail=label.closest('.software-stage-graph')!.getBoundingClientRect();
+      const text=document.createRange();
+      text.selectNodeContents(label);
+      const lines=Array.from(text.getClientRects());
+      return lines.length>1&&stage.top>=rail.top-1&&stage.bottom<=rail.bottom+1&&
+        lines.every(line=>line.left>=stage.left-1&&line.right<=stage.right+1&&line.top>=stage.top-1&&line.bottom<=stage.bottom+1);
+    })).toBe(true);
+  });
+
+  test('release blocker accurately reports an unknown prerequisite',async({page})=>{
+    const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
+    const dependency=pipeline.stages.find(stage=>stage.id==='types')!;
+    dependency.status='unknown';
+    delete dependency.log;
+    const host=await openRelease(page,pipeline,'build');
+    const gate=stageGraph(page);
+    await expect(page.getByRole('status').filter({hasText:'Build is blocked. Reason unavailable.'})).toBeVisible();
+    await expect(prerequisite(page)).toHaveCount(0);
+    await expect(gate.getByRole('button',{name:'Typecheck',exact:true})).toContainText('Unknown');
+    await gate.getByRole('button',{name:'Build',exact:true}).click();
+    const build=page.getByRole('region',{name:'Build',exact:true});
+    await expect(build).toContainText('Waiting for Typecheck.');
+    await expect(build.locator('.software-command code')).toHaveText('pnpm build');
+    await expect(prerequisite(page)).toHaveCount(0);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
 });
 
 test('file selection is a compact strip above a full-width, source-preserving patch',async({page})=>{

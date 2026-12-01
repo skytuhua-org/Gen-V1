@@ -4,6 +4,14 @@ export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
 export const LinkedWorkflowTrace = createContext(false);
 export const SharedTraceLogs = createContext<'trend' | 'trace' | 'inventory' | null>(null);
+export type ReleaseFocus = { stageId: string };
+export const ReleaseInspectionContext = createContext<{
+  view: 'overview' | 'tabs' | 'detail';
+  tabIndex: number;
+  focus: ReleaseFocus | null;
+  requestFocus: (stageId: string) => void;
+  clearFocus: (focus: ReleaseFocus) => void;
+} | null>(null);
 export const ArtifactActions = createContext<(actionId: string, payload?: unknown) => Promise<void>>(async () => {});
 const escapeKey = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
 export const statePath = (key: unknown) => `/values/${escapeKey(String(key))}`;

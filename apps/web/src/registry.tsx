@@ -27,7 +27,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { inputPath, LinkedWorkflowTrace, mapActionPayload, SharedTraceLogs, statePath, useTaskAction } from './task-context';
+import { inputPath, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, statePath, useTaskAction, type ReleaseFocus } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -65,6 +65,18 @@ const DeliveryHandoffContext = createContext<DeliveryHandoff | null>(null);
 const DeliveryFieldsContext = createContext<DeliveryHandoff | null>(null);
 const DeliverySourceBinding = createContext<string | null>(null);
 const WorkflowTraceTab = createContext(-1);
+function LinkedRelease({ overview, tabs, tabIndex }: { overview: ReactNode; tabs: ReactNode; tabIndex: number }) {
+  const [focus, setFocus] = useState<ReleaseFocus | null>(null);
+  const request = {
+    tabIndex, focus,
+    requestFocus: (stageId: string) => setFocus({ stageId }),
+    clearFocus: (handled: ReleaseFocus) => setFocus(current => current === handled ? null : current),
+  };
+  return <>
+    <ReleaseInspectionContext.Provider value={{ ...request, view: 'overview' }}>{overview}</ReleaseInspectionContext.Provider>
+    <ReleaseInspectionContext.Provider value={{ ...request, view: 'tabs' }}>{tabs}</ReleaseInspectionContext.Provider>
+  </>;
+}
 function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
   return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
 }
@@ -157,6 +169,16 @@ function linkedTraceTab(board: SurfaceSpec['elements'][string] | undefined, tabs
   const trace = elements[tabs.children?.[index] ?? ''];
   return trace?.type === 'TraceWaterfall' && trace.props.dataBinding === target.dataBinding && trace.props.stateKey === target.stateKey ? index : -1;
 }
+function releaseOutputTab(overview: SurfaceSpec['elements'][string] | undefined, tabs: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
+  if (overview?.type !== 'Pipeline' || overview.props.presentation !== 'overview' || tabs?.type !== 'Tabs') return -1;
+  const destination = obj(overview.props.detailView), labels = list(tabs.props.labels);
+  if (typeof destination.stateKey !== 'string' || typeof destination.label !== 'string' ||
+      tabs.props.stateKey !== destination.stateKey || new Set(labels).size !== labels.length) return -1;
+  const index = labels.indexOf(destination.label), detail = elements[tabs.children?.[index] ?? ''];
+  return detail?.type === 'Pipeline' && detail.props.presentation === 'detail' &&
+    typeof overview.props.dataBinding === 'string' && typeof overview.props.stateKey === 'string' &&
+    detail.props.dataBinding === overview.props.dataBinding && detail.props.stateKey === overview.props.stateKey ? index : -1;
+}
 function hasSharedLogInventory(trace: SurfaceSpec['elements'][string] | undefined, disclosure: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
   if (trace?.type !== 'TraceWaterfall' || typeof trace.props.eventsBinding !== 'string' || !trace.props.eventsBinding ||
     disclosure?.type !== 'Disclosure' || disclosure.props.dataBinding !== undefined || disclosure.props.onOpenActionId !== undefined ||
@@ -178,6 +200,12 @@ function Layout({ element, children }: ComponentRenderProps) {
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
       const next = elements[element.children?.[index + 2] ?? ''];
       if (element.type === 'Stack' && types.length === nodes.length) {
+        const output = releaseOutputTab(first, second, elements);
+        if (output >= 0) {
+          grouped.push(<LinkedRelease key={element.children?.[index]} overview={nodes[index]} tabs={nodes[index + 1]} tabIndex={output}/>);
+          index++;
+          continue;
+        }
         const evidence = elements[element.children?.[index + 3] ?? ''];
         if (compactMigrationReview(first, second, next, evidence, elements)) {
           grouped.push(
@@ -391,6 +419,7 @@ function Notice({ element: { props }, children }: ComponentRenderProps) { return
 function Tabs({ element, children, bindings }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
   const workflowTraceTab = useContext(WorkflowTraceTab), section = useContext(MigrationReviewSection);
+  const release = useContext(ReleaseInspectionContext);
   const recordViews = isChangedRecordTabs(element, elements);
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
@@ -440,7 +469,11 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
     })}</div>
     {Children.toArray(children).map((child, i) => {
       const label = labels[i];
-      return active === label || visited.has(label) ? <div ref={active === label ? currentPanel : undefined} role="tabpanel" id={`${tabId}-view-${i}`} aria-labelledby={`${tabId}-tab-${i}`} className="task-tab-panel" key={i} hidden={active !== label}>{workflowTraceTab === i ? <LinkedWorkflowTrace.Provider value>{child}</LinkedWorkflowTrace.Provider> : child}</div> : null;
+      if (active !== label && !visited.has(label)) return null;
+      const panel = release?.view === 'tabs' ? <ReleaseInspectionContext.Provider value={release.tabIndex === i ?
+        { ...release, view: 'detail', focus: active === label ? release.focus : null } : null}>{child}</ReleaseInspectionContext.Provider> :
+        workflowTraceTab === i ? <LinkedWorkflowTrace.Provider value>{child}</LinkedWorkflowTrace.Provider> : child;
+      return <div ref={active === label ? currentPanel : undefined} role="tabpanel" id={`${tabId}-view-${i}`} aria-labelledby={`${tabId}-tab-${i}`} className="task-tab-panel" key={i} hidden={active !== label}>{panel}</div>;
     })}
     {source?.footer && <footer className="task-tabs-operation-footer"><span>{source.footer.label}</span>{' '}<div>{(selected?.code ?? source.footer.code) && <code>{selected?.code ?? source.footer.code}</code>}{(selected?.detail ?? source.footer.detail) && <small>{' '}{selected?.detail ?? source.footer.detail}</small>}</div></footer>}
     {typeof props.statusBinding === 'string' && !parsed.success && <small className="muted">Operation details unavailable.</small>}

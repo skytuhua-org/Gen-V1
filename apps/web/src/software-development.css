@@ -25,6 +25,10 @@
 .software-release-blockers { display:flex; align-items:start; gap:6px; font-size:11px; color:var(--pending); margin:0 0 5px; }
 .software-release-blockers>ul { min-width:0; overflow-wrap:anywhere; margin:0; padding:0; list-style:none; }
 .software-release-blockers li+li { margin-top:3px; }
+.software-release-primary { align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.software-release-primary>span { display:flex; align-items:center; gap:6px; overflow-wrap:anywhere; }
+.software-release-primary>button { display:inline-flex; align-items:center; gap:7px; margin:0; padding:4px 8px; min-height:28px; border:1px solid var(--control-border); border-radius:6px; color:var(--text); font-size:11px; text-align:start; overflow-wrap:anywhere; }
+.software-release-primary>button>svg { flex:none; }
 .software-release-gate .software-release-detail { margin-top:0; padding-top:8px; border-top:0; }
 @container software (min-width:620px) {
   .software-investigation { display:grid; grid-template-columns:minmax(220px,36%) minmax(0,1fr); gap:14px; align-items:start; }
@@ -130,6 +134,12 @@
 .software-stage-rail button { min-height:0; align-self:center; margin:0 8px; padding:10px; background:var(--surface); }
 .software-stage-rail .software-item-copy { gap:7px; position:relative; z-index:1; }
 .software-stage-rail .software-item-meta { padding-left:25px; font-size:9px; }
+@container software (min-width:620px) {
+  .software-stage-graph[data-release-linear] { grid-template-rows:minmax(64px,auto); }
+  .software-stage-graph[data-release-linear] button { min-height:44px; justify-content:center; padding-block:7px; }
+  .software-stage-graph[data-release-linear] :is(.software-stage-after,.software-item-meta:not([data-stage-duration])) { display:none; }
+  .software-stage-graph[data-release-linear] .software-item-meta { justify-content:flex-end; padding-left:0; }
+}
 .software-stage-result { margin-left:auto; font-size:9px; font-weight:400; }
 .software-stage-node { display:flex; align-items:center; justify-content:center; flex:0 0 18px; width:18px; height:18px; background:var(--surface); border:1px solid var(--border); border-radius:50%; }
 .software-stage-node.software-state-passed { border-color:color-mix(in srgb,var(--success) 50%,var(--border)); }

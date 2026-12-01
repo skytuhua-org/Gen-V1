@@ -3,7 +3,7 @@ import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@j
 import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactTitle,inputPath,ReleaseInspectionContext,statePath,useTaskAction} from './task-context';
 import {StatusIcon,type StatusKind} from './task-status';
 import {animateTask} from './task-motion';
 import './software-development.css';
@@ -158,7 +158,7 @@ export function ApiExplorer({element:{props}}:ComponentRenderProps){
   </section>;
 }
 
-function StageGraph({stages,selected,select,panelId}:{stages:PipelineData['stages'];selected:string;select:(id:string)=>void;panelId?:string}){
+function StageGraph({stages,selected,select,panelId,linked=false}:{stages:PipelineData['stages'];selected:string;select:(id:string)=>void;panelId?:string;linked?:boolean}){
   const arrowId=useId();
   const layout=useMemo(()=>{
     const byId=new Map(stages.map(stage=>[stage.id,stage])),depths=new Map<string,number>();
@@ -170,29 +170,43 @@ function StageGraph({stages,selected,select,panelId}:{stages:PipelineData['stage
     for(const position of positions.values())position.row+=(offsets.get(position.band)??0);
     return {positions,columns,rows:Math.max(1,height)};
   },[panelId,stages]);
+  const linear=linked&&layout.rows===1&&stages.length>1&&stages.length===layout.columns&&stages.every(stage=>{
+    const column=layout.positions.get(stage.id)!.column,parents=stage.dependsOn??[];
+    return column===0?parents.length===0:parents.length===1&&layout.positions.get(parents[0]!)?.column===column-1;
+  });
   const rowHeight=80,width=900,height=layout.rows*rowHeight;
-  return <div className="software-list software-stage-rail software-stage-graph" role={panelId?'tablist':'group'} aria-label="Pipeline stages" aria-orientation={panelId?'vertical':undefined} style={{'--stage-columns':layout.columns,'--stage-rows':layout.rows} as CSSProperties}>
+  return <div className="software-list software-stage-rail software-stage-graph" role={panelId?'tablist':'group'} aria-label="Pipeline stages" aria-orientation={panelId?'vertical':undefined} data-release-linear={linear||undefined} style={{'--stage-columns':layout.columns,'--stage-rows':layout.rows} as CSSProperties}>
     <svg className="software-stage-connections" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true"><defs><marker id={arrowId} viewBox="0 0 8 8" refX="4" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path className="software-stage-arrow" d="M1 1 L7 4 L1 7 Z"/></marker></defs>{stages.flatMap(stage=>(stage.dependsOn??[]).map(parent=>{const from=layout.positions.get(parent),to=layout.positions.get(stage.id);if(!from||!to)return null;const sx=(from.column+.5)*width/layout.columns,sy=(from.row+.5)*rowHeight,tx=(to.column+.5)*width/layout.columns,ty=(to.row+.5)*rowHeight,mx=(sx+tx)/2,my=(sy+ty)/2;return <path key={`${parent}:${stage.id}`} data-from={parent} data-to={stage.id} markerMid={`url(#${arrowId})`} d={`M${sx} ${sy} C${mx} ${sy} ${mx} ${sy} ${mx} ${my} C${mx} ${ty} ${mx} ${ty} ${tx} ${ty}`}/>;}))}</svg>
-    {stages.map((stage,index)=>{const position=layout.positions.get(stage.id)!;return <button key={stage.id} type="button" role={panelId?'tab':undefined} aria-label={stage.name} aria-selected={panelId?stage.id===selected:undefined} aria-pressed={panelId?undefined:stage.id===selected} aria-controls={panelId} tabIndex={!panelId||stage.id===selected?0:-1} data-stage-id={stage.id} data-depth={position.depth} style={{gridColumn:position.column+1,gridRow:position.row+1}} onClick={()=>select(stage.id)} onKeyDown={event=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?stages.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+stages.length)%stages.length;select(stages[next].id);event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(':scope > button')[next]?.focus();}}>
+    {stages.map((stage,index)=>{
+      const position=layout.positions.get(stage.id)!, descriptionId=linked?`${arrowId}-stage-${index}`:undefined;
+      const dependency=stage.dependsOn?.length?`After ${stage.dependsOn.map(id=>stages.find(item=>item.id===id)?.name).join(', ')}`:'';
+      const elapsed=duration(stage.durationMs), description=[statusLabel[stage.status],dependency,elapsed].filter(Boolean).join('. ')+'.';
+      return <button key={stage.id} type="button" role={panelId?'tab':undefined} aria-label={stage.name} aria-describedby={descriptionId} aria-selected={panelId?stage.id===selected:undefined} aria-pressed={panelId?undefined:stage.id===selected} aria-controls={panelId} tabIndex={!panelId||stage.id===selected?0:-1} data-stage-id={stage.id} data-depth={position.depth} style={{gridColumn:position.column+1,gridRow:position.row+1}} onClick={()=>select(stage.id)} onKeyDown={event=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?stages.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+stages.length)%stages.length;select(stages[next].id);event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(':scope > button')[next]?.focus();}}>
       <span className="software-item-copy"><span className={`software-stage-node software-state-${stage.status}`}><StatusIcon status={statusKind[stage.status]}/></span><span>{stage.name}</span><span className={`software-stage-result software-state-${stage.status}`}>{statusLabel[stage.status]}</span></span>
-      <span className="software-item-meta">{stage.dependsOn?.length?<span>After {stage.dependsOn.map(id=>stages.find(item=>item.id===id)?.name).join(', ')}</span>:<span/>}{stage.durationMs!==undefined&&<span>{duration(stage.durationMs)}</span>}</span>
+      <span className="software-item-meta" data-stage-duration={elapsed?true:undefined}><span className="software-stage-after">{dependency}</span>{elapsed&&<span>{elapsed}</span>}</span>
+      {descriptionId&&<span className="sr-only" id={descriptionId}>{description}</span>}
     </button>;})}
   </div>;
 }
 
 export function Pipeline({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Pipeline.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
+  const release=useContext(ReleaseInspectionContext);
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {stages?:unknown}).stages)&&(raw as {stages:unknown[]}).stages.length<=40?SOFTWARE_DATA_SCHEMAS.Pipeline.safeParse(raw):null,[raw]);
   const stages=parsed?.success?parsed.data.stages:[],attention=stages.find(stage=>stage.status==='failed')??stages.find(stage=>stage.status==='running')??stages.find(stage=>stage.status==='blocked');
   const overview=p.presentation==='overview',detailOnly=p.presentation==='detail';
   const {selected,select}=useSelected(stages,p.stateKey,attention?.id);
   const detail=useDetailMotion(detailOnly?undefined:selected?.id),panelId=useId();
-  const checkHeading=useRef<HTMLHeadingElement>(null),inspectTarget=useRef<string|null>(null);
+  const checkHeading=useRef<HTMLHeadingElement>(null),logOutput=useRef<HTMLDetailsElement>(null),inspectTarget=useRef<string|null>(null);
+  const focusRequest=detailOnly&&release?.view==='detail'?release.focus:null;
   useLayoutEffect(()=>{
     const target=inspectTarget.current;
     inspectTarget.current=null;
-    if(target===selected?.id)checkHeading.current?.focus({preventScroll:true});
-  },[selected?.id]);
+    const requested=focusRequest?.stageId===selected?.id&&focusRequest;
+    if(requested&&logOutput.current)logOutput.current.open=true;
+    if(target===selected?.id||requested)checkHeading.current?.focus({preventScroll:true});
+    if(requested&&checkHeading.current)release?.clearFocus(requested);
+  },[selected?.id,focusRequest]);
   if(!parsed?.success)return <Unavailable name="Pipeline"/>;
   const byId=new Map(stages.map(stage=>[stage.id,stage]));
   const dependencies=(selected?.dependsOn??[]).map(id=>byId.get(id)!);
@@ -205,21 +219,32 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
     stage,
     blockers:(stage.dependsOn??[]).map(id=>byId.get(id)!).filter(dependency=>dependency.status==='failed'||dependency.status==='blocked'),
   }));
+  const linked=(overview&&release?.view==='overview')||(detailOnly&&release?.view==='detail');
+  const [blocked]=blockedStages;
+  const primary=linked&&blockedStages.length===1&&blocked?.blockers.length===1&&blocked.blockers[0]?.status==='failed'
+    ? {stage:blocked.stage, prerequisite:blocked.blockers[0]}:null;
+  const showPrerequisites=prerequisites.length>0&&!(detailOnly&&primary?.stage.id===selected?.id);
   const openStage=(id:string)=>{
     select(id);
     if(p.detailView)store.set(statePath(p.detailView.stateKey),p.detailView.label);
   };
   return <section className="software-surface software-pipeline" aria-label={parsed.data.title??'Pipeline'}>
     {!detailOnly&&<Title title={parsed.data.title}><Counts items={stages}/></Title>}
-    {overview&&blockedStages.length>0&&<div className="software-release-blockers" role="status"><StatusIcon status="pending"/><ul>
+    {overview&&blockedStages.length>0&&(primary?<div className="software-release-blockers software-release-primary">
+      <span role="status"><StatusIcon status="pending"/><strong>{primary.stage.name} blocked</strong></span>
+      <button type="button" className="quiet" aria-label={`Inspect ${primary.prerequisite.name} prerequisite`} onClick={()=>{
+        release?.requestFocus(primary.prerequisite.id);
+        openStage(primary.prerequisite.id);
+      }}>Inspect {primary.prerequisite.name}<ArrowRight size={13} aria-hidden="true"/></button>
+    </div>:<div className="software-release-blockers" role="status"><StatusIcon status="pending"/><ul>
       {blockedStages.map(({stage,blockers})=><li key={stage.id}><strong>{stage.name}</strong>{' is blocked'}{blockers.length?` by ${blockers.map(dependency=>dependency.name).join(', ')}`:'. Reason unavailable.'}</li>)}
-    </ul></div>}
+    </ul></div>)}
     {selected?<div className="software-inspector software-release-gate">
-      {!detailOnly&&<StageGraph stages={stages} selected={selected.id} select={openStage} panelId={overview?undefined:panelId}/>}
+      {!detailOnly&&<StageGraph stages={stages} selected={selected.id} select={openStage} panelId={overview?undefined:panelId} linked={linked}/>}
       {!overview&&<div ref={detail} className={`software-detail${detailOnly?' software-release-detail':''}`} role={detailOnly?'region':'tabpanel'} id={panelId} aria-label={selected.name}>
         <div className="software-detail-heading"><h4 ref={checkHeading} tabIndex={detailOnly?-1:undefined}>{selected.name}</h4><CheckState status={selected.status}/></div>
         {requirements.length>0&&<p className="software-dependencies"><GitBranch size={13}/>Requires {requirements.map(stage=>stage.name).join(', ')}</p>}
-        {prerequisites.length>0&&<div className="software-blocking-checks" role="group" aria-label={blockedOutput?'Blocking prerequisites':'Prerequisite checks'}>
+        {showPrerequisites&&<div className="software-blocking-checks" role="group" aria-label={blockedOutput?'Blocking prerequisites':'Prerequisite checks'}>
           {blockedOutput&&<span>Blocked by</span>}
           {prerequisites.map(stage=><button key={stage.id} type="button" className="quiet" aria-label={`Inspect ${stage.name} prerequisite`} onClick={()=>{
             if(detailOnly)inspectTarget.current=stage.id;
@@ -229,7 +254,7 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
         {blockedOutput&&waitingOn.length>0&&<p className="software-dependencies">Waiting for {waitingOn.join(', ')}.</p>}
         {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
         {selected.command&&<div className="software-command"><Terminal size={13}/><span className="software-command-label">Command</span><code>{selected.command}</code></div>}
-        {selected.log?<details key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>
+        {selected.log?<details ref={logOutput} key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>
           :(!blockedOutput||(!prerequisites.length&&!waitingOn.length))&&<p className="software-empty">{selected.status==='not-run'?'This stage has not run.':selected.status==='blocked'?`Waiting for ${waitingOn.length?waitingOn.join(', '):'required checks'}.`:'No stage output supplied.'}</p>}
         {(!detailOnly||p.actionId)&&<Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>}
       </div>}
