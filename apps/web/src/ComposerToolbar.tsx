@@ -11,7 +11,7 @@ export interface ComposerToolbarProps {
  modelPickerRef?:Ref<ModelPickerHandle>;
  models:ModelInfo[];modelId:string;onModelChange:(id:string)=>void;
  thinkingLevel:string;onThinkingChange:(level:string)=>void;
- projectLabel?:string;changeSummary?:{added:number;removed:number};
+ projectLabel?:string;changeSummary?:{added:number;removed:number};threadProjectId:string|null;
  onProject:()=>void|Promise<void>;onChanges:()=>void|Promise<void>;onCreatePR:()=>void|Promise<void>;
  onTranscript:(text:string)=>void;disabled?:boolean;working?:boolean;
  modelScopeHint?:string;onModelNewTask?:(modelId:string)=>void;onModelSettings?:()=>void;
@@ -39,6 +39,7 @@ const microphone=<Glyph><rect x="7" y="2.5" width="6" height="10" rx="3"/><path 
 const close=<Glyph><path d="m5 5 10 10M15 5 5 15"/></Glyph>;
 const ellipsis=<Glyph><circle cx="4" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="16" cy="10" r="1.4"/></Glyph>;
 const validCounts=(value:ComposerToolbarProps['changeSummary'])=>value&&Number.isSafeInteger(value.added)&&value.added>=0&&Number.isSafeInteger(value.removed)&&value.removed>=0?value:undefined;
+export const showTaskActions=(threadProjectId:string|null|undefined)=>threadProjectId!=null&&threadProjectId.length>0;
 
 export function ComposerTaskActions({changeSummary,onChanges,onCreatePR,disabled=false,working=false}:Pick<ComposerToolbarProps,'changeSummary'|'onChanges'|'onCreatePR'|'disabled'|'working'>){
  const pointerPress=useComposerPointerPress();
@@ -123,7 +124,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  </div>;
 }
 
-export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing}:ComposerToolbarProps){
+export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,threadProjectId,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing}:ComposerToolbarProps){
  const pointerPress=useComposerPointerPress();
  const [listening,setListening]=useState(false),[error,setError]=useState('');
  const session=useRef<{recognition:VoiceRecognition;epoch:number;seen:Set<number>}|null>(null),epoch=useRef(0),transcript=useRef(onTranscript);
@@ -151,9 +152,20 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
   try{recognition.start();setListening(true);}catch{revoke();setListening(false);setError('Voice input could not start. Try again.');}
  }
  async function invoke(action:()=>void|Promise<void>){setError('');try{await action();}catch(reason){setError(reason instanceof Error?reason.message:'The action could not finish. Try again.');}}
- const toolbar=useRef<HTMLDivElement>(null);
+ const toolbar=useRef<HTMLDivElement>(null),taskActionFocus=useRef(false);
+ useEffect(()=>{
+  function onFocusIn(event:FocusEvent){const target=event.target,root=toolbar.current?.closest('.composer');taskActionFocus.current=target instanceof HTMLElement&&Boolean(root?.contains(target)&&target.closest('.composer-secondary-actions'));}
+  document.addEventListener('focusin',onFocusIn,true);
+  return()=>document.removeEventListener('focusin',onFocusIn,true);
+ },[]);
+ useLayoutEffect(()=>{
+  if(!showTaskActions(threadProjectId)){
+   if(taskActionFocus.current)toolbar.current?.closest('.composer')?.querySelector<HTMLElement>('.composer-project')?.focus({preventScroll:true});
+   taskActionFocus.current=false;
+  }
+ },[threadProjectId]);
  return <div ref={toolbar} className="composer-toolbar" data-separated-actions={separateActions} {...pointerPress}>
-  {!separateActions&&<ComposerTaskActions changeSummary={changeSummary} onChanges={onChanges} onCreatePR={onCreatePR} disabled={disabled} working={working}/>}
+  {!separateActions&&showTaskActions(threadProjectId)&&<ComposerTaskActions changeSummary={changeSummary} onChanges={onChanges} onCreatePR={onCreatePR} disabled={disabled} working={working}/>}
   <div className="composer-footer-main">
    <div className="composer-project-controls" role="group" aria-label="Project and runtime">
     {leading}<button type="button" className="composer-tool composer-project" aria-label="Select project" title={projectLabel?'Select project · '+projectLabel:'Select project'} disabled={disabled} onClick={()=>void invoke(onProject)}>{folder}<span>{projectLabel??'Select project'}</span></button>{runtime}
