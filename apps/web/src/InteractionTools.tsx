@@ -21,6 +21,7 @@ const decision=(raw:unknown):ReviewDecision=>typeof raw==='string'&&['approve','
 function reviewValue(raw:unknown):Review{const record=object(raw);return {decision:decision(record.decision),comment:typeof record.comment==='string'?record.comment:''};}
 const decisionName=(value:ReviewDecision)=>value==='approve'?'Accepted':value==='revise'?'Changes requested':value==='defer'?'Deferred':'Not reviewed';
 type ReviewItem = ReviewQueueData['items'][number];
+const reviewEntries=(items:readonly ReviewItem[],reviews:Record<string,unknown>)=>items.map(item=>({itemId:item.id,...reviewValue(reviews[item.id])}));
 
 function ReviewExcerpts({ item }: { item: ReviewItem }) {
   return item.evidence?.length ? <dl className="review-material-excerpts">{item.evidence.map((excerpt, index) => <div key={index}><dt>{excerpt.label}</dt><dd>{excerpt.value}</dd></div>)}</dl> : null;
@@ -117,15 +118,50 @@ function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number
  </article></div>;
 }
 export function ReviewQueue({element:{props}}:ComponentRenderProps){
- const p=INTERACTION_SCHEMAS.ReviewQueue.parse(props),store=useStateStore(),action=useTaskAction(),group=useId(),raw=store.get(inputPath(p.dataBinding));
+ const p=INTERACTION_SCHEMAS.ReviewQueue.parse(props),store=useStateStore(),artifact=useSecureArtifact(),group=useId(),raw=store.get(inputPath(p.dataBinding));
  const parsed=useMemo(()=>boundedInteractionData('ReviewQueue',raw)?INTERACTION_DATA_SCHEMAS.ReviewQueue.safeParse(raw):null,[raw]);
+ const data=parsed?.success?parsed.data:null;
+ const source=useMemo(()=>data?JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId,data]):null,
+  [artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId,data]);
+ const action=useTaskAction(source);
  const [error,setError]=useState('');
- if(!parsed?.success)return <p className="interaction-unavailable" role="status">Review items are unavailable from the connected source.</p>;
- const data=parsed.data,saved=object(store.get(statePath(p.stateKey))),reviews=object(saved.items),selected=data.items.find(item=>item.id===saved.selectedId)??data.items[0],index=data.items.indexOf(selected),current=reviewValue(reviews[selected.id]),completed=data.items.filter(item=>decision(object(reviews[item.id]).decision)!==null).length;
- const remaining=data.items.length-completed,needsComment=data.items.some(item=>{const value=reviewValue(reviews[item.id]);return value.decision==='revise'&&!value.comment.trim();});
+ const [receipt,setReceipt]=useState<{source:string;draft:string}|null>(null);
+ const receiptNote=useRef<HTMLSpanElement>(null),cue=useRef<string|null>(null);
+ const reviewPath=statePath(p.stateKey),saved=object(store.get(reviewPath)),reviews=object(saved.items);
+ const entries=reviewEntries(data?.items??[],reviews),draft=JSON.stringify(entries);
+ const acknowledged=receipt!==null&&receipt.source===source&&receipt.draft===draft;
+ useLayoutEffect(()=>{
+  cue.current=null;
+  setReceipt(null);
+  setError('');
+ },[source]);
+ useLayoutEffect(()=>{
+  if(!acknowledged||cue.current!==draft)return;
+  cue.current=null;
+  const motion=animateTask(receiptNote.current,[{opacity:.48,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  return ()=>motion?.cancel();
+ },[acknowledged,draft]);
+ if(!data||source===null)return <p className="interaction-unavailable" role="status">Review items are unavailable from the connected source.</p>;
+ const selected=data.items.find(item=>item.id===saved.selectedId)??data.items[0],index=data.items.indexOf(selected),current=reviewValue(reviews[selected.id]);
+ const completed=entries.filter(item=>item.decision!==null).length,remaining=data.items.length-completed,needsComment=entries.some(item=>item.decision==='revise'&&!item.comment.trim());
+ const unavailable=action.busy||acknowledged,label=p.actionLabel??'Send review',actionLabel=action.busy?'Sending…':acknowledged?'Review sent':label;
  const update=(patch:Partial<Review>,selectedId=selected.id)=>{const latest=object(store.get(statePath(p.stateKey))),items=object(latest.items);store.set(statePath(p.stateKey),{...latest,selectedId,items:{...items,[selectedId]:{...reviewValue(items[selectedId]),...patch}}});setError('');};
  const select=(id:string)=>{const latest=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...latest,selectedId:id});setError('');};
- const submit=async()=>{const latest=object(object(store.get(statePath(p.stateKey))).items),entries=data.items.map(item=>({itemId:item.id,...reviewValue(latest[item.id])}));if(entries.some(item=>item.decision===null)){setError('Choose a decision for every item before sending the review.');return;}const incomplete=entries.find(item=>item.decision==='revise'&&!item.comment.trim());if(incomplete){select(incomplete.itemId);setError('Add a comment explaining the requested changes.');return;}if(entries.some(item=>item.comment.length>2000)){setError('Keep each comment within 2,000 characters.');return;}setError('');if(p.actionId)await action.run(p.actionId,{reviews:entries});};
+ const submit=async()=>{
+  if(!p.actionId||unavailable)return;
+  const currentReviews=()=>reviewEntries(data.items,object(object(store.get(reviewPath)).items));
+  const submitted=currentReviews(),submittedDraft=JSON.stringify(submitted);
+  if(receipt?.source===source&&receipt.draft===submittedDraft)return;
+  if(submitted.some(item=>item.decision===null)){setError('Choose a decision for every item before sending the review.');return;}
+  const incomplete=submitted.find(item=>item.decision==='revise'&&!item.comment.trim());
+  if(incomplete){select(incomplete.itemId);setError('Add a comment explaining the requested changes.');return;}
+  if(submitted.some(item=>item.comment.length>2000)){setError('Keep each comment within 2,000 characters.');return;}
+  setError('');
+  if(await action.run(p.actionId,{reviews:submitted})){
+   cue.current=JSON.stringify(currentReviews())===submittedDraft?submittedDraft:null;
+   setReceipt({source,draft:submittedDraft});
+  }
+ };
  const pagination = <div className="review-item-pagination"><button type="button" className="quiet" aria-label="Previous item" disabled={index===0} onClick={()=>select(data.items[index-1].id)}><ChevronLeft size={14}/>Previous</button><button type="button" className="quiet" aria-label="Next item" disabled={index===data.items.length-1} onClick={()=>select(data.items[index+1].id)}>Next<ChevronRight size={14}/></button></div>;
  return <section className="interaction-tools interaction-review review-queue" data-presentation={p.presentation} aria-label={data.title??'Review queue'}>
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
@@ -159,7 +195,16 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    </div>
    <nav aria-label="Review items"><ol>{data.items.map((item,itemIndex)=>{const value=reviewValue(reviews[item.id]);return <li key={item.id}><button type="button" className={`review-item-nav decision-${value.decision??'none'}`} aria-current={item.id===selected.id?'step':undefined} onClick={()=>select(item.id)}><ReviewMark value={value.decision}/><span><strong>{item.label}</strong><small>{decisionName(value.decision)}</small></span><span className="sr-only">Item {itemIndex+1}</span></button></li>;})}</ol></nav>
   </div>}
-  {p.actionId&&<div className="interaction-footer"><span id={`${group}-requirements`} className="interaction-note review-readiness">{remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?'Explain the requested changes before sending.':`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`}</span><button type="button" className="primary" aria-describedby={`${group}-requirements`} disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Send review'}</button></div>}
+  {p.actionId&&<div className="interaction-footer">
+   <span id={`${group}-requirements`} className="interaction-note review-readiness">
+    {!acknowledged&&(remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?'Explain the requested changes before sending.':`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`)}
+    <span role="status">{acknowledged&&<span className="review-submission-receipt" ref={receiptNote}><Check size={13} aria-hidden="true"/>{data.items.length} {data.items.length===1?'decision':'decisions'} sent for review</span>}</span>
+   </span>
+   <button type="button" className="primary review-submit-action" aria-describedby={`${group}-requirements`}
+    aria-disabled={unavailable||undefined} aria-busy={action.busy||undefined} aria-label={actionLabel} onClick={()=>void submit()}>
+    {[...new Set([label,'Sending…','Review sent'])].map(text=><span key={text} data-active={text===actionLabel||undefined} aria-hidden="true">{text}</span>)}
+   </button>
+  </div>}
   {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/>
  </section>;
 }

@@ -1,6 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { migrationSpec } from '../../scripts/review-fixtures';
-import { openApp } from './app-ready';
+import { openApp, reloadApp } from './app-ready';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 const schema = {
@@ -64,6 +64,88 @@ test('completed inspection retains table identity, keyboard navigation and chat-
   await page.setViewportSize({ width: 700, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+async function watchMigrationCellMotion(page: Page) {
+  await page.addInitScript(() => {
+    const cues: string[] = [];
+    Object.assign(window, { migrationCellCues: cues });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const cell = this.closest('td[data-column-key="workspace"][data-change]');
+      const row = cell?.closest('tr[data-row-id]')?.getAttribute('data-row-id');
+      if (row && Array.isArray(frames)) {
+        if (this === cell && frames.some(frame => 'backgroundColor' in frame)) cues.push(row + ':highlight');
+        if (this.matches('.task-table-value') && frames.some(frame => 'transform' in frame)) cues.push(row + ':value');
+      }
+      return animate.call(this, frames, options);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { migrationCellCues: string[] }).migrationCellCues);
+}
+
+const acceptedUsers = { ...inputs, usersChanges: { ...inputs.usersChanges, revision: 7 } };
+const updatedUsers = [{ id: 1, name: 'Ada', workspace: 3 }, inputs.users[1]!];
+const updatedUserChanges = { revision: 8, rows: [{ id: '1', cells: [{ key: 'workspace', status: 'updated', before: 1 }] }, inputs.usersChanges.rows[1]!] };
+const changedWorkspace = (page: Page) => page.getByRole('tabpanel', { name: 'users', exact: true }).locator('tr[data-row-id="1"] td[data-column-key="workspace"]');
+
+test('migration keeps historical cell evidence settled on first open and reload, then cues a live change once', async ({ page }) => {
+  const cues = await watchMigrationCellMotion(page);
+  const host = await serveTaskFixture(page, taskFixture(migrationSpec(), acceptedUsers, { table: 'projects' }));
+  await openApp(page);
+  const users = page.getByRole('tab', { name: 'users', exact: true });
+  expect(await cues()).toEqual([]);
+  await users.click();
+  const changed = changedWorkspace(page);
+  await expect(changed.locator('.task-table-before')).toHaveText('NULL');
+  await expect(changed.locator('.task-table-value')).toHaveText('1');
+  expect.soft(await cues(), 'opening an already accepted revision').toEqual([]);
+
+  const countBeforeUpdate = (await cues()).length;
+  host.setInput('users', updatedUsers);
+  host.setInput('usersChanges', updatedUserChanges);
+  await host.publish();
+  await expect(changed.locator('.task-table-before')).toHaveText('1');
+  await expect(changed.locator('.task-table-value')).toHaveText('3');
+  expect((await cues()).slice(countBeforeUpdate)).toEqual(['1:highlight', '1:value']);
+
+  const countAfterUpdate = (await cues()).length;
+  const filter = page.getByRole('tabpanel', { name: 'users', exact: true }).getByRole('textbox', { name: 'Filter rows' });
+  await filter.fill('Lin');
+  await expect(changed).toHaveCount(0);
+  host.setInput('users', [updatedUsers[0], { ...inputs.users[1], name: 'Lina' }]);
+  await host.publish();
+  await expect(page.getByRole('cell', { name: 'Lina', exact: true })).toBeVisible();
+  await filter.clear();
+  await expect(changed.locator('.task-table-value')).toHaveText('3');
+  host.setInput('users', [updatedUsers[0], { ...inputs.users[1], name: 'Lina Chen' }]);
+  await host.publish();
+  await expect(page.getByRole('cell', { name: 'Lina Chen', exact: true })).toBeVisible();
+  expect.soft((await cues()).slice(countAfterUpdate), 'unchanged accepted evidence after revealing a filtered row').toEqual([]);
+
+  await reloadApp(page);
+  await users.click();
+  await expect(changed.locator('.task-table-before')).toHaveText('1');
+  await expect(changed.locator('.task-table-value')).toHaveText('3');
+  expect.soft(await cues(), 'restoring the same accepted revision').toEqual([]);
+});
+
+for (const motion of ['reduced', 'off'] as const) {
+  test('migration retains accepted cell evidence with ' + motion + ' motion', async ({ page }) => {
+    const cues = await watchMigrationCellMotion(page);
+    const snapshot = taskFixture(migrationSpec(), acceptedUsers, { table: 'users' });
+    snapshot.settings.preferences = { motion };
+    const host = await serveTaskFixture(page, snapshot);
+    await openApp(page);
+    const changed = changedWorkspace(page);
+    await expect(changed.locator('.task-table-value')).toHaveText('1');
+    host.setInput('users', updatedUsers);
+    host.setInput('usersChanges', updatedUserChanges);
+    await host.publish();
+    await expect(changed.locator('.task-table-before')).toHaveText('1');
+    await expect(changed.locator('.task-table-value')).toHaveText('3');
+    expect(await cues()).toEqual([]);
+  });
+}
 
 test('generic tables keep unchanged values plain and reject untrusted change metadata', async ({ page }) => {
   const snapshot = taskFixture({ root: 'table', elements: { table: { type: 'Table', props: { rowsBinding: 'rows', changesBinding: 'changes', rowKey: 'id', columns: [{ key: 'name', label: 'Name' }] } } } }, { rows: [{ id: 'a', name: 'Unchanged' }], changes: { rows: [{ id: 'a', cells: [{ key: 'name', status: 'updated', before: 'Unchanged' }] }] } });

@@ -231,6 +231,45 @@ for(const motion of ['reduced','off'])test(`light/zoom keyboard destinations res
  await page.keyboard.press('Escape');await expect(opener).toBeFocused();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
+test('narrow workspaces can switch areas whenever there is a second pane',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await ownerApp(page,'split');
+ await page.keyboard.press('Escape');
+ const workspace=page.locator('.split-root-workarea .split-workspace');
+ const picker=workspace.getByRole('combobox',{name:'Active workspace area',exact:true});
+ const thread=workspace.getByRole('tab',{name:'Audit the workspace',exact:true});
+ const actions=workspace.getByRole('button',{name:'Area actions',exact:true});
+
+ await thread.focus();
+ await page.setViewportSize({width:390,height:844});
+ await expect(workspace).toHaveClass(/is-narrow/);
+ await expect(thread).toBeFocused();
+ await expect(picker).toHaveCount(0);
+ await expect(actions).toBeVisible();
+
+ await page.setViewportSize({width:1440,height:1000});
+ await expect(workspace).not.toHaveClass(/is-narrow/);
+ await actions.click();
+ await page.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+ await expect(workspace.locator('[data-split-pane]')).toHaveCount(2);
+
+ await page.setViewportSize({width:390,height:844});
+ await expect(picker).toBeVisible();
+ await picker.focus();
+ await picker.press('Enter');
+ await page.getByRole('option',{name:'Audit the workspace',exact:true}).click();
+ await expect(thread).toHaveAttribute('aria-selected','true');
+ await picker.click();
+ await page.getByRole('option',{name:'Empty area',exact:true}).click();
+ await expect(workspace.getByRole('region',{name:'Empty area',exact:true})).toBeVisible();
+
+ await actions.click();
+ await page.getByRole('menuitem',{name:'Join adjacent area',exact:true}).click();
+ await expect(picker).toHaveCount(0);
+ await expect(thread).toHaveAttribute('aria-selected','true');
+ await expect(actions).toBeVisible();
+});
+
 for(const width of [1440,620])test(`keyboard moves a conversation between areas at ${width}px`,async({page})=>{
  await page.setViewportSize({width:1440,height:1000});
  await ownerApp(page,'split');

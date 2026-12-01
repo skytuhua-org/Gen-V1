@@ -11,6 +11,15 @@ import {useTableOverflow} from './use-table-overflow';
 const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const TABLE_ROW_PAGE = 200;
 
+type RowChange = ReturnType<typeof tableChangesData.parse>['rows'][number];
+
+function cellEvidence(change: RowChange | undefined, key: string) {
+  const cell = change?.cells?.find(cell => cell.key === key);
+  const status = cell?.status ?? change?.status;
+  const before = cell && Object.hasOwn(cell, 'before') ? JSON.stringify(cell.before) : undefined;
+  return { cell, status, before };
+}
+
 function visibleBounds(container: HTMLElement, inline: boolean) {
   const bounds = container.getBoundingClientRect(), chat = inline ? container.closest('.conversation-scroll')?.getBoundingClientRect() : null;
   return chat ? { top: Math.max(bounds.top, chat.top), bottom: Math.min(bounds.bottom, chat.bottom), left: Math.max(bounds.left, chat.left), right: Math.min(bounds.right, chat.right) } : bounds;
@@ -40,8 +49,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
   const renderedRows = useMemo(() => page.rows.map(({ item, index }) => {
     const id = identity.ids[index]!, change = rowChanges.get(id);
     const cells = columns.map(column => {
-      const key = String(column.key), cell = change?.cells?.find(cell => cell.key === key), status = cell?.status ?? change?.status;
-      const before = cell && Object.hasOwn(cell, 'before') ? JSON.stringify(cell.before) : undefined;
+      const key = String(column.key), { cell, status, before } = cellEvidence(change, key);
       const showBefore = status === 'updated' && cell && Object.hasOwn(cell, 'before') && text(cell.before) !== text(item[key]);
       const numeric = column.type === 'number' || typeof item[key] === 'number';
       return <td key={key} data-column-key={key} data-change={status} data-before={before} className={numeric ? 'number task-table-number' : undefined} title={cell ? [before !== undefined ? `Previously: ${before}` : '', cell.detail].filter(Boolean).join(' · ') : text(item[key])}>
@@ -58,10 +66,9 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
     if ((!identity.stable || !previousIdentity.current.stable) && previousIdentity.current.rowOrderKey !== identity.rowOrderKey && selected.length) store.set(selectionPath, []);
     previousIdentity.current = identity;
   }, [identity, selectionPath, store, selected]);
-  const animatedChanges = useRef(new Map<string, string>());
   const sourceIdentity = `${String(props.rowsBinding ?? '')}:${String(props.changesBinding ?? '')}`;
-  const previousSource = useRef(sourceIdentity);
-  const previousValues = useRef(new Map<string, string>()), previousColumns = useRef(new Map<string, { x: number; width: number }>());
+  const acceptedSource = useRef<{ sourceIdentity: string; rows: unknown[]; ids: string[]; changes: Map<string, RowChange> }>(undefined);
+  const previousColumns = useRef(new Map<string, { x: number; width: number }>());
   const activeAnimations = useRef(new Map<HTMLElement, { animations: Animation[]; overlay?: HTMLElement }>());
   const columnAnimations = useRef<Animation[]>([]), sweepAnimation = useRef<Animation | undefined>(undefined);
   const columnKey = JSON.stringify(columns.map(column => column.key));
@@ -107,27 +114,38 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
   }, [columnKey, sourceIdentity, inline]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only accepted source data triggers change animations.
   useLayoutEffect(() => {
-    if (previousSource.current !== sourceIdentity) { animatedChanges.current.clear(); previousValues.current.clear(); previousSource.current = sourceIdentity; }
-    const accepted = new Map<string, string>(), values = new Map<string, string>(), container = scroll.current;
-    const area = container ? visibleBounds(container, inline) : undefined, visibleRows = new Set<Element>();
-    for (const row of container?.querySelectorAll('tbody tr') ?? []) { const box = row.getBoundingClientRect(); if (area && box.bottom > area.top && box.top < area.bottom) visibleRows.add(row); }
-    for (const cell of container?.querySelectorAll<HTMLTableCellElement>('td[data-column-key]') ?? []) values.set(`${cell.closest('tr')?.dataset.rowId}:${cell.dataset.columnKey}`, cell.querySelector('.task-table-value')?.textContent ?? '');
+    const previous = acceptedSource.current, container = scroll.current;
+    // Accept the bound source even when its rows are filtered, paged out or
+    // hidden in a visited tab. A view opening starts from the supplied evidence.
+    acceptedSource.current = { sourceIdentity, rows, ids: identity.ids, changes: rowChanges };
+    if (!container || previous?.sourceIdentity !== sourceIdentity || !rowChanges.size) return;
+    const area = visibleBounds(container, inline), visibleRows = new Set<Element>();
+    for (const row of container.querySelectorAll('tbody tr')) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom > area.top && box.top < area.bottom) visibleRows.add(row);
+    }
+    if (!visibleRows.size) return;
+    const previousRows = new Map(previous.ids.map((id, index) => [id, object(previous.rows[index])]));
+    const columnsByKey = new Map(columns.map(column => [column.key, column]));
     let animated = 0;
-    for (const cell of scroll.current?.querySelectorAll<HTMLTableCellElement>('td[data-change]') ?? []) {
-      const rowId = cell.closest('tr')?.dataset.rowId, key = `${rowId}:${cell.dataset.columnKey}`;
-      const value = values.get(key) ?? '', signature = JSON.stringify([cell.dataset.change, cell.dataset.before, cell.title, value]);
-      accepted.set(key, signature);
-      if (animatedChanges.current.get(key) === signature || !visibleRows.has(cell.closest('tr')!) || animated >= 200) continue;
-      const box = cell.getBoundingClientRect(); if (!area || box.right < area.left || box.left > area.right) continue;
+    for (const cell of container.querySelectorAll<HTMLTableCellElement>('td[data-change]')) {
+      if (animated >= 200) break;
+      const row = cell.closest('tr'), rowId = row?.dataset.rowId, key = cell.dataset.columnKey;
+      const column = key && columnsByKey.get(key);
+      if (!row || rowId === undefined || !key || !column || !visibleRows.has(row)) continue;
+      const box = cell.getBoundingClientRect(); if (box.right < area.left || box.left > area.right) continue;
+      const content = cell.querySelector<HTMLElement>('.task-table-value'), value = content?.textContent ?? '';
+      const previousRow = previousRows.get(rowId), previousValue = previousRow && cellText(previousRow[key], column);
+      const priorEvidence = cellEvidence(previous.changes.get(rowId), key), nextEvidence = cellEvidence(rowChanges.get(rowId), key);
+      if (previousValue === value && priorEvidence.status === nextEvidence.status && priorEvidence.before === nextEvidence.before && (priorEvidence.cell?.detail ?? '') === (nextEvidence.cell?.detail ?? '')) continue;
       animated++;
       const prior = activeAnimations.current.get(cell); prior?.animations.forEach(animation => { animation.cancel(); }); prior?.overlay?.remove();
       const animations: Animation[] = [], highlight = animateTask(cell, [{ backgroundColor: 'color-mix(in srgb,var(--success) 15%,var(--surface))' }, { backgroundColor: 'transparent' }], 400);
       if (highlight) animations.push(highlight);
-      const content = cell.querySelector<HTMLElement>('.task-table-value'), previous = previousValues.current.get(key);
       let overlay: HTMLElement | undefined;
-      if (content && previous !== undefined && previous !== value && !reducedMotion()) {
+      if (content && previousValue !== undefined && previousValue !== value && !reducedMotion()) {
         if (!cell.querySelector('.task-table-before')) {
-          overlay = document.createElement('span'); overlay.className = 'task-table-previous-value'; overlay.textContent = previous; overlay.setAttribute('aria-hidden', 'true'); cell.append(overlay);
+          overlay = document.createElement('span'); overlay.className = 'task-table-previous-value'; overlay.textContent = previousValue; overlay.setAttribute('aria-hidden', 'true'); cell.append(overlay);
           const outgoing = animateTask(overlay, [{ opacity: .7, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-2px)' }], 160);
           if (outgoing) animations.push(outgoing);
         }
@@ -137,7 +155,6 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
       const active = { animations, overlay }; activeAnimations.current.set(cell, active);
       void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { overlay?.remove(); if (activeAnimations.current.get(cell) === active) activeAnimations.current.delete(cell); });
     }
-    animatedChanges.current = accepted; previousValues.current = values;
   }, [changes, rows, sourceIdentity, inline]);
   const previousSweep = useRef<number | null>(null), activeRow = identity.ids.includes(changes?.activeRowId ?? '') ? changes?.activeRowId : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: view identities reposition the active-row DOM marker.

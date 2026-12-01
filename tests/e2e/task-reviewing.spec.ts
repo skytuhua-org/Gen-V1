@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
 // Explicit renderer fixtures. No source write, publishing or provider execution.
@@ -13,11 +14,18 @@ const parameters={title:'Image adjustments',controls:[
   {id:'format',label:'Format',type:'choice',value:'png',options:[{value:'png',label:'PNG'},{value:'webp',label:'WebP'}]},
   {id:'limit',label:'File size limit',type:'number',min:1,max:20,value:null},
 ]};
-async function open(page:Page,type:'ReviewQueue'|'ParameterControls',action?:Parameters<typeof serveTaskFixture>[2]){
+async function open(page:Page,type:'ReviewQueue'|'ParameterControls',action?:Parameters<typeof serveTaskFixture>[2],motion:'system'|'off'='system'){
   const snapshot=taskFixture({root:'view',elements:{view:{type,props:{dataBinding:'data',stateKey:'draft',actionId:'ask',actionLabel:type==='ReviewQueue'?'Send review':'Apply adjustments'}}}},{data:type==='ReviewQueue'?review:parameters});
   snapshot.artifacts[0].title=type==='ReviewQueue'?review.title:parameters.title;
+  snapshot.settings.preferences={...DEFAULT_PREFERENCES,...snapshot.settings.preferences,motion};
   const host=await serveTaskFixture(page,snapshot,action);await page.goto('/');
   await expect(page.locator('.interaction-tools')).toBeVisible();return host;
+}
+
+async function decideReview(page:Page){
+  await page.getByRole('radio',{name:'Accept',exact:true}).check();
+  await page.getByRole('button',{name:'Next item',exact:true}).click();
+  await page.getByRole('radio',{name:'Defer',exact:true}).check();
 }
 
 test('review puts the supplied material before its compact navigation and decisions',async({page})=>{
@@ -109,14 +117,112 @@ test('invalid adjustment proposals stay editable and show the failed constraint 
   expect(host.commands.some(command=>command.type==='action.submit')).toBe(false);await page.reload();await expect(page.getByRole('spinbutton',{name:'Width',exact:true})).toHaveValue('100');
 });
 
-test('a pending review keeps its clicked action and material mounted through snapshot refresh',async({page})=>{
+test('review acknowledgment keeps evidence and focus and blocks only the identical sent draft',async({page})=>{
   let release!:()=>void;const accepted=new Promise<void>(resolve=>{release=resolve;});
   const host=await open(page,'ReviewQueue',async()=>{await accepted;return {};});
-  await page.getByRole('radio',{name:'Accept',exact:true}).check();await page.getByRole('button',{name:'Next item',exact:true}).click();await page.getByRole('radio',{name:'Defer',exact:true}).check();
+  await decideReview(page);
   const button=page.getByRole('button',{name:'Send review',exact:true});const original=await button.elementHandle();
   await button.click();await expect(page.getByRole('button',{name:'Sending…',exact:true})).toBeDisabled();await host.publish();
   expect(await page.getByRole('button',{name:'Sending…',exact:true}).evaluate((node,old)=>node===old,original)).toBe(true);await expect(page.getByText(review.items[1].evidence[0].value,{exact:true})).toBeVisible();
-  release();await expect(button).toBeEnabled();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
+  release();
+  const receipt=page.getByRole('status').filter({hasText:'2 decisions sent for review'});
+  await expect(receipt).toBeVisible();
+  const sent=page.getByRole('button',{name:'Review sent',exact:true});
+  await expect(sent).toBeDisabled();await expect(sent).toBeFocused();
+  expect(await sent.evaluate((node,old)=>node===old,original)).toBe(true);
+  await sent.press('Enter');await sent.evaluate((node:HTMLButtonElement)=>node.click());
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
+  await page.getByRole('button',{name:'Previous item',exact:true}).click();
+  await expect(sent).toBeDisabled();
+  const comment=page.getByRole('textbox',{name:'Review comment',exact:true});
+  await comment.fill('Confirm the existing signature.');
+  await expect(receipt).toHaveCount(0);await expect(button).toBeEnabled();
+  await comment.fill('');
+  await expect(sent).toBeDisabled();await expect(receipt).toBeVisible();
+  await host.publish();
+  await expect(sent).toBeDisabled();
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
+});
+
+test('a rejected review remains ready to retry with the same selected values',async({page})=>{
+  let reject=true;
+  const host=await open(page,'ReviewQueue',async()=>{
+    if(reject)throw new Error('The review could not be sent. Try again.');
+    return {};
+  });
+  await decideReview(page);
+  const button=page.getByRole('button',{name:'Send review',exact:true});
+  await button.click();
+  await expect(page.getByRole('status').filter({hasText:'The review could not be sent. Try again.'})).toBeVisible();
+  await expect(page.getByRole('radio',{name:'Defer',exact:true})).toBeChecked();
+  await expect(button).toBeEnabled();
+  reject=false;await button.click();
+  await expect(page.getByRole('button',{name:'Review sent',exact:true})).toBeDisabled();
+  const submissions=host.commands.filter(command=>command.type==='action.submit');
+  expect(submissions).toHaveLength(2);
+  expect(submissions[1].payload.payload).toEqual(submissions[0].payload.payload);
+});
+
+test('a new review source supersedes a pending acknowledgment and can send the same decisions',async({page})=>{
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});let submissions=0;
+  const host=await open(page,'ReviewQueue',async()=>{if(++submissions===1)await pending;return {};});
+  await decideReview(page);
+  const button=page.getByRole('button',{name:'Send review',exact:true});
+  await button.click();
+  await expect(page.getByRole('button',{name:'Sending…',exact:true})).toBeDisabled();
+  const updated={...review,items:[review.items[0],{...review.items[1],evidence:[{label:'Proposed note',value:'The empty basket returns zero with no rounding step.'}]}]};
+  host.setInput('data',updated);await host.publish();
+  await expect(page.getByText(updated.items[1].evidence[0].value,{exact:true})).toBeVisible();
+  await expect(button).toBeEnabled();
+  await Promise.all([
+    page.waitForResponse(response=>response.url().endsWith('/api/commands')&&response.request().postDataJSON().type==='action.submit'),
+    Promise.resolve().then(release),
+  ]);
+  await expect(page.getByRole('button',{name:'Review sent',exact:true})).toHaveCount(0);
+  await button.click();
+  await expect(page.getByRole('button',{name:'Review sent',exact:true})).toBeDisabled();
+  const sent=host.commands.filter(command=>command.type==='action.submit');
+  expect(sent).toHaveLength(2);
+  expect(sent[1].payload.payload).toEqual(sent[0].payload.payload);
+  expect(sent.map(command=>command.payload.dataRevisions)).toEqual([{'input-data':1},{'input-data':2}]);
+  host.setInput('data',review);await host.publish();
+  await expect(page.getByText(review.items[1].evidence[0].value,{exact:true})).toBeVisible();
+  await expect(button).toBeEnabled();
+});
+
+for(const policy of ['full','reduced','off'] as const)test(`review acceptance follows ${policy} motion without replaying on restore`,async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({reducedMotion:policy==='reduced'?'reduce':'no-preference'});
+  await page.addInitScript(()=>{
+    const animate=Element.prototype.animate;
+    Element.prototype.animate=function(frames,options){
+      if(this.classList.contains('review-submission-receipt')&&Array.isArray(frames)){
+        const target=document.documentElement;
+        target.dataset.reviewCue=JSON.stringify({count:1+(JSON.parse(target.dataset.reviewCue??'{}').count??0),frames,duration:typeof options==='number'?options:options?.duration});
+      }
+      return animate.call(this,frames,options);
+    };
+  });
+  const host=await open(page,'ReviewQueue',undefined,policy==='off'?'off':'system');
+  await decideReview(page);
+  await page.getByRole('button',{name:'Send review',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'2 decisions sent for review'})).toBeVisible();
+  const readCue=()=>page.locator('html').evaluate(node=>JSON.parse(node.dataset.reviewCue??'{}'));
+  const cue=await readCue();
+  if(policy==='off')expect(cue).toEqual({});
+  else{
+    expect(cue.count).toBe(1);
+    expect(cue.frames.some((frame:Keyframe)=>frame.opacity!==undefined)).toBe(true);
+    if(policy==='full')expect(cue.frames.some((frame:Keyframe)=>frame.transform!==undefined)).toBe(true);
+    else{expect(cue.duration).toBeLessThanOrEqual(80);expect(cue.frames.every((frame:Keyframe)=>frame.transform===undefined)).toBe(true);}
+  }
+  await host.publish();await expect(page.getByRole('button',{name:'Review sent',exact:true})).toBeDisabled();
+  expect(await readCue()).toEqual(cue);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await page.reload();await expect(page.getByRole('radio',{name:'Defer',exact:true})).toBeChecked();
+  await expect(page.getByRole('button',{name:'Send review',exact:true})).toBeEnabled();
+  expect(await readCue()).toEqual({});
 });
 
 test('a rejected adjustment visibly preserves its exact draft and supports an explicit retry',async({page})=>{

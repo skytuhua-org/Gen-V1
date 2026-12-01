@@ -1,23 +1,86 @@
 import { expect, test } from '@playwright/test';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
-test('a narrow task keeps its title readable and reveals secondary actions on demand', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const snapshot = taskFixture({ root: 'note', elements: { note: { type: 'Text', props: { text: 'Evidence for this task.' } } } });
-  snapshot.artifacts[0].title = 'Review the checkout release';
+for (const width of [320, 1440]) test(`task source opens in place and restores its ${width}px trigger`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const code = Array.from({ length: 72 }, (_, index) => `checkout request #${index} with source evidence`).join('\n');
+  const snapshot = taskFixture({ root: 'content', elements: { content: { type: 'Code', props: { code } } } });
+  const task = snapshot.artifacts[0];
+  task.title = 'Review the checkout release and all attached artifacts';
+  snapshot.settings.preferences = { motion: 'off' };
   await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
   await page.goto('/');
-  const header = page.locator('.artifact-header');
+  const card = page.locator('.artifact[data-artifact-inline=true]');
+  const header = card.locator('.artifact-header');
   const title = header.locator('.artifact-title strong');
-  await expect(title).toHaveText('Review the checkout release');
-  expect(await title.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-  const actions = header.getByRole('button', { name: 'More task actions' });
-  await actions.focus();
-  await actions.press('Enter');
-  await expect(page.getByRole('menu', { name: 'More task actions' })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'View artifact source' }).press('Enter');
-  await expect(page.getByText('Immutable source · revision 1')).toBeVisible();
-  await expect(actions).toBeFocused();
+  await expect(title).toHaveText(task.title);
+  const narrow = width < 480;
+  const trigger = header.getByRole('button', { name: narrow ? 'More task actions' : 'View artifact source' });
+  await trigger.focus();
+  const titleClipping = await title.evaluate(node => Math.max(node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight));
+  const cardHeight = (await card.boundingBox())!.height;
+  const scroller = page.locator('.conversation-scroll');
+  const scrollTop = await scroller.evaluate(node => node.scrollTop);
+  if (narrow) {
+    await trigger.press('ArrowDown');
+    await expect(page.getByRole('menu', { name: 'More task actions' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'View artifact source' }).press('Enter');
+  } else await trigger.press('Enter');
+  const source = page.getByRole('dialog', { name: 'Artifact source', exact: true });
+  const heading = source.getByRole('heading', { name: 'Artifact source', exact: true });
+  await expect(heading).toBeInViewport();
+  await expect(heading).toBeFocused();
+  await expect(source.getByText('Immutable source · revision 1')).toBeInViewport();
+  const raw = source.getByRole('region', { name: 'Immutable artifact source', exact: true });
+  expect(await raw.locator('pre').textContent()).toEqual(JSON.stringify(task.spec, null, 2));
+  expect(await raw.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(20);
+  expect(await raw.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(844);
+  expect(await source.evaluate(node => node.getAnimations().length)).toBe(0);
+  await raw.focus();
+  await raw.press('PageDown');
+  await expect.poll(() => raw.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await raw.press('Escape');
+  await expect(source).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect((await card.boundingBox())!.height).toBeCloseTo(cardHeight, 0);
+  expect(await scroller.evaluate(node => node.scrollTop)).toBeCloseTo(scrollTop, 0);
+  expect(titleClipping).toBeLessThanOrEqual(1);
+});
+
+test('narrow save recovery keeps the draft visible and retries its original value', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const snapshot = taskFixture({ root: 'note', elements: { note: { type: 'Input', props: { label: 'Release note', stateKey: 'note' } } } }, {}, { note: 'Saved note' });
+  snapshot.settings.preferences = { motion: 'off' };
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  let unavailable = true;
+  await page.route('**/api/commands', route => {
+    if (unavailable && route.request().postDataJSON().type === 'state.save') {
+      return route.fulfill({ status: 503, json: { error: { code: 'OFFLINE', message: 'The workspace is offline.' } } });
+    }
+    return route.fallback();
+  });
+  await page.goto('/');
+  const artifact = page.locator('.artifact[data-artifact-inline=true]');
+  const note = artifact.getByRole('textbox', { name: 'Release note' });
+  await expect(note).toHaveValue('Saved note');
+  await note.fill('Keep this release draft');
+  const status = artifact.locator('.artifact-save-feedback').getByRole('status');
+  await expect(status).toContainText('Draft retained');
+  await expect(status).toBeInViewport();
+  await expect(note).toBeFocused();
+  await page.reload();
+  await expect(note).toHaveValue('Keep this release draft');
+  await expect(status).toHaveText('Recovered draft · save to sync');
+  const retry = artifact.getByRole('button', { name: 'Retry save', exact: true });
+  await expect(retry).toBeInViewport();
+  unavailable = false;
+  await retry.click();
+  await expect(status).toHaveText('Saved');
+  await expect(retry).toBeHidden();
+  await expect(artifact.getByRole('button', { name: 'Saved', exact: true })).toBeFocused();
+  expect(host.commands.find(command => command.type === 'state.save')?.payload.values).toEqual({ note: 'Keep this release draft' });
 });
 
 test('a collapsed evidence disclosure takes its natural height alongside a longer view', async ({ page }) => {

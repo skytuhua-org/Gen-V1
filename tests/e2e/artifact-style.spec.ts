@@ -186,7 +186,7 @@ test('bound relationships expose source status and map the selected stable node 
   await page.keyboard.press('End'); await expect(page.locator('.diff')).toBeVisible();
   await reloadApp(page); await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'View artifact source' }).click();
-  await expect(page.locator('.artifact-source')).toContainText('Immutable source');
+  await expect(page.getByRole('dialog', { name: 'Artifact source', exact: true })).toContainText('Immutable source');
 });
 
 test('tall inline artifact chrome stays within its own scroll bounds', async ({ page }) => {

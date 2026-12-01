@@ -92,6 +92,12 @@
 .review-decision-panel .review-item-pagination{margin-top:8px}
 .review-queue[data-presentation] .interaction-heading{margin-bottom:11px}
 .review-queue[data-presentation] .interaction-footer{margin-top:11px}
+.review-submission-receipt{display:inline-flex;align-items:center;gap:5px;color:var(--success);font-weight:550}
+.review-submission-receipt>svg{flex:0 0 auto}
+.review-submit-action{display:inline-grid;place-items:center;max-width:100%}
+.review-submit-action>span{grid-area:1 / 1;visibility:hidden}
+.review-submit-action>span[data-active]{visibility:visible}
+.review-submit-action[aria-disabled=true]{opacity:.55;cursor:default}
 @container interaction-tools (max-width:560px){
  .review-task-layout{grid-template-columns:minmax(0,1fr)}
 }

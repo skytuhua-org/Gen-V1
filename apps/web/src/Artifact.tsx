@@ -5,6 +5,7 @@ import { StateProvider } from '@json-render/react';
 import {ArtifactPresentation} from './ArtifactPresentation';
 import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, MoreHorizontal, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
+import { Modal } from '../../../packages/ui-shell/Modal';
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { command } from './api';
@@ -69,6 +70,12 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const widget = useRef<WidgetHandle>(null);
   const section = useRef<HTMLElement>(null);
   const chromeHeader = useRef<HTMLElement>(null);
+  const sourceButton = useRef<HTMLButtonElement>(null);
+  const compactActions = useRef<HTMLDivElement>(null);
+  const sourceHeading = useRef<HTMLHeadingElement>(null);
+  const sourceInvoked = useRef(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const [saveAnnouncement, setSaveAnnouncement] = useState('');
   const entranceBody = useRef<HTMLDivElement>(null);
   const restored = artifact.kind === 'widget' || state.loaded;
   const [prepared, setPrepared] = useState(artifact.kind === 'widget');
@@ -175,26 +182,47 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   // Mount the inert tree immediately so disclosure reservations precede journal I/O.
   const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
   const useToolsMenu = compactCard && compactTools;
+  const showSaveFeedback = useToolsMenu && ready && (saveState === 'attention' || state.status.startsWith('Recovered draft'));
+  useEffect(() => {
+    if (ready) setSaveAnnouncement(previous => previous === '' && state.status === 'Saved' ? previous : state.status);
+  }, [ready, state.status]);
+  useLayoutEffect(() => {
+    if (sourceOpen || !sourceInvoked.current) return;
+    sourceInvoked.current = false;
+    const trigger = useToolsMenu ? compactActions.current?.querySelector<HTMLButtonElement>('button') : sourceButton.current;
+    trigger?.focus({ preventScroll: true });
+  }, [sourceOpen, useToolsMenu]);
   const pinLabel = incoming.pinned ? 'Unpin artifact' : 'Pin artifact';
-  const toggleSource = () => setSourceOpen(value => !value);
+  const inspectSource = () => { sourceInvoked.current = true; setSourceOpen(true); };
+  const save = () => void state.flush().catch(error => { if (!useToolsMenu) setError(error.message); });
+  const retrySave = () => { saveButton.current?.focus({ preventScroll: true }); save(); };
   const togglePin = () => void act('artifact.pin', { pinned: !incoming.pinned });
   const archive = () => void act('artifact.archive', {});
   return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'artifact-in-workspace' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined} data-document-handoff={documentHandoff}>
-    <header ref={chromeHeader} className="artifact-header" data-compact-card={compactCard || undefined}><span className="artifact-title"><strong>{ready && artifact.kind === 'structured' ? <DecodeText text={artifact.title} animateOnMount={compactCard && animateEntry && active && !editorHeld} animateOnChange={false} tailCharacters={5} maxDuration={150}/> : artifact.title}</strong></span><div className="artifact-tools">
-      
-      {artifact.kind === 'structured' ? <button disabled={editorHeld || !ready} className={`save-state ${saveState === 'saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={saveState === 'saved' ? 'Saved state · save now' : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span className={useToolsMenu ? 'sr-only' : undefined}>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
-      {useToolsMenu ? <div className="artifact-compact-actions"><ActionMenu label="More task actions" iconOnly open={toolsOpen} onOpenChange={setToolsOpen} disabled={editorHeld || !ready} menuWidth={200} icon={<MoreHorizontal size={15} aria-hidden="true"/>} items={[
-        { id:'source', label:sourceOpen ? 'Hide artifact source' : 'View artifact source', icon:<Code2 size={14} aria-hidden="true"/>, onSelect:toggleSource },
+    <header ref={chromeHeader} className="artifact-header" data-compact-card={compactCard || undefined} data-save-feedback={showSaveFeedback || undefined}><span className="artifact-title"><strong title={useToolsMenu ? artifact.title : undefined}>{ready && artifact.kind === 'structured' ? <DecodeText text={artifact.title} animateOnMount={compactCard && animateEntry && active && !editorHeld} animateOnChange={false} tailCharacters={5} maxDuration={150}/> : artifact.title}</strong></span><div className="artifact-tools">
+      {artifact.kind === 'structured' ? <button ref={saveButton} disabled={editorHeld || !ready} className={`save-state ${saveState === 'saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={saveState === 'saved' ? 'Saved state · save now' : state.status} onClick={save}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span className={useToolsMenu ? 'sr-only' : undefined}>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
+      {useToolsMenu ? <div ref={compactActions} className="artifact-compact-actions"><ActionMenu label="More task actions" iconOnly open={toolsOpen} onOpenChange={setToolsOpen} disabled={editorHeld || !ready} menuWidth={200} icon={<MoreHorizontal size={15} aria-hidden="true"/>} items={[
+        { id:'source', label:'View artifact source', icon:<Code2 size={14} aria-hidden="true"/>, onSelect:inspectSource },
         { id:'pin', label:pinLabel, icon:<Pin size={14} aria-hidden="true"/>, onSelect:togglePin },
         { id:'archive', label:'Archive artifact', icon:<Archive size={14} aria-hidden="true"/>, onSelect:archive }
-      ]}/></div> : <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button className="icon-button" aria-label="View artifact source" aria-expanded={sourceOpen} title="View source" onClick={toggleSource}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={pinLabel} aria-pressed={incoming.pinned} title={pinLabel} onClick={togglePin}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={archive}><Archive size={13} /></button></div>}
+      ]}/></div> : <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button ref={sourceButton} className="icon-button" aria-label="View artifact source" aria-haspopup="dialog" title="View source" onClick={inspectSource}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={pinLabel} aria-pressed={incoming.pinned} title={pinLabel} onClick={togglePin}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={archive}><Archive size={13} /></button></div>}
       {!embedded&&<><button disabled={editorHeld || !ready && !expanded} className="icon-button" aria-label={expanded ? 'Collapse artifact' : 'Expand artifact'} title={expanded ? 'Collapse artifact' : 'Expand artifact'} onClick={() => void act('artifact.expand', { expanded: !expanded })}>{expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
       <button disabled={editorHeld || !ready} className="icon-button" aria-label={inWorkspace ? 'Return artifact to conversation' : 'Open artifact in workspace'} title={inWorkspace ? 'Return to conversation' : 'Open in workspace'} onClick={() => inWorkspace ? workspace.closeArtifact() : workspace.requestOpenArtifact(artifact.id)}>{inWorkspace ? <X size={14} /> : <PanelRightOpen size={14} />}</button></>}
-    </div></header>
+    </div>
+      {artifact.kind === 'structured' && <div className={`artifact-save-feedback${showSaveFeedback ? '' : ' sr-only'}`}>
+        <p role="status">{saveAnnouncement}</p>
+        {showSaveFeedback && state.dirty.current && !editorHeld && <button className="quiet" type="button" onClick={retrySave}>Retry save</button>}
+      </div>}
+    </header>
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}
     {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><ArtifactBoundary resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentAssetProvider threadId={artifact.threadId} stateId={artifact.stateId} active={ready}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status}}><ArtifactPresentation spec={artifact.spec}/></SecureArtifactProvider></DocumentEvidenceProvider></DocumentAssetProvider></StateProvider>}</ArtifactActions></ArtifactBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
-    {sourceOpen && <div className="artifact-source"><div>Immutable source · revision {artifact.revision}<button className="icon-button" aria-label="Close source" onClick={() => setSourceOpen(false)}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre>{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
+    <Modal open={sourceOpen} title="Artifact source" className="artifact-source-inspector" initialFocusRef={sourceHeading} titleRef={sourceHeading} onClose={() => setSourceOpen(false)}>
+      {sourceOpen && <><div className="artifact-source-meta"><strong>{artifact.title}</strong><span>Immutable source · revision {artifact.revision}</span></div>
+        {artifact.purpose && <p className="artifact-source-purpose">{artifact.purpose}</p>}
+        <div className="artifact-source-code" role="region" aria-label="Immutable artifact source" tabIndex={0}><pre>{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>
+      </>}
+    </Modal>
   </section></ArtifactInline>;
 }
