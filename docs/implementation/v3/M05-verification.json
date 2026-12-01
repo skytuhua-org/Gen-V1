@@ -17946,7 +17946,9 @@
         "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json",
         "docs/implementation/v3/m05-logs/m05-r10-stale-concurrent-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-inspector-focus-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-inspector-focus-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-missing-source-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-uncertain-idempotency-20261201.log"
       ]
     }
   ],
@@ -19730,8 +19732,10 @@
     "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-inspector-focus-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json",
+    "docs/implementation/v3/m05-logs/m05-r10-missing-source-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-offline-idempotency-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-stale-concurrent-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-uncertain-idempotency-20261201.log",
     "docs/implementation/v3/m05-logs/memory-eval-fixture-json.log",
     "docs/implementation/v3/m05-logs/memory-recovery-review-green-01.log",
     "docs/implementation/v3/m05-logs/memory-restored-index-red.log",

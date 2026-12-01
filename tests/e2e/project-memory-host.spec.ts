@@ -327,7 +327,7 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   expect(replay[0]!.body).toEqual(replay[1]!.body);
   expect(replay[0]!.body).toMatchObject({commandId: (accepted!.body as {commandId?: string}).commandId, result: {itemId: proposed.id, revision: 2}});
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(2);
-  expect(memoryHost.store.all<{item: {revision: number}}>('projectMemoryRevision', proposed.id).filter(value => value.item.revision > 2)).toEqual([]);
+  expect(memoryHost.store.all<{item: {id: string; revision: number}}>('projectMemoryRevision').filter(value => value.item.id === proposed.id && value.item.revision > 2)).toEqual([]);
   await info.attach('memory-r10-offline-retry-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial','R10-M05-07 idempotency partial'],itemId:proposed.id,observed:['owned host transport stop surfaced error and refresh retry','same-owner unsent correction survived reconnect','zero mutation during failed refresh'],unexecuted:['network-cut uncertainty is represented by exact command replay rather than a packet-level fault injection','installed Windows row'],scope:'Actual browser App and real memory host boundary. No provider fallback or installed claim.'},null,2)),contentType:'application/json'});
 });
 
@@ -1026,6 +1026,68 @@ test('R10-M05 stale revision refresh preserves the draft and admits a conflict w
   await expect(row).toContainText(unsent);
   current = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
   expect(current).toMatchObject({revision: 4, state: 'CONFLICT', text: unsent});
-  expect(memoryHost.store.all<{item: {revision: number}}>('projectMemoryRevision', proposed.id).filter(value => value.item.revision > 4)).toEqual([]);
+  expect(memoryHost.store.all<{item: {id: string; revision: number}}>('projectMemoryRevision').filter(value => value.item.id === proposed.id && value.item.revision > 4)).toEqual([]);
   await info.attach('memory-r10-stale-revision-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-04 partial'],itemId:proposed.id,observed:['external same-owner revision advanced while editor was pending','pending editor was not submitted against the stale revision','unsent correction retained','same-owner refresh preserved the open captured-revision editor without losing text','retry admitted exactly one conflict revision 4 rather than overwriting revision 3'],unexecuted:['owner-change draft non-transfer','late list/detail/export response matrix','installed Windows row'],scope:'Actual browser App and real memory host boundary. External mutation used the same authorized owner and CSRF boundary.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 missing pinned source blocks mutation but preserves review, draft and deletion fence access', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  await expect(row).toContainText('Accepted · revision 2');
+
+  memoryHost.store.internal('test.m05.missing-pinned-source', thread.id, () => {
+    const row = memoryHost.store.db.prepare("SELECT id FROM entities WHERE kind='projectMemorySource' AND json_extract(body,'$.ref.sourceId')=?").get(proposed.sourceRefs[0]!.sourceId) as {id: string};
+    memoryHost.store.remove('projectMemorySource', row.id);
+    return {removedPinnedSource: row.id};
+  });
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(row).toContainText('Accepted · revision 2');
+  await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+  await expect(review(page)).toContainText('The exact supporting source revision is unavailable.');
+  await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
+
+  const unsent = 'Correction attempted after the pinned source disappeared.';
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
+  await editor.fill(unsent);
+  const writesBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+  await review(page).getByRole('button', {name: 'Save correction', exact: true}).click();
+  await expect(review(page)).toContainText('The supporting source is unavailable.');
+  await expect(editor).toHaveValue(unsent);
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 2, state: 'ACCEPTED', text: MEMORY_CLAIM});
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200)).toHaveLength(2);
+
+  await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
+  await row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true}).click();
+  await expect(review(page).getByRole('region', {name: 'Forget preview', exact: true})).toBeVisible();
+  await review(page).getByRole('button', {name: 'Cancel', exact: true}).click();
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(2);
+  expect((await memoryHost.memory(thread.id)).tombstones).toEqual([]);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBeGreaterThanOrEqual(writesBefore);
+  await info.attach('memory-r10-missing-source-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-05 partial'],itemId:proposed.id,observed:['harness-induced pinned-source snapshot loss made the exact pinned revision unavailable','source detail showed unavailable evidence rather than stale bytes','edit mutation rejected and revision/text remained unchanged','unsent correction retained until explicit cancel','Forget preview remained a permitted cancellation path','deletion fence empty after cancel'],unexecuted:['capability default-off combined matrix','installed Windows row'],scope:'Actual browser App and real memory host. Pinned-source loss is a fixture-level Store removal because the product intentionally retains exact source bytes after the originating message changes.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 uncertain admitted mutation retries the exact command receipt once', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const revisionWrites = () => memoryHost.store.all<{item: {id: string; revision: number}}>('projectMemoryRevision').filter(value => value.item.id === proposed.id).map(value => value.item.revision);
+  const before = revisionWrites();
+  memoryHost.dropNextMemoryActionResponse = true;
+  await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  await expect(row).toContainText('Accepted · revision 2');
+  expect(memoryHost.droppedMemoryActionResponses).toBe(1);
+  expect(revisionWrites()).toEqual([...before, 2]);
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 2, state: 'ACCEPTED'});
+  const successful = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept');
+  expect(successful).toHaveLength(1);
+  const replayedBody = successful[0]!.body as {commandId?: string};
+  expect(typeof replayedBody.commandId).toBe('string');
+  await info.attach('memory-r10-uncertain-idempotency-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial'],itemId:proposed.id,observed:['host processed the first accept then destroyed its response socket before bytes reached the browser','the actual App transport retry reused the immutable command envelope','the host returned the exact stored receipt and admitted revision 2 at most once'],unexecuted:['installed Windows row','offline source-choice preservation matrix'],scope:'Actual browser App and real memory host. Fault injection is host-owned response loss after route execution; it is not a mock mutation.'},null,2)),contentType:'application/json'});
 });

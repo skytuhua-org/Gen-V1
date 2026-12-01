@@ -177,6 +177,8 @@ export class MemoryHostFixture {
   readonly compactionCostResponses: ({httpRequestId: string; url: string; status: number} & HttpJsonCapture)[] = [];
   compactionCostResponseCaptureError: string | null = null;
   holdCompaction: Promise<void> | null = null;
+  dropNextMemoryActionResponse = false;
+  droppedMemoryActionResponses = 0;
   private memoryReadHold?: { promise: Promise<void>; release: () => void };
   holdMemoryReads() {
     if (this.memoryReadHold) throw new Error('Memory reads are already held.');
@@ -210,6 +212,11 @@ export class MemoryHostFixture {
           if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) await this.memoryReadHold.promise;
         });
         app.addHook('onSend', async (request, reply, payload) => {
+          if (request.method === 'POST' && request.url.endsWith('/memory/actions') && this.dropNextMemoryActionResponse) {
+            this.dropNextMemoryActionResponse = false; this.droppedMemoryActionResponses++;
+            reply.raw.socket?.destroy();
+            return payload;
+          }
           if (request.method === 'POST' && request.url.endsWith('/memory/requests/prepare')) {
             if (this.preparedResponses.length >= 32) this.preparedResponseCaptureError = 'Prepared-response observation count exceeded 32.';
             else {
