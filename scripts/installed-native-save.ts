@@ -10,7 +10,7 @@ const DIALOG_TITLE = 'Export project memory';
 const PHASES = ['ready', 'dialog-found', 'file-name-set', 'save-invoked', 'dialog-closed', 'target-released'] as const;
 const REASONS = ['startup-failed', 'owner-changed', 'existing-dialog', 'dialog-timeout', 'ambiguous-dialog', 'dialog-ownership', 'unknown-controls', 'target-exists', 'target-changed', 'action-failed', 'dialog-close-timeout'] as const;
 const controlSchema = z.strictObject({controlType: z.enum(['edit', 'button']), automationId: z.string().regex(/^(?:[A-Za-z0-9_-]{0,64}|<other>)$/), name: z.enum(['File name:', 'Save', 'Cancel', '<other>']), className: z.string().regex(/^(?:[A-Za-z0-9_.#-]{0,64}|<other>)$/), pid: z.number().int().positive(), enabled: z.boolean()});
-const eventSchema = z.strictObject({phase: z.enum([...PHASES, 'failed']), pid: z.number().int().positive(), processStartTicks: z.string().regex(/^[0-9]{15,20}$/).nullable(), dialogHandle: z.string().regex(/^-?[1-9][0-9]{0,19}$/).nullable(), elapsedMs: z.number().int().min(0).max(75000), reason: z.enum(REASONS).optional(), controls: z.array(controlSchema).max(24).optional()});
+const eventSchema = z.strictObject({phase: z.enum([...PHASES, 'cancel-invoked', 'failed']), pid: z.number().int().positive(), processStartTicks: z.string().regex(/^[0-9]{15,20}$/).nullable(), dialogHandle: z.string().regex(/^-?[1-9][0-9]{0,19}$/).nullable(), elapsedMs: z.number().int().min(0).max(75000), reason: z.enum(REASONS).optional(), controls: z.array(controlSchema).max(24).optional()});
 type NativeSaveEvent = z.infer<typeof eventSchema>;
 export type InstalledNativeSaveObservation = {status: 'running' | 'completed' | 'failed'; pid: number; processStartTicks: string | null; dialogHandle: string | null; dialogTitle: typeof DIALOG_TITLE; events: NativeSaveEvent[]; failure?: typeof REASONS[number]};
 export type InstalledNativeOwner = {pid: number; executable: string; isAlive: () => boolean};
@@ -66,7 +66,8 @@ export function parseInstalledNativeSaveTranscript(raw: string, pid: number): In
       if (!event.reason) throw invalid();
       value.status = 'failed'; value.failure = event.reason;
     } else {
-      if (event.phase !== PHASES[value.events.length] || event.reason !== undefined || event.controls !== undefined || !event.processStartTicks || event.phase === 'ready' && event.dialogHandle !== null || event.phase !== 'ready' && event.dialogHandle === null) throw invalid();
+      const expectedPhase = PHASES[value.events.length], actionPhase = value.events.length === 3 && (event.phase === 'save-invoked' || event.phase === 'cancel-invoked');
+      if ((event.phase !== expectedPhase && !actionPhase) || event.reason !== undefined || event.controls !== undefined || !event.processStartTicks || event.phase === 'ready' && event.dialogHandle !== null || event.phase !== 'ready' && event.dialogHandle === null) throw invalid();
       if (event.phase === 'target-released') value.status = 'completed';
     }
     value.processStartTicks = event.processStartTicks; value.dialogHandle = event.dialogHandle; value.events.push(event); elapsed = event.elapsedMs;
@@ -283,7 +284,7 @@ public sealed class L : IDisposable {
   $ds=Ds;if($ds.Count -ne 1){Fail 'ambiguous-dialog'}
   $x=C ($ds.Item(0));T
   if($x.value.Current.Value -cne $t){Fail 'action-failed'}
-  Emit 'save-invoked';if($action -ceq 'cancel'){$x.cancelInvoke.Invoke()}else{$x.invoke.Invoke()}
+  Emit ($action+'-invoked');if($action -ceq 'cancel'){$x.cancelInvoke.Invoke()}else{$x.invoke.Invoke()}
   while($sw.ElapsedMilliseconds -lt 60000) {
     O;$ds=Ds
     if($ds.Count -eq 0){

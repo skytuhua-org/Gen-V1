@@ -25,6 +25,7 @@ describe('installed native Save proof custody', () => {
     expect(script).toContain('[Console]::In.ReadLine()');
     expect(script).toContain("@('save','cancel')");
     expect(script).toContain('cancelInvoke.Invoke()');
+    expect(script).toContain("Emit ($action+'-invoked')");
     expect(script).not.toContain('C:\\Windows');
     expect(bootstrap).not.toContain('C:\\Windows');
     for (const path of ['relative', 'C:\\Windows\n', 'C:\\"Windows', 'C:\\' + 'x'.repeat(300)]) expect(() => installedNativeSaveCommand(path)).toThrow();
@@ -79,6 +80,8 @@ describe('installed native Save proof custody', () => {
     const output = parseInstalledNativeSaveTranscript(lines(transcript()), pid);
     expect(output).toMatchObject({status: 'completed', pid, processStartTicks: ticks, dialogHandle: '123456'});
     expect(output.events.map(event => event.phase)).toEqual(stages);
+    const cancelled = transcript(); cancelled[3]!.phase = 'cancel-invoked';
+    expect(parseInstalledNativeSaveTranscript(lines(cancelled), pid).events.map(event => event.phase)[3]).toBe('cancel-invoked');
     expect(parseInstalledNativeSaveTranscript(lines(transcript().slice(0, 1)), pid).status).toBe('running');
   });
 
