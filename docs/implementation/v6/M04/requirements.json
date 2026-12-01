@@ -194,17 +194,22 @@
     },
     {
       "id": "M04-S11",
-      "disposition": "BLOCKED",
+      "disposition": "VERIFIED",
       "sourcePaths": [
         "packages/core/context-compaction.ts",
-        "packages/core/service.ts"
+        "packages/core/service.ts",
+        "packages/runtime-hermes/worker.py",
+        "packages/runtime-hermes/index.ts"
       ],
       "testIds": [
         "tests/compaction-v3.test.ts",
         "tests/context-request-observation.test.ts",
-        "tests/context-contract-preservation-v6.test.ts"
+        "tests/context-contract-preservation-v6.test.ts",
+        "tests/hermes-original-integration.test.ts",
+        "tests/hermes-runtime.test.ts",
+        "tests/hermes_source_worker.py"
       ],
-      "reason": "An exact-source-cut compare-and-swap now exists in packages/runtime-hermes/worker.py agent.history/agent.compact (expectedHistorySha256), with protected original-history archive and host binding checks in Service.applyLossAwareCompaction. The prior claim that the native worker lacks a CAS operation is stale for the reviewed source cut. Offline worker and host tests cover refusal and application, but the required complete Windows native custody, installed acceptance, and real-provider measurement are not yet established on this exact reviewed revision. Keep the target-platform acceptance gate BLOCKED until its source-bound run succeeds; do not infer production activation."
+      "reason": "Exact-source-cut native compare-and-swap exists in packages/runtime-hermes/worker.py and host binding/admission exists in Service.applyLossAwareCompaction. Windows x64 re-verification at 070a605992c4ff8092f28546e6c920a1ab30a7d7 passed the worker source-cut CAS proof and the Hermes original-integration/runtime/request-observation targeted suites; the native M04 source/test paths were unchanged through exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228, making carryforward explicit. The original-integration proof exercises authenticated Service HTTP compaction, source digest precondition, protected history archive, replay, stale-host rejection, measured before/after bytes and compactionUsage custody. Together with the exact merge-group installed-desktop acceptance and the completed zero-cost Phi-4 live-provider measurement, this satisfies the target-platform/adapter-specific runtime proof required by M04-G01; production activation remains off and no native production use is inferred."
     },
     {
       "id": "M04-S12",
