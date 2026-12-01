@@ -10,7 +10,7 @@ import {ProjectMemory} from '../packages/core/project-memory.ts';
 const INSTALLED_UI_ACTION_TIMEOUT_MS=process.env.CI?90_000:30_000;
 import {registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import type {MemoryAuxiliaryRecord} from '../packages/core/memory-consolidation.ts';
-import {memoryExportSchema, projectMemoryViewSchema, type MemoryAction, type MemorySourceRefV1} from '../packages/contracts/project-memory.ts';
+import {memoryExportSchema, memoryPreparedRequestSchema, projectMemoryViewSchema, type MemoryAction, type MemoryPreparedRequest, type MemorySourceRefV1} from '../packages/contracts/project-memory.ts';
 import type {Message, Thread} from '../packages/contracts/index.ts';
 import {prepareInstalledNativeSave, readInstalledNativeSave, saveInstalledMemoryThroughNativeDialog, type InstalledNativeOwner, type InstalledNativeSaveObservation} from './installed-native-save.ts';
 
@@ -112,6 +112,134 @@ async function readView(page: Page, seed: InstalledMemorySeed, expected = {avail
   expect(view).toMatchObject({...expected, sourceThreadIds: [seed.threadId]});
   return view;
 }
+async function hostCommand(page: Page, type: string, payload: Record<string, unknown>, threadId?: string) {
+  return page.evaluate(async ({type, payload, threadId}) => {
+    const bootstrap = await fetch('/api/bootstrap', {credentials: 'same-origin', cache: 'no-store'}).then(response => response.json() as Promise<{csrfToken?: string}>);
+    const response = await fetch('/api/commands', {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken ?? ''}, body: JSON.stringify({id: crypto.randomUUID(), type, ...(threadId ? {threadId} : {}), payload})});
+    const text = await response.text();
+    if (!response.ok) throw Error('Installed host command ' + type + ' failed: ' + response.status + ' ' + text.slice(0, 500));
+    return text ? JSON.parse(text) as unknown : null;
+  }, {type, payload, threadId});
+}
+async function memoryJson(page: Page, path: string) {
+  return page.evaluate(async path => {
+    const response = await fetch(path, {credentials: 'same-origin', cache: 'no-store', redirect: 'error'});
+    if (!response.ok) throw Error('Installed memory API failed: ' + response.status);
+    return response.json();
+  }, path);
+}
+async function localOpenAiModel(): Promise<string | null> {
+  const base = process.env.GEN_LOCAL_OPENAI_BASE_URL;
+  if (!base) return null;
+  try {
+    const response = await fetch(base.replace(/\/$/, '') + '/models', {signal: AbortSignal.timeout(3000)});
+    const value = await response.json() as {data?: {id?: unknown}[]};
+    const id = value.data?.find(entry => typeof entry.id === 'string')?.id;
+    return typeof id === 'string' ? 'local-openai/' + id : null;
+  } catch { return null; }
+}
+async function snapshotThread(page: Page, threadId: string) {
+  return page.evaluate(async threadId => {
+    const snapshot = await fetch('/api/snapshot', {credentials: 'same-origin', cache: 'no-store'}).then(response => response.json() as Promise<{threads?: {id?: string; status?: string; epoch?: number; runId?: string | null; modelId?: string | null; sessionPath?: string | null; error?: string}[]}>);
+    return snapshot.threads?.find(thread => thread.id === threadId) ?? null;
+  }, threadId);
+}
+async function latestPrepared(page: Page, seed: InstalledMemorySeed): Promise<MemoryPreparedRequest | null> {
+  const result = await memoryJson(page, '/api/projects/' + encodeURIComponent(seed.projectId) + '/memory/requests/latest?' + new URLSearchParams({threadId: seed.threadId}));
+  return result ? memoryPreparedRequestSchema.parse(result) : null;
+}
+
+/** Exercise the enabled host's real prepared-memory path with a loopback local model when one is explicitly supplied. */
+async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMemorySeed, observations: InstalledMemoryObservation[], directory: string) {
+  const modelId = await localOpenAiModel(), fixture = INSTALLED_MEMORY_CASE;
+  if (!modelId) {
+    observations.push({step: 'installed-live-memory-foreground', status: 'NOT_RUN', reason: 'GEN_LOCAL_OPENAI_BASE_URL did not advertise a loopback local model to the verifier.'});
+    return;
+  }
+  const preparedResponses: unknown[] = [], excludedResponses: unknown[] = [];
+  const observe = (response: import('@playwright/test').Response) => {
+    const url = new URL(response.url());
+    if (response.request().method() === 'POST' && url.pathname.endsWith('/memory/requests/prepare')) void response.json().then(value => preparedResponses.push(value)).catch(() => {});
+    if (response.request().method() === 'POST' && url.pathname.includes('/memory/requests/') && url.pathname.endsWith('/exclude')) void response.json().then(value => excludedResponses.push(value)).catch(() => {});
+  };
+  page.on('response', observe);
+  try {
+    const modelName = modelId.split('/').slice(1).join('/');
+    await page.getByRole('combobox', {name: 'Model'}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    await page.getByRole('searchbox', {name: 'Search models'}).fill(modelName);
+    await page.getByRole('option', {name: 'Local ' + modelName}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    const prompt = 'Use ISO 8601 UTC dates for installed retention reports. Keep the installed retention checklist with the project. Remember this project fact: the evidence ledger uses paired UTC dates. Reply only OK.';
+    const composer = page.getByRole('textbox', {name: 'Message', exact: true});
+    await composer.fill(prompt);
+    await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
+    await expect.poll(() => preparedResponses.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBeGreaterThan(0);
+    const prepared = memoryPreparedRequestSchema.parse(preparedResponses.at(-1));
+    expect(prepared.phase).toBe('PREPARING');
+    expect(prepared.items.length).toBeLessThanOrEqual(8);
+    expect(prepared.injectedBytes).toBeLessThanOrEqual(4096);
+    expect(prepared.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
+    expect(prepared.items.some(item => item.id === seed.items.accept.id && item.revision === 2)).toBe(true);
+    const inspector = page.getByRole('dialog', {name: 'Context inspector', exact: true});
+    await inspector.locator('article').filter({hasText: fixture.acceptText}).getByRole('button', {name: 'Exclude from this request', exact: true}).click();
+    await expect.poll(() => excludedResponses.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBeGreaterThan(0);
+    const excluded = memoryPreparedRequestSchema.parse(excludedResponses.at(-1));
+    expect(excluded.requestId).toBe(prepared.requestId);
+    expect(excluded.items.some(item => item.id === seed.items.accept.id)).toBe(false);
+    expect(excluded.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
+    await page.keyboard.press('Escape');
+    const send = page.getByRole('button', {name: 'Send message', exact: true});
+    await expect(send).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    const before = await snapshotThread(page, seed.threadId);
+    await send.click();
+    await expect.poll(async () => (await snapshotThread(page, seed.threadId))?.epoch ?? 0, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBeGreaterThan(before?.epoch ?? 1);
+    await expect.poll(async () => {
+      const thread = await snapshotThread(page, seed.threadId);
+      return thread?.status === 'completed' && !thread.runId && !thread.error;
+    }, {timeout: 180_000, intervals: [1000, 2000, 5000]}).toBe(true);
+    const captured = await latestPrepared(page, seed);
+    expect(captured?.phase).toBe('CAPTURED');
+    expect(captured?.requestId).toBe(prepared.requestId);
+    expect(captured?.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
+    expect(captured?.items.some(item => item.id === seed.items.accept.id)).toBe(false);
+    expect(captured?.recall.selectedRevisions).toContainEqual({itemId: seed.items.edit.id, revision: 3});
+    expect(captured?.recall.selectedRevisions).not.toContainEqual({itemId: seed.items.accept.id, revision: 2});
+    expect(captured?.injectedBytes ?? 4097).toBeLessThanOrEqual(4096);
+    const usagePath = '/api/projects/' + encodeURIComponent(seed.projectId) + '/memory/usage?' + new URLSearchParams({threadId: seed.threadId});
+    await expect.poll(async () => {
+      const usage = await memoryJson(page, usagePath) as {extraction?: {modelCalls?: number; pending?: number}};
+      return (usage.extraction?.modelCalls ?? 0) > 0 && usage.extraction?.pending === 0;
+    }, {timeout: 180_000, intervals: [1000, 2000, 5000]}).toBe(true);
+    const afterExtraction = await readView(page, seed, {available: true, enabled: true});
+    const proposals = afterExtraction.items.filter(row => row.item.state === 'PROPOSED').map(row => ({id: row.item.id, revision: row.item.revision, text: row.item.text}));
+    expect(proposals.length).toBeGreaterThan(0);
+    observations.push({step: 'installed-live-memory-foreground', status: 'PASS', provider: 'local-openai', modelId, requestId: prepared.requestId,
+      recall: {selected: captured?.recall.selectedRevisions, excludedRevision: {itemId: seed.items.accept.id, revision: 2}, items: captured?.items.length, injectedBytes: captured?.injectedBytes, byteBudget: 4096, itemBudget: 8},
+      extraction: {observedAutomatic: true, proposals},
+      scope: 'ordinary composer send through the installed application; exclusion applies only to this captured request; automatic extraction observed through host usage',
+      screenshot: await screenshot(page, directory, 'installed-memory-live-foreground.png')});
+  } catch (error) {
+    observations.push({step: 'installed-live-memory-foreground', status: 'FAIL', error: error instanceof Error ? error.message.slice(0, 2000) : 'Installed live memory proof failed.', screenshot: await screenshot(page, directory, 'installed-memory-live-foreground-failure.png').catch(() => null)});
+    throw error;
+  } finally { page.off('response', observe); }
+}
+
+async function verifyInstalledLiveMemoryCheckpoint(page: Page, seed: InstalledMemorySeed, observations: InstalledMemoryObservation[], directory: string) {
+  if (!process.env.GEN_LOCAL_OPENAI_BASE_URL) return;
+  try {
+    const before = await snapshotThread(page, seed.threadId);
+    await hostCommand(page, 'run.compact', {}, seed.threadId);
+    await expect.poll(async () => {
+      const thread = await snapshotThread(page, seed.threadId);
+      return thread?.status === 'completed' && !thread.runId && !thread.error && (thread.epoch ?? 0) > (before?.epoch ?? 0);
+    }, {timeout: 60_000, intervals: [500, 1000, 2000]}).toBe(true);
+    const after = await snapshotThread(page, seed.threadId);
+    observations.push({step: 'installed-live-memory-checkpoint', status: 'PASS', provider: 'local-openai', compactionEpoch: after?.epoch, sessionPath: after?.sessionPath, durableDigestVerification: 'POST_EXIT_STORAGE_AUDIT', scope: 'manual installed run.compact after foreground settlement; exact checkpoint digest is audited from durable storage after process exit', screenshot: await screenshot(page, directory, 'installed-memory-live-checkpoint.png')});
+  } catch (error) {
+    observations.push({step: 'installed-live-memory-checkpoint', status: 'FAIL', error: error instanceof Error ? error.message.slice(0, 2000) : 'Installed checkpoint proof failed.', screenshot: await screenshot(page, directory, 'installed-memory-live-checkpoint-failure.png').catch(() => null)});
+    throw error;
+  }
+}
+
 async function screenshot(page: Page, directory: string, name: string) {
   const path = join(directory, name); await page.screenshot({path});
   const bytes = await readFile(path);
@@ -226,6 +354,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         nativeSave: {downloadBehavior: 'default', downloadBehaviorResetAcknowledged: nativeDownloadBehaviorRestored, owner: {pid: nativeOwner.pid, executable: nativeOwner.executable},
           destination: {file: exportName, evidenceRoot: seed.evidenceRoot, absentBeforeDispatch: true, regularFileReadBack: true, identityLeaseHeldThroughReadback: true}, dialog: nativeDialog,
           completion: {status: 'saved', admitted: true, filename: 'project-memory-' + seed.projectId + '.json', bytes: exportBytes.length, sha256: exportDigest}}});
+      await verifyInstalledLiveMemoryForeground(page, seed, observations, directory);
       await row(seed.items.forget.id).getByRole('button', {name: 'Forget ' + seed.items.forget.id, exact: true}).click();
       const preview = panel.getByRole('region', {name: 'Forget preview', exact: true});
       await expect(preview).toContainText('immediately excludes the item from retrieval');
@@ -253,6 +382,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
     expect(after.tombstones).toHaveLength(1);
     expect(after.tombstones[0]).toMatchObject({itemId: seed.items.forget.id, deletionRevision: 3, purgeStatus: 'PENDING'});
     observations.push({iteration, step: iteration === 1 ? 'forget-tombstone' : 'restart-tombstone', tombstone: {itemId: after.tombstones[0].itemId, deletionRevision: after.tombstones[0].deletionRevision, purgeStatus: after.tombstones[0].purgeStatus}, screenshot: await screenshot(page, directory, iteration === 1 ? 'installed-memory-forgotten.png' : 'installed-memory-restart-tombstone.png')});
+    if (iteration === 1 && mode === 'enabled') await verifyInstalledLiveMemoryCheckpoint(page, seed, observations, directory);
     await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
   } catch (error) {
     observations.push({iteration, step: 'failed', error: error instanceof Error ? error.message.slice(0, 2000) : 'Installed memory review failed.', screenshot: await screenshot(page, directory, 'installed-memory-launch-' + iteration + '-failure.png').catch(() => null),
@@ -260,7 +390,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
     throw error;
   } finally {
     page.off('request', observeCommand);
-    observations.push({iteration, step: 'review-command-observation', commandTypes, providerNetworkCalls: null, providerNetworkMeasurement: 'Not measured. This proof performs no model-generation or sign-in actions.'});
+    observations.push({iteration, step: 'review-command-observation', commandTypes, providerNetworkCalls: null, providerNetworkMeasurement: mode === 'enabled' && process.env.GEN_LOCAL_OPENAI_BASE_URL ? 'Loopback local OpenAI inference was explicitly enabled for foreground, extraction and compaction proof; external provider network calls were not measured.' : 'Not measured. This proof performs no model-generation or sign-in actions.'});
   }
 }
 
@@ -277,17 +407,36 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
     expect(view.items.find(row => row.item.id === seed.items.edit.id)?.item).toMatchObject({text: INSTALLED_MEMORY_CASE.editedText, revision: 3, state: 'ACCEPTED'});
     expect(view.items.find(row => row.item.id === seed.items.reject.id)?.item.reviewDecision?.action).toBe('REJECT');
     expect(view.tombstones).toHaveLength(1); expect(view.tombstones[0]).toMatchObject({itemId: seed.items.forget.id, deletionRevision: 3});
-    expect(snapshot.accounts).toEqual([]); expect(snapshot.usage).toEqual({}); expect(snapshot.modelRequests).toEqual({});
-    expect(snapshot.threads).toHaveLength(1); expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, modelId: null, accountId: null});
-    const recordCounts = Object.fromEntries(['outbox', 'modelRequest', 'projectMemoryAuxiliaryUsage', 'projectMemoryRequestUsage', 'projectMemoryExtraction'].map(kind => [kind, store.all(kind).length]));
-    for (const [kind, count] of Object.entries(recordCounts)) if (kind !== 'projectMemoryAuxiliaryUsage' || mode === 'default-off') expect(count).toBe(0);
-    const auxiliaryUsage = memory.usage(access);
-    expect(auxiliaryUsage.extraction).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
-    expect(auxiliaryUsage.consolidation).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
+    const liveMemory = mode === 'enabled' && Boolean(process.env.GEN_LOCAL_OPENAI_BASE_URL);
+    expect(snapshot.accounts).toEqual([]);
+    if (!liveMemory) { expect(snapshot.usage).toEqual({}); expect(snapshot.modelRequests).toEqual({}); }
+    expect(snapshot.threads).toHaveLength(1);
+    if (liveMemory) expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, accountId: null, modelId: expect.stringContaining('local-openai/')});
+    else expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, modelId: null, accountId: null});
+    const recordCounts = Object.fromEntries(['outbox', 'modelRequest', 'projectMemoryAuxiliaryUsage', 'projectMemoryRequestUsage', 'projectMemoryExtraction', 'projectMemoryDerived'].map(kind => [kind, store.all(kind).length]));
+    for (const [kind, count] of Object.entries(recordCounts)) if (!['projectMemoryAuxiliaryUsage', 'projectMemoryDerived'].includes(kind) && (kind !== 'modelRequest' || !liveMemory) && (kind !== 'projectMemoryRequestUsage' || !liveMemory)) expect(count).toBe(0);
+    if (!liveMemory) expect(recordCounts.projectMemoryRequestUsage).toBe(0);
+    const auxiliaryUsage = memory.usage(access), rows = store.all<Omit<MemoryAuxiliaryRecord, 'phase'> & {phase: string; modelId?: string}>('projectMemoryAuxiliaryUsage');
+    if (!liveMemory) {
+      expect(auxiliaryUsage.extraction).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
+      expect(auxiliaryUsage.consolidation).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
+    } else {
+      expect(auxiliaryUsage.extraction.modelCalls).toBeGreaterThan(0); expect(auxiliaryUsage.extraction.cost).toBe(0); expect(auxiliaryUsage.extraction.pending).toBe(0);
+      expect(auxiliaryUsage.consolidation).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
+      const extraction = rows.filter(row => row.phase === 'EXTRACTION');
+      expect(extraction.length).toBeGreaterThan(0);
+      for (const row of extraction) expect(row).toMatchObject({profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: 'local-openai', settled: true});
+      expect(extraction.some(row => row.usage.modelCalls > 0)).toBe(true);
+    }
     if (mode === 'enabled') {
       expect(recordCounts.projectMemoryAuxiliaryUsage).toBeGreaterThan(0);
-      for (const row of store.all<MemoryAuxiliaryRecord>('projectMemoryAuxiliaryUsage')) expect(row).toMatchObject({phase: 'CONSOLIDATION', profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: null, settled: true, usage: {modelCalls: 0}});
+      for (const row of rows.filter(row => row.phase === 'CONSOLIDATION')) expect(row).toMatchObject({profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: null, settled: true, usage: {modelCalls: 0}});
     }
-    return {iteration, step: 'post-exit-storage', installedHostMode: mode, samePhysicalProfile: true, available: view.available, enabled: view.enabled, accountCount: snapshot.accounts!.length, activeRunCount: snapshot.threads.filter(thread => thread.runId).length, usageOwners: Object.keys(snapshot.usage).length, recordCounts, auxiliaryUsage, providerNetworkCalls: null};
+    const checkpoints = store.all<{id: string; checkpoint?: {digest?: unknown; threadId?: string}}>('projectMemoryDerived').filter(row => row.id.startsWith('memory-checkpoint:') && row.checkpoint);
+    if (liveMemory) {
+      expect(checkpoints.length).toBeGreaterThan(0);
+      for (const row of checkpoints) { expect(row.checkpoint?.threadId).toBe(seed.threadId); expect(String(row.checkpoint?.digest)).toMatch(/^[a-f0-9]{64}$/); }
+    } else expect(checkpoints).toEqual([]);
+    return {iteration, step: 'post-exit-storage', installedHostMode: mode, samePhysicalProfile: true, available: view.available, enabled: view.enabled, accountCount: snapshot.accounts!.length, activeRunCount: snapshot.threads.filter(thread => thread.runId).length, usageOwners: Object.keys(snapshot.usage).length, recordCounts, auxiliaryUsage, liveMemory: liveMemory ? {providerId: 'local-openai', extractionRecords: rows.filter(row => row.phase === 'EXTRACTION').length, checkpoints: checkpoints.map(row => ({id: row.id, digest: row.checkpoint?.digest}))} : null, providerNetworkCalls: null};
   } finally {store.close();}
 }
