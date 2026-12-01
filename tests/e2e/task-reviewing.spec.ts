@@ -166,6 +166,9 @@ test('desktop copy review keeps labeled decisions compact with stable pager focu
   const choices = inspector.locator('.review-decision-choice');
   await expect(choices).toHaveText(['Accept', 'Request changes', 'Defer']);
   expect(await choices.evaluateAll(nodes => new Set(nodes.map(node => Math.round(node.getBoundingClientRect().y))).size)).toBe(1);
+  const pane = page.getByRole('region', { name: 'Review passages', exact: true });
+  await expect(pane.getByRole('article')).toHaveCount(2);
+  expect(await pane.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0);
 
   const comment = inspector.getByRole('textbox', { name: 'Review comment' });
   await inspector.getByRole('radio', { name: 'Request changes' }).check();
@@ -201,6 +204,109 @@ test('desktop copy review keeps labeled decisions compact with stable pager focu
   await expect.poll(() => host.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({
     reviews: [{ itemId: 'signature', decision: 'revise', comment: 'Name the compatible argument.' }, { itemId: 'empty', decision: 'approve', comment: '' }],
   });
+});
+
+test('desktop long copy review keeps the chosen wording beside decisions through navigation and reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const items = Array.from({ length: 6 }, (_, index) => ({
+    id: `passage-${index + 1}`, label: `Passage ${index + 1}`,
+    detail: 'Check that this release note describes the supported workflow. The existing selection is kept with the saved draft.',
+    evidence: [{ label: 'Proposed wording', value: `Exact supplied wording ${index + 1}. Existing workflows keep their saved preferences when using the new view.` }],
+  }));
+  const commentText = 'Clarify which preferences the release retains.';
+  const saved = { selectedId: items[0].id, items: Object.fromEntries(items.map(item => [item.id, { decision: 'defer', comment: '' }])) };
+  const snapshot = taskFixture({ root: 'review', elements: {
+    review: { type: 'ReviewQueue', props: { dataBinding: 'review', stateKey: 'decisions', actionId: 'ask', presentation: 'passages' } },
+  } }, { review: { title: 'Release wording', items } }, { decisions: saved });
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const inspector = page.getByRole('region', { name: 'Review decision', exact: true });
+  const next = inspector.getByRole('button', { name: 'Next item', exact: true });
+  const transcript = page.locator('.conversation-scroll:visible').first();
+  await expect(inspector).toBeInViewport({ ratio: 1 });
+  const startTop = await transcript.evaluate(node => node.scrollTop);
+  const last = items.at(-1)!;
+  for (let index = 1; index < items.length; index++) {
+    await next.press('Enter');
+    await expect(inspector.getByRole('heading', { name: items[index].label, exact: true })).toBeVisible();
+  }
+  const wording = page.getByText(last.evidence[0].value, { exact: true });
+  await expect(wording).toBeInViewport({ ratio: 1 });
+  await expect(inspector).toBeInViewport({ ratio: 1 });
+  await expect(next).toBeFocused();
+  await expect(next).toBeDisabled();
+  expect(await transcript.evaluate(node => node.scrollTop)).toBe(startTop);
+
+  const pane = page.getByRole('region', { name: 'Review passages', exact: true });
+  await expect(pane.getByRole('article')).toHaveCount(6);
+  const evidenceTop = await pane.evaluate(node => node.scrollTop);
+  expect(evidenceTop).toBeGreaterThan(0);
+  await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
+  await inspector.getByRole('textbox', { name: 'Review comment', exact: true }).fill(commentText);
+  expect(await pane.evaluate(node => node.scrollTop)).toBe(evidenceTop);
+  await expect.poll(() => host.snapshot.userStates[0].values.decisions).toMatchObject({
+    selectedId: last.id, items: { [last.id]: { decision: 'revise', comment: commentText } },
+  });
+  await page.reload();
+  await expect(wording).toBeInViewport({ ratio: 1 });
+  await expect(inspector.getByRole('textbox', { name: 'Review comment', exact: true })).toHaveValue(commentText);
+
+  const previous = inspector.getByRole('button', { name: 'Previous item', exact: true });
+  await previous.press('Enter');
+  await expect(previous).toBeFocused();
+  await expect(pane.getByRole('article', { name: last.label, exact: true })).toContainText(commentText);
+  await page.getByRole('button', { name: 'Send review', exact: true }).click();
+  await expect.poll(() => host.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({
+    reviews: items.map(item => ({ itemId: item.id, decision: item === last ? 'revise' : 'defer', comment: item === last ? commentText : '' })),
+  });
+  expect(host.commands.some(command => command.type === 'operation.approve')).toBe(false);
+});
+
+test('desktop maximum copy queue opens a long restored passage at its heading and keeps all source reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const longText = Array.from({ length: 28 }, (_, index) => `Clause ${index + 1} retains the stated compatibility requirement.`).join('\n');
+  const finalClause = 'The final supplied clause remains available in full.';
+  const items = Array.from({ length: 24 }, (_, index) => ({
+    id: `passage-${index + 1}`, label: `Passage ${index + 1}`,
+    evidence: index === 23 ? [{ label: 'Exact release note', value: longText }, { label: 'Final clause', value: finalClause }]
+      : [{ label: 'Exact release note', value: `Original release wording for passage ${index + 1}.` }],
+  }));
+  const saved = { selectedId: items[23].id, items: { [items[0].id]: { decision: 'revise', comment: 'x'.repeat(2000) } } };
+  const snapshot = taskFixture({ root: 'review', elements: {
+    review: { type: 'ReviewQueue', props: { dataBinding: 'review', stateKey: 'decisions', presentation: 'passages' } },
+  } }, { review: { title: 'Release evidence', items } }, { decisions: saved });
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const pane = page.getByRole('region', { name: 'Review passages', exact: true });
+  const inspector = page.getByRole('region', { name: 'Review decision', exact: true });
+  const last = pane.getByRole('article', { name: 'Passage 24', exact: true });
+  await expect(pane.getByRole('article')).toHaveCount(24);
+  await expect(last.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(inspector.getByRole('heading', { name: 'Passage 24', exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await last.locator('dd').first().textContent()).toBe(longText);
+  await expect(pane.getByRole('article', { name: 'Passage 1', exact: true })).toContainText(saved.items[items[0].id].comment);
+
+  await pane.press('End');
+  await expect(pane).toBeFocused();
+  await expect(last.getByText(finalClause, { exact: true })).toBeInViewport({ ratio: 1 });
+  const readTop = await pane.evaluate(node => node.scrollTop);
+  await host.publish();
+  expect(await pane.evaluate(node => node.scrollTop)).toBe(readTop);
+  await expect(inspector.getByRole('textbox', { name: 'Review comment' })).toBeInViewport({ ratio: 1 });
+
+  host.setInput('review', { title: 'Release evidence', items: [items[23], ...items.slice(0, -1)] });
+  await host.publish();
+  await expect(last.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(inspector.getByRole('heading', { name: 'Passage 24', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(pane).toBeFocused();
+
+  const direct = pane.getByRole('button', { name: 'Review Passage 12', exact: true });
+  await direct.press('Enter');
+  await expect(direct).toBeFocused();
+  await expect(direct).toHaveAttribute('aria-current', 'step');
+  await expect(pane.getByText(items[11].evidence[0].value, { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(inspector.getByRole('heading', { name: 'Passage 12', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test('parameter adjustments expose a precise source to draft proposal and reset only the chosen change',async({page})=>{

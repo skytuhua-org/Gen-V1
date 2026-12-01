@@ -127,9 +127,26 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const [error,setError]=useState('');
  const [receipt,setReceipt]=useState<{source:string;draft:string}|null>(null);
  const receiptNote=useRef<HTMLSpanElement>(null),cue=useRef<string|null>(null);
+ const passagePane = useRef<HTMLDivElement>(null);
+ const viewedPassage = useRef<string | undefined>(undefined);
  const reviewPath=statePath(p.stateKey),saved=object(store.get(reviewPath)),reviews=object(saved.items);
  const entries=reviewEntries(data?.items??[],reviews),draft=JSON.stringify(entries);
  const acknowledged=receipt!==null&&receipt.source===source&&receipt.draft===draft;
+ const passages = p.presentation === 'passages';
+ const selected = data?.items.find(item => item.id === saved.selectedId) ?? data?.items[0];
+ useLayoutEffect(() => {
+  const pane = passagePane.current;
+  const article = pane?.querySelector<HTMLElement>('.review-evidence-item[data-selected=true]');
+  if (!pane || !article) return;
+  const selectionChanged = viewedPassage.current !== selected?.id;
+  viewedPassage.current = selected?.id;
+  if (pane.scrollHeight <= pane.clientHeight) return;
+  const bounds = pane.getBoundingClientRect(), material = article.getBoundingClientRect();
+  // A source update keeps an intersecting passage at the reader's position.
+  // An explicit selection or a displaced passage opens at its heading.
+  if (!selectionChanged && material.bottom > bounds.top && material.top < bounds.bottom) return;
+  pane.scrollTo({ top: pane.scrollTop + material.top - bounds.top, behavior: 'instant' });
+ }, [passages, selected?.id, source]);
  useLayoutEffect(()=>{
   cue.current=null;
   setReceipt(null);
@@ -141,8 +158,8 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   const motion=animateTask(receiptNote.current,[{opacity:.48,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
  },[acknowledged,draft]);
- if(!data||source===null)return <p className="interaction-unavailable" role="status">Review items are unavailable from the connected source.</p>;
- const selected=data.items.find(item=>item.id===saved.selectedId)??data.items[0],index=data.items.indexOf(selected),current=reviewValue(reviews[selected.id]);
+ if(!data||!selected||source===null)return <p className="interaction-unavailable" role="status">Review items are unavailable from the connected source.</p>;
+ const index=data.items.indexOf(selected),current=reviewValue(reviews[selected.id]);
  const completed=entries.filter(item=>item.decision!==null).length,remaining=data.items.length-completed,needsComment=entries.some(item=>item.decision==='revise'&&!item.comment.trim());
  const unavailable=action.busy||acknowledged,label=p.actionLabel??'Send review',actionLabel=action.busy?'Sending…':acknowledged?'Review sent':label;
  const update=(patch:Partial<Review>,selectedId=selected.id)=>{const latest=object(store.get(statePath(p.stateKey))),items=object(latest.items);store.set(statePath(p.stateKey),{...latest,selectedId,items:{...items,[selectedId]:{...reviewValue(items[selectedId]),...patch}}});setError('');};
@@ -168,6 +185,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const pagination = <div className="review-item-pagination">
    <button type="button" className="quiet" aria-label="Previous item" disabled={!preservePagerFocus && !previous}
      aria-disabled={preservePagerFocus && !previous || undefined} onClick={() => { if (previous) select(previous.id); }}><ChevronLeft size={14}/>Previous</button>
+   {passages && data.items.length > 2 && <span className="review-pager-position">{index + 1} of {data.items.length}</span>}
    <button type="button" className="quiet" aria-label="Next item" disabled={!preservePagerFocus && !next}
      aria-disabled={preservePagerFocus && !next || undefined} onClick={() => { if (next) select(next.id); }}>Next<ChevronRight size={14}/></button>
  </div>;
@@ -175,7 +193,8 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
   {p.presentation ? <>
     <div className="review-task-layout">
-      <div className="review-evidence-layout">
+      <div className={`review-evidence-layout${passages ? ' review-passage-evidence' : ''}`} ref={passages ? passagePane : undefined}
+        role={passages ? 'region' : undefined} aria-label={passages ? 'Review passages' : undefined} tabIndex={passages ? 0 : undefined}>
         {patchNotes && <ReviewPatch item={selected}/>}
         {data.items.map(item => {
           const active = item.id === selected.id, value = reviewValue(reviews[item.id]);

@@ -55,6 +55,7 @@
 .review-item-pagination{display:flex;justify-content:space-between;gap:14px;margin-top:12px}
 .review-item-pagination .quiet{font-size:11px;padding:4px 0}
 .review-item-pagination .quiet[aria-disabled=true]{opacity:.45;cursor:not-allowed;background:transparent}
+.review-pager-position{align-self:center;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .review-evidence-layout{display:grid;gap:8px;min-width:0}
 .review-patch-slot{min-width:0}
 .review-hunk{margin:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--subtle)}
@@ -102,6 +103,8 @@
 @container interaction-tools (width > 560px){
  .review-queue[data-presentation=passages] .review-decision-panel .review-decisions{gap:4px}
  .review-queue[data-presentation=passages] .review-decision-panel .review-decision-choice{padding-inline:7px}
+ .review-passage-evidence{max-block-size:min(360px,36dvh);overflow:auto;overflow-anchor:none;scrollbar-width:thin;align-content:start}
+ .review-passage-evidence:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 }
 @container interaction-tools (max-width:560px){
  .review-task-layout{grid-template-columns:minmax(0,1fr)}
