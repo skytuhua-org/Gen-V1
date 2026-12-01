@@ -85,6 +85,32 @@ describe('Windows container backend command settlement',()=>{
   failRemove=false;
   await expect(process.terminate()).resolves.toBeUndefined();
  });
+ it.skipIf(process.platform!=='win32')('preserves cleanup custody on daemon endpoint drift and allows same-daemon retry',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let drift=false;
+  const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='info'&&drift)return ok('replacement-daemon\n');
+    return base(file,args,options);
+  }});
+  const process=await backend.launchObserved(request(f));
+  drift=true;
+  await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{containerId:'a'.repeat(64)}});
+  expect(calls.some(args=>args[2]==='rm')).toBe(false);
+  drift=false;
+  await expect(process.terminate()).resolves.toBeUndefined();
+  expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
+ });
+ it.skipIf(process.platform!=='win32')('preserves cleanup custody when post-inspect daemon identity becomes ambiguous',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let inspected=false,driftedOnce=false;
+  const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='inspect'&&args.includes('{{.Id}}'))inspected=true;
+    if(args[2]==='info'&&inspected&&!driftedOnce){driftedOnce=true;return{...ok('ambiguous-daemon\n'),terminationConfirmed:false};}
+    return base(file,args,options);
+  }});
+  const process=await backend.launchObserved(request(f));
+  await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{containerId:'a'.repeat(64)}});
+  expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
+  await expect(process.terminate()).resolves.toBeUndefined();
+ });
  it.skipIf(process.platform!=='win32')('does not treat uncertain inspection output as teardown absence',async()=>{
   for(const inspection of [
     {exitCode:1,terminationConfirmed:false},
