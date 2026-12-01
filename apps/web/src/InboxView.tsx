@@ -109,6 +109,8 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
   const index=rendered.findIndex(item=>item.id===(focusedId??chosenRef.current)),next=event.key==='Home'?0:event.key==='End'?rendered.length-1:Math.max(0,Math.min(rendered.length-1,index<0?direction>0?0:rendered.length-1:index+direction)),item=rendered[next];if(item){choose(item);const row=rows.current.get(item.id);if(columns!=='item'){row?.focus();row?.scrollIntoView({block:'nearest'});}}};
  const sourceLabels:Record<AttentionItem['kind'],string>={request:'Question',operation:'Change review','thread-completed':'Task result','thread-failed':'Task needs attention'};
  const hasItems=attention.items.length>0;
+ const error=actionError||attention.error;
+ const reconnecting=!actionError&&error==='Inbox is reconnecting…';
  const empty=<div className="agent-inbox-empty"><Inbox size={27}/><h3>{hasItems?'Nothing matches':emptyTitle??'You are all caught up'}</h3><p>{hasItems?'Try another view or search.':emptyMessage??'Questions, reviews and task results will appear here.'}</p>{hasItems&&<button type="button" className="quiet inbox-filter-reset" onClick={()=>{setFilter('all');clearSearch();}}>Clear search and filter</button>}</div>;
  const [markingAll,setMarkingAll]=useState(false);
  const [refreshing,setRefreshing]=useState(false),[refreshedAt,setRefreshedAt]=useState<number|null>(null);
@@ -159,6 +161,6 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
   {!explicitDismissed&&<InboxPane title={selected?.title} hidden={columns==='list'} toolbar={toolbar} paneRef={reader} footer={footer} empty={<div className="agent-inbox-empty"><Inbox size={29}/><h3>Select an item</h3><p>Read it here, then open its conversation when needed.</p></div>}>
    {selected&&<div className="inbox-canonical-message" key={selected.id}><div className="inbox-message-meta"><span data-state={selected.state}>{labels[selected.state]}</span><time dateTime={selected.updatedAt}>{formatLocalDateTime(selected.updatedAt,timeFormat,undefined,{dateStyle:'medium',timeStyle:'short'})}</time></div><p>{selected.summary}</p></div>}
   </InboxPane>}
-  {(attention.error||actionError)&&<p className="agent-inbox-error" role="alert">{actionError||attention.error}</p>}
+  {error&&<p className="agent-inbox-error" data-tone={reconnecting?'info':'danger'} role={reconnecting?'status':'alert'} aria-atomic="true">{error}</p>}
  </section>;
 }
