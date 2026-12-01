@@ -251,7 +251,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
           {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
           {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
-          {work.workspace.retained && work.workspace.allocationState !== 'RELEASED' && <span className="agents-work-lifecycle">
+          {work.workspace?.retained && work.workspace.allocationState !== 'RELEASED' && <span className="agents-work-lifecycle">
             <button type="button" onClick={() => runChildAction(work, 'open')}>Open</button>
             <button type="button" onClick={() => runChildAction(work, 'review')}>Review</button>
             <button type="button" className={confirmingChildDelete === work.workId ? 'danger' : ''} onClick={() => runChildAction(work, 'delete')}>{confirmingChildDelete === work.workId ? 'Confirm delete' : 'Delete'}</button>
