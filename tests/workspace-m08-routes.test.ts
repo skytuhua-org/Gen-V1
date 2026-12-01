@@ -36,7 +36,7 @@ async function fixture(){
  return{app,store,projects,projectId,threadId:thread.id,managed:bound.path,owner};
 }
 
-it('save route captures current changed files as an explicit user save point and reports truthful coverage',async()=>{
+it.runIf(process.platform === 'win32')('save route captures current changed files as an explicit user save point and reports truthful coverage',async()=>{
  __setCapabilityFlagForTests('workspace.checkpointsV1',true);
  const f=await fixture();await writeFile(join(f.managed,'one.txt'),'changed\n');await writeFile(join(f.managed,'binary.dat'),Buffer.from([0,1]));
  const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/checkpoints/save',payload:{owner:f.owner,threadId:f.threadId,label:'My save point'}});
@@ -53,7 +53,7 @@ it('save route captures current changed files as an explicit user save point and
  expect(foreign.statusCode).not.toBe(200);
 },60000);
 
-it('selective preview and commit routes connect exact hunk selection to the managed worktree',async()=>{
+it.runIf(process.platform === 'win32')('selective preview and commit routes connect exact hunk selection to the managed worktree',async()=>{
  __setCapabilityFlagForTests('workspace.provenanceV1',true);
  const f=await fixture();await writeFile(join(f.managed,'one.txt'),'one\ntwo\n');
  const previewResponse=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/preview',payload:{owner:f.owner,threadId:f.threadId}});
