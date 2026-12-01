@@ -13,9 +13,9 @@ import {Select} from '../../../packages/ui-shell/Select';
 import './work-objects.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-function Heading({title,caption}:{title?:string;caption:string}){
+function Heading({title,caption}:{title?:string;caption?:string}){
  const outer=useContext(ArtifactTitle);
- return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}<span>{caption}</span></header>;
+ return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{caption!==undefined&&<span>{caption}</span>}</header>;
 }
 function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="work-object-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
@@ -235,9 +235,12 @@ function TraceEvents({span,events,sharedInventory}:{span:Span;events:TraceEvent[
   <dl><div><dt>Time</dt><dd>{event.timestamp?<time dateTime={event.timestamp}>{event.timestamp}</time>:'Unavailable'}</dd></div><div><dt>Correlation</dt><dd>{event.correlationId??'Unavailable'}</dd></div></dl>
   {event.detail&&<p>{event.detail}</p>}
  </details>;
+ const empty=sharedInventory
+  ? !events?'Log source unavailable.':span.correlationId?'No logs match this ID.':'No log link supplied.'
+  : !events?'Log events are unavailable from the connected source.':span.correlationId?'No log event has the same correlation ID.':'No log link was supplied for this step.';
  return <div className="trace-events">
-  <h5>Related log events</h5>
-  {related.length>0?related.map(row):<p className="trace-evidence-empty">{!events?'Log events are unavailable from the connected source.':span.correlationId?'No log event has the same correlation ID.':'No log link was supplied for this step.'}</p>}
+  {(!sharedInventory||related.length>0)&&<h5>{sharedInventory?'Linked logs':'Related log events'}</h5>}
+  {related.length>0?related.map(row):<p className="trace-evidence-empty">{empty}</p>}
   {other.length>0&&<details className="trace-events-other"><summary>Other supplied events ({other.length})</summary>{other.map(row)}</details>}
  </div>;
 }
@@ -324,9 +327,13 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
    })}</div>
    {!layout.rows.length&&<p className="work-object-empty">{data.spans.length?'No supplied spans match these filters.':'No trace spans were supplied.'}</p>}
   </div></div>
- const heading=<Heading title={data.title} caption={p.eventsBinding?`${data.spans.length} recorded ${data.spans.length===1?'step':'steps'}`:`${data.spans.length} supplied spans`}/>;
+ const title=sharedInventory
+  ? data.title?(/\btrace\b/i.test(data.title)?data.title:`${data.title} trace`):'Request trace'
+  : data.title;
+ const caption=p.eventsBinding?`${data.spans.length} recorded ${data.spans.length===1?'step':'steps'}`:`${data.spans.length} supplied spans`;
+ const heading=<Heading title={title} caption={sharedInventory?undefined:caption}/>;
  const filters=<div className="trace-toolbar"><label className="trace-filter"><Search size={14}/><input type="search" aria-label={p.eventsBinding?'Filter request steps':'Filter spans'} placeholder={p.eventsBinding?'Find a request step…':'Filter spans...'} value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>;
- return <section className="work-object trace-waterfall" data-evidence={Boolean(p.eventsBinding)||undefined} data-workflow-linked={workflowLinked||undefined} aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
+ return <section className="work-object trace-waterfall" data-evidence={Boolean(p.eventsBinding)||undefined} data-workflow-linked={workflowLinked||undefined} aria-label={title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
   {workflowLinked||sharedInventory?<div className="trace-linked-controls">{heading}{filters}</div>:<>{heading}{filters}</>}
   {p.eventsBinding||workflowLinked?<div className="trace-evidence-layout">{waterfall}<aside ref={evidence} className="trace-evidence" aria-label="Selected span evidence" role="region">
    {inspected?<><SpanDetail span={inspected}/>{p.eventsBinding&&<TraceEvents key={inspected.id} span={inspected} events={events} sharedInventory={sharedInventory}/>}</>:<p className="trace-evidence-empty">{p.eventsBinding?'Choose a step to see its timing and logs.':'Choose a span to see its timing.'}</p>}

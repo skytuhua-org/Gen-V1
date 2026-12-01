@@ -1,8 +1,9 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
-import { ChevronDown, RotateCcw } from 'lucide-react';
+import { ChevronDown, RotateCcw, X } from 'lucide-react';
 import { disclosureData } from '../../../packages/ui-catalog/workflow';
-import { inputPath, mapActionPayload, SharedTraceLogs, statePath, useTaskAction } from './task-context';
+import { InPlacePopover, isInPlacePopoverOpen, supportsInPlacePopover } from '../../../packages/ui-shell/Popover';
+import { ArtifactInline, inputPath, mapActionPayload, SharedTraceLogs, statePath, useTaskAction } from './task-context';
 import { animateTask, IncomingAnswer, MotionRegion, reducedMotion, TASK_MOTION } from './task-motion';
 import {useSecureArtifact} from './secure-artifact-context';
 import {QuestionNavigationFocus} from './QuestionNavigation';
@@ -40,10 +41,76 @@ function FollowupBranch({ pending, children }: { pending: boolean; children: Rea
   return <div ref={branch} className="disclosure-children" data-followup-arrival={pending ? 'pending' : phase}>{children}{(pending || phase !== 'idle') && <div ref={placeholder} className="disclosure-followups-pending" data-phase={pending ? 'pending' : phase} role={pending ? 'status' : undefined} aria-label={pending ? 'Preparing related questions' : undefined} aria-hidden={!pending || undefined}><span className="disclosure-loading-mark" aria-hidden="true" /><span className="disclosure-skeleton-line" aria-hidden="true" /></div>}</div>;
 }
 
+type LogPanelBounds = { left: number; top: number; width: number; maxHeight: number };
+type LogPanelPlacement = { bounds: LogPanelBounds; visible: boolean };
+
+function LogInventoryPanel({ label, id, open, onClose, children }: { label: string; id: string; open: boolean; onClose: () => void; children: ReactNode }) {
+  const inline = useContext(ArtifactInline), panel = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<LogPanelPlacement | null>(null);
+  const unavailable = useRef(false), wasOpen = useRef(open);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const artifact = inline ? node?.closest('.artifact[data-artifact-inline=true]') : null;
+    const transcript = artifact?.closest('.conversation-scroll, .scoped-conversation-transcript');
+    if (!node || !artifact || !transcript || !supportsInPlacePopover(node)) {
+      setPlacement(null);
+      return;
+    }
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (unavailable.current) return;
+      const card = artifact.getBoundingClientRect(), view = transcript.getBoundingClientRect();
+      const left = Math.ceil(card.right + 12);
+      const viewTop = Math.max(0, view.top), viewBottom = Math.min(view.bottom, document.documentElement.clientHeight);
+      const top = Math.ceil(Math.min(Math.max(card.top, viewTop + 12), viewBottom - 252));
+      const width = Math.min(420, Math.floor(Math.min(view.right, document.documentElement.clientWidth) - left - 12));
+      const maxHeight = Math.floor(viewBottom - top - 12);
+      const visible = card.bottom > viewTop && card.top < viewBottom;
+      const next = card.width > 0 && width >= 350 && viewBottom - viewTop >= 264 ? { bounds: { left, top, width, maxHeight }, visible } : null;
+      setPlacement(previous => previous && next && previous.visible === visible && previous.bounds.left === left &&
+        previous.bounds.top === top && previous.bounds.width === width && previous.bounds.maxHeight === maxHeight ? previous : next);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    measure();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(artifact);
+    observer.observe(transcript);
+    transcript.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      transcript.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [inline]);
+
+  const side = inline && placement !== null;
+  const show = side && open && placement.visible;
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!show || !opening || !isInPlacePopoverOpen(node)) return;
+    const motion = animateTask(node, [{ opacity: .72 }, { opacity: 1 }], TASK_MOTION.popover);
+    return () => motion?.cancel();
+  }, [open, show]);
+
+  return <InPlacePopover contentRef={panel} className="latency-log-panel" enabled={side} open={show}
+    onUnavailable={() => { unavailable.current = true; setPlacement(null); }}
+    role={side ? 'region' : undefined} aria-label={side ? label : undefined}
+    style={side ? { position: 'fixed', inset: 'auto', margin: 0, ...placement.bounds } : undefined}>
+    {side && <button type="button" className="icon-button latency-log-panel-close" aria-label="Close supplied logs" onClick={onClose}><X size={15} aria-hidden="true"/></button>}
+    <MotionRegion open={open} id={id} animate={!side} duration={TASK_MOTION.branch} className="disclosure-branch-region">{children}</MotionRegion>
+  </InPlacePopover>;
+}
+
 export function Disclosure({ element: { props }, children, bindings }: ComponentRenderProps) {
   const store = useStateStore(), action = useTaskAction(), active = useSecureArtifact()?.active !== false;
   const sharedLogInventory = useContext(SharedTraceLogs) === 'inventory';
   const title = String(props.title ?? props.label ?? '');
+  const label = sharedLogInventory && title === 'Other logs' ? 'Supplied logs' : title;
   const navigation = useContext(QuestionNavigationFocus), questionKey = String(props.stateKey);
   const navigated = navigation?.keys.has(questionKey);
   const focused = !navigated || navigation?.activeKey === questionKey;
@@ -57,7 +124,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   const data = source?.success ? source.data : undefined;
   const text = data?.answer ?? (typeof props.text === 'string' ? props.text : typeof props.content === 'string' ? props.content : '');
   const requested = useRef(false);
-  const id = useId(), answerBody = useRef<HTMLDivElement>(null);
+  const id = useId(), answerBody = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const visibleQuestion = Boolean(navigated && focused && open);
   const previousAnswer = useRef({ visibleQuestion, text });
   useLayoutEffect(() => {
@@ -70,20 +137,33 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   const error = action.error || (data?.status === 'error' ? data.error || 'The answer could not be prepared. Try again.' : '') || (source && !source.success ? 'The connected answer is unavailable.' : '');
   const ready = data?.status === 'ready' || (!bound && Boolean(text));
   const pending = action.busy || data?.status === 'pending' || (requested.current && !ready && !error);
+  const answerOpen = open && focused && (!sharedLogInventory || Boolean(text || pending || error));
   const request = () => {
     if (!active || !props.onOpenActionId || pending || ready) return;
     requested.current = true;
     void action.run(String(props.onOpenActionId), mapActionPayload(props, store.getSnapshot().values));
   };
+  const setOpen = (next: boolean) => { if (props.stateKey) store.set(field, next); else setLocal(next); };
+  const closeInventory = () => { setOpen(false); trigger.current?.focus({ preventScroll: true }); };
   const toggle = () => {
-    if (props.stateKey) store.set(field, !open); else setLocal(!open);
+    setOpen(!open);
     if (!open && !requested.current && !error) request();
   };
+  const closeOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing ||
+      event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || !open) return;
+    const panel = event.currentTarget.querySelector(':scope > .latency-log-panel');
+    if (!isInPlacePopoverOpen(panel)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeInventory();
+  };
+  const branch = <FollowupBranch pending={data?.followupsPending === true}>{children}</FollowupBranch>;
   useEffect(() => { if (open && onTrail && !requested.current && !error) request(); }, [open, onTrail, ready, pending, props.onOpenActionId, active]);
-  return <div className="disclosure-node" hidden={!onTrail} data-question-navigated={navigated || undefined} data-question-focused={navigated ? focused : undefined} data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
+  return <div className="disclosure-node" hidden={!onTrail} onKeyDown={sharedLogInventory ? closeOnEscape : undefined} data-question-navigated={navigated || undefined} data-question-focused={navigated ? focused : undefined} data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
     <div className="disclosure">
-      <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={`${id}-answer ${id}-branches`} onClick={toggle}><span className="disclosure-question-mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12">{Array.from({ length: 9 }, (_, index) => <rect key={index} x={index % 3 * 4} y={Math.floor(index / 3) * 4} width="3" height="3" rx=".45" opacity={.35 + index % 3 * .3} />)}</svg></span><span className="disclosure-question-title">{sharedLogInventory && title === 'Other logs' ? 'Supplied logs' : title}</span><ChevronDown size={14} className={open ? 'rotated' : ''} /></button>
-      <MotionRegion open={open && focused} id={`${id}-answer`} animate={!navigated}>
+      <button ref={trigger} type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={`${id}-answer ${id}-branches`} onClick={toggle}><span className="disclosure-question-mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12">{Array.from({ length: 9 }, (_, index) => <rect key={index} x={index % 3 * 4} y={Math.floor(index / 3) * 4} width="3" height="3" rx=".45" opacity={.35 + index % 3 * .3} />)}</svg></span><span className="disclosure-question-title">{label}</span><ChevronDown size={14} className={open ? 'rotated' : ''} /></button>
+      <MotionRegion open={answerOpen} id={`${id}-answer`} animate={!navigated}>
         <div className="disclosure-body" ref={answerBody}>
           {navigated ? <Markdown text={text} /> : <IncomingAnswer text={text} pending={pending} />}
           {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{!text && <span className="disclosure-loading-mark" aria-hidden="true" />}<span className={navigated && !text ? undefined : 'sr-only'}>{text ? 'Updating answer…' : 'Preparing an answer…'}</span></span>}
@@ -91,6 +171,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
         </div>
       </MotionRegion>
     </div>
-    <MotionRegion open={open && Boolean(onTrail)} id={`${id}-branches`} duration={TASK_MOTION.branch} className="disclosure-branch-region"><FollowupBranch pending={data?.followupsPending === true}>{children}</FollowupBranch></MotionRegion>
+    {sharedLogInventory && !navigated ? <LogInventoryPanel label={label} id={`${id}-branches`} open={open} onClose={closeInventory}>{branch}</LogInventoryPanel> :
+      <MotionRegion open={open && Boolean(onTrail)} id={`${id}-branches`} duration={TASK_MOTION.branch} className="disclosure-branch-region">{branch}</MotionRegion>}
   </div>;
 }

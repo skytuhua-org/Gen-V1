@@ -160,3 +160,36 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
       }
     }}>{children}</div>, root);
 }
+
+export function supportsInPlacePopover(element: HTMLElement) {
+  return typeof element.showPopover === 'function' && typeof element.hidePopover === 'function';
+}
+
+export function isInPlacePopoverOpen(element: Element | null) {
+  return element?.getAttribute('popover') === 'manual' && element.matches(':popover-open');
+}
+
+interface InPlacePopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'popover'> {
+  contentRef: RefObject<HTMLDivElement | null>;
+  enabled: boolean;
+  open: boolean;
+  onUnavailable: () => void;
+}
+
+/** The native top layer preserves document order, ownership and mounted children. */
+export function InPlacePopover({ contentRef, enabled, open, onUnavailable, ...attributes }: InPlacePopoverProps) {
+  const fallback = useRef(onUnavailable);
+  fallback.current = onUnavailable;
+  useLayoutEffect(() => {
+    const element = contentRef.current;
+    if (!enabled || !element) return;
+    try {
+      if (!supportsInPlacePopover(element)) { fallback.current(); return; }
+      if (open && !isInPlacePopoverOpen(element)) element.showPopover();
+      if (!open && isInPlacePopoverOpen(element)) element.hidePopover();
+    } catch {
+      fallback.current();
+    }
+  }, [contentRef, enabled, open]);
+  return <div {...attributes} ref={contentRef} popover={enabled ? 'manual' : undefined}/>;
+}

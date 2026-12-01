@@ -165,7 +165,7 @@ test.describe('saved latency log separation at 1920 × 1080',()=>{
   await expect(span).toHaveAttribute('aria-selected','true');
   await expect(evidence).toContainText('170 ms');
   await expect(evidence).toContainText('48 ms');
-  await expect(evidence).toContainText('No log link was supplied for this step.');
+  await expect(evidence).toContainText('No log link supplied.');
   await expect(evidence.getByText('Other supplied events (4)',{exact:true})).toHaveCount(0,{timeout:2000});
 
   const trigger=sourceTrigger(page);
@@ -201,6 +201,238 @@ test.describe('saved latency log separation at 1920 × 1080',()=>{
   })).toEqual([{actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'}}]);
  });
 
+
+ function desktopLatencyFixture() {
+  const scene=taskDesignScenes().find(candidate=>candidate.id==='investigation-latency')!;
+  const snapshot=savedLatencyFixture();
+  snapshot.messages[0].content=scene.request;
+  snapshot.messages[0].role='user';
+  snapshot.artifacts[0].title=scene.title;
+  snapshot.threads[0].title=scene.threadTitle??'Task review';
+  snapshot.threads[0].projectName='Task-specific interface review';
+  snapshot.settings.theme='dark';
+  return snapshot;
+ }
+ const desktopLatencyArtifact=(page:Page)=>page.getByRole('region',{name:'Investigate document latency',exact:true});
+ const logPanel=(page:Page)=>page.getByRole('region',{name:'Supplied logs',exact:true});
+ const logExplorer=(page:Page)=>desktopLatencyArtifact(page).getByRole('region',{name:'Checkout investigation',exact:true});
+
+ async function desktopLatencyGeometry(page:Page) {
+  return desktopLatencyArtifact(page).evaluate(card=>{
+   const viewport=card.closest('.conversation-scroll,.scoped-conversation-transcript')!;
+   const scroll=viewport.getBoundingClientRect(),header=card.querySelector('.artifact-header')!.getBoundingClientRect();
+   const composer=document.querySelector('.composer-dock')?.getBoundingClientRect();
+   const marks=[
+    ['trend','.everyday-stat-evidence .everyday-trend'],
+    ['ruler','.trace-ruler'],
+    ['selected span','.trace-span[aria-selected=true]'],
+    ['selected timing','.trace-detail'],
+   ].map(([label,selector])=>{
+    const bounds=card.querySelector(selector)!.getBoundingClientRect();
+    return {label,top:bounds.top,bottom:bounds.bottom};
+   });
+   return {
+    cardRight:card.getBoundingClientRect().right,scrollTop:viewport.scrollTop,
+    top:Math.max(scroll.top,header.bottom),bottom:Math.min(scroll.bottom,composer?.top??Infinity),
+    right:scroll.right,marks,
+   };
+  });
+ }
+
+ test('keeps the desktop latency evidence visible while inspecting the original log record',async({page})=>{
+  const host=await serveTaskFixture(page,desktopLatencyFixture());
+  await page.goto('/');
+  const artifact=desktopLatencyArtifact(page),trend=artifact.getByRole('img',{name:'Response time trend',exact:true});
+  const span=parseSpan(page),trigger=sourceTrigger(page),panel=logPanel(page),explorer=logExplorer(page);
+  const rows=explorer.getByRole('listbox',{name:'Log events',exact:true}).getByRole('option');
+  const search=explorer.getByRole('searchbox',{name:'Search logs',exact:true});
+  const failure=explorer.getByRole('option',{name:'error: Quantity assertion failed',exact:true});
+  const eventDetails=explorer.getByText('Event details',{exact:true});
+  const sourceText=explorer.getByText('Expected total 24; received 12.',{exact:false});
+  const investigate=explorer.getByRole('button',{name:'Investigate event',exact:true});
+  await artifact.getByRole('tab',{name:'Response time',exact:true}).click();
+  await span.click();
+  await expect(trend).toBeInViewport({ratio:1});
+  await expect(artifact.getByRole('heading',{name:'Response time trend',exact:true})).toHaveCount(1);
+  await expect(artifact.getByRole('heading',{name:'Import request trace',exact:true})).toHaveCount(1);
+  await expect(artifact.getByText('Last 7 days',{exact:true})).toHaveCount(1);
+  await expect(artifact.getByText('Cost unavailable',{exact:true})).toHaveCount(0);
+  await expect(artifact.getByRole('tab',{name:'Cost',exact:true})).toBeVisible();
+  const measure=artifact.getByRole('region',{name:'Selected statistic',exact:true});
+  await expect(measure.getByText('Response time',{exact:true})).toHaveCount(0);
+  const initial=await desktopLatencyGeometry(page);
+  const checkEvidence=async(step:string)=>{
+   await expect(trend,`response-time plot after ${step}`).toBeInViewport({ratio:1});
+   const current=await desktopLatencyGeometry(page);
+   expect(Math.abs(current.scrollTop-initial.scrollTop),`outer scroll after ${step}`).toBeLessThanOrEqual(2);
+   for(const [index,mark] of current.marks.entries()){
+    expect(mark.top,`${mark.label} clears the sticky title after ${step}`).toBeGreaterThanOrEqual(current.top-1);
+    expect(mark.bottom,`${mark.label} clears the composer after ${step}`).toBeLessThanOrEqual(current.bottom+1);
+    expect(Math.abs(mark.top-initial.marks[index].top),`${mark.label} remains in place after ${step}`).toBeLessThanOrEqual(2);
+   }
+  };
+
+  await trigger.focus();
+  await trigger.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute('aria-modal','true');
+  await expect(panel.getByRole('heading',{name:'Checkout investigation',exact:true})).toHaveCount(1);
+  await expect(panel.getByText('Supplied logs',{exact:true})).toHaveCount(0);
+  await expect(artifact.locator('.log-explorer')).toHaveCount(1);
+  await expect(rows).toHaveCount(4);
+  const panelBounds=(await panel.boundingBox())!;
+  expect(panelBounds.x).toBeGreaterThan(initial.cardRight);
+  expect(panelBounds.x+panelBounds.width).toBeLessThanOrEqual(initial.right+1);
+  expect(panelBounds.y+panelBounds.height).toBeLessThanOrEqual(initial.bottom+1);
+  await checkEvidence('opening logs');
+
+  await failure.click();
+  await expect(failure).toBeFocused();
+  await expect(failure).toHaveAttribute('aria-selected','true');
+  await eventDetails.click();
+  await expect(sourceText).toBeVisible();
+  await checkEvidence('opening the selected event details');
+  for(const target of [sourceText,investigate]){
+   await expect.poll(()=>target.evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return [y+2,y+height/2,y+height-2].every(point=>node.contains(document.elementFromPoint(x+width/2,point)));
+   }),{message:`hit target ${await target.textContent()}`}).toBe(true);
+  }
+  await expect(span).toHaveAttribute('aria-selected','true');
+  await expect(spanEvidence(page)).toContainText('170 ms');
+  await expect(spanEvidence(page)).toContainText('No log link supplied.');
+  await expect(spanEvidence(page).getByRole('heading',{name:'Related log events',exact:true})).toHaveCount(0);
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+
+  await eventDetails.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded','false');
+  await expect(panel).toBeHidden();
+  await trigger.press('Enter');
+  await panel.getByRole('button',{name:'Close supplied logs',exact:true}).click();
+  await expect(trigger).toBeFocused();
+  await expect(panel).toBeHidden();
+  await trigger.press('Enter');
+  await page.keyboard.press('Tab');
+  expect(await panel.evaluate(element=>element.contains(document.activeElement))).toBe(true);
+  if(!await search.evaluate(node=>document.activeElement===node))await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('quantity');
+  await expect(rows).toHaveCount(1);
+  await expect(failure).toHaveAttribute('aria-selected','true');
+  await checkEvidence('typing a filter');
+  await expect(search).toBeFocused();
+  await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({
+   metric:'latency',selectedSpan:{selectedId:'parse',sourceRevision:'review-trace-1'},
+   otherLogsOpen:true,event:{selectedId:'failure',query:'quantity'},
+  });
+  await page.reload();
+  await expect(trigger).toHaveAttribute('aria-expanded','true');
+  await expect(span).toHaveAttribute('aria-selected','true');
+  await expect(search).toHaveValue('quantity');
+  await expect(failure).toHaveAttribute('aria-selected','true');
+  await checkEvidence('restoring the source');
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  await investigate.click();
+  await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>{
+   const {actionId,payload}=command.payload;
+   return {actionId,payload};
+  })).toEqual([{actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'}}]);
+  await checkEvidence('submitting the existing investigation action');
+ });
+
+ test('scrolls long latency logs locally while the selected span stays in view',async({page})=>{
+  const host=await serveTaskFixture(page,desktopLatencyFixture());
+  host.setInput('logs',{
+   title:'Checkout investigation',
+   events:Array.from({length:40},(_,index)=>({
+    id:`event-${index+1}`,level:'info',message:`Supplied log record ${index+1}`,
+    ...(index===39?{detail:'Long event evidence remains attached to this record.'}:{}),
+   })),
+  });
+  await page.goto('/');
+  await parseSpan(page).click();
+  const initial=await desktopLatencyGeometry(page),trigger=sourceTrigger(page);
+  await trigger.press('Enter');
+  const panel=logPanel(page),list=logExplorer(page).getByRole('listbox',{name:'Log events',exact:true});
+  await expect(panel.locator('.disclosure-branch-region')).toHaveAttribute('data-motion-phase','open');
+  await expect(list.getByRole('option')).toHaveCount(40);
+  await list.getByRole('option',{name:'info: Supplied log record 1',exact:true}).press('End');
+  const tail=list.getByRole('option',{name:'info: Supplied log record 40',exact:true});
+  await expect(tail).toBeFocused();
+  await expect(tail).toHaveAttribute('aria-selected','true');
+  await expect.poll(()=>panel.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
+  await expect(tail).toBeInViewport({ratio:.99});
+  expect(await tail.evaluate(node=>{
+   const {x,y,width,height}=node.getBoundingClientRect();
+   return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+  })).toBe(true);
+  const view=await desktopLatencyGeometry(page);
+  expect(Math.abs(view.scrollTop-initial.scrollTop)).toBeLessThanOrEqual(2);
+  await expect(desktopLatencyArtifact(page).getByRole('img',{name:'Response time trend',exact:true})).toBeInViewport({ratio:1});
+  await expect(spanEvidence(page)).toContainText('170 ms');
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ });
+
+
+ test('cues only the log panel and respects reduced and off motion',async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+   const animate=Element.prototype.animate;
+   Element.prototype.animate=function(keyframes,options){
+    if(this.classList.contains('latency-log-panel')){
+     document.documentElement.dataset.r14PanelMotion=JSON.stringify({
+      frames:keyframes,duration:typeof options==='number'?options:options?.duration,
+     });
+    }
+    return animate.call(this,keyframes,options);
+   };
+  });
+  await serveTaskFixture(page,desktopLatencyFixture());
+  await page.goto('/');
+  await parseSpan(page).click();
+  const trigger=sourceTrigger(page),panel=logPanel(page),root=page.locator('html');
+  const initial=await desktopLatencyGeometry(page);
+  const open=async()=>{
+   await root.evaluate(node=>delete (node as HTMLElement).dataset.r14PanelMotion);
+   await trigger.press('Enter');
+   await expect(panel).toBeVisible();
+   await expect(panel.locator('.disclosure-branch-region')).toHaveAttribute('data-motion-phase','open');
+   await expect(trigger).toBeFocused();
+   const current=await desktopLatencyGeometry(page);
+   expect(Math.abs(current.scrollTop-initial.scrollTop)).toBeLessThanOrEqual(2);
+   expect(current.marks).toEqual(initial.marks);
+  };
+  const cue=async()=>{
+   await expect(root).toHaveAttribute('data-r14-panel-motion',/\{/);
+   const result=JSON.parse((await root.getAttribute('data-r14-panel-motion'))!) as {duration:number;frames:Keyframe[]};
+   expect(result.frames.length).toBeGreaterThan(1);
+   expect(result.frames[0].opacity).toBeLessThan(1);
+   expect(result.frames.at(-1)?.opacity).toBe(1);
+   expect(result.frames.every(frame=>frame.transform===undefined)).toBe(true);
+   return result.duration;
+  };
+
+  await open();
+  expect(await cue()).toBe(140);
+  await trigger.press('Escape');
+  await expect(panel).toBeHidden();
+
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await open();
+  const reduced=await cue();
+  expect(reduced).toBeGreaterThan(0);
+  expect(reduced).toBeLessThanOrEqual(80);
+  await trigger.press('Escape');
+  await expect(panel).toBeHidden();
+
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await root.evaluate(node=>{(node as HTMLElement).dataset.motion='off';});
+  await open();
+  await expect(root).not.toHaveAttribute('data-r14-panel-motion',/\{/);
+ });
+
  test('keeps only exact log matches beside the span and all records in the source list',async({page})=>{
   const host=await serveTaskFixture(page,savedLatencyFixture());
   const timestamp='2026-10-30T16:42:02Z';
@@ -220,6 +452,7 @@ test.describe('saved latency log separation at 1920 × 1080',()=>{
   const span=parseSpan(page),evidence=spanEvidence(page);
   await span.click();
   await expect(evidence.getByText('Parser reached page limit',{exact:true})).toBeVisible();
+  await expect(evidence.getByRole('heading',{name:'Linked logs',exact:true})).toHaveCount(1);
   await expect(evidence.getByText('Another import failed',{exact:true})).toHaveCount(0);
   await expect(evidence.getByText('Different case failed',{exact:true})).toHaveCount(0);
   await expect(evidence.getByText('Unlinked event failed',{exact:true})).toHaveCount(0);
@@ -233,12 +466,12 @@ test.describe('saved latency log separation at 1920 × 1080',()=>{
 
   const unmatched=page.getByRole('treeitem',{name:'Validate grant',exact:true});
   await unmatched.click();
-  await expect(evidence).toContainText('No log event has the same correlation ID.');
+  await expect(evidence).toContainText('No logs match this ID.');
   await expect(evidence.getByText('Parser reached page limit',{exact:true})).toHaveCount(0);
   await expect.poll(()=>host.snapshot.userStates[0].values.selectedSpan).toMatchObject({sourceRevision:'trace-4',selectedId:'grant'});
   host.setInput('logs',{events:'invalid source'});
   await host.publish();
-  await expect(evidence).toContainText('Log events are unavailable from the connected source.');
+  await expect(evidence).toContainText('Log source unavailable.');
   await expect(page.getByText('Logs are unavailable from the connected source.',{exact:true})).toBeVisible();
   await expect(unmatched).toHaveAttribute('aria-selected','true');
   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
@@ -298,11 +531,15 @@ test.describe('saved latency log separation at 1920 × 1080',()=>{
     requestAnimationFrame(sample);
    },{capture:true});
   });
-  await serveTaskFixture(page,savedLatencyFixture());
+  await serveTaskFixture(page,desktopLatencyFixture());
   await page.goto('/');
+  // Constrain the conversation pane while keeping the native desktop viewport.
+  await page.addStyleTag({content:'.conversation-frame { width: min(1120px, 100%); align-self: end; }'});
   const root=page.locator('html'),span=parseSpan(page),trigger=sourceTrigger(page);
   await span.click();
   await expect(root).toHaveAttribute('data-trace-evidence-duration','160');
+  const layout=await desktopLatencyGeometry(page);
+  expect(layout.right-layout.cardRight).toBeLessThan(250);
   await trigger.focus();
   await trigger.press('Enter');
   await expect(root).toHaveAttribute('data-test-log-disclosure-heights',/\[/);
@@ -312,6 +549,8 @@ test.describe('saved latency log separation at 1920 × 1080',()=>{
   expect(full[0]).toBe(0);
   expect(finalHeight).toBeGreaterThan(0);
   expect(full.some(height=>height>0&&height<finalHeight)).toBe(true);
+  const fallback=(await logExplorer(page).boundingBox())!;
+  expect(fallback.x+fallback.width).toBeLessThanOrEqual(layout.cardRight+1);
 
   await page.emulateMedia({reducedMotion:'reduce'});
   await trigger.press('Enter');

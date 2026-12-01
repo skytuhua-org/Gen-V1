@@ -153,6 +153,11 @@ function Layout({ element, children }: ComponentRenderProps) {
       const pair = [types[index], types[index + 1]];
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
       if (element.type === 'Stack' && types.length === nodes.length) {
+        const next = elements[element.children?.[index + 2] ?? ''];
+        if (first?.type === 'Stats' && hasSharedLogInventory(second, next, elements)) {
+          grouped.push(<SharedTraceLogs.Provider key={element.children?.[index]} value="trend">{nodes[index]}</SharedTraceLogs.Provider>);
+          continue;
+        }
         if (hasSharedLogInventory(first, second, elements)) {
           grouped.push(
             <SharedTraceLogs.Provider key={element.children?.[index]} value="trace">{nodes[index]}</SharedTraceLogs.Provider>,

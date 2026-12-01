@@ -4,7 +4,7 @@ import {ArrowUpRight,Check,Minus} from 'lucide-react';
 import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type ComparisonData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
 import {mapData} from '../../../packages/ui-catalog/workflow';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactTitle,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask} from './task-motion';
 import {CredentialEntry} from './CredentialEntry';
 import './everyday-data.css';
@@ -42,18 +42,21 @@ export function Stats({element:{props}}:ComponentRenderProps){
 }
 function StatsView({dataBinding,stateKey,compact=false}:{dataBinding:string;stateKey:string;compact?:boolean}){
   const store=useStateStore(),outer=useContext(ArtifactTitle),raw=store.get(inputPath(dataBinding));
+  const latencyTrend=useContext(SharedTraceLogs)==='trend';
   const parsed=useMemo(()=>boundedEverydayData('Stats',raw)?EVERYDAY_DATA_SCHEMAS.Stats.safeParse(raw):null,[raw]);
   const metrics=parsed?.success?parsed.data.metrics:[],saved=store.get(statePath(stateKey)),selected=metrics.find(metric=>metric.id===saved)??metrics[0],id=useId(),detail=useSelectionMotion(selected?.id);
   useEffect(()=>{if(selected&&saved!==selected.id)queueMicrotask(()=>{if(!metrics.some(metric=>metric.id===store.get(statePath(stateKey))))store.set(statePath(stateKey),selected.id);});},[selected?.id,saved,store,stateKey,metrics]);
   if(!parsed?.success||!selected)return <p className="everyday-unavailable" role="status">Statistics are unavailable from the connected source.</p>;
   const select=(value:string)=>store.set(statePath(stateKey),value);
   const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?metrics.length-1:(index+(event.key==='ArrowRight'?1:-1)+metrics.length)%metrics.length;select(metrics[next].id);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();};const delta=selected.comparison;
-  return <section className="everyday-stats" data-compact={compact} aria-label={parsed.data.title??'Statistics'}>
-    {(parsed.data.title&&parsed.data.title!==outer||parsed.data.period)&&<header className="everyday-heading">{parsed.data.title&&parsed.data.title!==outer?<h3>{parsed.data.title}</h3>:<span/>}{parsed.data.period&&<span>{parsed.data.period}</span>}</header>}
+  const title=latencyTrend?`${selected.label} trend`:parsed.data.title;
+  const heading=title&&(latencyTrend||title!==outer)?title:undefined;
+  return <section className="everyday-stats" data-compact={compact} aria-label={title??'Statistics'}>
+    {(heading||parsed.data.period)&&<header className="everyday-heading">{heading?<h3>{heading}</h3>:<span/>}{parsed.data.period&&<span>{parsed.data.period}</span>}</header>}
     {metrics.length>1&&<div className="everyday-metric-nav" role="tablist" aria-label="Statistics">{metrics.map((metric,index)=><button key={metric.id} type="button" role="tab" aria-label={metric.label} id={`${id}-${metric.id}`} aria-controls={`${id}-selected`} aria-selected={metric.id===selected.id} tabIndex={metric.id===selected.id?0:-1} onClick={()=>select(metric.id)} onKeyDown={event=>keyboard(event,index)}><span>{metric.label}</span></button>)}</div>}
     <div className="everyday-selected-stat" ref={detail} role="region" aria-label="Selected statistic" id={`${id}-selected`}>
-      <div className="everyday-stat-summary"><p className="everyday-stat-label">{selected.label}</p><div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{selected.value!==null&&selected.unit&&selected.format!=='percent'&&<span>{selected.unit}</span>}</div>
-      {delta&&<p className={`everyday-stat-comparison${delta.favorable===true?' is-favorable':delta.favorable===false?' is-unfavorable':''}`}><span>{delta.value===null?'Change unavailable':`${delta.value>0?'+':''}${number(delta.value)}${delta.unit==='percent'?'%':delta.unit==='percentage-points'?' pp':''}`}</span>{delta.label}</p>}{compact&&metrics.some(metric=>metric.id!==selected.id&&metric.value===null)&&<div className="everyday-missing-metrics">{metrics.filter(metric=>metric.id!==selected.id&&metric.value===null).map(metric=><span key={metric.id}>{metric.label} unavailable</span>)}</div>}</div>
+      <div className="everyday-stat-summary">{!latencyTrend&&<p className="everyday-stat-label">{selected.label}</p>}<div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{selected.value!==null&&selected.unit&&selected.format!=='percent'&&<span>{selected.unit}</span>}</div>
+      {delta&&<p className={`everyday-stat-comparison${delta.favorable===true?' is-favorable':delta.favorable===false?' is-unfavorable':''}`}><span>{delta.value===null?'Change unavailable':`${delta.value>0?'+':''}${number(delta.value)}${delta.unit==='percent'?'%':delta.unit==='percentage-points'?' pp':''}`}</span>{delta.label}</p>}{compact&&!latencyTrend&&metrics.some(metric=>metric.id!==selected.id&&metric.value===null)&&<div className="everyday-missing-metrics">{metrics.filter(metric=>metric.id!==selected.id&&metric.value===null).map(metric=><span key={metric.id}>{metric.label} unavailable</span>)}</div>}</div>
       <div className="everyday-stat-evidence"><Trend metric={selected} compact={compact}/></div>
     </div><Source text={parsed.data.source} label={compact?'Measurement source':undefined}/></section>;
 }

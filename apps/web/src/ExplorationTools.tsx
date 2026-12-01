@@ -255,7 +255,20 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
    evidenceMotion.current?.cancel();
    evidenceMotion.current=animateTask(evidence.current,[{backgroundColor:'var(--selection-bg)'},{backgroundColor:'transparent'}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   }
-  if(focus){const button=scroll.current?.querySelector<HTMLButtonElement>(`[data-event-index="${index}"]`);button?.focus({preventScroll:true});button?.scrollIntoView({block:'nearest'});}
+  if(focus){
+   const button=scroll.current?.querySelector<HTMLButtonElement>(`[data-event-index="${index}"]`);
+   if(!button)return;
+   button.focus({preventScroll:true});
+   const panel=button.closest<HTMLElement>('.latency-log-panel[popover=manual]');
+   if(!panel){button.scrollIntoView({block:'nearest'});return;}
+   requestAnimationFrame(()=>{
+    if(document.activeElement!==button||!panel.matches(':popover-open'))return;
+    const row=button.getBoundingClientRect(),viewport=panel.getBoundingClientRect();
+    const top=viewport.top+4,bottom=viewport.bottom-4;
+    if(row.top<top)panel.scrollTop+=row.top-top;
+    else if(row.bottom>bottom)panel.scrollTop+=row.bottom-bottom;
+   });
+  }
  };
  const submit=()=>{
   if(!p.actionId||action.busy||!selected||investigationSent)return;
