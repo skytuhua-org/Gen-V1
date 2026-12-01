@@ -222,7 +222,9 @@ export class Store {
     if (errcode === 5 || errcode === 6) return new HarnessError('STORE_BUSY', 'The store is busy with another writer. Retry the command.', { cause: (error as Error).message });
     return error;
   }
-  private commit(type: string, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent;result:unknown} {
+  private commit(type: string, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent;result:unknown};
+  private commit(type: null, threadId: null, apply: () => unknown): {event:null;result:unknown};
+  private commit(type: string | null, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent|null;result:unknown} {
     if (this.transactionOpen) throw new Error("Nested command transaction");
     if (this.connection.isTransaction) {
       // A failed rollback can leave this connection's own transaction open;
@@ -234,15 +236,17 @@ export class Store {
     try { this.connection.exec("BEGIN IMMEDIATE"); }
     catch (error) { throw Store.transactionError(error); }
     this.transactionOpen = true;
-    let event: WorkspaceEvent;
+    let event: WorkspaceEvent | null = null;
     let result: unknown;
     try {
       result = apply() ?? null;
       if (result && typeof (result as Promise<unknown>).then === "function") { void Promise.resolve(result).catch(() => {}); throw new Error("Async work cannot run in a SQLite transaction"); }
-      const id = randomUUID(), occurredAt = new Date().toISOString();
-      const inserted = this.statements.insertEvent.run(id, type, threadId, JSON.stringify({ result }), occurredAt);
-      event = { seq: Number(inserted.lastInsertRowid), id, type, threadId, payload: { result }, occurredAt };
-      if(command){const receipt:CommandReceipt={commandId:command.id,eventSeq:event.seq,result};this.statements.insertReceipt.run(command.id,digest(command),JSON.stringify(receipt));}
+      if (type !== null) {
+        const id = randomUUID(), occurredAt = new Date().toISOString();
+        const inserted = this.statements.insertEvent.run(id, type, threadId, JSON.stringify({ result }), occurredAt);
+        event = { seq: Number(inserted.lastInsertRowid), id, type, threadId, payload: { result }, occurredAt };
+        if(command){const receipt:CommandReceipt={commandId:command.id,eventSeq:event.seq,result};this.statements.insertReceipt.run(command.id,digest(command),JSON.stringify(receipt));}
+      }
       this.connection.exec("COMMIT");
     } catch (error) {
       // Preserve the causal failure: a rollback error must not replace it.
@@ -255,9 +259,11 @@ export class Store {
       // later commit reconciles it, reads would see abandoned writes.
       if (this.connection.isTransaction) this.reconcileRequired = true;
     }
-    this.committedEvents.push(event!);
-    this.drainCommittedEvents();
-    return {event:event!,result};
+    if (event) {
+      this.committedEvents.push(event);
+      this.drainCommittedEvents();
+    }
+    return {event,result};
   }
   private drainCommittedEvents(): void {
     if (this.drainingEvents) return;
@@ -272,6 +278,11 @@ export class Store {
   }
   internal(type: string, threadId: string | null, apply: () => unknown): unknown {
     return this.commit(type,threadId,apply).result;
+  }
+  /** Atomically write private host evidence without a public workspace event. */
+  privateDiagnosticTransaction(apply: () => void): void {
+    if (this.inTransaction) apply();
+    else this.commit(null, null, apply);
   }
   eventsAfter(seq: number, limit?: number): WorkspaceEvent[] {
     this.reconcileIfNeeded();

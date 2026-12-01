@@ -77,6 +77,7 @@ it('persists deduplicated owned evidence across restart and exports only redacte
   };
   try {
     expect(typeof TaskAttemptEvidenceLog).toBe('function');
+    const beforePrivateWrites = store.sequence;
     let log = new TaskAttemptEvidenceLog(store, 2);
     expect(log.record(input.threadId, receipt)).toBe('inserted');
     expect(log.record(input.threadId, receipt)).toBe('unchanged');
@@ -84,6 +85,7 @@ it('persists deduplicated owned evidence across restart and exports only redacte
     expect(log.record(input.threadId, { ...receipt, attemptId: 'failed-child', phase: 'child', outcome: 'failed' })).toBe('inserted');
     expect(log.report(input.threadId).totals.logicalTokens).toMatchObject({ knownSubtotal: 240, completeTotal: null });
     expect(log.record(input.threadId, { ...receipt, attemptId: 'overflow' })).toBe('overflow');
+    expect(store.sequence).toBe(beforePrivateWrites);
     store.close();
     store = new Store(dir);
     log = new TaskAttemptEvidenceLog(store, 2);
@@ -156,6 +158,19 @@ it('lets only the opted-in service persist receipts from the current bound owner
     const snapshot = JSON.stringify(store.snapshot());
     expect(snapshot).not.toContain('privateTaskModelAttempt');
     expect(snapshot).not.toContain(sample.attemptId);
+    run.runtime.cancel = vi.fn(async () => {
+      capture?.({ ...receipt, attemptId: 'owned-stop-charge', outcome: 'cancelled',
+        attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', source: 'unavailable', format: 'unknown',
+        raw: { input: null, output: null, reasoning: null, cacheRead: null, cacheWrite: null, reportedCost: null },
+      });
+    });
+    await service.command({ id: 'stop-owned-task', type: 'run.stop', threadId: current.threadId, payload: {} });
+    capture?.({ ...receipt, attemptId: 'outside-teardown' });
+    const stopped = new TaskAttemptEvidenceLog(store).report(current.threadId);
+    expect(stopped.attempts).toHaveLength(2);
+    expect(stopped.attempts.at(-1)).toMatchObject({ outcome: 'cancelled', dispatch: 'dispatch_uncertain' });
+    expect(stopped.totals).toMatchObject({ dispatched: 1, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
+
   } finally {
     await service.dispose();
     store.close();
