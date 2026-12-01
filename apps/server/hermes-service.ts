@@ -45,8 +45,8 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
    // Trust is never inferred from a path string. Reuse only a durable trusted,
    // unrevoked Store record whose canonical root covers the launch cwd, and let
    // evaluateExecution re-verify physical root identity and approved bytes.
-   const pathKey=(value:string)=>(process.platform==='win32'?value.replaceAll('/','\\\\').toLowerCase():value).replace(/[\\/]+$/,'');
-   const covers=(root:string,cwd:string)=>{const r=pathKey(root),c=pathKey(cwd);return c===r||c.startsWith(r+(process.platform==='win32'?'\\\\':'/'));};
+   const pathKey=(value:string)=>(process.platform==='win32'?value.replaceAll('/','\\').toLowerCase():value).replace(/[\\/]+$/,'');
+   const covers=(root:string,cwd:string)=>{const r=pathKey(root),c=pathKey(cwd);return c===r||c.startsWith(r+(process.platform==='win32'?'\\':'/'));};
    const trustEntry=store.all<{version:number;record:ProjectTrustV1;revokedAt:string|null}>('projectTrust')
     .filter(envelope=>envelope.version===1&&!envelope.revokedAt&&envelope.record.decision==='trusted'&&covers(envelope.record.root.canonicalPath,spec.cwd))
     .sort((a,b)=>b.record.revision-a.record.revision)[0];

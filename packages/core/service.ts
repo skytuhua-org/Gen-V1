@@ -1186,6 +1186,7 @@ export class Service {
       if (!executable || !Array.isArray(argv) || !cwd || typeof executableSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(executableSha256)) return fail();
       if (runtime?.foregroundWaitMs !== 120_000 || runtime.hardRuntimeMs !== 10 * 60_000) return fail();
       if (offer.command !== executable || offer.cwd !== cwd || offer.args.length !== argv.length || offer.args.some((arg, index) => arg !== argv[index])) return fail();
+      this.projectTrust.assertLaunch(op, binding as import('../capabilities/repository-test-binding.ts').RepositoryTestBinding);
       const workId = `foreground-transfer:${op.id}`, deadlineMs = offer.startedAtMs + runtime.hardRuntimeMs;
       let work = this.store.get<BackgroundWorkRecord>('backgroundWork', workId);
       if (!work) {
@@ -1727,7 +1728,16 @@ export class Service {
         if (transfer.revision !== p.transferRevision || transfer.state !== "PENDING") throw new HarnessError("STALE_REVISION", "The foreground transfer choice has already changed; review the current state");
         const decision = p.decision === "continue" ? "CONTINUED" as const : p.decision === "terminate" ? "TERMINATED" as const : null;
         if (!decision) throw new HarnessError("INVALID_INPUT", "Choose continue or terminate");
-        if (decision === "CONTINUED") this.backgroundWork.readOutput(transfer.workId, thread.id, 0);
+        if (decision === "CONTINUED") {
+          const work = this.store.get<BackgroundWorkRecord>("backgroundWork", transfer.workId);
+          if (!work || work.owner.threadId !== thread.id || this.store.get("archivedThread", thread.id)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer owner is unavailable");
+          if (work.owner.projectId !== (thread.projectId ?? null) || work.owner.workspaceId !== (thread.workspaceId ?? null) || work.owner.accountBinding !== (thread.accountId ?? null)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer owner changed");
+          // Ordinary completion of the agent turn does not revoke the durable
+          // user choice. A different active run or epoch does revoke it.
+          if (thread.runId !== null && (work.owner.runId !== thread.runId || work.owner.epoch !== thread.epoch)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer authority changed");
+          this.projectTrust.assertLaunch(op, op.args.executionBinding as import('../capabilities/repository-test-binding.ts').RepositoryTestBinding);
+          this.backgroundWork.readOutput(transfer.workId, thread.id, 0);
+        }
         const nextTransfer = { ...transfer, state: decision, revision: transfer.revision + 1, decidedAt: now() };
         const next: Operation = { ...op, foregroundTransfer: nextTransfer };
         this.store.put("operation", op.id, thread.id, next); this.operationData(next);

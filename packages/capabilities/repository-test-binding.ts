@@ -26,7 +26,9 @@ const bindingSchema = z.strictObject({
 export type RepositoryTestBinding = z.infer<typeof bindingSchema>;
 // This schema is internal to stored operations. The public tool remains strict
 // and cannot accept a model-supplied binding. Old receipts remain readable.
-const operationSchema = toolSchemas.repository_test_prepare.extend({ executionBinding: bindingSchema.optional() });
+const storedBindingSchema = bindingSchema.extend({ runtime: bindingSchema.shape.runtime.optional() });
+export type StoredRepositoryTestBinding = z.infer<typeof storedBindingSchema>;
+const operationSchema = toolSchemas.repository_test_prepare.extend({ executionBinding: storedBindingSchema.optional() });
 export function parseRepositoryTestOperation(args: unknown) {
   const parsed = operationSchema.safeParse(args);
   if (!parsed.success) throw new HarnessError('INVALID_OPERATION', 'Invalid prepared repository test');
@@ -98,7 +100,8 @@ export async function withRepositoryTestBinding<T>(cwdPath: string, testPath: st
   }, () => loss.abort());
 }
 
-export function requireRepositoryTestBinding(expected: RepositoryTestBinding | undefined, actual: RepositoryTestBinding, testSha256: string | undefined) {
+export function requireRepositoryTestBinding(expected: StoredRepositoryTestBinding | undefined, actual: RepositoryTestBinding, testSha256: string | undefined) {
   const parsed = bindingSchema.safeParse(actual);
-  if (!expected || !parsed.success || JSON.stringify(expected) !== JSON.stringify(parsed.data) || parsed.data.test.sha256 !== testSha256) throw changed();
+  const withoutRuntime = (value: StoredRepositoryTestBinding) => { const copy = { ...value } as Partial<StoredRepositoryTestBinding>; delete copy.runtime; return copy; };
+  if (!expected || !parsed.success || JSON.stringify(withoutRuntime(expected)) !== JSON.stringify(withoutRuntime(parsed.data)) || parsed.data.test.sha256 !== testSha256) throw changed();
 }

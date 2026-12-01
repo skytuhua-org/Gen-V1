@@ -7,7 +7,7 @@ import {
   type OperationProjectTrustTarget, type OperationProjectTrustDecision, type OperationProjectTrustRevoke,
   type OperationProjectTrustReview, type OperationProjectTrustReceipt, type OperationProjectTrustState, type OperationProjectTrustStatus,
 } from '../contracts/operation-project-trust.ts';
-import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, type RepositoryTestBinding } from '../capabilities/repository-test-binding.ts';
+import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, type RepositoryTestBinding, type StoredRepositoryTestBinding } from '../capabilities/repository-test-binding.ts';
 import { Store, digest } from '../storage/store.ts';
 import { ProjectTrustLedger } from './project-trust.ts';
 import { withResourceGrant } from './file-access.ts';
@@ -21,7 +21,7 @@ const ownerOf = (thread: Thread): ToolOwner => ({ threadId: thread.id, runId: th
 const operationCommitment = (op: Operation) => digest({ id: op.id, threadId: op.threadId, revision: op.revision,
   kind: op.kind, args: op.args, resourceIds: op.resourceIds, preconditions: op.preconditions });
 const trustIdFor = (op: Operation) => 'operation-trust-' + digest([op.threadId, op.id]);
-const approvedFile = (binding: RepositoryTestBinding) => ({ path: relative(binding.cwd.path, binding.test.path).split(sep).join('/'),
+const approvedFile = (binding: StoredRepositoryTestBinding) => ({ path: relative(binding.cwd.path, binding.test.path).split(sep).join('/'),
   kind: 'configuration' as const, sha256: binding.test.sha256 });
 interface Publication {
   version: 1; owner: ToolOwner; operationCommitment: string; trustId: string; trustRevision: number;
@@ -29,7 +29,7 @@ interface Publication {
 }
 interface Basis {
   operation: Operation; grant: ResourceGrant; owner: ToolOwner; key: string;
-  binding: RepositoryTestBinding; testFile: string;
+  binding: StoredRepositoryTestBinding; testFile: string;
 }
 interface Review { target: OperationProjectTrustTarget; basis: Basis; trustRevision: number; expiresAt: number }
 
