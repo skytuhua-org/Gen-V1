@@ -385,7 +385,9 @@ jobs:
   test-linux:
     name: Linux tests
     needs: [proof, changes]
-    runs-on: ubuntu-latest
+    # Pin the support floor: Playwright does not yet support ubuntu26.04,
+    # which ubuntu-latest now resolves to.
+    runs-on: ubuntu-24.04
     # Same skip policy as Windows checks: only proven plan-only PRs skip.
     if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
     timeout-minutes: 30
