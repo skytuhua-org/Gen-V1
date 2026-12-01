@@ -6,6 +6,7 @@ import {Modal} from '../../../packages/ui-shell/Modal';
 import {isComposing,useListNavigation} from '../../../packages/ui-shell/list-navigation';
 import './saved-layout-chooser.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {toast} from '../../../packages/ui-shell/Toast';
 
 export interface SavedLayoutRow {id:string;name:string;source:'split'|'recovery'|'canvas';updatedAt?:string;canRename?:boolean;canUpdate?:boolean;canDelete?:boolean}
 export interface SavedLayoutSelection {key:string;arrangement:string;version?:string}
@@ -19,10 +20,10 @@ export interface SavedLayoutChooserProps {
  onDelete:(row:SavedLayoutRow)=>Promise<void>;
 }
 const keyOf=(row:SavedLayoutRow)=>row.source+':'+row.id;
-type Entry={type:'save'}|{type:'rename'|'delete';row:SavedLayoutRow};
+type Entry={type:'save'}|{type:'rename'|'delete'|'update';row:SavedLayoutRow};
 
 export function SavedLayoutChooser({rows,arrangement,loading=false,error='',disabled,onRetry,onOpen,onOpenChange,onBusyChange,onSave,onApply,onUpdate,onRename,onDelete}:SavedLayoutChooserProps){
- const [open,setOpen]=useState(false),[overflow,setOverflow]=useState<string|null>(null),[entry,setEntry]=useState<Entry|null>(null),[name,setName]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState(''),[selection,setSelection]=useState<SavedLayoutSelection|null>(null);
+ const [open,setOpen]=useState(false),[overflow,setOverflow]=useState<string|null>(null),[entry,setEntry]=useState<Entry|null>(null),[name,setName]=useState(''),[nameError,setNameError]=useState(''),[busy,setBusy]=useState(false),[failure,setFailure]=useState(''),[selection,setSelection]=useState<SavedLayoutSelection|null>(null);
  const anchor=useRef<HTMLButtonElement>(null),content=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null),pending=useRef(false),alive=useRef(true),id=useId();
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{onOpenChange?.(open&&!disabled);return()=>onOpenChange?.(false);},[open,disabled,onOpenChange]);
@@ -30,22 +31,22 @@ export function SavedLayoutChooser({rows,arrangement,loading=false,error='',disa
  const observed=(row:SavedLayoutRow)=>selection?.key===keyOf(row)&&selection.version===row.updatedAt;
  const current=(row:SavedLayoutRow)=>observed(row)&&arrangement!==null&&selection?.arrangement===arrangement;
  const close=()=>{setOpen(false);setOverflow(null);anchor.current?.focus();};
- const run=async(action:()=>Promise<unknown>,done?:()=>void)=>{
-  if(pending.current)return;pending.current=true;onBusyChange?.(true);setBusy(true);setFailure('');
-  try{await action();if(alive.current)done?.();}catch(cause){if(alive.current)setFailure(cause instanceof Error?cause.message:'The layout could not be updated.');}
+ const run=async(action:()=>Promise<unknown>,done?:()=>void,failureMessage?:string)=>{
+  if(pending.current)return;pending.current=true;onBusyChange?.(true);setBusy(true);setFailure('');setNameError('');
+  try{await action();if(alive.current)done?.();}catch(cause){if(alive.current)setFailure(failureMessage??(cause instanceof Error?cause.message:'The layout could not be updated.'));}
   finally{pending.current=false;onBusyChange?.(false);if(alive.current)setBusy(false);}
  };
  const apply=(row:SavedLayoutRow)=>{if(current(row))return;void run(async()=>{const accepted=await onApply(row);if(alive.current)setSelection(accepted??null);},close);};
  const blocked=busy||loading||disabled;
  const items=[...rows.map(row=>({label:row.name,disabled:blocked})),{label:'Save current layout',disabled:blocked||!onSave}];
- const showEntry=(value:Entry)=>{setFailure('');setOverflow(null);setOpen(false);anchor.current?.focus();setName(value.type==='rename'?value.row.name:'');setEntry(value);};
+ const showEntry=(value:Entry)=>{setFailure('');setNameError('');setOverflow(null);setOpen(false);anchor.current?.focus();setName(value.type==='rename'?value.row.name:'');setEntry(value);};
  const navigation=useListNavigation(items,index=>index<rows.length?apply(rows[index]):showEntry({type:'save'}),close);
  const row=(item:SavedLayoutRow,index:number):ReactNode=><div key={keyOf(item)} className="saved-layout-row" data-layout-key={keyOf(item)} data-selected={selection?.key===keyOf(item)}>
   <button type="button" className="saved-layout-apply" ref={node=>{navigation.rows.current[index]=node;}} disabled={blocked} aria-label={`${item.source!=='split'?'Recover':'Apply'} ${item.name}`} aria-current={current(item)?'true':undefined} onFocus={()=>navigation.onFocus(index)} onClick={()=>apply(item)}>
    <span>{item.name}</span>{observed(item)&&arrangement!==null&&<small>{current(item)?'Current':'Modified'}</small>}
   </button>
   {(item.canUpdate!==false||item.canRename!==false||item.canDelete!==false)&&<ActionMenu label={`Actions for ${item.name}`} icon={<MoreHorizontal size={15} aria-hidden="true"/>} disabled={blocked} open={overflow===keyOf(item)} onOpenChange={value=>setOverflow(value?keyOf(item):null)} items={[
-   {id:'update',label:'Update',disabled:!onUpdate||item.canUpdate===false,onSelect:()=>{void run(async()=>{const accepted=await onUpdate?.(item);if(accepted&&alive.current)setSelection(accepted);});}},
+   {id:'update',label:'Update',disabled:!onUpdate||item.canUpdate===false,onSelect:()=>showEntry({type:'update',row:item})},
    {id:'rename',label:'Rename',disabled:!onRename||item.canRename===false,onSelect:()=>showEntry({type:'rename',row:item})},
    {id:'delete',label:'Delete',disabled:item.canDelete===false,onSelect:()=>showEntry({type:'delete',row:item})},
   ]}/>}
@@ -65,11 +66,11 @@ export function SavedLayoutChooser({rows,arrangement,loading=false,error='',disa
    <button type="button" ref={node=>{navigation.rows.current[rows.length]=node;}} className="saved-layout-save" disabled={blocked||!onSave} onFocus={()=>navigation.onFocus(rows.length)} onClick={()=>showEntry({type:'save'})}>Save current layout…</button>
    {busy&&<p role="status" aria-label="Layout status">Updating layout…</p>}
   </Popover>
-  <Modal open={entry!==null} title={entry?.type==='save'?'Save current layout':entry?.type==='rename'?'Rename layout':'Delete layout'} className="saved-layout-dialog" onClose={()=>{if(!pending.current){setEntry(null);setFailure('');}}}>
-   {entry&&<form onSubmit={event=>{event.preventDefault();if(pending.current)return;void run(async()=>{if(entry.type==='save'){const accepted=await onSave?.(name.trim());if(accepted&&alive.current)setSelection(accepted);}else if(entry.type==='rename')await onRename?.(entry.row,name.trim());else{await onDelete(entry.row);if(selection?.key===keyOf(entry.row)&&alive.current)setSelection(null);}},()=>{setEntry(null);});}} onKeyDown={event=>{if(isComposing(event)&&(event.key==='Enter'||event.key==='Escape'))event.preventDefault();}}>
-    {entry.type==='delete'?<p>Delete “{entry.row.name}”? Your current arrangement stays open.</p>:<label>Layout name<input ref={input} aria-label="Layout name" name="layoutName" value={name} required maxLength={100} pattern={'[^\\x00-\\x1f\\x7f]+'} disabled={busy} onChange={event=>setName(event.target.value)}/></label>}
-    {failure&&<ErrorState className="saved-layout-error" message={failure}/>}
-    <div className="saved-layout-dialog-actions"><button type="button" disabled={busy} onClick={()=>{setEntry(null);setFailure('');}}>Cancel</button><button type="submit" disabled={busy||entry.type!=='delete'&&(!name.trim()||/[\u0000-\u001f\u007f]/.test(name))}>{busy?'Saving…':entry.type==='save'?'Save':entry.type==='rename'?'Rename':'Delete'}</button></div>
+  <Modal open={entry!==null} title={entry?.type==='save'?'Save current layout':entry?.type==='rename'?'Rename layout':entry?.type==='update'?'Update saved layout?':'Delete layout'} className="saved-layout-dialog" onClose={()=>{if(!pending.current){setEntry(null);setFailure('');setNameError('');}}}>
+   {entry&&<form onSubmit={event=>{event.preventDefault();if(pending.current)return;const nextName=name.trim();if(entry.type==='save'||entry.type==='rename'){const renameKey=entry.type==='rename'?keyOf(entry.row):'';const duplicate=rows.some(row=>(!renameKey||keyOf(row)!==renameKey)&&row.name.trim().localeCompare(nextName,undefined,{sensitivity:'accent'})===0);if(duplicate){setNameError('A layout with this name already exists.');return;}}void run(async()=>{if(entry.type==='save'){const accepted=await onSave?.(nextName);if(accepted&&alive.current)setSelection(accepted);}else if(entry.type==='rename')await onRename?.(entry.row,nextName);else if(entry.type==='update'){const accepted=await onUpdate?.(entry.row);if(accepted&&alive.current)setSelection(accepted);}else{await onDelete(entry.row);if(selection?.key===keyOf(entry.row)&&alive.current)setSelection(null);}},()=>{setEntry(null);toast(entry.type==='save'?'Layout saved.':entry.type==='rename'?'Layout renamed.':entry.type==='update'?'Layout updated.':'Layout deleted.',{tone:'success',durationMs:4000});},'Could not save the layout. Try again.');}} onKeyDown={event=>{if(isComposing(event)&&(event.key==='Enter'||event.key==='Escape'))event.preventDefault();}}>
+    {entry.type==='delete'?<p>Delete “{entry.row.name}”? Your current arrangement stays open.</p>:entry.type==='update'?<p>This replaces "{entry.row.name}" with the current arrangement.</p>:<label>Layout name<input ref={input} aria-label="Layout name" name="layoutName" value={name} required maxLength={100} pattern={'[^\x00-\x1f\x7f]+'} disabled={busy} aria-invalid={nameError?true:undefined} aria-describedby={nameError?`${id}-name-error`:undefined} onChange={event=>{setName(event.target.value);setNameError('');}}/></label>}
+    {nameError&&<p className="saved-layout-error" id={`${id}-name-error`} role="alert">{nameError}</p>}{failure&&<ErrorState className="saved-layout-error split-layout-error" message={failure}/>}
+    <div className="saved-layout-dialog-actions"><button type="button" disabled={busy} onClick={()=>{setEntry(null);setFailure('');setNameError('');}}>Cancel</button><button type="submit" disabled={busy||(entry.type==='save'||entry.type==='rename')&&(!name.trim()||/[\u0000-\u001f\u007f]/.test(name))}>{busy?'Saving…':entry.type==='save'?'Save':entry.type==='rename'?'Rename':entry.type==='update'?'Update layout':'Delete'}</button></div>
    </form>}
   </Modal>
  </>;
