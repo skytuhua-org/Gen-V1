@@ -133,7 +133,10 @@ async function readView(page: Page, seed: InstalledMemorySeed, expected = {avail
 }
 async function hostCommand(page: Page, type: string, payload: Record<string, unknown>, threadId?: string) {
   return page.evaluate(async ({type, payload, threadId}) => {
-    const bootstrap = await fetch('/api/bootstrap', {credentials: 'same-origin', cache: 'no-store'}).then(response => response.json() as Promise<{csrfToken?: string}>);
+    const launch = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrapResponse = await fetch('/api/bootstrap', {credentials: 'same-origin', cache: 'no-store', headers: launch ? {'x-harness-launch': launch} : {}});
+    if (!bootstrapResponse.ok) throw Error('Installed host bootstrap failed: ' + bootstrapResponse.status);
+    const bootstrap = await bootstrapResponse.json() as {csrfToken?: string};
     const response = await fetch('/api/commands', {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken ?? ''}, body: JSON.stringify({id: crypto.randomUUID(), type, ...(threadId ? {threadId} : {}), payload})});
     const text = await response.text();
     if (!response.ok) throw Error('Installed host command ' + type + ' failed: ' + response.status + ' ' + text.slice(0, 500));
