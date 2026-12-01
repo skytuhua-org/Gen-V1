@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { PDFDocument } from 'pdf-lib';
 import { Service } from '../packages/core/service';
 import { Store } from '../packages/storage/store';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
@@ -14,7 +16,11 @@ function configureHostCapabilityFlags(overrides: Readonly<Partial<Record<'contex
 import type { DataRecord, ResourceGrant, RuntimeAdapter, RuntimeCallbacks, RuntimeUsage, Thread } from '../packages/contracts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 
-const hooks = vi.hoisted(() => ({ afterPut: undefined as (() => void) | undefined, afterGet: undefined as (() => void) | undefined, beforeRead: undefined as (() => Promise<void>) | undefined }));
+const hooks = vi.hoisted(() => ({
+  afterPut: undefined as (() => void) | undefined, afterGet: undefined as (() => void) | undefined,
+  beforeRead: undefined as (() => Promise<void>) | undefined,
+  databaseResult: undefined as import('../packages/capabilities/database.ts').DatabaseResult | undefined,
+}));
 // Portable host orchestration proof. Only the native guard is substituted;
 // actual grants, resolver, file reads, domain dispatch, Store and vault remain real.
 vi.mock('../packages/core/file-access.ts', async original => {
@@ -36,9 +42,17 @@ vi.mock('../packages/core/context-result-custody.ts', async original => {
     };
   } };
 });
+// Only the native staging job is substituted for the schema-only fixture.
+// The real SQLite schema, Service dispatch, source grant and canonical vault
+// still drive the model delivery under test.
+vi.mock('../packages/capabilities/database.ts', async original => {
+  const module = await original<typeof import('../packages/capabilities/database.ts')>();
+  return { ...module, databaseJob: async (...args: Parameters<typeof module.databaseJob>) =>
+    hooks.databaseResult ?? await module.databaseJob(...args) };
+});
 
 const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { hooks.afterPut = undefined; hooks.afterGet = undefined; hooks.beforeRead = undefined; for (const close of cleanup.splice(0)) await close(); });
+afterEach(async () => { hooks.afterPut = undefined; hooks.afterGet = undefined; hooks.beforeRead = undefined; hooks.databaseResult = undefined; for (const close of cleanup.splice(0)) await close(); });
 function fixture(options: { enabled?: boolean; deferred?: boolean; focusedModelResults?: boolean; additionalTool?: () => Promise<unknown> } = {}) {
   const release = configureHostCapabilityFlags(options.enabled === false ? {} : { 'context.compilerV1': true, 'tools.deferredV1': options.deferred !== false });
   const folder = mkdtempSync(join(tmpdir(), 'm04-result-host-')), project = join(folder, 'project');
@@ -58,15 +72,16 @@ function fixture(options: { enabled?: boolean; deferred?: boolean; focusedModelR
     writeFileSync(join(project, 'source.txt'), text);
     return await service.tool({ name: 'repository_read', args: { resourceId: grant.id, path: 'source.txt' } }, ctx) as { status: string; handle: string | null; preview: string; totalBytes: number; omittedBytes: number };
   };
+  const modelTool = (name: string, args: Record<string, unknown>) => callbacks.onTool({ name, args }, ctx);
   const modelRead = (text: string) => {
     writeFileSync(join(project, 'source.txt'), text);
-    return callbacks.onTool({ name: 'repository_read', args: { resourceId: grant.id, path: 'source.txt' } }, ctx);
+    return modelTool('repository_read', { resourceId: grant.id, path: 'source.txt' });
   };
   const range = (handle: string, offset: number, length: number) => service.tool({ name: 'context_result_read', args: { handle, offset, length } }, ctx);
-  const modelRange = (handle: string, offset: number, length: number) => callbacks.onTool({ name: 'context_result_read', args: { handle, offset, length } }, ctx);
+  const modelRange = (handle: string, offset: number, length: number) => modelTool('context_result_read', { handle, offset, length });
   const owner = (patch: Partial<Thread>) => store.internal('fixture.owner', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, { ...service.thread(ctx.threadId), ...patch }));
   const emit = (sequence: number) => callbacks.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence, promptBytes: 42, knownInputs: 1 });
-  return { service, store, ctx, grant, folder, project, read, modelRead, range, modelRange, owner, emit };
+  return { service, store, ctx, grant, folder, project, read, modelTool, modelRead, range, modelRange, owner, emit };
 }
 
 it('spills a real domain result and returns its exact captured JSON through a bounded range', async () => {
@@ -152,6 +167,52 @@ it('expires model-facing handles under the canonical custody TTL', async () => {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60_000);
   try { expect(await f.range(result.source.handle, 0, 16)).toEqual({ status: 'UNAVAILABLE' }); }
   finally { clock.mockRestore(); }
+});
+
+it('keeps visible schema and exact raw recovery for a large SQLite schema-only result', async () => {
+  const f = fixture({ focusedModelResults: true });
+  const path = join(f.project, 'schema.sqlite');
+  const db = new DatabaseSync(path);
+  let schema: unknown[];
+  try {
+    db.exec('BEGIN');
+    for (let index = 0; index < 300; index++) {
+      db.exec(`CREATE TABLE sample_${index} (record_title_for_schema_evidence TEXT, record_description_for_schema_evidence TEXT)`);
+    }
+    db.exec('COMMIT');
+    schema = db.prepare("SELECT type,name,tbl_name AS tableName,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
+  } finally { db.close(); }
+  hooks.databaseResult = {
+    resourceVersion: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    integrity: 'ok', schema, rows: [], totalRows: null, rowsTruncated: false, journalMode: 'delete',
+  };
+  const value = await f.modelTool('database_inspect', { resourceId: f.grant.id, path: 'schema.sqlite' }) as {
+    handle?: string; preview?: string; totalBytes?: number; data?: unknown; source?: { handle: string; totalBytes: number };
+  };
+  expect(value.preview ?? JSON.stringify(value.data)).toContain('sample_0');
+  expect(value.source?.totalBytes ?? value.totalBytes).toBeGreaterThan(16 * 1024);
+  const captured = f.store.all<DataRecord>('data', f.ctx.threadId)[0]!;
+  const bytes = Buffer.from(JSON.stringify(captured));
+  expect(await f.modelRange(value.source?.handle ?? value.handle!, 0, bytes.length)).toMatchObject({ status: 'OK', text: bytes.toString(), omittedBytes: 0 });
+});
+
+it('keeps form identities and raw recovery for a large PDF inspection', async () => {
+  const f = fixture({ focusedModelResults: true });
+  const document = await PDFDocument.create(), page = document.addPage([300, 300]), form = document.getForm();
+  for (let index = 0; index < 100; index++) {
+    const field = form.createTextField(`project_form_field_${index}`);
+    field.setText('synthetic field value '.repeat(12));
+    field.addToPage(page, { x: 20, y: 20, width: 200, height: 24 });
+  }
+  writeFileSync(join(f.project, 'forms.pdf'), await document.save());
+  const result = await f.modelTool('pdf_inspect', { resourceId: f.grant.id, path: 'forms.pdf' }) as {
+    handle?: string; preview?: string; totalBytes?: number; data?: unknown; source?: { handle: string; totalBytes: number };
+  };
+  expect(result.preview ?? JSON.stringify(result.data)).toContain('project_form_field_0');
+  expect(result.source?.totalBytes ?? result.totalBytes).toBeGreaterThan(16 * 1024);
+  const captured = f.store.all<DataRecord>('data', f.ctx.threadId)[0]!;
+  const bytes = Buffer.from(JSON.stringify(captured));
+  expect(await f.modelRange(result.source?.handle ?? result.handle!, 0, bytes.length)).toMatchObject({ status: 'OK', text: bytes.toString(), omittedBytes: 0 });
 });
 
 it('retains original captured bytes when an authorized file is edited in place', async () => {
