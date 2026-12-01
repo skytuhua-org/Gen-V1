@@ -353,3 +353,33 @@ test('Select option labels never wrap mid-word; long labels ellipsize on one lin
   expect(metrics.whiteSpace).toBe('nowrap');
   expect(metrics.textOverflow).toBe('ellipsis');
 });
+
+test('Select trigger value stays one line and ellipsizes instead of wrapping mid-word', async ({ page }) => {
+  await page.goto('/ui-shell-controls?labels=1');
+  for (const [name, expected] of [['Narrow file pick', 'agreement.pdf'], ['Long file pick', 'quarterly-service-agreement-final-signed-copy-2026.pdf']] as const) {
+    const trigger = page.getByRole('combobox', { name, exact: true });
+    await expect(trigger).toBeVisible();
+    const metrics = await trigger.evaluate(node => {
+      const span = node.querySelector('span')!;
+      const style = getComputedStyle(span);
+      const lineHeight = parseFloat(style.lineHeight) || 18;
+      return {
+        height: span.getBoundingClientRect().height,
+        lineHeight,
+        whiteSpace: style.whiteSpace,
+        textOverflow: style.textOverflow,
+        scroll: span.scrollWidth,
+        client: span.clientWidth,
+        chevronVisible: Boolean(node.querySelector('svg')?.getBoundingClientRect().width),
+      };
+    });
+    expect(metrics.height).toBeLessThanOrEqual(metrics.lineHeight + 4);
+    expect(metrics.whiteSpace).toBe('nowrap');
+    expect(metrics.textOverflow).toBe('ellipsis');
+    expect(metrics.chevronVisible).toBe(true);
+    await expect(trigger).toHaveAttribute('title', expected);
+  }
+  const longTrigger = page.getByRole('combobox', { name: 'Long file pick', exact: true });
+  const long = await longTrigger.evaluate(node => { const span = node.querySelector('span')!; return { scroll: span.scrollWidth, client: span.clientWidth }; });
+  expect(long.scroll).toBeGreaterThan(long.client);
+});

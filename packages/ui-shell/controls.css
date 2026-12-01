@@ -76,7 +76,8 @@
   transition: background-color var(--ui-motion-hover) var(--ui-ease-move), border-color var(--ui-motion-hover) var(--ui-ease-move), transform var(--ui-motion-press) var(--ui-ease-move);
 }
 .ui-select .ui-select-trigger:hover:not(:disabled), .ui-action-trigger:hover:not(:disabled) { background: var(--hover, #262626); }
-.ui-select-trigger > span { min-width: 0; overflow-wrap: anywhere; }
+.ui-select .ui-select-trigger { min-width: 0; max-width: 100%; }
+.ui-select-trigger > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-select-trigger > svg { flex-shrink: 0; margin-inline-start: auto; }
 .ui-select .ui-select-native { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .ui-control-popup .ui-control-option, .ui-select .ui-select-trigger, .ui-action-trigger {
