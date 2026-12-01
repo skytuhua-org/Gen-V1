@@ -3522,7 +3522,7 @@
     }
   ],
   "remainingGates": [
-    "#2049-A01 retention/recovery collision: unresolved intakeApprovalClaim command receipts were not pinned on the verified main cut; corrective repair requires post-merge re-verification before PASS.",
+    "#2049 post-merge exact-main verification remains pending after the deterministic A01 crash-boundary matrix and same-command rejection replay repair land; do not close the issue before that verification.",
     "HOLD_SUPERVISOR: APPROVED_SERVICE lifetime unavailable; no installed supervisor with target-platform PASS evidence.",
     "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody passes on the merged cut (242/242 focused tests), and production idle review admits only finite registered read-only repository/import tools under exact authority/grant revalidation; no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance.",
     "HOLD_EXECUTION_PROFILE: production command launch requires an operator-approved M03 profile, trust and installed backend; none is configured on this host.",
@@ -3538,7 +3538,7 @@
     "#2016 residual: actual App installed-native browser acceptance of the foreground-transfer decision surface is NOT_RUN; synthetic background drawer coverage does not prove the integrated operation panel.",
     "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
     "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
-    "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
+    "#2014 residual cross-surface native custody and actual-App audits remain open as recorded in its issue checkpoints; #2049 deterministic and live evidence is PASS on the candidate but exact-main post-merge verification remains pending.",
     "Current merged-cut validation: origin/main 00a1dafee873c37dbfc1702f8b3afb7674ebd6dd merged into the branch; production idle forks admit only registered read-only repository/import tools under exact owner/run/epoch/account/project/workspace and resource-grant revalidation. Diff output now denies any changed path blocked by file policy, tool output remains outside foreground data panels, and tool execution is bounded by the fork deadline. Focused lane 242/242 PASS, typecheck/lint/public-source/build PASS. Live auxiliary-model, operator-approved supervisor/backend/profile, installed-native App and live intake gates remain open.",
     "PR #3034 merged through the repository merge queue as main commit 6c6e403636c5ebfa7c797a6178de1275b030cd42. Exact-head verification confirms 9e451fb054cf489af57c06c6aa29efa0dafe7124 is an ancestor of current main; post-merge focused lane passes 99/99 and typecheck passes. This verifies only the merged deterministic slice, not externally gated M10 acceptance."
   ],
