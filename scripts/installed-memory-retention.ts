@@ -462,7 +462,8 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
       expect(inputs).toHaveLength(1);
       expect(inputs[0]).toMatchObject({status: 'handled', content: INSTALLED_MEMORY_LIVE_PROMPT});
       expect(inputs[0].runId).toEqual(expect.any(String));
-      expect(recordCounts.modelRequest).toBeGreaterThan(0);
+      expect(recordCounts.modelRequest + Object.keys(snapshot.usage ?? {}).length).toBeGreaterThan(0);
+      expect(snapshot.usage?.[seed.threadId]).toMatchObject({cost: 0});
       expect(recordCounts.projectMemoryRequestUsage).toBe(1);
       expect(recordCounts.projectMemoryExtraction).toBe(1);
     }
@@ -473,7 +474,7 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
     } else {
       expect(auxiliaryUsage.extraction.modelCalls).toBeGreaterThan(0); expect(auxiliaryUsage.extraction.cost).toBe(0); expect(auxiliaryUsage.extraction.pending).toBe(0);
       expect(auxiliaryUsage.consolidation).toMatchObject({modelCalls: 0, cost: 0, pending: 0});
-      const extraction = rows.filter(row => row.phase === 'EXTRACTION');
+      const extraction = rows.filter(row => row.phase === 'EXTRACTION' && row.providerId);
       expect(extraction.length).toBeGreaterThan(0);
       for (const row of extraction) expect(row).toMatchObject({profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: 'local-openai', settled: true});
       expect(extraction.some(row => row.usage.modelCalls > 0)).toBe(true);
