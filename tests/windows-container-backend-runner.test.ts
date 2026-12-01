@@ -26,7 +26,10 @@ function fakeDocker(calls:string[][]):BackendCommandRunner{
   if(command==='image')return ok(IMAGE_ID+'\n');
   if(command==='info')return ok('daemon-test-id\n');
   if(command==='create')return ok('a'.repeat(64)+'\n');
-  if(command==='inspect')return ok(args.includes('{{.State.Status}}')?'running\n':'4321\n');
+  if(command==='inspect'){
+   if(args.includes('{{.Id}}'))return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('Error: No such container'),truncated:false,terminationConfirmed:true};
+   return ok(args.includes('{{.State.Status}}')?'running\n':'4321\n');
+  }
   if(command==='wait')return ok('0\n');
   if(command==='logs')return ok('log-text\n');
   if(command==='top')return ok('PID\n4321\n');
@@ -73,13 +76,39 @@ describe('Windows container backend command settlement',()=>{
  it.skipIf(process.platform!=='win32')('allows cleanup retry after uncertain teardown while preserving owned identity',async()=>{
   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let failRemove=true;
   const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
-    if(args[2]==='inspect'&&args.includes('{{.Id}}'))return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('daemon unavailable'),truncated:false};
+    if(args[2]==='inspect'&&args.includes('{{.Id}}')&&failRemove)return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('daemon unavailable'),truncated:false};
     if(args[2]==='rm'&&failRemove)return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('remove failed'),truncated:false};
     return base(file,args,options);
   }});
   const process=await backend.launchObserved(request(f));
   await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{containerId:'a'.repeat(64)}});
   failRemove=false;
+  await expect(process.terminate()).resolves.toBeUndefined();
+ });
+ it.skipIf(process.platform!=='win32')('preserves cleanup custody on daemon endpoint drift and allows same-daemon retry',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let drift=false;
+  const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='info'&&drift)return ok('replacement-daemon\n');
+    return base(file,args,options);
+  }});
+  const process=await backend.launchObserved(request(f));
+  drift=true;
+  await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{containerId:'a'.repeat(64)}});
+  expect(calls.some(args=>args[2]==='rm')).toBe(false);
+  drift=false;
+  await expect(process.terminate()).resolves.toBeUndefined();
+  expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
+ });
+ it.skipIf(process.platform!=='win32')('preserves cleanup custody when post-inspect daemon identity becomes ambiguous',async()=>{
+  const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let inspected=false,driftedOnce=false;
+  const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+    if(args[2]==='inspect'&&args.includes('{{.Id}}'))inspected=true;
+    if(args[2]==='info'&&inspected&&!driftedOnce){driftedOnce=true;return{...ok('ambiguous-daemon\n'),terminationConfirmed:false};}
+    return base(file,args,options);
+  }});
+  const process=await backend.launchObserved(request(f));
+  await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{containerId:'a'.repeat(64)}});
+  expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
   await expect(process.terminate()).resolves.toBeUndefined();
  });
  it.skipIf(process.platform!=='win32')('does not treat uncertain inspection output as teardown absence',async()=>{
@@ -95,6 +124,23 @@ describe('Windows container backend command settlement',()=>{
     }});
     const process=await backend.launchObserved(request(f));
     await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED'});
+  }
+ });
+ it.skipIf(process.platform!=='win32')('requires confirmed absence even when remove exits successfully',async()=>{
+  for(const inspection of [
+    {exitCode:0,stdout:Buffer.from('a'.repeat(64)+'\n'),stderr:Buffer.alloc(0),truncated:false,terminationConfirmed:true},
+    {exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('Error: No such container'),truncated:true,terminationConfirmed:true},
+    {exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('Error: No such container'),truncated:false},
+    {exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('daemon unavailable'),truncated:false,terminationConfirmed:true},
+  ]){
+    const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+    const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+      if(args[2]==='inspect'&&args.includes('{{.Id}}'))return inspection;
+      if(args[2]==='rm')return ok();
+      return base(file,args,options);
+    }});
+    const process=await backend.launchObserved(request(f));
+    await expect(process.terminate()).rejects.toMatchObject({code:'CLEANUP_FAILED',details:{containerId:'a'.repeat(64)}});
   }
  });
  it.skipIf(process.platform!=='win32')('fails closed when unknown-ID create-timeout teardown cannot be confirmed',async()=>{

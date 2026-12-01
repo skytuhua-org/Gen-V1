@@ -1,7 +1,7 @@
-import {createHash} from 'node:crypto';
 import {readdir, lstat, readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {parseDocument} from 'yaml';
+import {sha256Hex} from '../core/hash.ts';
 import {
   dependencyInventorySnapshotSchema,
   type DependencyCoverageItem,
@@ -41,9 +41,8 @@ const CANDIDATES: Record<string, DependencyFormat> = {
 };
 const REGISTRY_DEFAULT = 'https://registry.npmjs.org';
 
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const occurrenceId = (lockPath: string, importerPath: string | undefined, name: string, version: string) =>
-  sha256(`${lockPath}\0${importerPath ?? ''}\0${name}\0${version}`).slice(0, 32);
+  sha256Hex(`${lockPath}\0${importerPath ?? ''}\0${name}\0${version}`).slice(0, 32);
 
 interface Candidate { relativePath: string; absolutePath: string; format: DependencyFormat }
 interface FileRead { bytes: Buffer; digest: string }
@@ -91,7 +90,7 @@ async function readCandidate(c: Candidate, budget: {remaining: number}, limits: 
   try {
     const bytes = await readFile(c.absolutePath);
     budget.remaining -= bytes.length;
-    return {bytes, digest: sha256(bytes)};
+    return {bytes, digest: sha256Hex(bytes)};
   } catch {
     coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'read-failed'});
     return null;
@@ -269,7 +268,7 @@ export async function inventoryDependencies(root: string, options: DependencyInv
       const dir = c.relativePath.includes('/') ? c.relativePath.split('/').slice(0, -1).join('/') : '.';
       const manifestNames = await manifestDirectNames(root, dir);
       const manifest = await readFile(join(root, dir === '.' ? 'package.json' : `${dir}/package.json`), 'utf8').catch(() => null);
-      if (manifest) inputParts.push(`${dir === '.' ? 'package.json' : dir + '/package.json'}:${sha256(manifest)}`);
+      if (manifest) inputParts.push(`${dir === '.' ? 'package.json' : dir + '/package.json'}:${sha256Hex(manifest)}`);
       const {ok, privateRegistry} = parseNpmLock(c.relativePath, json, manifestNames, sink, limits);
       if (!ok) { coverage.push({relativePath: c.relativePath, format, status: 'unreadable', reason: 'invalid-packages-map'}); continue; }
       if (privateRegistry) { coverage.push({relativePath: c.relativePath, format, status: 'private_registry', reason: 'non-default-resolved'}); continue; }
@@ -291,7 +290,7 @@ export async function inventoryDependencies(root: string, options: DependencyInv
   inputParts.sort();
   const snapshot = {
     scopeKey: options.scopeKey ?? 'local',
-    inputDigest: sha256(inputParts.join('\n')),
+    inputDigest: sha256Hex(inputParts.join('\n')),
     coverage,
     occurrences: sink.occurrences,
     capturedAt: options.capturedAt ?? new Date().toISOString(),

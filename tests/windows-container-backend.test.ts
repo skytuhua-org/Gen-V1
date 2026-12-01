@@ -27,7 +27,10 @@ function fakeDocker(calls:string[][]):BackendCommandRunner{
   if(command==='image')return ok(IMAGE_ID+'\n');
   if(command==='info')return ok('daemon-test-id\n');
   if(command==='create')return ok('a'.repeat(64)+'\n');
-  if(command==='inspect')return ok('4321\n');
+  if(command==='inspect'){
+   if(args.includes('{{.Id}}'))return{exitCode:1,stdout:Buffer.alloc(0),stderr:Buffer.from('Error: No such container'),truncated:false,terminationConfirmed:true};
+   return ok(args.includes('{{.State.Status}}')?'running\n':'4321\n');
+  }
   if(command==='wait')return ok('0\n');
   if(command==='logs')return ok('log-text\n');
   if(command==='top')return ok('PID\n4321\n');
@@ -86,6 +89,52 @@ describe('Windows Docker container backend',()=>{
    const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:fakeDocker(calls)});
    await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
    expect(calls).toEqual([]);
+ });
+ it.skipIf(process.platform!=='win32')('rejects a hardlink introduced during the asynchronous backend probe before create',async()=>{
+   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+   const protectedSource=join(f.root,'protected-outside.txt'),alias=join(f.workspace,'probe-time-alias.txt');
+   await writeFile(protectedSource,'protected host bytes');
+   const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+     if(args[2]==='version')await link(protectedSource,alias);
+     return base(file,args,options);
+   }});
+   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+   expect(calls.some(args=>args[2]==='create'||args[2]==='start')).toBe(false);
+ });
+ it.skipIf(process.platform!=='win32')('rejects a hardlink introduced during create before start',async()=>{
+   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+   const protectedSource=join(f.root,'protected-outside.txt'),alias=join(f.workspace,'create-time-alias.txt');
+   await writeFile(protectedSource,'protected host bytes');
+   const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+     if(args[2]==='create')await link(protectedSource,alias);
+     return base(file,args,options);
+   }});
+   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+   expect(calls.some(args=>args[2]==='create')).toBe(true);
+   expect(calls.some(args=>args[2]==='start')).toBe(false);
+ });
+ it.skipIf(process.platform!=='win32')('rejects observed daemon drift after create before start',async()=>{
+   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let infoCalls=0;
+   const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+     if(args[2]==='info'&&++infoCalls===2)return ok('replacement-daemon\n');
+     return base(file,args,options);
+   }});
+   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});
+   expect(calls.some(args=>args[2]==='create')).toBe(true);
+   expect(calls.some(args=>args[2]==='start')).toBe(false);
+ });
+ it.skipIf(process.platform!=='win32')('rejects a hardlink introduced during the second configuration probe before start',async()=>{
+   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let versionCalls=0;
+   const protectedSource=join(f.root,'protected-outside.txt'),alias=join(f.workspace,'second-probe-alias.txt');
+   await writeFile(protectedSource,'protected host bytes');
+   const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file,args,options)=>{
+     if(args[2]==='version'&&++versionCalls===2)await link(protectedSource,alias);
+     return base(file,args,options);
+   }});
+   await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+   expect(calls.some(args=>args[2]==='create')).toBe(true);
+   expect(calls.some(args=>args[2]==='start')).toBe(false);
+   expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
  });
  it('rejects a different approved isolation before any Docker call',async()=>{
    const f=await fixture(),calls:string[][]=[];

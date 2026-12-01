@@ -14,6 +14,7 @@ import {Artifact} from './Artifact.tsx';
 import {PlanStatus} from './PlanStatus.tsx';
 import {TaskMemory} from './TaskMemory.tsx';
 import {z} from 'zod';
+import {Sha256HexCaseInsensitive} from '../../../packages/contracts/hashing.ts';
 import {journalRead,journalWrite,journalSubscribe,journalFlush,journalGeneration,journalCompareAndSwap} from './journal.ts';
 import {useDesktopCloseGuard} from './desktop-context.tsx';
 import {GitHubSignIn} from './GitHubSignIn.tsx';
@@ -101,7 +102,7 @@ function ArtifactSurface({binding,snapshot,refresh,active}:{binding:PanelBinding
 function NavigationSurface({snapshot,selectedId,select}:{snapshot:Snapshot;selectedId?:string;select?: (id:string)=>void|Promise<void>}){
  const[error,setError]=useState('');return <nav className="live-navigation" aria-label="Conversation navigation">{error&&<p role="status" className="error-text">{error}</p>}{snapshot.threads.filter(thread=>thread.kind!=='delegate').toSorted((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(thread=><button key={thread.id} disabled={!select} aria-current={thread.id===selectedId?'page':undefined} onClick={()=>{if(select)void Promise.resolve(select(thread.id)).catch(reason=>setError(message(reason)));}}><small>{thread.projectName||'Personal'} · {thread.status}</small><strong>{displayThreadTitle(thread)}</strong></button>)}</nav>;
 }
-const gitHead=z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i),gitRevision=z.string().regex(/^[a-f0-9]{64}$/i);
+const gitHead=z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i),gitRevision=Sha256HexCaseInsensitive;
 const prActionSchema=workspaceActionEnvelopeSchema.extend({type:z.enum(['create-pr','review-pr'])});
 const prPendingSchema=z.object({owner:z.string().max(2048),command:prActionSchema}).refine(value=>workspaceActionPayloadSchemas[value.command.type].safeParse(value.command.payload).success);
 const prJournalSchema=z.object({version:z.literal(1),draft:z.boolean(),title:z.string().max(200),body:z.string().max(64000),baseBranch:z.string().max(151),push:z.boolean(),link:z.string().max(32),basis:z.object({head:gitHead,revision:gitRevision,branch:z.string().max(200),files:z.number().int().nonnegative()}).nullable(),selected:z.number().int().positive().nullable(),comments:z.record(z.string().regex(/^[1-9]\d*$/),z.object({head:gitHead,revision:gitRevision,body:z.string().max(64000)})),pending:prPendingSchema.optional()});

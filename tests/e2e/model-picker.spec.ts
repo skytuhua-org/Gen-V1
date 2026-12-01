@@ -73,6 +73,39 @@ test('model search has an empty state, Escape and outside click dismiss, and Tab
   await expect(trigger).toContainText('GPT-6.1 Sol'); expect(host.commands).toHaveLength(0);
 });
 
+test('filter rail counts and empty provider states follow the search query', async ({ page }) => {
+  await mount(page);
+  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
+  await trigger.click();
+  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
+  const openai = page.getByRole('button', { name: /^ChatGPT \/ Codex,/ });
+  const claude = page.getByRole('button', { name: /^Claude,/ });
+  await expect(page.getByRole('button', { name: 'All models, 3 models', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add openai/sol to favorites', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Favorites, 1 model', exact: true })).toBeVisible();
+  await search.fill('terra');
+  await expect(page.getByRole('button', { name: 'All models, 1 model', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Favorites, 0 models', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ChatGPT / Codex, 1 model', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Claude, 0 models', exact: true })).toHaveAttribute('data-empty', 'true');
+  await expect(openai).not.toHaveAttribute('data-empty', 'true');
+  await search.fill('no matching model');
+  await expect(page.getByRole('button', { name: 'All models, 0 models', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ChatGPT / Codex, 0 models', exact: true })).toHaveAttribute('data-empty', 'true');
+  await expect(claude).toHaveAttribute('data-empty', 'true');
+  await expect(page.getByRole('status').filter({ hasText: 'No models found' })).toBeVisible();
+  await page.getByRole('button', { name: 'Favorites, 0 models', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No models found' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No favorites yet' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'All models, 0 models', exact: true }).click();
+  await search.fill('');
+  await expect(page.getByRole('button', { name: 'All models, 3 models', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Favorites, 1 model', exact: true })).toBeVisible();
+  await expect(openai).not.toHaveAttribute('data-empty', 'true');
+  await expect(claude).not.toHaveAttribute('data-empty', 'true');
+  await search.press('Escape');
+});
+
 test('model picker empty states render inside the results list before the scope hint and CTA', async ({ page }) => {
   await mount(page);
   const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
@@ -131,7 +164,8 @@ test('an active run closes model selection and locks the trigger', async ({ page
   const host = await mount(page), trigger = page.getByRole('combobox', { name: 'Model', exact: true });
   await trigger.click(); await expect(page.getByRole('searchbox', { name: 'Search models', exact: true })).toBeFocused();
   host.snapshot.threads[0].status = 'working'; host.snapshot.threads[0].runId = 'fixture-run'; await host.publish();
-  await expect(trigger).toBeDisabled(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toHaveAttribute('aria-disabled','true'); expect(await trigger.evaluate(node=>node.hasAttribute('disabled'))).toBe(false); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click({force:true}); await expect(page.getByRole('searchbox', { name: 'Search models', exact: true })).toHaveCount(0);
   await expect(page.getByRole('listbox', { name: 'Available models', exact: true })).not.toBeVisible();
   expect(host.commands).toHaveLength(0);
 });
@@ -240,12 +274,15 @@ test('reopening resets a picked type filter back to All', async ({ page }) => {
 test('an empty catalog disables the chip with a stated reason', async ({ page }) => {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic model selection fixture' } } } });
   snapshot.settings = { theme: 'dark', modelId: null };
+  snapshot.threads[0].modelId = '';
   await serveTaskFixture(page, snapshot);
   await page.route('**/api/models*', route => route.fulfill({ json: { models: [] } }));
   await page.goto('/');
-  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await expect(trigger).toBeDisabled();
-  await expect(trigger).toHaveAttribute('title', 'No models available — check the provider connection');
+  const trigger = page.getByRole('combobox', { name: 'No model connected. Open Settings › Models to connect one', exact: true });
+  await expect(trigger).toHaveAttribute('aria-disabled','true');
+  expect(await trigger.evaluate(node=>node.hasAttribute('disabled'))).toBe(false);
+  await expect(trigger).toHaveAttribute('title', 'No model connected. Open Settings › Models to connect one');
+  await expect(trigger).toContainText('No model');
 });
 
 test('the model picker never paints over the sidebar at supported widths', async ({ page }, testInfo) => {

@@ -189,6 +189,28 @@ test('bound relationships expose source status and map the selected stable node 
   await expect(page.locator('.artifact-source')).toContainText('Immutable source');
 });
 
+test('artifact view tabs stay on one keyboard- and wheel-scrollable row', async ({ page }) => {
+  const wide = structuredClone(operational), labels = ['Controls', 'Data & visuals', 'Documents', 'Content', 'Development', 'Everyday', 'Interactions', 'Explore', 'Work objects'];
+  labels.forEach((label, index) => { if (index > 1) wide.elements[`tab-${index}`] = { type: 'Text', props: { text: `${label} synthetic panel` } }; });
+  wide.elements.tabs.props.labels = labels;
+  wide.elements.tabs.children = labels.map((_, index) => index === 0 ? 'files' : index === 1 ? 'changes' : `tab-${index}`);
+  await host(page, fixture(wide, 'Wide artifact views')); await openApp(page);
+  const strip = page.locator('.surface-tabs').first();
+  for (const width of [800, 480, 360, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(strip).toBeVisible();
+    const metrics = await strip.evaluate(node => ({ rows: new Set([...node.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().top))).size, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth, overflows: node.getAttribute('data-overflows') }));
+    expect(metrics.rows).toBe(1);
+    if (width === 320) { expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth); expect(metrics.overflows).toBe('true'); }
+  }
+  await strip.hover(); await page.mouse.wheel(0, 240);
+  await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await page.getByRole('tab', { name: 'Controls', exact: true }).focus(); await page.keyboard.press('End');
+  await expect(page.getByRole('tab', { name: 'Work objects', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Work objects', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => strip.evaluate(node => node.scrollLeft + node.clientWidth >= node.scrollWidth - 1)).toBe(true);
+});
+
 test('status reads actual host operation states and keeps receipt details available', async ({ page }) => {
   const initial = fixture(operational, 'Delivery dependencies');
   initial.artifacts[0].spec!.elements.status.props.label = 'Fixture checks';

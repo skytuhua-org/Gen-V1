@@ -150,7 +150,9 @@ it('names the unread badge for assistive tech and announces the error strip asse
  const badge=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:2,error:'',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
  expect(badge).toContain('aria-label="2 unread"');expect(badge).toContain('aria-live="polite"');
  const strip=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:0,error:'Could not reach the inbox',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
- expect(strip).toContain('class="agent-inbox-error" role="alert"');expect(strip).toContain('Could not reach the inbox');
+ expect(strip).toContain('class="agent-inbox-error"');expect(strip).toContain('data-tone="danger"');expect(strip).toContain('role="alert"');expect(strip).toContain('Could not reach the inbox');
+ const reconnect=renderToStaticMarkup(createElement(InboxView,{attention:{items:[],unread:0,error:'Inbox is reconnecting…',refresh:async()=>{},markRead:mark,markUnread:mark},onOpenThread:()=>{}}));
+ expect(reconnect).toContain('data-tone="info"');expect(reconnect).toContain('role="status"');
 });
 
 it('keeps the open unread-filter row pinned after auto-mark-read until it is dismissed',async()=>{

@@ -186,6 +186,15 @@ async function assertSingleLinkMountTree(root:string):Promise<void>{
   };
   await walk(root);
 }
+async function assertSingleLinkMounts(mounts:readonly MountSpec[]):Promise<void>{
+  const checked=new Set<string>();
+  for(const mount of mounts){
+    const key=resolve(mount.hostPath).toLowerCase();
+    if(checked.has(key))continue;
+    checked.add(key);
+    await assertSingleLinkMountTree(mount.hostPath);
+  }
+}
 
 export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;daemonId:string|null;dockerCliSha256:string}>{
   const runner=options.runner??runBackendCommand;
@@ -271,16 +280,31 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     const staging=join(stagingRoot,launchId),payload=join(staging,'payload');
     const name=quoteSafeName(`gen-${launchId}`);
     let containerId:string|null=null,stagingOwned=false,createAttempted=false;
+    const originalDaemonId=approvedConfiguration.daemonId;
+    const confirmedOriginalDaemon=async():Promise<boolean>=>{
+      const info=await docker(['info','--format','{{.ID}}'],MAX_COMMAND_BYTES,5_000);
+      return info.exitCode===0&&!info.truncated&&info.terminationConfirmed===true&&text(info.stdout)===originalDaemonId;
+    };
     const cleanup=async()=>{
       if(containerId||createAttempted){
-        const target=containerId??name,removal=await docker(['rm','--force',target]);
+        const target=containerId??name;
         const failure=(message:string)=>new HarnessError('CLEANUP_FAILED',message,{containerName:name,containerId});
-        if(removal.exitCode!==0){
-          const inspect=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
-          if(inspect.exitCode===0)throw failure('Docker container teardown failed.');
-          const inspectOutput=(inspect.stdout.toString('utf8')+inspect.stderr.toString('utf8')).toLowerCase();
-          if(inspect.exitCode===124||inspect.truncated||inspect.terminationConfirmed===false||!/no such (container|object)/.test(inspectOutput))throw failure('Docker container teardown could not be confirmed.');
-        }
+        // Separate Docker CLI invocations cannot atomically prove endpoint
+        // continuity. These checks fail closed on observable daemon drift or
+        // ambiguous identity before/after teardown; continuity inside the
+        // small intervals between invocations remains an explicit operational
+        // assumption, not proof.
+        if(!await confirmedOriginalDaemon())throw failure('Docker daemon identity changed or could not be confirmed before teardown.');
+        await docker(['rm','--force',target]);
+        const inspect=await docker(['inspect','--format','{{.Id}}',target],MAX_COMMAND_BYTES,5_000);
+        if(!await confirmedOriginalDaemon())throw failure('Docker daemon identity changed or could not be confirmed after teardown.');
+        if(inspect.exitCode===0)throw failure('Docker container teardown failed.');
+        const inspectOutput=(inspect.stdout.toString('utf8')+inspect.stderr.toString('utf8')).toLowerCase();
+        // A successful rm exit is not teardown evidence by itself. Only a
+        // complete, untruncated, confirmed negative inspection on the original
+        // daemon proves absence; daemon or transport ambiguity retains the
+        // owned identity for retry.
+        if(inspect.exitCode===124||inspect.truncated||inspect.terminationConfirmed!==true||!/no such (container|object)/.test(inspectOutput))throw failure('Docker container teardown could not be confirmed.');
         containerId=null;
       }
       if(stagingOwned){
@@ -335,6 +359,10 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       await assertObservedConfiguration();
+      // The first scan happens while each root is admitted. Repeat it after
+      // the asynchronous backend probe so a hardlink introduced during that
+      // probe fails closed before the container is created.
+      await assertSingleLinkMounts(mounts);
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       createAttempted=true;
@@ -350,7 +378,17 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       if(containerId===null)backendError('VERIFICATION_BACKEND_FAILED','Docker container create failed.');
       if(!/^[a-f0-9]{64}$/.test(containerId))backendError('INVALID_PROCESS_EVIDENCE','Docker did not return a container identity.');
       const id=containerId;
+      // A created container has not entered the confined workload yet.
+      // Recheck the exact Docker CLI/daemon/image custody after create and
+      // before start. As with cleanup, separate CLI invocations cannot make
+      // endpoint continuity atomic; observable drift fails closed.
+      await assertObservedConfiguration();
+      // The configuration probe is asynchronous, so the final mount scan must
+      // follow it. Only synchronous request/cancellation checks remain before
+      // the start invocation.
+      await assertSingleLinkMounts(mounts);
       request.assertCurrent();
+      if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
       if(started.exitCode!==0){
         const state=await docker(['inspect','--format','{{.State.Status}}',id]);
