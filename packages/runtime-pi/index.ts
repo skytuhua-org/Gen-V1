@@ -5,7 +5,9 @@ import { mkdir, open } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { z } from 'zod';
 import { HarnessError, type ModelInfo, type RunContext, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from "../contracts/index.ts";
+import { attemptUsageInputV1Schema } from '../contracts/token-efficiency.ts';
 import { messageInputIds } from "./input-envelope.ts";
 import { routeToolCall, sameContext, type ToolRequest } from "./ipc.ts";
 import { safeError } from "./sdk.ts";
@@ -24,6 +26,9 @@ interface Worker {
 }
 interface RunAuthority { ctx: RunContext; revoked: boolean; settled?: boolean; worker?: Worker }
 const failedTransport = () => new HarnessError("PI_WORKER_TRANSPORT_FAILED", "Pi worker transport failed before completing the request.");
+const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
+  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, measurementRef: true,
+}).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
 export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }): RuntimeAdapter {
   const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction';
@@ -102,6 +107,15 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
           if (worker.authority) { worker.authority.settled = true; worker.authority.revoked = true; }
         }
         callbacks?.onEvent(message.event);
+      } else if (message.type === 'usage.attempt' && worker.ctx && worker.input && worker.active && current(worker) && sameContext(message.ctx, worker.ctx)) {
+        const observe = callbacks?.onNativeAttemptUsage;
+        if (!observe) return;
+        const parsed = piAttemptUsageSchema.safeParse(message.attemptUsage);
+        if (!parsed.success) return;
+        const { providerId, modelId, ...receipt } = parsed.data;
+        if (modelId !== worker.input.modelId || providerId !== worker.input.modelId.split('/')[0]) return;
+        try { void Promise.resolve(observe({ ...worker.ctx }, receipt)).catch(() => {}); }
+        catch { /* A private diagnostic observer cannot affect the owning worker. */ }
       } else if(message.type==='memory.checkpoint'&&worker.ctx&&current(worker)){
         const request=message.request;
         let expired = false;
@@ -179,7 +193,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         reject(error);
       };
       try {
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...args }, error => {
+        const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }
