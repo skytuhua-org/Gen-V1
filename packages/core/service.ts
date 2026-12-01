@@ -1,4 +1,5 @@
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
+import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
@@ -82,7 +83,7 @@ import {applySessionBranch} from './session-branches.ts';
 import {cancelImport,commitImport,prepareImport,stageImport} from './history-import.ts';
 import type {MemoryExtractionAdmission,MemoryExtractionJob} from './memory-extraction.ts';
 import type {MemoryAccess,MemoryAction,MemoryScope} from '../contracts/project-memory.ts';
-import {BackgroundWorkCoordinator,type BackgroundWorkOptions} from './background-work.ts';
+import {BackgroundWorkCoordinator,type BackgroundWorkOptions,type BackgroundWorkRecord} from './background-work.ts';
 import {ExternalIntakeCoordinator,type IntakeAuth,type IntakeRecord} from './external-intake.ts';
 import type {ModelRequestGate} from '../runtime/model-capacity.ts';
 import type {BackgroundWorkKind} from '../contracts/background-work.ts';
@@ -174,6 +175,7 @@ export class Service {
   private deltaBuffers = new Map<string, { threadId: string; runId: string; epoch: number; messageId: string; parts: string[]; timer: ReturnType<typeof setTimeout> }>();
   private updateClosing = false;
   private progressTimes = new Map<string, number>();
+  private readonly foregroundTransferTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private sideRuntime:SideRuntime;
   private learningCalls=new Map<string,number>();
   private skillIndexes=new Map<string,string>();
@@ -270,6 +272,19 @@ export class Service {
 
   private endRun(ctx:RunContext,status:'cancelled'|'failed'|'interrupted'|'review_required'):void{
     this.planning.endRun(ctx,status);
+    if(status==='cancelled'||status==='failed'||status==='interrupted'){
+      // Stop/revocation wins over a foreground-transfer offer and over an
+      // already accepted continuation owned by that exact run. Ordinary run
+      // settlement does not pass through these terminal statuses, so a
+      // successful handoff can continue while explicit Stop cannot.
+      for(const op of this.store.all<Operation>('operation',ctx.threadId)){
+        const transfer=op.foregroundTransfer;
+        if(transfer&&(transfer.state==='PENDING'||transfer.state==='CONTINUED')){
+          const work=this.store.get<BackgroundWorkRecord>('backgroundWork',transfer.workId);
+          if(work?.owner.runId===ctx.runId&&work.owner.epoch===ctx.epoch)queueMicrotask(()=>{void this.backgroundWork.stopCommand(transfer.workId).catch(()=>{});});
+        }
+      }
+    }
     if(status!=='review_required')for(const hook of this.runEndHooks)try{hook(ctx.threadId,status);}catch{/* run-bound discard hooks never break the run ledger */}
   }
   private readonly authority:ToolAuthority;
@@ -1185,9 +1200,9 @@ export class Service {
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
-  private agentReadDomain(threadId: string) {
+  private agentReadDomain(threadId: string, signal = new AbortController().signal) {
     this.effects.assertAdmissionsEnabled();
-    const signal = new AbortController().signal, domain = this.context(threadId, signal);
+    const domain = this.context(threadId, signal);
     return {
       threadId, signal,
       resolveResource: async (id: string, path?: string, write?: boolean) => {
@@ -1198,10 +1213,59 @@ export class Service {
         if (write) throw new HarnessError('AGENT_TOOL_DENIED', 'Read-only resource access');
         return domain.withResource!(id, path, false, action);
       } } : {}),
+      denyFilePath: (path: string) => domain.denyFilePath?.(path) ?? false,
+      managedGitFamily: domain.managedGitFamily,
       publishData: (value: unknown, provenance: string) => domain.publishData(value, provenance),
       prepareOperation: (): never => { throw new HarnessError('AGENT_TOOL_DENIED', 'Agent children cannot prepare operations'); },
       progress: (message: string, counts?: Record<string, number>) => domain.progress(message, counts),
     };
+  }
+  /** M10/S07: execute one registered read-only domain tool for an idle review
+   * fork under the exact admitted background owner. This is not a generic agent
+   * tool route: owner epoch/run/account/project/workspace must still match,
+   * writes and operation preparation are denied by the read-only domain, and
+   * fork progress never enters the foreground transcript. */
+  async idleReviewTool(call: ToolCall, owner: ToolOwner, signal: AbortSignal): Promise<unknown> {
+    this.effects.assertAdmissionsEnabled();
+    if (this.closed || this.updateClosing) throw new HarnessError('HOST_CLOSING', 'Gen is closing. Saved work is retained.');
+    const thread = this.thread(owner.threadId);
+    if (this.store.get('archivedThread', thread.id) || signal.aborted) throw new HarnessError('CANCELLED', 'The idle review owner is unavailable.');
+    if (thread.epoch !== owner.epoch || thread.runId !== owner.runId
+      || (thread.accountId ?? null) !== owner.accountBinding
+      || (thread.projectId ?? null) !== owner.projectId
+      || (thread.workspaceId ?? null) !== owner.workspaceId)
+      throw new HarnessError('AUTHORITY_DENIED', 'Idle review tool authority is no longer current.');
+    const grantDigest = () => digest(this.store.all<ResourceGrant>('resource').filter(grant => grant.threadId === owner.threadId).sort((a, b) => a.id.localeCompare(b.id)));
+    const admittedGrantDigest = grantDigest();
+    const domainModule = await import('../capabilities/index.ts');
+    const base = this.agentReadDomain(thread.id, signal);
+    const assertCurrent = () => {
+      const current = this.thread(owner.threadId);
+      if (signal.aborted || this.store.get('archivedThread', thread.id) || current.epoch !== owner.epoch || current.runId !== owner.runId
+        || (current.accountId ?? null) !== owner.accountBinding || (current.projectId ?? null) !== owner.projectId || (current.workspaceId ?? null) !== owner.workspaceId
+        || grantDigest() !== admittedGrantDigest)
+        throw new HarnessError('AUTHORITY_DENIED', 'Idle review tool authority is no longer current.');
+    };
+    const domain: import('../capabilities/index.ts').DomainContext = {
+      ...base,
+      resolveResource: async (...args) => { assertCurrent(); return base.resolveResource(...args); },
+      ...(base.withResource ? { withResource: async <T,>(id: string, path: string | undefined, write: boolean, action: (filename: string) => Promise<T>) => {
+        assertCurrent();
+        return base.withResource!(id, path, write, async filename => { assertCurrent(); return action(filename); });
+      } } : {}),
+      managedGitFamily: async cwd => { assertCurrent(); return base.managedGitFamily?.(cwd); },
+      publishData: (value, provenance) => {
+        assertCurrent();
+        // Fork tool output belongs only to the model response and the M02
+        // effect receipt. Persisting it as ordinary parent data would surface
+        // speculative review output in foreground panels before settlement.
+        return { id: randomUUID(), threadId: owner.threadId, revision: 1, value, provenance: `idle-review:${provenance}`, createdAt: now() };
+      },
+      progress: () => {},
+    };
+    const execute = async () => { const result = await domainModule.handleDomainTool(call.name, call.args, domain); assertCurrent(); return result; };
+    assertCurrent();
+    return this.effects.invoke({ call, ctx: { threadId: owner.threadId, runId: owner.runId, epoch: owner.epoch }, thread, role: 'background_read' }, execute);
   }
   private async agentWorkCommand(ctx: RunContext, command: HostCommand): Promise<CommandReceipt> {
     const p = command.payload;
@@ -1265,11 +1329,95 @@ export class Service {
     const result = await run();
     return this.store.command(command, () => result);
   }
+  /** M10/S04: the foreground timeout is a custody-transfer threshold, not a
+   * hidden hard kill when the host can admit the exact original child as
+   * background work. The child is adopted before the operation settles; the
+   * durable user choice then decides whether it may remain running. */
+  private async offerForegroundTransfer(operationId: string, offer: ForegroundProcessTimeoutOffer): Promise<ForegroundProcessTimeoutDecision> {
+    const fail = (): ForegroundProcessTimeoutDecision => ({ action: 'terminate' });
+    try {
+      if (!capabilityEnabled('jobs.backgroundV1') || offer.settled()) return fail();
+      const op = this.store.get<Operation>('operation', operationId);
+      if (!op || op.kind !== 'repository.test' || op.status !== 'running' || !op.approved) return fail();
+      const thread = this.store.get<Thread>('thread', op.threadId);
+      if (!thread || this.store.get('archivedThread', op.threadId) || this.closed || this.updateClosing) return fail();
+      const binding = op.args.executionBinding as { executable?: { path?: string; sha256?: string }; argv?: string[]; cwd?: { path?: string }; runtime?: { foregroundWaitMs?: number; hardRuntimeMs?: number } } | undefined;
+      const executable = binding?.executable?.path, argv = binding?.argv, cwd = binding?.cwd?.path, executableSha256 = binding?.executable?.sha256, runtime = binding?.runtime;
+      if (!executable || !Array.isArray(argv) || !cwd || typeof executableSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(executableSha256)) return fail();
+      if (runtime?.foregroundWaitMs !== 120_000 || runtime.hardRuntimeMs !== 10 * 60_000) return fail();
+      if (offer.command !== executable || offer.cwd !== cwd || offer.args.length !== argv.length || offer.args.some((arg, index) => arg !== argv[index])) return fail();
+      this.projectTrust.assertLaunch(op, binding as import('../capabilities/repository-test-binding.ts').RepositoryTestBinding);
+      const workId = `foreground-transfer:${op.id}`, deadlineMs = offer.startedAtMs + runtime.hardRuntimeMs;
+      let work = this.store.get<BackgroundWorkRecord>('backgroundWork', workId);
+      if (!work) {
+        work = this.backgroundWork.admit({ id: `foreground-transfer-admit:${op.id}`, type: 'background.work.admit', threadId: op.threadId, payload: {} }, {
+          workId, owner: { threadId: thread.id, runId: thread.runId, epoch: thread.epoch, projectId: thread.projectId ?? null, workspaceId: thread.workspaceId ?? null, accountBinding: thread.accountId ?? null },
+          kind: 'COMMAND', title: 'Repository test continued in background', lifetime: 'RUN', deadlineMs,
+          effectId: `operation:${op.id}@${op.revision}`,
+          command: { executable, argv: [...argv], cwd, profileId: 'repository.test' },
+        });
+      }
+      if (!work || work.state === 'SETTLED' || work.state === 'UNKNOWN') return fail();
+      await this.backgroundWork.adoptCommandProcess(workId, offer.process, {
+        backendId: 'foreground-original', backendConfigurationDigest: null, platformProofRef: null,
+        profileId: 'repository.test', profileVersion: 1, executableSha256, argv: [...argv], cwd,
+        admittedAt: now(),
+      });
+      const offeredAt = now();
+      try {
+        this.store.internal('operation.foreground_transfer.offered', op.threadId, () => {
+          const current = this.store.get<Operation>('operation', op.id);
+          if (!current || current.threadId !== op.threadId || current.revision !== op.revision || current.status !== 'running')
+            throw new HarnessError('CANCELLED_RUN', 'The operation changed before foreground transfer was recorded.');
+          const next: Operation = { ...current, foregroundTransfer: { workId, state: 'PENDING', revision: 1, offeredAt, deadlineMs, command: { executable, argv: [...argv], cwd } } };
+          this.store.put('operation', op.id, op.threadId, next); this.operationData(next); return { workId };
+        });
+      } catch (error) {
+        queueMicrotask(() => { void this.backgroundWork.stopCommand(workId).catch(() => {}); });
+        throw error;
+      }
+      void offer.process.wait().then(() => this.supersedeForegroundTransfer(op.id)).catch(() => this.supersedeForegroundTransfer(op.id));
+      const oldTimer = this.foregroundTransferTimers.get(op.id); if (oldTimer) clearTimeout(oldTimer);
+      const timer = setTimeout(() => {
+        this.foregroundTransferTimers.delete(op.id);
+        try {
+          const current = this.store.get<Operation>('operation', op.id), pending = current?.foregroundTransfer;
+          if (!current || !pending || pending.state !== 'PENDING') return;
+          this.store.internal('operation.foreground_transfer.expired', op.threadId, () => {
+            const latest = this.store.get<Operation>('operation', op.id);
+            if (!latest?.foregroundTransfer || latest.foregroundTransfer.state !== 'PENDING') return null;
+            const next: Operation = { ...latest, foregroundTransfer: { ...latest.foregroundTransfer, state: 'EXPIRED', revision: latest.foregroundTransfer.revision + 1, decidedAt: now() } };
+            this.store.put('operation', op.id, op.threadId, next); this.operationData(next); return { workId: pending.workId };
+          });
+          queueMicrotask(() => { void this.backgroundWork.stopCommand(pending.workId).catch(() => {}); });
+        } catch { /* expiry is best-effort; recovery preserves uncertainty */ }
+      }, 60_000); timer.unref();
+      this.foregroundTransferTimers.set(op.id, timer);
+      return { action: 'continue', workId };
+    } catch {
+      return fail();
+    }
+  }
+
+  private supersedeForegroundTransfer(operationId: string): void {
+    try {
+      const op = this.store.get<Operation>('operation', operationId), transfer = op?.foregroundTransfer;
+      if (!op || !transfer || transfer.state !== 'PENDING') return;
+      this.store.internal('operation.foreground_transfer.superseded', op.threadId, () => {
+        const current = this.store.get<Operation>('operation', operationId);
+        if (!current?.foregroundTransfer || current.foregroundTransfer.state !== 'PENDING') return null;
+        const next: Operation = { ...current, foregroundTransfer: { ...current.foregroundTransfer, state: 'SUPERSEDED', revision: current.foregroundTransfer.revision + 1, decidedAt: now() } };
+        this.store.put('operation', operationId, op.threadId, next); this.operationData(next); return { workId: transfer.workId };
+      });
+    } catch { /* The owned background receipt remains authoritative. */ }
+  }
+
   private context(threadId: string, signal?: AbortSignal, operationId?: string, authority?: RunContext, completedWrite?:(evidence:{path:string;sha256:string;bytes:number})=>void, preWrite?:(evidence:{path:string;bytes:Uint8Array;sha256:string})=>Promise<void>) {
     const assertAuthority = () => { if (authority) this.assertRun(authority); };
     return {
       threadId, signal: signal ?? new AbortController().signal,completedWrite,preWrite,harnessDataDir:this.store.dataDir,
       assertRepositoryTestTrust: (operation: Operation, binding: import('../capabilities/repository-test-binding.ts').RepositoryTestBinding) => this.projectTrust.assertLaunch(operation, binding),
+      foregroundProcessTimeout: operationId ? (offer: ForegroundProcessTimeoutOffer) => this.offerForegroundTransfer(operationId, offer) : undefined,
       managedGitFamily: (cwd: string) => {
         assertAuthority();
         // Git snapshots enumerate descendants, so a broad grant cannot include host storage.
@@ -1739,6 +1887,29 @@ export class Service {
         this.store.put("operation", op.id, thread.id, next); this.operationData(next); this.publishTerminalOperation(next);
         const input: Outbox = { id: command.id, threadId: thread.id, content: "The user declined prepared operation " + op.id + ": " + op.description, status: "persisted", runId: null };
         this.enqueueInput(input); return next;
+      }
+      case "operation.foregroundTransfer": {
+        const op = this.store.get<Operation>("operation", text(p, "operationId", 200));
+        if (!op || op.threadId !== thread.id || op.revision !== p.revision || !op.foregroundTransfer) throw new HarnessError("NOT_FOUND", "Foreground transfer unavailable");
+        const transfer = op.foregroundTransfer;
+        if (transfer.revision !== p.transferRevision || transfer.state !== "PENDING") throw new HarnessError("STALE_REVISION", "The foreground transfer choice has already changed; review the current state");
+        const decision = p.decision === "continue" ? "CONTINUED" as const : p.decision === "terminate" ? "TERMINATED" as const : null;
+        if (!decision) throw new HarnessError("INVALID_INPUT", "Choose continue or terminate");
+        if (decision === "CONTINUED") {
+          const work = this.store.get<BackgroundWorkRecord>("backgroundWork", transfer.workId);
+          if (!work || work.owner.threadId !== thread.id || this.store.get("archivedThread", thread.id)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer owner is unavailable");
+          if (work.owner.projectId !== (thread.projectId ?? null) || work.owner.workspaceId !== (thread.workspaceId ?? null) || work.owner.accountBinding !== (thread.accountId ?? null)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer owner changed");
+          // Ordinary completion of the agent turn does not revoke the durable
+          // user choice. A different active run or epoch does revoke it.
+          if (thread.runId !== null && (work.owner.runId !== thread.runId || work.owner.epoch !== thread.epoch)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer authority changed");
+          this.projectTrust.assertLaunch(op, op.args.executionBinding as import('../capabilities/repository-test-binding.ts').RepositoryTestBinding);
+        }
+        const nextTransfer = { ...transfer, state: decision, revision: transfer.revision + 1, decidedAt: now() };
+        const next: Operation = { ...op, foregroundTransfer: nextTransfer };
+        this.store.put("operation", op.id, thread.id, next); this.operationData(next);
+        const timer = this.foregroundTransferTimers.get(op.id); if (timer) { clearTimeout(timer); this.foregroundTransferTimers.delete(op.id); }
+        if (decision === "TERMINATED") queueMicrotask(() => { void this.backgroundWork.stopCommand(transfer.workId).catch(() => {}); });
+        return nextTransfer;
       }
       default: throw new HarnessError("UNKNOWN_COMMAND", "Unknown command: " + command.type);
     }
@@ -2678,12 +2849,13 @@ export class Service {
       const result = hostExecutor
         ? await hostExecutor(running,Object.freeze({signal:control.signal,owner:Object.freeze(ownerFor(this.thread(op.threadId))),authenticatedApprovals:this.effectFlags.enabled('security.authorityV1')}))
         : await domain.executeDomainOperation(running, this.context(op.threadId, control.signal, op.id,undefined,evidence=>{writeEvidence=evidence;},evidence=>this.captureEditPreimage(op,evidence)));
-      if (result && typeof result === "object" && "exitCode" in result && (result.exitCode !== 0 || ("cancelled" in result && result.cancelled) || ("timedOut" in result && result.timedOut))) {
+      const transferred = result && typeof result === "object" && (result as { transferred?: unknown }).transferred === true && typeof (result as { transferWorkId?: unknown }).transferWorkId === "string";
+      if (!transferred && result && typeof result === "object" && "exitCode" in result && (result.exitCode !== 0 || ("cancelled" in result && result.cancelled) || ("timedOut" in result && result.timedOut))) {
         throw new HarnessError("OPERATION_FAILED", "The check did not finish successfully", result);
       }
       const renewedGrant = await this.replacementGrant(op, result);
-      const succeeded: Operation = { ...op, status: "succeeded", result };
-      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const ended: Operation = succeeded; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
+      let succeeded: Operation = { ...op, status: "succeeded", result };
+      if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const latest = this.store.get<Operation>("operation", id) ?? op; const ended: Operation = { ...latest, status: "succeeded", result }; succeeded = ended; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
       // Journal receipts append in their own transactions — Store rejects a
       // nested transaction, so they must run after the success commit returns.
       for(const pending of this.m08PendingReceipts.splice(0))this.recordEditReceipt(pending.operation,pending.evidence);
@@ -2692,8 +2864,8 @@ export class Service {
       this.background(this.deliverOutbox(op.threadId));
       return result;
     } catch (error) {
-      const terminalOperation: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) };
-      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const ended: Operation = terminalOperation; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
+      let terminalOperation: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) };
+      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const latest = this.store.get<Operation>("operation", id) ?? op; const ended: Operation = { ...latest, status: terminalOperation.status, error: terminalOperation.error, ...(terminalOperation.result !== undefined ? { result: terminalOperation.result } : {}) }; terminalOperation = ended; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
       this.publishTerminalOperation(terminalOperation);
       if ((this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) && this.effects.get("operation:" + id + "@" + op.revision)) this.effects.settle("operation:" + id + "@" + op.revision, { error: error instanceof Error ? error.message : String(error) }, control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
       this.background(this.deliverOutbox(op.threadId));
@@ -2769,7 +2941,7 @@ export class Service {
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
     const data = this.store.get<DataRecord>("data", operation.id), input: Outbox = {
       id: "operation-result:" + operation.id, threadId: operation.threadId, status: "persisted", runId: null,
-      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.error ?? "") + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
+      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
     };
     if(this.options.approvedWriteHooks&&operation.kind==='file.replace'&&operation.status==='succeeded'){
       const capture=this.store.get<{revision:number;origin?:ApprovedWriteOrigin;unavailable?:'scope_unavailable'|'no_project'}>('operationWriteOrigin',operation.id);
@@ -2803,6 +2975,10 @@ export class Service {
         const next: Operation = { ...op, status: "unknown", error: "Execution was interrupted before its outcome was recorded" };
         this.store.put("operation", op.id, op.threadId, next); this.operationData(next);
       }
+      for (const op of this.store.all<Operation>("operation").filter(o => o.foregroundTransfer?.state === "PENDING")) {
+        const transfer = op.foregroundTransfer!;
+        this.store.put("operation", op.id, op.threadId, { ...op, foregroundTransfer: { ...transfer, state: "EXPIRED", revision: transfer.revision + 1, decidedAt: now() } });
+      }
       for (const thread of this.store.all<Thread>("thread").filter(t => t.runId)) { this.failUnansweredDetails({threadId:thread.id,runId:thread.runId!,epoch:thread.epoch},"The explanation was interrupted. Resume the task to retry."); this.store.put("thread", thread.id, thread.id, { ...thread, epoch: thread.epoch + 1, runId: null, status: "interrupted", updatedAt: now() }); }
       // Inputs claimed as processing by a dead run would otherwise stay
       // unhandled forever and block isUpdateIdle/freezeForUpdate; mirror the
@@ -2835,7 +3011,7 @@ export class Service {
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
-    this.closed=true;this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
+    this.closed=true;for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
     const settled=await Promise.allSettled([this.backgroundWork.drain(),this.intake.drain(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);

@@ -32,7 +32,7 @@ export interface PlatformProof {
   proofScriptBlobSha?: string;
 }
 
-interface ExecutionHandle { id: string; terminate(): Promise<void> }
+export interface ExecutionHandle { id: string; terminate(): Promise<void> }
 export interface ApprovedLaunch {
   profileId: string; profileVersion: number;
   executable: string; executableSha256: string; argv: string[]; cwd: string;
@@ -136,7 +136,7 @@ function advisoryForVerifiedMatch(request: LaunchRequest, exactMatch: boolean): 
 }
 
 export type ExecutionDecision =
-  | { status: 'ALLOW'; backendId: string; unrestricted?: boolean; launch: ApprovedLaunch; policy: Record<string, unknown> }
+  | { status: 'ALLOW'; backendId: string; backend?: ExecutionBackend; unrestricted?: boolean; launch: ApprovedLaunch; policy: Record<string, unknown> }
   | { status: 'REQUIRE_APPROVAL'; effect: 'process' | 'shell'; effectful: true; reasons: string[]; advisory: AdvisoryRisk }
   | { status: 'DENY'; reasons: string[]; advisory?: AdvisoryRisk }
   | { status: 'BLOCKED'; code: 'BLOCKED_BACKEND_SELECTION' | 'UNSUPPORTED_BACKEND' | 'PLATFORM_PROOF_REQUIRED' | 'PROJECT_TRUST_DISABLED' | 'SECRET_REFS_DISABLED'; reasons: string[] }
@@ -245,7 +245,7 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
     networkPolicy: profile.networkPolicy, secretRefs: [...profile.secretRefs],
   };
   return {
-    status: 'ALLOW', backendId: backend.backendId, launch,
+    status: 'ALLOW', backendId: backend.backendId, backend, launch,
     policy: {
       profileId: profile.profileId, version: profile.version, backendId: backend.backendId,
       executableSha256, executable: request.executable, argv: [...request.argv], cwd: cwdCanonical,
