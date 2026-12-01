@@ -1,7 +1,7 @@
 .composer-command-popover{background:var(--surface,#0f0f0f);color:var(--text,#e6e6e6);border:1px solid var(--border,#282828);border-radius:12px;box-shadow:var(--elevation,0 12px 34px -12px #0009);padding:5px;display:flex;flex-direction:column;gap:3px;overflow:hidden;font-size:13px}
 .composer-command-list{min-height:42px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;flex:1}
 .composer-command-list{transition:opacity var(--ui-motion-hover) var(--ui-ease-move)}
-.composer-command-list[data-stale]{opacity:.75}
+.composer-command-list[data-stale]{opacity:.65}
 @media(prefers-reduced-motion:reduce){.composer-command-list{transition:none}}
 .composer-command-option{display:flex;align-items:center;gap:9px;min-height:38px;padding:7px 9px;border-radius:7px;cursor:pointer;line-height:1.35}
 .composer-command-option[aria-selected=true]{background:var(--hover,rgba(127,127,127,.14))}
