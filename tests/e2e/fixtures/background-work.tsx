@@ -5,7 +5,7 @@ import '../../../apps/web/src/styles.css';
 
 type Mode = 'success' | 'reject' | 'stale';
 type Call = { type: string; id?: string; revision?: number; response?: unknown; modelId?: string; cursor?: number };
-declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; outputMode: 'success' | 'reject' } } }
+declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; outputMode: 'success' | 'reject'; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
 window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success' };
 
 const owner = (threadId: string) => ({ threadId, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null });
@@ -47,6 +47,7 @@ function Fixture() {
   const [data, setData] = useState<BackgroundViewData | null>(initial);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  window.backgroundWork.setData = updater => setData(current => updater(current));
   const result = (mode: Mode, message: string) => {
     if (mode === 'reject') return Promise.reject(new Error(message));
     if (mode === 'stale') return Promise.reject(new Error('This question revision is no longer pending.'));

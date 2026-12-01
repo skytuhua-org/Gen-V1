@@ -257,3 +257,45 @@ test('keyboard actions keep focus in the acted-on unit and the output disclosure
   expect(await region.getAttribute('id')).toBe(await toggle.getAttribute('aria-controls'));
   expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
+
+test('R10-M10-05 composition keys never submit before composition end', async ({ page }) => {
+  await fixture(page);
+  const human = card(page, 'w-human').locator('.background-human');
+  const answer = human.getByLabel('Answer');
+  await answer.fill('committed ');
+  await answer.focus();
+  await answer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  expect((await calls(page)).filter(call => call.type === 'respond')).toEqual([]);
+  await expect(answer).toHaveValue('committed ');
+  await answer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: 'committed ', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await expect.poll(() => calls(page)).toContainEqual({ type: 'respond', id: 'req-1', revision: 2, response: { answer: 'committed ' } });
+  expect((await calls(page)).filter(call => call.type === 'respond')).toHaveLength(1);
+});
+
+test('R10-M10-04/06 same-owner refresh retains drafts but revision or owner change clears them', async ({ page }) => {
+  await fixture(page);
+  const human = card(page, 'w-human').locator('.background-human');
+  const answer = human.getByLabel('Answer');
+  await answer.fill('keep this same-owner draft');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(card(page, 'w-human').locator('.background-human').getByLabel('Answer')).toHaveValue('keep this same-owner draft');
+  expect((await calls(page)).filter(call => call.type === 'respond')).toEqual([]);
+
+  await page.evaluate(() => window.backgroundWork.setData?.(current => current && ({
+    ...current,
+    humanSteps: current.humanSteps.map(step => step.requestId === 'req-1' ? { ...step, questionRevision: 3 } : step),
+  })));
+  await expect(card(page, 'w-human').locator('.background-human')).toContainText('revision 3');
+  await expect(card(page, 'w-human').locator('.background-human').getByLabel('Answer')).toHaveValue('');
+
+  await card(page, 'w-human').locator('.background-human').getByLabel('Answer').fill('owner-specific draft');
+  await page.evaluate(() => window.backgroundWork.setData?.(current => current && ({
+    ...current,
+    humanSteps: current.humanSteps.map(step => step.requestId === 'req-1' ? { ...step, owner: { ...step.owner, epoch: 9 } } : step),
+  })));
+  await expect(card(page, 'w-human').locator('.background-human').getByLabel('Answer')).toHaveValue('');
+  expect((await calls(page)).filter(call => call.type === 'respond')).toEqual([]);
+});

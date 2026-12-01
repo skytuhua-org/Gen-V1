@@ -104,6 +104,7 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
   const [values, setValues] = useState<Record<string, unknown>>(() => (schemaDefaults(step.responseSchema) ?? {}) as Record<string, unknown>);
   const [busy, setBusy] = useState(false);
   const [cardError, setCardError] = useState('');
+  const composing = useRef(false);
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setCardError('');
     try { await action(); } catch (cause) { setCardError(cause instanceof Error ? cause.message : 'The response could not be delivered.'); } finally { setBusy(false); onSettled(); }
@@ -112,7 +113,16 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
     <header><span className="background-state" data-state="waiting-human">Waiting for you</span><strong>{step.requestId}</strong><span className="background-muted">revision {String(step.questionRevision)}</span></header>
     {step.requiredAction === 'credential'
       ? <p className="background-note">This step needs a credential. Use the secure credential surface in Settings; never type secrets into a message or this card.</p>
-      : <form onSubmit={event => { event.preventDefault(); void run(() => onRespond(step.requestId, step.questionRevision, values, step.owner.threadId)); }}>
+      : <form
+        onCompositionStartCapture={() => { composing.current = true; }}
+        onCompositionEndCapture={() => { composing.current = false; }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+        onSubmit={event => { event.preventDefault(); void run(() => onRespond(step.requestId, step.questionRevision, values, step.owner.threadId)); }}>
         <p className="background-note">{step.requiredAction === 'approval' ? 'Answering correlates input only. Approving an operation still requires its exact approval envelope in the task.' : 'Answer the exact blocked step to resume this work.'}</p>
         <fieldset disabled={busy} aria-label={`Response for ${work.title}`}><SchemaFields schema={step.responseSchema} value={values} onChange={setValues} /></fieldset>
         {cardError && <p role="alert" className="error-text">{cardError}</p>}
@@ -169,7 +179,7 @@ function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; p
       </div>
     </div>}
     {outputError && <p role="alert" className="error-text">{outputError}</p>}
-    {step && step.deliveryState === 'PENDING' && work.state === 'WAITING_HUMAN' && <HumanStepCard step={step} work={work} onRespond={props.onRespond} onDecline={props.onDecline} onSettled={restore} />}
+    {step && step.deliveryState === 'PENDING' && work.state === 'WAITING_HUMAN' && <HumanStepCard key={JSON.stringify([step.requestId, step.questionRevision, step.owner])} step={step} work={work} onRespond={props.onRespond} onDecline={props.onDecline} onSettled={restore} />}
   </article>;
 }
 
