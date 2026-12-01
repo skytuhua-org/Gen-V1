@@ -14,6 +14,10 @@ export interface ActionMenuItem {
   icon?: ReactNode;
   disabled?: boolean;
   checked?: boolean;
+  /** Use radio-menu semantics for mutually exclusive choices. */
+  radio?: boolean;
+  /** Render the check in the leading icon slot instead of the trailing slot. */
+  checkStart?: boolean;
   onSelect: () => void;
 }
 export interface ActionMenuProps {
@@ -25,6 +29,8 @@ export interface ActionMenuProps {
   disabled?: boolean;
   items: readonly ActionMenuItem[];
   menuClassName?: string;
+  triggerClassName?: string;
+  title?: string;
   menuWidth?: number;
   menuHeight?: number;
   /** External anchor for context menus; use with hideTrigger when there is no visible menu button. */
@@ -33,7 +39,7 @@ export interface ActionMenuProps {
   getAnchorRect?: () => { left: number; right: number; top: number; bottom: number };
 }
 
-export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, menuWidth = 280, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
+export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, triggerClassName, title, menuWidth = 280, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
   const ownAnchor = useRef<HTMLButtonElement>(null), anchor = anchorRef ?? ownAnchor, content = useRef<HTMLDivElement>(null);
   const id = useId(), start = useRef(false);
   const [fieldsetDisabled, setFieldsetDisabled] = useState(false);
@@ -68,7 +74,7 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
   };
   const navigation = useListNavigation(items, choose, close, {focusDisabled: true});
   return <>
-    {!hideTrigger&&<button ref={ownAnchor} type="button" className="ui-action-trigger" disabled={disabled} aria-label={iconOnly ? label : undefined}
+    {!hideTrigger&&<button ref={ownAnchor} type="button" className={`ui-action-trigger${triggerClassName ? ' ' + triggerClassName : ''}`} disabled={disabled} aria-label={iconOnly ? label : undefined} title={title}
       aria-haspopup="menu" aria-expanded={open && !effectivelyDisabled} aria-controls={open && !effectivelyDisabled ? id : undefined}
       onClick={() => { start.current = false; navigation.reset(); onOpenChange(!open); }}
       onKeyDown={event => {
@@ -88,12 +94,12 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
         const descriptionId = item.description ? id + '-description-' + index : undefined;
         const describedBy = [reasonId, descriptionId].filter(Boolean).join(' ') || undefined;
         return <button key={item.id} ref={node => { navigation.rows.current[index] = node; }}
-          type="button" tabIndex={-1} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+          type="button" tabIndex={-1} role={item.checked === undefined ? 'menuitem' : item.radio ? 'menuitemradio' : 'menuitemcheckbox'}
           aria-checked={item.checked} aria-label={item.accessibleLabel ?? (item.description ? item.label : undefined)} aria-describedby={describedBy} title={item.title} aria-disabled={item.disabled || undefined}
           className="ui-control-option" onFocus={() => navigation.onFocus(index)} onClick={() => choose(index)}>
-          {item.icon}<span><span className="ui-control-label">{item.label}</span>{item.description && <small id={descriptionId} className="ui-control-description">{item.description}</small>}{reason && <small id={reasonId} className="ui-control-reason" aria-hidden="true">{reason}</small>}</span>
+          {item.checkStart && item.checked !== undefined ? <Check size={14} aria-hidden="true" style={{ visibility: item.checked ? 'visible' : 'hidden' }} /> : item.icon}<span><span className="ui-control-label">{item.label}</span>{item.description && <small id={descriptionId} className="ui-control-description">{item.description}</small>}{reason && <small id={reasonId} className="ui-control-reason" aria-hidden="true">{reason}</small>}</span>
           {item.shortcut && <kbd className="ui-control-shortcut" aria-hidden="true">{item.shortcut}</kbd>}
-          {item.checked !== undefined && <Check size={14} aria-hidden="true" style={{ visibility: item.checked ? 'visible' : 'hidden' }} />}
+          {item.checked !== undefined && !item.checkStart && <Check size={14} aria-hidden="true" style={{ visibility: item.checked ? 'visible' : 'hidden' }} />}
         </button>;
       })}
     </Popover>
