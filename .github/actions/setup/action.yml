@@ -25,6 +25,13 @@ runs:
         node-version: 24.22.2
         cache: pnpm
 
+    - name: Keep Windows package files local to the workspace
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        # Apply this to the workspace install and subsequent standalone plug-in installs.
+        'npm_config_package_import_method=copy' >> $env:GITHUB_ENV
+
     - name: Install locked dependencies
       shell: pwsh
       run: pnpm install --frozen-lockfile
