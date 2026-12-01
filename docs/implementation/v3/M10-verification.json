@@ -2728,77 +2728,97 @@
         {
           "id": "R10-M10-02 actual App binds one human response to the exact request, owner thread and durable follow-up without creating an approval",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-07 actual App decline settles cancellation without approval or follow-up",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-05 actual App browser composition Enter/Escape cannot submit during composition; post-composition Enter submits once",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-06 actual App superseding revision clears a dirty draft instead of transferring it",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-01 actual App empty state remains distinct from offline failure and retry recovers the real host view",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-03 actual App unavailable external-intake state is explicit without implying authenticated live intake",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-07 actual App cancellation settles live human work without approval or follow-up",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-08 actual App keyboard respond/decline/cancel restore focus to the acted-on work card; schedule pause and output disclosure preserve logical focus identity",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-01 actual App loading state remains distinct while real host data is gated",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-04 actual App same-owner same-revision refresh retains a dirty draft without submitting it",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-03 actual App stale response error is exposed without completing work and recovery submits once",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-09 actual App credential handoff exposes only the secure credential surface and no plaintext input",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-03 actual host rejects foreign-thread response and preserves replay identity/conflict without duplicate follow-up",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
           "id": "R10-M10-07 actual App dismissal through Park current view neither submits nor approves human work and Recover preserves waiting state",
           "status": "PASS",
-          "evidence": "t05-actual-host-r10-dismissal-browser.log"
+          "evidence": "t05-actual-host-r10-owner-browser.log"
         },
         {
-          "id": "R10-M10-03 remaining denial matrix",
+          "id": "R10-M10-02/03 deterministic exposed denial matrix covers foreign-thread, stale, replay/conflict, owner drift, unauthenticated, forged-CSRF, unknown, malformed and plaintext-credential cases",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-06 actual App denies dirty Respond and Decline after run/epoch/project/workspace/account owner drift and binds only the restored current revision",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-02 actual host denies unauthenticated and forged-CSRF human commands before service admission",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual host rejects unknown malformed and plaintext-credential responses without follow-up or approval",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-08 complete per-state keyboard/focus matrix across loading, empty, denied, stale, unavailable, cancelled, offline, reorder and removal transitions",
           "status": "NOT_RUN",
-          "evidence": "the remaining denial matrix is outside the completed deterministic actual host/App lane"
+          "evidence": "the completed lane covers Respond/Decline/Cancel plus schedule pause/output disclosure focus identity, not every exposed state transition"
         },
         {
           "id": "installed OS IME and native human-delivery receipts",
@@ -2962,13 +2982,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T21:22:12.060Z",
-          "endedAt": "2026-12-01T21:22:39.382Z",
+          "startedAt": "2026-12-01T21:35:57.051Z",
+          "endedAt": "2026-12-01T21:36:32.715Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-dismissal-browser.log",
-          "logDigest": "2157d0c0c0d0e1520c700ee47ce55b93644087eeb3b3162fd3d63677ca329458"
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-browser.log",
+          "logDigest": "4c95cdcbe3ae7bf859a139bc3fb2dc05a94130a78cafeb82ed461d24880020c3"
         },
         {
           "argv": [
@@ -2977,13 +2997,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T21:23:51.867Z",
-          "endedAt": "2026-12-01T21:23:53.218Z",
+          "startedAt": "2026-12-01T21:37:25.984Z",
+          "endedAt": "2026-12-01T21:37:27.273Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-dismissal-typecheck.log",
-          "logDigest": "f7c6f7170465b7cf95e4df6ae9c131f804f6fce1b57295d6842c02838dd32193"
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-typecheck.log",
+          "logDigest": "58ce008405d9f1af41865a80c08c9bd7b7f3b680074a76184fab86a713c1b738"
         },
         {
           "argv": [
@@ -2996,13 +3016,34 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T21:23:53.232Z",
-          "endedAt": "2026-12-01T21:23:58.337Z",
+          "startedAt": "2026-12-01T21:37:27.286Z",
+          "endedAt": "2026-12-01T21:37:32.266Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-dismissal-public-source.log",
-          "logDigest": "e55ad1546960ef2149511344aca808205f7f7aa5a60c0ffda55bea7c67365472"
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-public-source.log",
+          "logDigest": "bde87762700eea8921e4d8b694069ba0882c13b28601fe98aaa7d1274a7cd495"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/background-work-v3.test.ts",
+            "tests/human-handoff-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T21:36:43.150Z",
+          "endedAt": "2026-12-01T21:37:25.968Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-core.log",
+          "logDigest": "a5122c8f09ceb850a7dbdbc76a8d403e01e3de8fd12e8213487c59da9a9c629b"
         }
       ],
       "artifactRefs": [
@@ -3050,7 +3091,19 @@
         "logs/m10-current/t05-actual-host-r10-dismissal-typecheck.times",
         "logs/m10-current/t05-actual-host-r10-dismissal-public-source.exit",
         "logs/m10-current/t05-actual-host-r10-dismissal-public-source.log",
-        "logs/m10-current/t05-actual-host-r10-dismissal-public-source.times"
+        "logs/m10-current/t05-actual-host-r10-dismissal-public-source.times",
+        "logs/m10-current/t05-actual-host-r10-owner-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-browser.log",
+        "logs/m10-current/t05-actual-host-r10-owner-browser.times",
+        "logs/m10-current/t05-actual-host-r10-owner-core.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-core.log",
+        "logs/m10-current/t05-actual-host-r10-owner-core.times",
+        "logs/m10-current/t05-actual-host-r10-owner-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-owner-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-owner-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-owner-public-source.times"
       ]
     }
   ],

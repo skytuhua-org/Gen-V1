@@ -965,11 +965,13 @@ export class BackgroundWorkCoordinator {
       if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
       if (step.deliveryState !== "PENDING" || input.revision !== step.questionRevision)
         throw new HarnessError("STALE_REQUEST", "This question revision is no longer pending.");
+      const work = this.requireWork(step.resumeBinding.workId);
+      const owner = this.revalidateOwner(work);
+      if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
       this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "DECLINED" });
       const request = this.store.get<{ id: string; threadId: string; revision: number; status: string }>("request", input.requestId);
       if (request && request.threadId === step.owner.threadId && request.status === "pending")
         this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "withdrawn" });
-      const work = this.requireWork(step.resumeBinding.workId);
       // Decline settles the request as declined, never approved; no approval
       // grant is created and no follow-up is enqueued.
       if (work.state !== "SETTLED" && work.state !== "UNKNOWN") this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "The human step was declined." });

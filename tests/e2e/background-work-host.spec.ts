@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { openHost, test, expect, type HostFixture } from '../host-fixture.ts';
+import { HOST_URL, openHost, test, expect, type HostFixture } from '../host-fixture.ts';
 import type { Page, Locator } from '@playwright/test';
 import type { Thread } from '../../packages/contracts/index.ts';
 import type { BackgroundWorkRecord } from '../../packages/core/background-work.ts';
@@ -8,13 +8,26 @@ import { __setCapabilityFlagForTests } from '../../packages/core/capability-flag
 const SCHEMA = { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] };
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
-async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`, requiredAction: 'answer' | 'credential' = 'answer') {
+async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`, requiredAction: 'answer' | 'credential' = 'answer', ownerPatch: Partial<Thread> = {}) {
   __setCapabilityFlagForTests('jobs.backgroundV1', true);
   const thread = (await host.service.command(command('thread.create', { title: 'M10 human handoff' }))).result as Thread;
+  if (Object.keys(ownerPatch).length) {
+    host.store.internal('fixture.owner-bound-thread', thread.id, () => {
+      const current = host.store.get<Thread>('thread', thread.id)!;
+      host.store.put('thread', thread.id, thread.id, { ...current, ...ownerPatch });
+    });
+  }
   const work = (await host.service.command(command('background.work.admit', { kind: 'EXTERNAL_TASK', title: 'Blocked host step' }, thread.id))).result as BackgroundWorkRecord;
   const responseSchema = requiredAction === 'credential' ? {} : SCHEMA;
   await host.service.command(command('background.human.request', { requestId, questionRevision: 1, responseSchema, requiredAction, workId: work.workId }, thread.id));
   return { thread, work, requestId };
+}
+
+function patchThread(host: HostFixture, threadId: string, patch: Partial<Thread>) {
+  host.store.internal('fixture.owner-change', threadId, () => {
+    const current = host.store.get<Thread>('thread', threadId)!;
+    host.store.put('thread', threadId, threadId, { ...current, ...patch });
+  });
 }
 
 async function openBackgroundWork(page: Page, threadTitle = 'M10 human handoff'): Promise<Locator> {
@@ -104,6 +117,59 @@ test('actual App supersedes a dirty old revision instead of transferring its dra
   expect(outbox[0]!.content).toContain('answer for current revision');
   expect(outbox[0]!.content).not.toContain('draft for superseded revision');
 });
+
+const ownerDimensions: Array<{ name: string; change: Partial<Thread> }> = [
+  { name: 'run identity', change: { runId: 'run-after-change' } },
+  { name: 'epoch', change: { epoch: 9 } },
+  { name: 'project', change: { projectId: 'project-after-change' } },
+  { name: 'workspace', change: { workspaceId: 'workspace-after-change' } },
+  { name: 'account binding', change: { accountId: 'account-after-change' } },
+];
+
+const ownerBeforeChange = {
+  runId: 'run-before-change', epoch: 4, projectId: 'project-before-change', workspaceId: 'workspace-before-change', accountId: 'account-before-change',
+};
+
+for (const dimension of ownerDimensions) {
+  test(`actual App denies a dirty response after ${dimension.name} changes`, async ({ page, host }) => {
+    const seeded = await seedHumanStep(host, undefined, 'answer', ownerBeforeChange);
+    await openBackgroundWork(page);
+    const owned = card(page, seeded.work.workId);
+    await owned.getByLabel('Answer').fill(`draft before ${dimension.name} change`);
+    patchThread(host, seeded.thread.id, dimension.change);
+
+    await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+    await expect(owned.locator('.background-human [role="alert"]')).toContainText('can no longer receive this response');
+    await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+    expect(humanCommands(host, 'background.human.respond')).toHaveLength(1);
+    expect(host.store.all('outbox')).toHaveLength(0);
+    expect(host.store.all('approval')).toHaveLength(0);
+
+    await owned.getByRole('button', { name: 'Decline' }).click();
+    await expect(owned.locator('.background-human [role="alert"]')).toContainText('can no longer receive this response');
+    await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+    expect(humanCommands(host, 'background.human.decline')).toHaveLength(1);
+    expect(host.store.all('outbox')).toHaveLength(0);
+    expect(host.store.all('approval')).toHaveLength(0);
+
+    patchThread(host, seeded.thread.id, ownerBeforeChange);
+    await host.service.command(command('background.human.request', {
+      requestId: seeded.requestId, questionRevision: 2, responseSchema: SCHEMA, requiredAction: 'answer', workId: seeded.work.workId,
+    }, seeded.thread.id));
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(owned.locator('.background-human')).toContainText('revision 2');
+    const current = owned.getByLabel('Answer');
+    await expect(current).toHaveValue('');
+    await current.fill(`current answer after ${dimension.name} restore`);
+    await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+    await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(2);
+    const outbox = host.store.all<{ content: string }>('outbox');
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]!.content).toContain(`current answer after ${dimension.name} restore`);
+    expect(outbox[0]!.content).not.toContain(`draft before ${dimension.name} change`);
+    expect(host.store.all('approval')).toHaveLength(0);
+  });
+}
 
 
 test('actual App exposes empty and unavailable-intake states before work exists', async ({ page, host }) => {
@@ -253,6 +319,43 @@ test('actual host rejects a foreign-thread response without resuming owned work'
   const owned = card(page, seeded.work.workId);
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
   await expect(owned.getByLabel('Answer')).toHaveValue('');
+});
+
+test('actual host denies unauthenticated and forged-CSRF human commands before service admission', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const body = { id: randomUUID(), type: 'background.human.respond', payload: { requestId: seeded.requestId, revision: 1, response: { answer: 'forged answer' } }, threadId: seeded.thread.id };
+
+  const unauthenticated = await fetch(`${HOST_URL}/api/commands`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  expect(unauthenticated.status).toBe(401);
+
+  const forgedStatus = await page.evaluate(async command => {
+    await fetch('/api/bootstrap');
+    const response = await fetch('/api/commands', { method: 'POST', headers: { 'content-type': 'application/json', 'x-harness-csrf': 'forged-csrf' }, body: JSON.stringify(command) });
+    return response.status;
+  }, body);
+  expect(forgedStatus).toBe(403);
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
+  expect(host.store.all('outbox')).toHaveLength(0);
+  expect(host.store.all('approval')).toHaveLength(0);
+  await expect(card(page, seeded.work.workId).locator('.background-state').first()).toHaveText('Waiting for you');
+});
+
+test('actual host rejects unknown, malformed and plaintext-credential human responses', async ({ host }) => {
+  const seeded = await seedHumanStep(host);
+  const attempt = async (requestId: string, response: unknown, threadId = seeded.thread.id) => {
+    try {
+      await host.service.command(command('background.human.respond', { requestId, revision: 1, response }, threadId));
+      return null;
+    } catch (error) { return error; }
+  };
+  expect(await attempt(`missing-${randomUUID()}`, { answer: 'missing' })).toMatchObject({ code: 'NOT_FOUND' });
+  expect(await attempt(seeded.requestId, {})).toMatchObject({ code: 'INVALID_INPUT' });
+
+  const credential = await seedHumanStep(host, `cred-${randomUUID()}`, 'credential');
+  expect(await attempt(credential.requestId, { answer: 'not a secret entry channel' }, credential.thread.id)).toMatchObject({ code: 'CREDENTIAL_SURFACE_REQUIRED' });
+  expect(host.store.all('outbox')).toHaveLength(0);
+  expect(host.store.all('approval')).toHaveLength(0);
 });
 
 test('actual host preserves replay identity and rejects a changed replay', async ({ host }) => {
