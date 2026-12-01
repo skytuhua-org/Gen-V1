@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts/index.ts';
+import { HarnessError, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from '../packages/contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../packages/contracts/token-efficiency.ts';
 import { createHermesBroker } from '../packages/runtime-hermes/broker.ts';
 import { TaskAttemptEvidenceLog } from '../packages/runtime/request-metrics.ts';
@@ -54,15 +54,17 @@ it('joins each native attempt once to the outer broker request and retains opaqu
     record?.(run.owner, { ...sample, outcome: 'unknown', raw: { ...raw, output: null, reasoning: null } });
     record?.(run.owner, sample);
     record?.(run.owner, sample);
-    record?.(run.owner, { ...sample, attemptId: 'attempt-two', phase: 'compaction' });
+    record?.(run.owner, { ...sample, attemptId: 'attempt-two', phase: 'retry' });
+    record?.(run.owner, { ...sample, attemptId: 'attempt-compaction', phase: 'compaction' });
     run.callbacks.onEvent({ ...run.owner, type: 'usage', usage: { inputTokens: 9999, outputTokens: 9999 } });
     run.callbacks.onEvent({ ...run.owner, type: 'settled' });
     expect((await response).status).toBe(200);
-    expect(attempts.map(row => row.attemptScope)).toEqual(['physical_attempt', 'physical_attempt', 'physical_attempt', 'unresolved']);
+    expect(attempts.map(row => row.attemptScope)).toEqual(['physical_attempt', 'physical_attempt', 'physical_attempt', 'physical_attempt', 'unresolved']);
     expect(attempts.every(row => row.requestId === broker.observation(1)?.requestId)).toBe(true);
     expect(attempts.every(row => row.owner.threadId === input.threadId && row.owner.epoch === input.epoch && row.binding.accountId === input.accountId)).toBe(true);
-    expect(attempts[2]).toMatchObject({ attemptId: 'attempt-two', phase: 'compaction', raw });
-    expect(attempts[3]).toMatchObject({ source: 'unavailable', dispatch: 'dispatch_uncertain', raw: { input: null, output: null } });
+    expect(attempts[2]).toMatchObject({ attemptId: 'attempt-two', phase: 'retry', raw });
+    expect(attempts[3]).toMatchObject({ attemptId: 'attempt-compaction', phase: 'compaction', raw });
+    expect(attempts[4]).toMatchObject({ source: 'unavailable', dispatch: 'dispatch_uncertain', raw: { input: null, output: null } });
   } finally { await broker.close(); }
 });
 
@@ -90,7 +92,7 @@ it('persists deduplicated owned evidence across restart and exports only redacte
     store = new Store(dir);
     log = new TaskAttemptEvidenceLog(store, 2);
     const report = log.report(input.threadId);
-    expect(report).toMatchObject({ retainedLimitReached: true, totals: { dispatched: 2, logicalTokens: { knownSubtotal: 240, completeTotal: null } } });
+    expect(report).toMatchObject({ retainedLimitReached: true, missingLineage: 1, totals: { dispatched: 2, logicalTokens: { knownSubtotal: 240, completeTotal: null } } });
     expect(report.attempts).toHaveLength(2);
     expect(JSON.stringify(store.eventsAfter(0))).not.toContain('private-account');
     expect(JSON.stringify(report)).not.toContain('private-account');
@@ -127,6 +129,34 @@ it('retains an unknown charge after start fails and denies another optional disp
       { phase: 'background', dispatch: 'not_dispatched', outcome: 'failed' },
     ]);
   } finally { await broker.close(); }
+});
+
+it('keeps the account permit after a native timeout until disposal is confirmed', async () => {
+  const run = native();
+  run.runtime.start = vi.fn(async () => { throw new HarnessError('PI_WORKER_TIMEOUT', 'Synthetic worker deadline.'); });
+  const teardown = Promise.withResolvers<void>();
+  run.runtime.dispose = vi.fn(() => teardown.promise);
+  const attempts: AttemptUsageInputV1[] = [];
+  const scheduler = new RequestScheduler(1);
+  const broker = await createHermesBroker({ input, createRuntime: () => run.runtime, scheduler, onAttemptUsage: row => attempts.push(row) });
+  try {
+    broker.expect({ sequence: 1, inputIds: ['input'], phase: 'foreground' });
+    const response = fetch(broker.url, {
+      method: 'POST', headers: { authorization: 'Bearer ' + broker.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'fixture', modelId: input.modelId, prompt: 'opaque' }),
+    });
+    await vi.waitFor(() => expect(run.runtime.dispose).toHaveBeenCalledOnce());
+    const next = scheduler.acquire('openai', input.accountId ?? null);
+    expect(scheduler.queueDelays()).toHaveLength(1);
+    teardown.resolve();
+    expect((await response).status).toBe(400);
+    (await next).release();
+    expect(scheduler.queueDelays()).toHaveLength(2);
+    expect(attempts).toMatchObject([{ dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', raw: { input: null, output: null } }]);
+  } finally {
+    teardown.resolve();
+    await broker.close();
+  }
 });
 
 it.each(['stop', 'failure'] as const)('lets only the opted-in service persist owned receipts through %s teardown', async reason => {
