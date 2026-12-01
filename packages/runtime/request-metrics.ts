@@ -163,10 +163,8 @@ export class TaskAttemptEvidenceLog {
       this.store.put(ATTEMPT_KIND, input.attemptId, taskKey, update.ledger.get(input.attemptId)!);
       return update.status;
     };
-    if (this.store.inTransaction) return write();
     let result: TaskAttemptRecordResult = 'rejected';
-    // The event payload must not carry usage, account identity, or raw metadata.
-    this.store.internal('model.attempt.receipt', null, () => { result = write(); });
+    this.store.privateDiagnosticTransaction(() => { result = write(); });
     return result;
   }
 
@@ -198,15 +196,16 @@ export class TaskAttemptEvidenceLog {
     if (missingCoverage) {
       totals.unknownAttemptCoverage += missingCoverage;
       totals.usageIncomplete += missingCoverage;
-      for (const total of Object.values(totals)) {
-        if (typeof total === 'object') {
-          total.unknownCount += missingCoverage;
-          total.completeTotal = null;
-        }
-      }
+    }
+    // Retention alone cannot prove that every phase and storage write arrived.
+    // A qualified whole-task comparison must use independent dispatch coverage.
+    for (const total of Object.values(totals)) {
+      if (typeof total !== 'object') continue;
+      total.unknownCount += missingCoverage;
+      total.completeTotal = null;
     }
     return {
-      retainedLimitReached, invalidRows, missingLineage, totals,
+      retainedLimitReached, invalidRows, missingLineage, wholeTaskCoverage: 'unverified' as const, totals,
       attempts: [...entries.values()].map(receipt => ({
         version: receipt.version, attemptDigest: modelAttemptDigest(receipt.attemptId),
         phase: receipt.phase, attemptScope: receipt.attemptScope, dispatch: receipt.dispatch, outcome: receipt.outcome,
