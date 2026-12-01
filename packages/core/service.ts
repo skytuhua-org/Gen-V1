@@ -2334,7 +2334,10 @@ export class Service {
     const current=thread.runId===owner.runId&&thread.epoch===owner.epoch;
     const retained=receipt.phase!=='foreground'&&background?.ctx.runId===owner.runId&&
       background.ctx.epoch===owner.epoch&&background.threadEpoch===thread.epoch;
-    if(!current&&!retained)return;
+    const teardown=this.teardowns.get(teardownKey(owner));
+    const stopping=teardown&&!teardown.failed&&thread.status==='stopped'&&!thread.runId&&
+      thread.epoch===owner.epoch+1&&(teardown.stop?.epoch===thread.epoch||this.publishingStops.has(thread.id));
+    if(!current&&!retained&&!stopping)return;
     try{this.modelAttemptEvidence.record(thread.id,receipt);}catch{/* Measurement failure cannot change the owned runtime lifecycle. */}
   }
   private onRuntimeEvent(event: RuntimeEvent): void {
