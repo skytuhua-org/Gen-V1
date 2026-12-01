@@ -288,7 +288,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
   };
   page.on('request', observeCommand);
   try {
-    await page.getByRole('button', {name: fixture.threadTitle + ' Completed', exact: true}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    await page.getByRole('button', {name: fixture.threadTitle + ' ' + (mode === 'enabled' && iteration > 1 ? 'Ready' : 'Completed'), exact: true}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const overviewTrigger = page.locator('.workspace-overview-trigger');
     if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
     await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
