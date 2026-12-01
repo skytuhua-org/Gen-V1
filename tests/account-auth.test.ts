@@ -8,7 +8,7 @@ import { parseAccountAuthTarget, readAccountAuth, signOutAccount } from '../pack
 import { unavailableIdentity } from '../packages/contracts/authentication.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
 
-const stores: Store[] = []; afterEach(() => { for (const store of stores.splice(0)) store.close(); });
+const stores: Store[] = []; afterEach(() => { vi.unstubAllGlobals(); for (const store of stores.splice(0)) store.close(); });
 async function fixture() { const root = await mkdtemp(join(tmpdir(), 'harness-account-auth-')), store = new Store(root); stores.push(store); return { root, store }; }
 it('requires an explicit token-free target and rejects extra input', () => {
   for (const value of [{providerId:'openai'}, {providerId:'openai',accountId:''}, {providerId:'openai',accountId:null,token:'secret'}, {providerId:'google',accountId:null}]) expect(() => parseAccountAuthTarget(value)).toThrow();
@@ -73,7 +73,6 @@ async function planFixture(provider: 'kimi-coding' | 'opencode-go') {
   return store;
 }
 function stubFetch(respond: () => Response | Promise<Response>) { const requests: Request[] = []; vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => { requests.push(new Request(input, init)); return respond(); })); return requests; }
-afterEach(() => { vi.unstubAllGlobals(); });
 it('reports Kimi as signed in only after a bounded authenticated catalog check accepts the saved key', async () => {
   const store = await planFixture('kimi-coding'), requests = stubFetch(() => Response.json({ data: [{ id: 'kimi-for-coding' }] }));
   const value = await readAccountAuth(store,{providerId:'kimi-coding',accountId:null});
