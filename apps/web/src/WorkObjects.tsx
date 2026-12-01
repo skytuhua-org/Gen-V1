@@ -169,7 +169,10 @@ const nodeIcons={client:Monitor,service:Server,store:Database,queue:Layers};
 function architectureLayout(data:ArchitectureData,availableWidth?:number,compact=false){
  const rowStep=compact?80:100,nodeTop=compact?42:60,layerTop=compact?13:19,framePadding=compact?47:65,minHeight=compact?128:210;
  if(availableWidth!==undefined){
-  const width=Math.max(174,availableWidth),columns=Math.max(1,Math.floor(width/190)),columnWidth=width/columns,positions=new Map<string,{x:number;y:number}>(),labels=new Map<string,{x:number;y:number}>();let top=0;
+  const width=Math.max(174,availableWidth);
+  // Two 144px nodes fit in a 320px compact stage with a connector gutter.
+  const columns=Math.max(1,Math.floor(width/(compact&&width<380?160:190)));
+  const columnWidth=width/columns,positions=new Map<string,{x:number;y:number}>(),labels=new Map<string,{x:number;y:number}>();let top=0;
   for(let offset=0;offset<data.layers.length;offset+=columns){
    const layers=data.layers.slice(offset,offset+columns),groups=layers.map(layer=>data.nodes.filter(node=>node.layerId===layer.id));
    layers.forEach((layer,index)=>{const x=index*columnWidth+(columnWidth-144)/2;labels.set(layer.id,{x,y:top+layerTop});groups[index].forEach((node,row)=>positions.set(node.id,{x,y:top+nodeTop+row*rowStep}));});

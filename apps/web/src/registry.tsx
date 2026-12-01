@@ -64,6 +64,16 @@ function childTypes(element: ComponentRenderProps['element'], elements: Record<s
   const types = (element.children ?? []).filter(key => elements[key]).map(key => elements[key].type);
   return types.length === Children.count(children) ? types : [];
 }
+function isChangedRecordTabs(element: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
+  if (element?.type !== 'Tabs' || !element.children?.length) return false;
+  return element.children.every(id => elements[id]?.type === 'Table' && typeof elements[id]?.props.changesBinding === 'string');
+}
+function changedRecordsWithSource(element: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
+  if (element?.type !== 'Split' || element.children?.length !== 2) return;
+  const [primary, secondary] = element.children.map(id => elements[id]);
+  if (isChangedRecordTabs(primary, elements) && secondary?.type === 'Disclosure' &&
+    secondary.props.onOpenActionId === undefined && secondary.children?.length === 1 && elements[secondary.children[0]]?.type === 'Code') return primary;
+}
 function Layout({ element, children }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
   if (element.type === "Stack" && props.presentation === "question-navigation") return <QuestionNavigation element={element} elements={elements}>{children}</QuestionNavigation>;
@@ -74,23 +84,34 @@ function Layout({ element, children }: ComponentRenderProps) {
     const types = childTypes(element, elements, children), nodes = Children.toArray(children), grouped: ReactNode[] = [];
     for (let index = 0; index < nodes.length; index++) {
       const pair = [types[index], types[index + 1]];
+      const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
+      // A saved migration review can put its schema before the records. The
+      // linked record view leads, while the same graph and table keep their state.
+      const recordsFollowSchema = types.length === nodes.length && first?.type === 'RelationshipGraph' &&
+        first.props.orientation === 'horizontal' && first.props.highlightSelection === true &&
+        typeof first.props.stateKey === 'string' && changedRecordsWithSource(second, elements)?.props.stateKey === first.props.stateKey;
+      if (recordsFollowSchema) { grouped.push(nodes[index + 1], nodes[index]); index++; continue; }
       // Only adjacent PDF/signature siblings form a pair; other authored content
       // keeps its place in the Stack, and explicit grids keep their columns.
       if (pair.includes('DocumentPreview') && pair.includes('SignaturePad')) {
         grouped.push(<DocumentPair key={element.children?.[index]} gap={gap}>{nodes[index]}{nodes[index + 1]}</DocumentPair>); index++;
       } else grouped.push(nodes[index]);
     }
-    if (grouped.length < nodes.length) content = grouped;
+    if (grouped.some((node, index) => node !== nodes[index])) content = grouped;
   }
   const layout = <div className={`surface-layout layout-${string(props.direction, 'column')}`} style={{ gap, gridTemplateColumns: props.columns ? `repeat(${Math.min(6, Math.max(1, Number(props.columns) || 1))}, minmax(0, 1fr))` : undefined, alignItems: string(props.align) === 'start' ? 'flex-start' : string(props.align) === 'end' ? 'flex-end' : string(props.align) === 'center' ? 'center' : undefined }}>{content}</div>;
   return props.scroll === 'bounded' ? <TaskHistory label={string(props.label, 'Question history')}>{layout}</TaskHistory> : layout;
 }
 function Split({ element, children }: ComponentRenderProps) {
   const elements = useContext(ArtifactElements), types = childTypes(element, elements, children);
-  const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5)), columns = `${ratio}fr ${1 - ratio}fr`;
+  // Older saved reviews paired their records with a read-only query in a
+  // Split. Keep the evidence accessible without reserving an empty column.
+  const recordsAndSource = types.length === 2 && Boolean(changedRecordsWithSource(element, elements));
+  const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5));
+  const columns = recordsAndSource ? 'minmax(0, 1fr)' : `${ratio}fr ${1 - ratio}fr`;
   return types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1
     ? <DocumentPair columns={columns} split>{children}</DocumentPair>
-    : <div className="surface-split" style={{ gridTemplateColumns: columns }}>{children}</div>;
+    : <div className="surface-split" style={{ gridTemplateColumns: columns, gap: recordsAndSource ? 8 : undefined }}>{children}</div>;
 }
 function SignatureLoading({ label = 'Your signature' }: SignaturePadProps) {
   // Reuse the control's shell geometry while its independently lazy logic loads.
@@ -166,7 +187,9 @@ const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pendi
 function Timeline({ element: { props } }: ComponentRenderProps) { const items = list(useData(props) ?? props.items); return <ol className="timeline">{items.map((entry, i) => { const item = obj(entry),status=string(item.status),tone=Object.hasOwn(timelineStatusKind,status)?timelineStatusKind[status]:'neutral'; return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{item.description ? <p>{string(item.description)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>; })}</ol>; }
 function Evidence({ element: { props } }: ComponentRenderProps) { const data = useData(props); const href = string(props.href); return <div className="evidence"><Check size={14} /><div>{string(props.label, string(props.title, 'Evidence'))}{props.source ? <small>{string(props.source)}</small> : null}{data !== undefined && <pre>{display(data)}</pre>}</div>{/^https?:\/\//.test(href) && <a aria-label="Open evidence source" href={href} target="_blank" rel="noreferrer"><ExternalLink size={14} /></a>}</div>; }
 function Notice({ element: { props }, children }: ComponentRenderProps) { return <div className={`notice tone-${string(props.tone)}`}><AlertTriangle size={15} /><div>{props.title ? <strong>{string(props.title)}</strong> : null}{props.text ? <p>{string(props.text)}</p> : null}{children}</div></div>; }
-function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) {
+function Tabs({ element, children, bindings }: ComponentRenderProps) {
+  const { props } = element, elements = useContext(ArtifactElements);
+  const recordViews = isChangedRecordTabs(element, elements);
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
   const [visited, setVisited] = useState<ReadonlySet<unknown>>(() => new Set([active]));
@@ -204,9 +227,9 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
   if (new Set(labels).size !== labels.length) return <p role="alert">This saved tab view is invalid because its labels are not unique.</p>;
   return <div className={source ? 'task-tabs-operation' : undefined}>
     {source && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
-    <div ref={strip} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined}>{labels.map((label, i) => {
+    <div ref={strip} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined} data-record-views={recordViews || undefined}>{labels.map((label, i) => {
       const status = source?.items.find(item => item.label === label)?.status;
-      return <button type="button" key={i} id={`${tabId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-controls={active === label || visited.has(label) ? `${tabId}-view-${i}` : undefined} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus({preventScroll:true}); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
+      return <button type="button" key={i} id={`${tabId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-controls={active === label || visited.has(label) ? `${tabId}-view-${i}` : undefined} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus({preventScroll:true}); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && (!recordViews || (status && status !== 'neutral')) && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
     })}</div>
     {Children.toArray(children).map((child, i) => {
       const label = labels[i];

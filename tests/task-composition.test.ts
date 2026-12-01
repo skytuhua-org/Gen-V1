@@ -61,6 +61,19 @@ it('keeps the working object outside the inspector tabs for release and workflow
  }
 });
 
+it('discovers a migration review with full-width records before its compact schema and supplied SQL',async()=>{
+ const result=await discoverCapabilities({query:'RelationshipGraph',details:true});
+ const migration=result.compositionExamples?.find(example=>example.id==='migration');
+ expect(migration).toBeDefined();
+ const {elements,root}=migration!.spec;
+ expect(elements[root]).toMatchObject({type:'Stack',children:['tables','schema','sqlDetails']});
+ expect(elements.tables).toMatchObject({type:'Tabs',props:{stateKey:'table'},children:['workspaces','users']});
+ expect(elements.schema).toMatchObject({type:'RelationshipGraph',props:{stateKey:'table',orientation:'horizontal',highlightSelection:true}});
+ expect(elements.sqlDetails).toMatchObject({type:'Disclosure',props:{title:'Inspect SQL'},children:['sql']});
+ expect(elements.sql).toMatchObject({type:'Code',props:{dataBinding:'migrationSql',language:'sql'}});
+ expect(migration!.components).not.toContain('Split');
+});
+
 it('prefers a composition covering the requested tools and offers a distinct alternative',async()=>{
  const ids=async(query:string)=>{
   const detail=await discoverCapabilities({query,details:true});

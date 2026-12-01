@@ -109,6 +109,10 @@
 .task-tabs-operation-header span { font-size:12px; color:var(--muted); }
 .task-tabs-operation .surface-tabs { margin:0 0 10px; gap:12px; }
 .task-tabs-operation .surface-tabs button { gap:6px; padding:8px 5px; font-size:12px; }
+@media(max-width:560px) {
+  .surface-tabs[data-record-views=true] { gap:4px; }
+  .surface-tabs[data-record-views=true] button { flex:1 0 auto; justify-content:center; padding-inline:4px; }
+}
 .task-tabs-operation-footer { display:flex; align-items:baseline; gap:12px; padding:14px 0 0; margin-top:10px; border-top:1px solid var(--border); min-height:43px; }
 .task-tabs-operation-footer>span { font-size:11px; color:var(--muted); }
 .task-tabs-operation-footer>div { min-width:0; }

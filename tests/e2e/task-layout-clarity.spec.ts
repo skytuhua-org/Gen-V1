@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { migrationSpec } from '../../scripts/review-fixtures';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 for (const width of [320, 1440]) test(`task source opens in place and restores its ${width}px trigger`, async ({ page }) => {
@@ -98,6 +99,105 @@ test('a collapsed evidence disclosure takes its natural height alongside a longe
   expect(heights[1]).toBeLessThan(70);
   await trigger.click();
   await expect(page.getByText('Query details.')).toBeVisible();
+});
+
+test('existing changed-record splits give the table and SQL source the full width', async ({ page }) => {
+  const columns = [{ key: 'id', label: 'Id' }, { key: 'name', label: 'Name' }, { key: 'workspace', label: 'Workspace' }];
+  const snapshot = taskFixture({ root: 'legacySplit', elements: {
+    legacySplit: { type: 'Split', props: { ratio: .61 }, children: ['records', 'source'] },
+    records: { type: 'Tabs', props: { labels: ['Users', 'Projects'], stateKey: 'table' }, children: ['users', 'projects'] },
+    users: { type: 'Table', props: { rowsBinding: 'users', changesBinding: 'userChanges', rowKey: 'id', columns } },
+    projects: { type: 'Table', props: { rowsBinding: 'projects', changesBinding: 'projectChanges', rowKey: 'id', columns } },
+    source: { type: 'Disclosure', props: { title: 'Migration SQL', stateKey: 'showQuery' }, children: ['query'] },
+    query: { type: 'Code', props: { language: 'sql', code: 'UPDATE users SET workspace_id = :workspace;' } },
+  } }, {
+    users: [{ id: 'ada', name: 'Ada', workspace: 'studio' }],
+    userChanges: { revision: 2, rows: [{ id: 'ada', cells: [{ key: 'workspace', status: 'updated', before: 'personal' }] }] },
+    projects: [{ id: 'release', name: 'Release', workspace: 'studio' }],
+    projectChanges: { revision: 1, rows: [] },
+  }, { table: 'Users' });
+  await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const split = page.locator('.surface-split');
+  const table = split.getByRole('table');
+  const changedCell = table.locator('td[data-column-key="workspace"]');
+  const query = split.getByRole('button', { name: 'Migration SQL', exact: true });
+  await expect(changedCell).toContainText('studio');
+  await expect(query).toHaveAttribute('aria-expanded', 'false');
+  const bounds = () => split.evaluate(element => {
+    const parent = element.getBoundingClientRect();
+    const records = element.children[0].getBoundingClientRect();
+    const source = element.children[1].getBoundingClientRect();
+    return {
+      unusedWidth: parent.width - records.width,
+      sourceUnusedWidth: parent.width - source.width,
+      gap: source.top - records.bottom,
+    };
+  });
+  const closed = await bounds();
+  expect(closed.unusedWidth).toBeLessThanOrEqual(1);
+  expect(closed.sourceUnusedWidth).toBeLessThanOrEqual(1);
+  expect(closed.gap).toBeGreaterThanOrEqual(0);
+  expect(closed.gap).toBeLessThanOrEqual(12);
+  const mountedTable = await table.elementHandle();
+  await query.click();
+  await expect(query).toHaveAttribute('aria-expanded', 'true');
+  await expect(split.locator('code')).toContainText('UPDATE users SET workspace_id');
+  expect(await bounds()).toEqual(closed);
+  expect(await table.evaluate((node, initial) => node === initial, mountedTable)).toBe(true);
+  await expect(split.getByRole('tab', { name: 'Users' })).toHaveAttribute('aria-selected', 'true');
+  await query.click();
+  await expect(query).toHaveAttribute('aria-expanded', 'false');
+  expect(await bounds()).toEqual(closed);
+  await expect(changedCell).toContainText('studio');
+  const tableGutter = () => table.evaluate(node => node.parentElement!.clientWidth - node.getBoundingClientRect().width);
+  await expect.poll(tableGutter).toBeLessThanOrEqual(15);
+  await page.setViewportSize({ width: 900, height: 1000 });
+  await expect.poll(tableGutter).toBeGreaterThanOrEqual(10);
+  await expect.poll(tableGutter).toBeLessThanOrEqual(15);
+  const resizer = table.getByRole('separator', { name: 'Resize Workspace column' });
+  await resizer.press('Home');
+  const manualWidth = await resizer.getAttribute('aria-valuemin');
+  await expect(resizer).toHaveAttribute('aria-valuenow', manualWidth!);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect.poll(tableGutter).toBeGreaterThan(15);
+  await expect(resizer).toHaveAttribute('aria-valuenow', manualWidth!);
+});
+
+test('saved migration shows every record tab and changed value on a phone before the diagram', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const spec = migrationSpec();
+  spec.elements.root.children = ['outcome', 'schema', 'previousLayout'];
+  spec.elements.previousLayout = { type: 'Split', props: { ratio: .61 }, children: ['tables', 'sqlDetails'] };
+  const snapshot = taskFixture(spec, {
+    migrationSummary: '**2 workspace records** · **6 assignments to review**',
+    migrationTabs: { detail: 'Inspect the proposed assignments', status: 'neutral', items: ['workspaces', 'users', 'projects', 'messages'].map(label => ({ label, status: 'neutral' })) },
+    migrationSchema: { nodes: [{ id: 'users', label: 'users.workspace_id', kind: 'endpoint', column: 0, lane: 0 }, { id: 'workspaces', label: 'workspaces.id', kind: 'endpoint', column: 2, lane: 0 }], edges: [{ from: 'users', to: 'workspaces', label: 'workspace_id → id' }] },
+    migrationSql: 'UPDATE users SET workspace_id = :workspace;',
+    users: [{ id: 'users-1', name: 'Ada', workspace: 'workspaces-2' }, { id: 'users-2', name: 'Lin', workspace: null }],
+    usersChanges: { revision: 2, rows: [{ id: 'users-1', cells: [{ key: 'workspace', status: 'updated', before: 'workspaces-1' }] }] },
+  }, { table: 'users' });
+  await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const tabs = page.locator('.artifact').getByRole('tablist', { name: 'Views' });
+  await expect(tabs.getByRole('tab')).toHaveCount(4);
+  await expect.poll(() => tabs.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  const rows = page.getByRole('table').locator('tbody');
+  await expect(rows).toContainText('Lin');
+  await page.locator('.conversation-scroll:visible').first().evaluate(node => { node.scrollTop = 0; });
+  const chart = page.getByRole('figure', { name: 'Workspace links' });
+  const composer = page.locator('.composer-dock');
+  const rowBox = (await rows.boundingBox())!;
+  expect(rowBox.y + rowBox.height).toBeLessThan((await chart.boundingBox())!.y);
+  expect(rowBox.y + rowBox.height).toBeLessThan((await composer.boundingBox())!.y);
+  const value = rows.locator('td[data-column-key="workspace"] .task-table-value').first();
+  await expect(value).toHaveText('workspaces-2');
+  expect(await value.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const bounds = range.getBoundingClientRect(), cell = node.closest('td')!.getBoundingClientRect();
+    return bounds.right <= cell.right + 1 && bounds.bottom <= cell.bottom + 1;
+  })).toBe(true);
 });
 
 for (const policy of ['system', 'reduced', 'off'] as const) {

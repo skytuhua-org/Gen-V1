@@ -13,10 +13,13 @@ function SortLabel({ label, direction, sort }: { label: string; direction?: 'asc
     <Popover anchor={anchor} open={open} width={Math.min(420, label.length * 7 + 24)} height={Math.min(180, Math.ceil(label.length / 48) * 16 + 16)} onDismiss={() => setOpen(false)} role="tooltip" id={id} className="task-table-label-help">{label}</Popover></>;
 }
 
-export function useTableControls(sourceColumns: TableColumn[], rows: unknown[], scroll: RefObject<HTMLDivElement | null>, takeOver: () => void, selectable: boolean) {
+export function useTableControls(sourceColumns: TableColumn[], rows: unknown[], scroll: RefObject<HTMLDivElement | null>, takeOver: () => void, selectable: boolean, fillViewport = false) {
   const [order, setOrder] = useState<string[]>([]), [widths, setWidths] = useState<Record<string, number>>({});
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const fittedViewport = useRef(0), manuallySized = useRef(false);
   const [sort, setSort] = useState<TableSort>(null), [query, setQuery] = useState(''), [settledQuery, setSettledQuery] = useState('');
   const [announcement, setAnnouncement] = useState(''), [gesture, setGesture] = useState<Gesture | null>(null);
+  const rowAnnouncement = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const composing = useRef(false), input = useRef<HTMLInputElement>(null), active = useRef<Gesture | null>(null), cleanup = useRef<() => void>(() => {});
   const skipMotion = useRef(false), focusKey = useRef<string | null>(null), helpId = useId();
   const sourceKey = JSON.stringify(sourceColumns.map(column => column.key));
@@ -62,24 +65,46 @@ export function useTableControls(sourceColumns: TableColumn[], rows: unknown[], 
     return columnWidth(Math.max(measure(label(key), font.header) + 65, ...rows.map(row => measure(tableCellText(tableObject(row)[key], sourceColumns.find(column => column.key === key)!), font.cell) + 25)), minimum(key));
   }, [fonts, measure, label, rows, minimum, sourceColumns]);
   const width = (key: string) => columnWidth(widths[key] ?? 140, minimum(key));
-  const announce = useCallback((message: string) => setAnnouncement(previous => previous === message ? `${message}\u00a0` : message), []);
-  const commitWidth = (key: string, next: number) => { takeOver(); setWidths(values => ({ ...values, [key]: next })); announce(`${label(key)} column width ${next} pixels.`); };
+  const announce = useCallback((message: string) => {
+    clearTimeout(rowAnnouncement.current);
+    setAnnouncement(previous => previous === message ? `${message}\u00a0` : message);
+  }, []);
+  const commitWidth = (key: string, next: number) => {
+    takeOver();
+    manuallySized.current = true;
+    setWidths(values => ({ ...values, [key]: next }));
+    announce(`${label(key)} column width ${next} pixels.`);
+  };
   const move = (key: string, position: number) => {
     takeOver(); skipMotion.current = orderedKeys.indexOf(key) !== position; focusKey.current = key;
     setOrder(moveColumn(orderedKeys, key, position));
     announce(`${label(key)} moved to position ${position + 1} of ${columns.length}.`);
   };
   useLayoutEffect(() => {
+    const container = scroll.current;
+    if (!fillViewport || !container) return;
+    const measureViewport = () => {
+      if (!manuallySized.current && container.clientWidth > 0) setViewportWidth(container.clientWidth);
+    };
+    measureViewport();
+    const observer = new ResizeObserver(measureViewport);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [fillViewport, scroll]);
+  useLayoutEffect(() => {
     setOrder(previous => reconcileOrder(previous, keys));
+    const refit = !manuallySized.current && viewportWidth > 0 && viewportWidth !== fittedViewport.current;
+    if (refit) fittedViewport.current = viewportWidth;
     setWidths(previous => {
-      const available = (scroll.current?.clientWidth ?? 0) - (selectable ? 40 : 0) - 12;
-      const fitted = keys.map(key => previous[key] ?? fitColumn(key));
-      const spare = Object.keys(previous).length ? 0 : Math.max(0, available - fitted.reduce((total, value) => total + value, 0)) / Math.max(1, keys.length);
-      return Object.fromEntries(keys.map((key, index) => [key, previous[key] ?? columnWidth(fitted[index]! + spare, minimum(key))]));
+      const existing = refit ? {} : previous;
+      const available = (viewportWidth || scroll.current?.clientWidth || 0) - (selectable ? 40 : 0) - 12;
+      const fitted = keys.map(key => existing[key] ?? fitColumn(key));
+      const spare = Object.keys(existing).length ? 0 : Math.max(0, available - fitted.reduce((total, value) => total + value, 0)) / Math.max(1, keys.length);
+      return Object.fromEntries(keys.map((key, index) => [key, existing[key] ?? columnWidth(fitted[index]! + spare, minimum(key))]));
     });
     if (sort && !keys.includes(sort.key)) setSort(null);
     if (active.current && !keys.includes(active.current.key)) cleanup.current();
-  }, [keys, fitColumn, minimum, selectable, scroll, sort]);
+  }, [keys, fitColumn, minimum, selectable, scroll, sort, viewportWidth]);
   useLayoutEffect(() => {
     if (!focusKey.current || !scroll.current) return;
     const grip = Array.from(scroll.current.querySelectorAll<HTMLButtonElement>('.task-table-grip')).find(node => node.closest<HTMLElement>('th')?.dataset.columnKey === focusKey.current);
@@ -93,6 +118,7 @@ export function useTableControls(sourceColumns: TableColumn[], rows: unknown[], 
   useEffect(() => () => cleanup.current(), []);
   useEffect(() => {
     const timer = setTimeout(() => announce(`${view.length} of ${rows.length} ${rows.length === 1 ? 'row' : 'rows'} shown.`), 180);
+    rowAnnouncement.current = timer;
     return () => clearTimeout(timer);
   }, [view.length, rows.length, announce]);
 

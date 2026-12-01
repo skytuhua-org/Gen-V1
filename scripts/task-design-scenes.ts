@@ -60,7 +60,14 @@ export function taskDesignScenes():TaskDesignScene[]{
   {key:'Name',label:'Contractor',valueStateKey:'name'},{key:'Email',label:'Notices',valueStateKey:'email'},
   {key:'signature',label:'Signature',valueStateKey:'signature'},{key:'review',label:'Review'},
  ]});
- const migration=migrationSpec();migration.elements.schema.props.highlightSelection=true;migration.elements.root.children=['outcome','schema','recordsAndSql','summary'];migration.elements.recordsAndSql=n('Split',{ratio:.61,gap:'sm'},['tables','sqlDetails']);migration.elements.state=n('Status',{dataBinding:'result'});migration.elements.summary=n('Disclosure',{title:'Migration evidence',stateKey:'migrationEvidence'},['state','count','progress','timeline','chart']);migration.elements.count=n('Metric',{label:'Supplied records',dataBinding:'count'});migration.elements.progress=n('Progress',{label:'Reviewed records',dataBinding:'progress',max:8});migration.elements.timeline=n('Timeline',{rowsBinding:'events'});migration.elements.chart=n('Chart',{rowsBinding:'counts',kind:'bar',xKey:'name',yKey:'value',title:'Rows by table'});
+ const migration=migrationSpec();
+ migration.elements.root.children!.push('summary');
+ migration.elements.state=n('Status',{dataBinding:'result'});
+ migration.elements.summary=n('Disclosure',{title:'Migration evidence',stateKey:'migrationEvidence'},['state','count','progress','timeline','chart']);
+ migration.elements.count=n('Metric',{label:'Supplied records',dataBinding:'count'});
+ migration.elements.progress=n('Progress',{label:'Reviewed records',dataBinding:'progress',max:8});
+ migration.elements.timeline=n('Timeline',{rowsBinding:'events'});
+ migration.elements.chart=n('Chart',{rowsBinding:'counts',kind:'bar',xKey:'name',yKey:'value',title:'Rows by table'});
  const work=example('work-objects');
  const workBoard={...WORK_OBJECT_REVIEW_DATA.board,cards:WORK_OBJECT_REVIEW_DATA.board.cards.map(card=>card.id==='grant'?{
   ...card,evidence:{

@@ -39,7 +39,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
   const changes = parsed.success ? parsed.data : undefined;
   const rowChanges = useMemo(() => new Map(changes?.rows.map(row => [row.id, row]) ?? []), [changes]);
   const sourceColumns = useMemo(() => array(props.columns).length ? array(props.columns).map(column => { const value = typeof column === 'string' ? { key: column, label: column } : object(column); return { key: String(value.key), label: String(value.label ?? value.key), type: value.type === 'number' ? 'number' as const : undefined }; }) : Object.keys(object(rows[0])).map(key => ({ key, label: key })), [props.columns, rows]);
-  const controls = useTableControls(sourceColumns, rows, scroll, takeOver, Boolean(props.stateKey));
+  const controls = useTableControls(sourceColumns, rows, scroll, takeOver, Boolean(props.stateKey), inline && typeof props.changesBinding === 'string');
   const columns = controls.columns;
   const identity = useMemo(() => tableIdentity(rows, String(props.rowKey ?? 'id')), [rows, props.rowKey]);
   // A large bound table must never mount every matched row: render a paged
@@ -149,7 +149,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
           const outgoing = animateTask(overlay, [{ opacity: .7, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-2px)' }], 160);
           if (outgoing) animations.push(outgoing);
         }
-        const incoming = animateTask(content, [{ opacity: .2, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], 400);
+        const incoming = animateTask(content, [{ transform: 'translateY(2px)' }, { transform: 'translateY(0)' }], 180);
         if (incoming) animations.push(incoming);
       }
       const active = { animations, overlay }; activeAnimations.current.set(cell, active);

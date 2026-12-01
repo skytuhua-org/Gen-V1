@@ -45,8 +45,56 @@ test('migration leads with workspace relationships, visible value changes and in
   await expect(changed.locator('.task-table-value')).toHaveText('1');
   await expect(changed.locator('.task-table-change-arrow')).toBeVisible();
   await expect(page.getByText('CREATE TABLE workspaces (id INTEGER, name TEXT);', { exact: true })).not.toBeVisible();
-  await page.getByRole('button', { name: 'SQL and approval details', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspect SQL', exact: true }).click();
   await expect(page.getByText('CREATE TABLE workspaces (id INTEGER, name TEXT);', { exact: true })).toBeVisible();
+});
+
+test('migration maps occupied rows at desktop and phone widths and retains selected source evidence', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const spec = migrationSpec();
+  spec.elements.schema.props.highlightSelection = true;
+  const host = await serveTaskFixture(page, taskFixture(spec, inputs, { table: 'workspaces' }));
+  await openApp(page);
+  const figure = page.getByRole('figure', { name: 'Workspace links', exact: true });
+  const canvas = figure.locator('.task-graph-viewport');
+  const users = figure.getByRole('button', { name: 'users.workspace_id', exact: true });
+  const target = figure.getByRole('button', { name: 'workspaces.id', exact: true });
+  const height = () => canvas.evaluate(node => node.clientHeight);
+  await expect.poll(height).toBeLessThan(125);
+  expect((await users.boundingBox())!.width).toBeGreaterThan(112);
+  await expect(figure.getByText('New table · id, name', { exact: true })).toBeVisible();
+  await expect(figure.getByText('workspace_id → id', { exact: true }).first()).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(height).toBeLessThan(125);
+  await expect.poll(() => canvas.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThan(1);
+  const label = figure.getByRole('button', { name: 'messages.workspace_id', exact: true }).locator('.task-node-title');
+  expect((await label.boundingBox())!.height).toBeLessThan(18);
+  const [sourceBox, targetBox] = await Promise.all([users.boundingBox(), target.boundingBox()]);
+  expect(targetBox!.x).toBeGreaterThan(sourceBox!.x + sourceBox!.width);
+  expect(Math.abs(targetBox!.y - sourceBox!.y)).toBeLessThan(40);
+  await users.focus();
+  await users.press('Enter');
+  await expect(users).toBeFocused();
+  await expect(users).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tab', { name: 'users', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(figure.locator('path[data-from="users"][data-to="workspaces"]')).toHaveAttribute('data-selected', 'true');
+
+  host.setInput('migrationSchema', {
+    ...schema,
+    branchLabels: undefined,
+    nodes: [...schema.nodes, { id: 'audits', label: 'audits.workspace_id', kind: 'endpoint', column: 0, lane: 7 }],
+    edges: [...schema.edges, { from: 'audits', to: 'workspaces', label: 'audit ownership' }],
+  });
+  await host.publish();
+  await expect(figure.getByRole('button', { name: 'audits.workspace_id', exact: true })).toBeVisible();
+  await expect.poll(height).toBeLessThan(160);
+  await expect(users).toBeFocused();
+  await expect(users).toHaveAttribute('aria-pressed', 'true');
+  await figure.getByText('Selected relationship details', { exact: true }).click();
+  await expect(figure.getByRole('region', { name: 'users.workspace_id details', exact: true })).toContainText('To workspaces.id');
+  await figure.getByText('Inspect source', { exact: true }).click();
+  await expect(figure.getByText('audit ownership', { exact: true })).toBeVisible();
 });
 
 test('completed inspection retains table identity, keyboard navigation and chat-only scrolling', async ({ page }) => {

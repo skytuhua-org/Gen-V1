@@ -59,12 +59,12 @@ export { graphSpec, graphData, type PRPhase } from './review-pr.ts';
 
 export function migrationSpec(): SurfaceSpec {
   return { root: 'root', elements: {
-    root: node('Stack', { gap: 'sm' }, ['outcome', 'schema', 'tables', 'sqlDetails']),
+    root: node('Stack', { gap: 'sm' }, ['outcome', 'tables', 'schema', 'sqlDetails']),
     outcome: node('Markdown', { dataBinding: 'migrationSummary' }),
-    schema: node('RelationshipGraph', { dataBinding: 'migrationSchema', stateKey: 'table', orientation: 'horizontal', label: 'Workspace links' }),
+    schema: node('RelationshipGraph', { dataBinding: 'migrationSchema', stateKey: 'table', orientation: 'horizontal', label: 'Workspace links', highlightSelection: true }),
     tables: node('Tabs', { stateKey: 'table', labels: ['workspaces', 'users', 'projects', 'messages'], statusBinding: 'migrationTabs' }, ['workspaces', 'users', 'projects', 'messages']),
     ...Object.fromEntries(['workspaces', 'users', 'projects', 'messages'].map(table => [table, node('Table', { rowsBinding: table, changesBinding: table + 'Changes', rowKey: 'id', columns: [{ key: 'id', label: 'id' }, { key: 'name', label: table === 'messages' ? 'message' : 'name' }, ...(table === 'workspaces' ? [] : [{ key: 'workspace', label: 'workspace_id' }])] })])),
-    sqlDetails: node('Disclosure', { title: 'SQL and approval details', stateKey: 'migrationSqlOpen' }, ['sql']),
+    sqlDetails: node('Disclosure', { title: 'Inspect SQL', stateKey: 'migrationSqlOpen' }, ['sql']),
     sql: node('Code', { dataBinding: 'migrationSql', language: 'sql' }),
   } };
 }

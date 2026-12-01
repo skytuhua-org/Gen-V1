@@ -258,7 +258,8 @@ async function actions(c:Context){
   await click(questionButton('When should the key change?'),'Open the retained follow-up branch');check('Disclosure','Pending answer, content arrival and a nested follow-up preserve the earlier branch.');await chapter('An answer grows its own follow-up');
   await click(questionButton('What happens when a request conflicts?'));const composer=page.getByRole('textbox',{name:'Message',exact:true});await composer.fill('Can I inspect an existing order?');await composer.press('Enter');await expect(questionButton('Can I inspect an existing order?')).toBeVisible();await expect(composer).toBeFocused();await chapter('New root, preserved branches and focus');
  }else if(scene.id==='migration'){
-  const names=['workspaces','users','projects','messages'];for(const [index,name]of names.entries()){
+  const names=['workspaces','users','projects','messages'],activeTable=page.getByRole('tabpanel').filter({visible:true});
+  for(const [index,name]of names.entries()){
    await click(tab(name));
    const original=host.snapshot.data.find(record=>record.id==='input-'+name)!.value as {id:string;name:string;workspace?:string|null}[];
    const workspaces=host.snapshot.data.find(record=>record.id==='input-workspaces')!.value as {id:string}[];
@@ -270,10 +271,14 @@ async function actions(c:Context){
    host.setInput('migrationSummary',`**2 workspace records** · **${index*2} of 6 assignments reviewed**`);
    const schema=structuredClone(scene.inputs.migrationSchema) as {nodes:{id:string;status?:string}[]};
    for(const node of schema.nodes)node.status=names.indexOf(node.id)<=index?'success':'neutral';
-   await mark('Publish accepted '+name+' rows',page.locator('.artifact'),async()=>{host.setInput('migrationSchema',schema);host.setInput('progress',(index+1)*2);await host.publish();});await expect(page.getByText('Change metadata is unavailable from this source.',{exact:true})).toHaveCount(0);await chapter('Accepted source changes · '+name);
+   const firstRow=activeTable.locator('tr[data-row-id]').first();
+   await mark('Publish accepted '+name+' rows',firstRow,async()=>{host.setInput('migrationSchema',schema);host.setInput('progress',(index+1)*2);await host.publish();});
+   if(index)await expect(firstRow.locator('td[data-column-key="workspace"] .task-table-value')).toHaveText(String(accepted[0].workspace));
+   await expect(page.getByText('Change metadata is unavailable from this source.',{exact:true})).toHaveCount(0);await chapter('Accepted source changes · '+name);
   }host.setInput('result',{status:'success',label:'Workspace links reviewed'});await host.publish();await click(button('Migration evidence'));check('Table','Accepted source rows/cells update in place; completed tabs remain inspectable.');check('Tabs','Each completed table can be revisited without losing its identity.');check('Progress','Numbers come only from explicit fixture source updates, not elapsed time.');check('Status','Completion is an explicit fixture source state.');check('Metric','The supplied source count is distinct from progress.');check('Timeline','Supplied operation events retain their source meaning.');check('Chart','The chart exposes actual supplied row counts.');await chapter('Supporting evidence is explicit inspection');
   await click(button('users.workspace_id'),'Link the schema to its affected records');await expect(tab('users')).toHaveAttribute('aria-selected','true');check('RelationshipGraph','A schema endpoint opens its table, whose workspace assignments match the shown target IDs.');await chapter('Follow a schema link to its accepted rows');
-  await click(button('SQL and approval details'));check('Code','The complete supplied SQL stays behind explicit inspection.');await chapter('Inspect the supplied SQL without executing it');
+  await click(button(String(scene.spec.elements.sqlDetails.props.title)),'Open the supplied SQL');
+  check('Code','The complete supplied SQL stays behind explicit inspection.');await chapter('Inspect the supplied SQL');
  }else if(scene.id==='work-objects'){
   const retry='Keep retries ordered',reviewLane='In review';
   await click(button(retry));

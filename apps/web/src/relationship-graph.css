@@ -102,6 +102,24 @@
 .task-graph-relationships p { margin:8px 0; font-size:11px; line-height:1.5; }
 .task-graph-relationships ul { list-style:none; margin:0; padding:4px 0 0; }
 .task-graph-relationships li { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:3px 0; }
+.task-graph-endpoint-map figcaption { margin-bottom:6px; }
+.task-graph.task-graph-endpoint-map .task-graph-viewport { overflow:auto; }
+.task-graph-endpoint-map ol>li { width:var(--graph-endpoint-width); }
+.task-graph-endpoint-map .task-node-horizontal { flex-direction:row; height:30px; min-height:30px; margin-top:-15px; padding:2px 8px; border:1px solid var(--border); background:var(--surface); text-align:left; }
+.task-graph-endpoint-map .task-node-label { flex-direction:row; justify-content:space-between; font-size:12px; }
+.task-graph-endpoint-map .task-node-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.15; white-space:normal; overflow-wrap:anywhere; }
+.task-graph-endpoint-map .task-node-status { position:static; }
+.task-graph-endpoint-map :is(.task-graph-dot,.task-node-meta,.task-node-status.status-neutral) { display:none; }
+.task-map-evidence,.task-map-annotations,.task-map-inspection { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; min-width:0; }
+.task-map-evidence { justify-content:space-between; margin-top:3px; }
+.task-map-annotations { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.task-map-inspection:has(details[open]),.task-map-inspection details[open] { flex-basis:100%; }
+.task-map-inspection :is(.task-graph-relationships,.task-graph-selection-disclosure) { margin:0; padding:0; border:0; background:none; color:var(--muted); font-size:11px; }
+.task-map-inspection summary { width:max-content; max-width:100%; padding:3px 0; }
+@media(max-width:500px) {
+  .task-graph-endpoint-map .task-node-horizontal { padding-inline:6px; }
+  .task-graph-endpoint-map .task-node-label { font-size:11px; }
+}
 .task-graph .tone-blue { color:var(--graph-blue); }
 .task-graph .tone-teal { color:var(--graph-teal); }
 .task-graph .tone-purple { color:var(--graph-purple); }
@@ -117,6 +135,7 @@
 @keyframes task-merge-pulse { 0%,25% { background:color-mix(in srgb,var(--graph-purple) 17%,transparent); } 100% { background:transparent; } }
 @media(max-width:600px) { .task-node-author,.task-node-time { display:none; } .task-node-meta { gap:6px; } .task-node-hash { font-size:10px; } .task-graph-footer-row { gap:8px; } .task-graph-summary { font-size:12px; } .task-graph-summary small { max-width:36ch; } .task-graph-footer-actions button { padding:5px 9px; } }
 @media(prefers-reduced-motion:reduce) { .task-graph .graph-edge[data-reveal],.task-graph .graph-edge[data-prospective][data-reveal],.task-graph-check,.task-node-popover,.task-graph-checks.is-leaving,.task-node.task-node-merge-pulse { animation:none; } .task-graph * { transition:none!important; } }
+:root:is([data-motion="reduced"],[data-motion="off"]) .task-graph-endpoint-map :is(.graph-edge,.task-node) { animation:none; transition:none; }
 
 .task-node-popover[data-side="below"] { --graph-tip-offset:-3px; transform-origin:top left; }
 .task-node-popover[data-side="above"] { --graph-tip-offset:3px; transform-origin:bottom left; }

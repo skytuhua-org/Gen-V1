@@ -5,6 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import { relationshipData, type RelationshipData } from '../../../packages/ui-catalog/workflow';
 import { ArtifactInline, ArtifactTitle, inputPath, statePath } from './task-context';
 import { animateTask, MotionRegion, reducedMotion, TASK_MOTION } from './task-motion';
+import { observeMotionPolicy } from './motion-policy';
 import { StatusIcon } from './task-status';
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {createThreadHoverInteraction} from './thread-hover/interaction';
@@ -15,8 +16,38 @@ type Tone = NonNullable<SourceNode['tone']>;
 const ROW_HEIGHT = 34, LANE_HEIGHT = 48, HORIZONTAL_INSET = 38;
 type Position = { x: number; y: number };
 type Geometry = { positions: Map<string, Position>; labels: Map<string, Position>; width: number; height: number; opacity?: Map<string, number> };
-function graphPath(a: Position, b: Position, horizontal: boolean) {
+function graphPath(a: Position, b: Position, horizontal: boolean, endpointWidth = 0) {
+  const inset = Math.sign(b.x - a.x) * endpointWidth / 2;
+  if (inset) {
+    a = { x: a.x + inset, y: a.y }; b = { x: b.x - inset, y: b.y };
+  }
   return horizontal ? `M${a.x},${a.y} C${(a.x + b.x) / 2},${a.y} ${(a.x + b.x) / 2},${b.y} ${b.x},${b.y}` : `M${a.x},${a.y} C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`;
+}
+
+function layoutEndpointMap(nodes: SourceNode[], availableWidth: number) {
+  const byLane = new Map<number, { id: string; column: number }[]>(), columns = new Set<number>();
+  nodes.forEach((node, index) => {
+    const column = node.column ?? index, lane = node.lane ?? 0;
+    columns.add(column);
+    const group = byLane.get(lane) ?? [];
+    group.push({ id: node.id, column }); byLane.set(lane, group);
+  });
+  const cardWidth = Math.min(174, Math.max(112, Math.floor((availableWidth - 38) / 2)));
+  const width = Math.max(availableWidth, columns.size * cardWidth + (columns.size - 1) * 32 + 6);
+  const step = columns.size > 1 ? (width - cardWidth - 6) / (columns.size - 1) : 0;
+  const xByColumn = new Map([...columns].sort((a, b) => a - b).map((column, index) => [column, 3 + cardWidth / 2 + index * step]));
+  const positions = new Map<string, Position>();
+  let firstRow = 0;
+  for (const [, items] of [...byLane].sort(([a], [b]) => a - b)) {
+    const occupied = new Map<number, number>();
+    for (const { id, column } of items) {
+      const row = occupied.get(column) ?? 0;
+      positions.set(id, { x: xByColumn.get(column)!, y: (firstRow + row + .5) * ROW_HEIGHT });
+      occupied.set(column, row + 1);
+    }
+    firstRow += Math.max(...occupied.values());
+  }
+  return { positions, cardWidth, width, height: firstRow * ROW_HEIGHT };
 }
 // A gently damped local layout spring retains velocity when a source update
 // changes direction. Nodes, labels and paths consume the very same sample.
@@ -25,7 +56,7 @@ function spring(value: number, velocity: number, target: number, dt: number) {
   const cosine = Math.cos(wave * dt), sine = Math.sin(wave * dt);
   return { value: target + decay * (displacement * cosine + (velocity + damping * frequency * displacement) / wave * sine), velocity: decay * (velocity * cosine - (damping * frequency * velocity + frequency * frequency * displacement) / wave * sine) };
 }
-function useGraphGeometry(target: Geometry, key: string, surface: RefObject<HTMLElement | null>, horizontal: boolean) {
+function useGraphGeometry(target: Geometry, key: string, surface: RefObject<HTMLElement | null>, horizontal: boolean, endpointWidth: number) {
   const [, commitGeometry] = useState(target), current = useRef(target), previousKey = useRef(key);
   const velocity = useRef<Geometry>({ positions: new Map(), labels: new Map(), width: 0, height: 0, opacity: new Map() });
   useLayoutEffect(() => {
@@ -46,7 +77,7 @@ function useGraphGeometry(target: Geometry, key: string, surface: RefObject<HTML
         row.style.opacity = String(Math.min(1, Math.max(0, geometry.opacity?.get(id) ?? (geometry.positions.has(id) ? 1 : 0))));
         if (horizontal) dot.style.removeProperty('left'); else dot.style.left = `${point.x}px`;
       }
-      for (const { path, from, to } of paths) path.setAttribute('d', graphPath(geometry.positions.get(from) ?? target.positions.get(from)!, geometry.positions.get(to) ?? target.positions.get(to)!, horizontal));
+      for (const { path, from, to } of paths) path.setAttribute('d', graphPath(geometry.positions.get(from) ?? target.positions.get(from)!, geometry.positions.get(to) ?? target.positions.get(to)!, horizontal, endpointWidth));
       for (const label of labels) { const point = geometry.labels.get(label.dataset.branchId!) ?? target.labels.get(label.dataset.branchId!)!; label.style.left = `${point.x}px`; label.style.top = `${point.y}px`; }
       if (element.querySelector('[data-graph-tooltip-active]')) element.dispatchEvent(new Event('task-graph-layout'));
     };
@@ -57,9 +88,13 @@ function useGraphGeometry(target: Geometry, key: string, surface: RefObject<HTML
       paint(target); commitGeometry(target);
     };
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
-    const changedPreference = () => { if (preference.matches) finish(); }; preference.addEventListener('change', changedPreference);
+    const motionReduced = () => endpointWidth > 0 ? reducedMotion() : preference.matches;
+    const changedPreference = () => { if (motionReduced()) finish(); };
+    const stopPolicy = endpointWidth > 0 ? observeMotionPolicy(changedPreference) : undefined;
+    if (!stopPolicy) preference.addEventListener('change', changedPreference);
+    const stopObserving = stopPolicy ?? (() => preference.removeEventListener('change', changedPreference));
     paint(current.current);
-    if (preference.matches || !current.current.positions.size) { finish(); return () => preference.removeEventListener('change', changedPreference); }
+    if (motionReduced() || !current.current.positions.size) { finish(); return stopObserving; }
     const advance = (now: number) => {
       if (finished) return;
       if (now - started > 900 || document.visibilityState === 'hidden') { finish(); return; }
@@ -85,7 +120,7 @@ function useGraphGeometry(target: Geometry, key: string, surface: RefObject<HTML
       if (moving) frame = requestAnimationFrame(advance); else finish();
     };
     frame = requestAnimationFrame(advance);
-    return () => { finished = true; cancelAnimationFrame(frame); preference.removeEventListener('change', changedPreference); };
+    return () => { finished = true; cancelAnimationFrame(frame); stopObserving(); };
   }, [key]);
   return current.current;
 }
@@ -170,6 +205,8 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const summaryKey = parsed.success && parsed.data.summary ? `${parsed.data.summary.label}:${parsed.data.summary.status}` : '';
   const data = parsed.success ? parsed.data : undefined, nodes = data?.nodes ?? [], edges = data?.edges ?? [];
   const edgeKeys = JSON.stringify(edges.map(edge => [edge.from, edge.to]));
+  const horizontal = props.orientation === 'horizontal', schematic = horizontal && Boolean(data?.branchLabels?.length);
+  const endpointMap = horizontal && props.highlightSelection === true && edges.length > 0 && nodes.every(node => node.kind === 'endpoint');
   // Mounts are snapshots (including expanded copies). Only later connections
   // reveal; remember removed edges too so restoring them cannot replay a draw.
   const revealedEdges = useRef(new Set(edges.map(edge => JSON.stringify([edge.from, edge.to]))));
@@ -178,11 +215,11 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
       const key = JSON.stringify([path.dataset.from, path.dataset.to]);
       if (revealedEdges.current.has(key)) continue;
       revealedEdges.current.add(key);
+      if (endpointMap && reducedMotion()) continue;
       path.dataset.reveal = 'true';
       void Promise.allSettled(path.getAnimations().map(animation => animation.finished)).then(() => { delete path.dataset.reveal; });
     }
-  }, [edgeKeys]);
-  const horizontal = props.orientation === 'horizontal', schematic = horizontal && Boolean(data?.branchLabels?.length);
+  }, [edgeKeys, endpointMap]);
   const lanes = Math.max(0, ...nodes.map(node => node.lane ?? 0)) + 1, rail = Math.max(56, 22 + lanes * 18);
   const maxColumn = Math.max(1, ...nodes.map((node, index) => node.column ?? index), ...(data?.branchLabels?.map(branch => branch.column) ?? []));
   const horizontalWidth = inline ? Math.max(160, availableWidth) : Math.max(460, availableWidth, HORIZONTAL_INSET * 2 + maxColumn * 60);
@@ -192,10 +229,12 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const position = (column: number, lane: number) => inline
     ? { x: capacity === 1 ? horizontalWidth / 2 : 82 + column % capacity * step, y: 34 + lane * laneHeight + Math.floor(column / capacity) * bandHeight }
     : { x: HORIZONTAL_INSET + column * step, y: 34 + lane * LANE_HEIGHT };
-  const targetPositions = new Map(nodes.map((node, index) => [node.id, horizontal ? position(node.column ?? index, node.lane ?? 0) : { x: 16 + (node.lane ?? 0) * 18, y: index * ROW_HEIGHT + ROW_HEIGHT / 2 }]));
-  const targetLabels = new Map((data?.branchLabels ?? []).map((branch, index) => { const point = position(branch.column, branch.lane); return [`${branch.label}-${index}`, { x: point.x, y: point.y + (branch.lane === 0 ? -24 : 13) }]; }));
-  const target = { positions: targetPositions, labels: targetLabels, width: horizontal ? horizontalWidth : rail, height: horizontal ? inline ? (Math.floor(maxColumn / capacity) + 1) * bandHeight : lanes * LANE_HEIGHT + (schematic ? 42 : 78) : nodes.length * ROW_HEIGHT };
-  const geometry = useGraphGeometry(target, `${inline}:${props.orientation}:${geometryKey}:${horizontal ? horizontalWidth : rail}:${JSON.stringify(data?.branchLabels)}:${JSON.stringify(edges.map(edge => [edge.from, edge.to]))}`, surface, horizontal);
+  const map = endpointMap ? layoutEndpointMap(nodes, availableWidth) : undefined;
+  const targetPositions = map?.positions ?? new Map(nodes.map((node, index) => [node.id, horizontal ? position(node.column ?? index, node.lane ?? 0) : { x: 16 + (node.lane ?? 0) * 18, y: index * ROW_HEIGHT + ROW_HEIGHT / 2 }]));
+  const targetLabels = new Map((endpointMap ? [] : data?.branchLabels ?? []).map((branch, index) => { const point = position(branch.column, branch.lane); return [`${branch.label}-${index}`, { x: point.x, y: point.y + (branch.lane === 0 ? -24 : 13) }]; }));
+  const target = { positions: targetPositions, labels: targetLabels, width: map?.width ?? (horizontal ? horizontalWidth : rail), height: map?.height ?? (horizontal ? inline ? (Math.floor(maxColumn / capacity) + 1) * bandHeight : lanes * LANE_HEIGHT + (schematic ? 42 : 78) : nodes.length * ROW_HEIGHT) };
+  const endpointWidth = map?.cardWidth ?? 0;
+  const geometry = useGraphGeometry(target, `${inline}:${props.orientation}:${geometryKey}:${target.width}:${endpointWidth}:${JSON.stringify(data?.branchLabels)}:${edgeKeys}`, surface, horizontal, endpointWidth);
   const acceptedChecks = data?.checks ?? [], checksKey = JSON.stringify(acceptedChecks);
   const [checkView, setCheckView] = useState({ items: acceptedChecks, leaving: false });
   useLayoutEffect(() => {
@@ -237,25 +276,40 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const label = typeof props.label === 'string' ? props.label : 'Relationships';
   const conflicts = nodes.filter(node => (node.conflictCount ?? 0) > 0), conflictCount = conflicts.reduce((total, node) => total + node.conflictCount!, 0);
   const hasActions = Children.count(children) > 0, conflictTip = `${id}-conflicts`;
-  return <figure ref={surface} className={`task-graph task-graph-${horizontal ? 'horizontal' : 'vertical'} ${schematic ? 'task-graph-schematic' : ''}`} aria-label={label} data-orientation={horizontal ? 'horizontal' : 'vertical'} data-tone={tone ?? 'neutral'} style={{ '--graph-rail-width': `${horizontal ? rail : geometry.width}px` } as CSSProperties}>
+  const selectedDetails = selectedNode && (horizontal && props.highlightSelection === true
+    ? <details className="task-graph-selection task-graph-selection-disclosure">
+        <summary>Selected relationship details</summary>
+        <div className="task-node-details" role="region" aria-label={`${selectedNode.label} details`}><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div>
+      </details>
+    : <div className="task-graph-selection" role="region" aria-label={`${selectedNode.label} details`}><div className="task-node-details"><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div></div>);
+  const sourceDetails = <details className="task-graph-relationships"><summary>Inspect source</summary>{(props.source || source) && <p>{String(props.source ?? source)}</p>}<ul>{edges.map((edge, index) => <li key={`${id}-${index}`}>{nodes.find(node => node.id === edge.from)?.label}<ArrowRight size={11} aria-label="to" />{nodes.find(node => node.id === edge.to)?.label}{edge.label && <small>{edge.label}</small>}{edge.status && <span className={`status-${edge.status}`}>{edge.status}</span>}</li>)}</ul></details>;
+  const arrow = `${id}-mapping-arrow`;
+  const graphClasses = `task-graph task-graph-${horizontal ? 'horizontal' : 'vertical'} ${schematic ? 'task-graph-schematic' : ''}${endpointMap ? ' task-graph-endpoint-map' : ''}`;
+  return <figure ref={surface} className={graphClasses} aria-label={label} data-orientation={horizontal ? 'horizontal' : 'vertical'} data-tone={tone ?? 'neutral'} style={{ '--graph-rail-width': `${horizontal ? rail : geometry.width}px`, ...(endpointWidth ? { '--graph-endpoint-width': `${endpointWidth}px` } : {}) } as CSSProperties}>
     {label !== artifactTitle && props.label ? <figcaption>{label}</figcaption> : null}
     <div ref={viewport} className="task-graph-viewport" tabIndex={inline ? undefined : 0} aria-label={`${label} graph area`}>
       <div className="task-graph-body" style={{ ...(horizontal ? { width } : {}), height }}>
-        <svg className="task-graph-lines" width={width} height={height} aria-hidden="true">{edges.map((edge, index) => {
+        <svg className="task-graph-lines" width={width} height={height} aria-hidden="true">
+          {endpointMap && <defs><marker id={arrow} markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L6 3.5 L1 6" fill="none" stroke="context-stroke" strokeWidth="1.2" /></marker></defs>}
+          {edges.map((edge, index) => {
           const a = positions.get(edge.from)!, b = positions.get(edge.to)!, destination = nodes.find(node => node.id === edge.to)!;
           const highlighted = horizontal && props.highlightSelection === true && (edge.from === selected || edge.to === selected);
-          return <path key={`${edge.from}-${edge.to}-${index}`} d={graphPath(a, b, horizontal)} pathLength={1} data-from={edge.from} data-to={edge.to} data-selected={highlighted || undefined} data-prospective={edge.prospective || undefined} className={`graph-edge status-${edge.status ?? 'neutral'} tone-${nodeTone(destination)}`} />;
+          return <path key={`${edge.from}-${edge.to}-${index}`} d={graphPath(a, b, horizontal, endpointWidth)} markerEnd={endpointMap ? `url(#${arrow})` : undefined} pathLength={1} data-from={edge.from} data-to={edge.to} data-selected={highlighted || undefined} data-prospective={edge.prospective || undefined} className={`graph-edge status-${edge.status ?? 'neutral'} tone-${nodeTone(destination)}`} />;
         })}</svg>
-        {horizontal && branchLabels?.map((branch, index) => { const branchId = `${branch.label}-${index}`, point = geometry.labels.get(branchId) ?? targetLabels.get(branchId)!; return <span key={branchId} data-branch-id={branchId} className={`task-graph-branch-label tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`} style={{ left: point.x, top: point.y }}>{branch.label}</span>; })}
+        {horizontal && !endpointMap && branchLabels?.map((branch, index) => { const branchId = `${branch.label}-${index}`, point = geometry.labels.get(branchId) ?? targetLabels.get(branchId)!; return <span key={branchId} data-branch-id={branchId} className={`task-graph-branch-label tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`} style={{ left: point.x, top: point.y }}>{branch.label}</span>; })}
         <ol>{nodes.map(node => {
-          const position = positions.get(node.id)!, status = node.status ?? 'neutral', compact = horizontal && (schematic || node.kind === 'point' || node.kind === 'endpoint');
+          const position = positions.get(node.id)!, status = node.status ?? 'neutral', compact = horizontal && !endpointMap && (schematic || node.kind === 'point' || node.kind === 'endpoint');
           const related = relatedFor(node);
           const tip = `${id}-${encodeURIComponent(node.id)}`, visualTone = nodeTone(node);
+          const fieldSeparator = endpointMap ? node.label.lastIndexOf('.') : -1;
+          const title = fieldSeparator > 0 && fieldSeparator < node.label.length - 1
+            ? <>{node.label.slice(0, fieldSeparator + 1)}<wbr />{node.label.slice(fieldSeparator + 1)}</>
+            : node.label;
           const content = <>
             <span className={`task-graph-dot status-${status} tone-${visualTone}`} style={horizontal ? undefined : { left: position.x }} />
-            <span className="task-node-copy"><span className="task-node-label"><span className="task-node-title">{node.label}</span>{node.branch && <span className={`task-node-branch tone-${visualTone}`}>{node.branch}</span>}{node.conflictCount !== undefined && node.conflictCount > 0 && <span className="task-node-conflicts">{node.conflictCount}<span className="sr-only"> conflicts</span></span>}<span className={`task-node-status status-${status}`}><StatusIcon status={status} /><span className="sr-only">{status}</span></span></span>{node.detail && <small>{node.detail}</small>}</span>
+            <span className="task-node-copy"><span className="task-node-label"><span className="task-node-title">{title}</span>{node.branch && <span className={`task-node-branch tone-${visualTone}`}>{node.branch}</span>}{node.conflictCount !== undefined && node.conflictCount > 0 && <span className="task-node-conflicts">{node.conflictCount}<span className="sr-only"> conflicts</span></span>}<span className={`task-node-status status-${status}`}><StatusIcon status={status} /><span className="sr-only">{status}</span></span></span>{node.detail && <small>{node.detail}</small>}</span>
             {(node.hash || node.author || node.time) && <span className="task-node-meta">{node.hash && <code className="task-node-hash">{node.hash}</code>}{node.author && <span className="task-node-author">{node.author}</span>}{node.time && <span className="task-node-time">{node.time}</span>}</span>}
-            {horizontal && node.kind === 'endpoint' && <span className={`task-node-endpoint-label status-${status}`}>{node.label}</span>}
+            {horizontal && !endpointMap && node.kind === 'endpoint' && <span className={`task-node-endpoint-label status-${status}`}>{node.label}</span>}
             <NodeContext node={node} related={related} id={tip} selectable={typeof props.stateKey === 'string'} />
           </>;
           const className = `task-node ${horizontal ? 'task-node-horizontal' : ''} ${compact ? 'task-node-point' : ''} ${node.dimmed ? 'task-node-dimmed' : ''} ${mergePulse && (visualTone === 'purple' || status === 'merged') ? 'task-node-merge-pulse' : ''}`;
@@ -263,12 +317,10 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
         })}</ol>
       </div>
     </div>
-    {selectedNode && (horizontal && props.highlightSelection === true
-      ? <details className="task-graph-selection task-graph-selection-disclosure">
-          <summary>Selected relationship details</summary>
-          <div className="task-node-details" role="region" aria-label={`${selectedNode.label} details`}><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div>
-        </details>
-      : <div className="task-graph-selection" role="region" aria-label={`${selectedNode.label} details`}><div className="task-node-details"><NodeDetailContent node={selectedNode} related={relatedFor(selectedNode)} /></div></div>)}
+    {endpointMap ? <div className="task-map-evidence">
+      {!!branchLabels?.length && <div className="task-map-annotations">{branchLabels.map((branch, index) => <span key={`${branch.label}-${index}`} className={`tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`}>{branch.label}</span>)}</div>}
+      <div className="task-map-inspection">{selectedDetails}{sourceDetails}</div>
+    </div> : selectedDetails}
     <MotionRegion open={Boolean(checkView.items.length || summary || conflictCount || hasActions)} duration={TASK_MOTION.status} className="task-graph-footer">
       {checkView.items.length ? <div className={`task-graph-checks${checkView.leaving ? ' is-leaving' : ''}`} aria-label="Source check summaries" aria-hidden={checkView.leaving || undefined} inert={checkView.leaving}>{checkView.items.map((check, index) => <span key={check.label} className={`task-graph-check status-${check.status}`} tabIndex={0} style={{ animationDelay: `${index * TASK_MOTION.check}ms` }} aria-describedby={`${id}-check-${index}`}><StatusIcon status={check.status} /><span>{check.label}</span>{check.detail && <GraphTooltip id={`${id}-check-${index}`} compact>{check.detail}</GraphTooltip>}</span>)}</div> : null}
       <div className="task-graph-footer-row">
@@ -276,6 +328,6 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
         {hasActions && <div className="task-graph-footer-actions">{children}</div>}
       </div>
     </MotionRegion>
-    <details className="task-graph-relationships"><summary>Inspect source</summary>{(props.source || source) && <p>{String(props.source ?? source)}</p>}<ul>{edges.map((edge, index) => <li key={`${id}-${index}`}>{nodes.find(node => node.id === edge.from)?.label}<ArrowRight size={11} aria-label="to" />{nodes.find(node => node.id === edge.to)?.label}{edge.label && <small>{edge.label}</small>}{edge.status && <span className={`status-${edge.status}`}>{edge.status}</span>}</li>)}</ul></details>
+    {!endpointMap && sourceDetails}
   </figure>;
 }

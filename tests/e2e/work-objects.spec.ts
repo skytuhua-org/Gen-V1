@@ -62,6 +62,45 @@ test('architecture keeps node selection and neighbor context attached to the sup
  host.setInput('data',{...suppliedGraph,revision:'architecture-new'});await host.publish();await page.getByRole('button',{name:'Focus neighbors',exact:true}).click();await expect(page.getByRole('button',{name:'Ask about node',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Bounded parser',exact:true}).click();await expect(page.getByRole('button',{name:'Ask about node',exact:true})).toBeEnabled();
  host.setInput('data',{...suppliedGraph,revision:'architecture-3',nodes:suppliedGraph.nodes.filter(node=>node.id!=='parser'),edges:suppliedGraph.edges.filter(edge=>edge.from!=='parser'&&edge.to!=='parser')});await host.publish();await expect(page.getByRole('button',{name:'Ask about node',exact:true})).toBeDisabled();await expect(page.locator('.architecture-detail')).toHaveCount(0);
 });
+test('compact architecture fits two connected layers at phone width and retains node selection on reflow',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const spec:TaskSpec={root:'view',elements:{view:{type:'ArchitectureCanvas',props:{dataBinding:'data',stateKey:'view',presentation:'compact'}}}};
+ await serveTaskFixture(page,taskFixture(spec,{data:suppliedGraph}));
+ await page.goto('/');
+ const canvas=page.locator('.architecture-stage');
+ const parser=canvas.getByRole('button',{name:'Bounded parser',exact:true});
+ await expect(parser).toBeVisible();
+ const geometry=()=>canvas.evaluate((stage,edges)=>{
+  const nodes=new Map([...stage.querySelectorAll('button[data-architecture-node]')].map(node=>[node.getAttribute('data-architecture-node'),node.getBoundingClientRect()]));
+  const stageBox=stage.getBoundingClientRect(),paths=[...stage.querySelectorAll<SVGPathElement>('.architecture-edge')];
+  const inBounds=(point:DOMPoint,rect:DOMRect,margin:number)=>point.x>=rect.left+margin&&point.x<=rect.right-margin&&point.y>=rect.top+margin&&point.y<=rect.bottom-margin;
+  return {
+   columns:new Set([...nodes.values()].map(node=>Math.round(node.x))).size,
+   contained:[...nodes.values()].every(node=>node.left>=stageBox.left&&node.right<=stageBox.right),
+   connections:paths.length===edges.length&&paths.every((path,index)=>{
+    const edge=edges[index],length=path.getTotalLength(),transform=path.getScreenCTM();
+    if(!transform||!length)return false;
+    const point=(fraction:number)=>path.getPointAtLength(length*fraction).matrixTransform(transform);
+    return inBounds(point(0),nodes.get(edge.from)!,-1)&&inBounds(point(1),nodes.get(edge.to)!,-1)&&[.2,.4,.6,.8].every(fraction=>
+     [...nodes].every(([id,rect])=>id===edge.from||id===edge.to||!inBounds(point(fraction),rect,1)));
+   }),
+  };
+ },suppliedGraph.edges);
+ await expect.poll(geometry).toEqual({columns:2,contained:true,connections:true});
+ expect((await canvas.boundingBox())!.height).toBeLessThan(380);
+ await parser.click();
+ await expect(page.locator('.architecture-detail')).toContainText('Parses only the supplied resource.');
+ await expect(page.getByRole('button',{name:/Resource store Resource read/})).toBeVisible();
+ await parser.focus();
+ await page.setViewportSize({width:360,height:844});
+ await expect.poll(async()=>(await geometry()).columns).toBe(1);
+ await expect(parser).toBeFocused();
+ await expect(parser).toHaveAttribute('aria-pressed','true');
+ await page.setViewportSize({width:390,height:844});
+ await expect.poll(geometry).toEqual({columns:2,contained:true,connections:true});
+ await expect(parser).toBeFocused();
+ await expect(parser).toHaveAttribute('aria-pressed','true');
+});
 test('trace preserves real hierarchy, filters, zoom and honest unavailable timing through reload',async({page})=>{
  const {snapshot,host}=await fixture(page,'TraceWaterfall',suppliedTrace);snapshot.artifacts[0].placement='expanded';await page.goto('/');const unknown=page.getByRole('treeitem',{name:'Legacy adapter',exact:true});await unknown.click();await expect(page.locator('.trace-detail')).toContainText('Timing unavailable');await expect(unknown.locator('.trace-bar')).toHaveCount(0);await choose(page,'Timeline zoom','2x zoom');await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('Legacy');await expect(page.getByRole('treeitem')).toHaveCount(2);await page.reload();await expect(page.getByRole('searchbox',{name:'Filter spans',exact:true})).toHaveValue('Legacy');await expect(page.getByRole('combobox',{name:'Timeline zoom',exact:true})).toHaveText('2x zoom');await expect(unknown).toHaveAttribute('aria-selected','true');await page.getByRole('button',{name:'Ask about span',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({sourceRevision:'trace-4',spanId:'unknown'});
 });

@@ -34,14 +34,13 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
   example:node('Code',{language:'http',code:'POST /orders\nIdempotency-Key: order-17'}),
   conflict:node('Disclosure',{title:'What happens when a request conflicts?',stateKey:'conflictOpen',dataBinding:'conflict'}),
  }}},
- {id:'migration',purpose:'Link a schema endpoint to source-backed changed rows. Keep supplied SQL available as read-only evidence.',components:['RelationshipGraph','Tabs','Table','Stack','Split','Disclosure','Code'],spec:{root:'migration',elements:{
-  migration:node('Stack',{gap:'sm'},['schema','recordsAndSql']),
-  recordsAndSql:node('Split',{ratio:.61,gap:'sm'},['tables','sqlDetails']),
+ {id:'migration',purpose:'Lead with changed records at full width. Link supplied field mappings to the same table tabs, and keep the supplied SQL available for inspection.',components:['Tabs','Table','RelationshipGraph','Stack','Disclosure','Code'],spec:{root:'migration',elements:{
+  migration:node('Stack',{gap:'sm'},['tables','schema','sqlDetails']),
   schema:node('RelationshipGraph',{dataBinding:'migrationSchema',stateKey:'table',orientation:'horizontal',label:'Workspace links',highlightSelection:true}),
   tables:node('Tabs',{stateKey:'table',labels:['workspaces','users'],statusBinding:'migrationTabs'},['workspaces','users']),
   workspaces:node('Table',{rowsBinding:'workspaces',changesBinding:'workspacesChanges',rowKey:'id',columns:[{key:'id',label:'id'},{key:'name',label:'name'}]}),
   users:node('Table',{rowsBinding:'users',changesBinding:'usersChanges',rowKey:'id',columns:[{key:'id',label:'id'},{key:'workspace',label:'workspace_id'}]}),
-  sqlDetails:node('Disclosure',{title:'SQL and approval details',stateKey:'migrationSqlOpen'},['sql']),
+  sqlDetails:node('Disclosure',{title:'Inspect SQL',stateKey:'migrationSqlOpen'},['sql']),
   sql:node('Code',{dataBinding:'migrationSql',language:'sql'}),
  }}},
  {id:'work-objects',purpose:'Keep a workflow item and its proposed lane change visible while inspecting the corresponding architecture or trace evidence supplied by the source.',components:['WorkflowBoard','ArchitectureCanvas','TraceWaterfall','Stack','Tabs'],spec:{root:'work',elements:{
