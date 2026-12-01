@@ -261,6 +261,8 @@ test('artifact view tabs stay on one keyboard- and wheel-scrollable row', async 
     expect(metrics.rows).toBe(1);
     if (width === 320) { expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth); expect(metrics.overflows).toBe('true'); }
   }
+  // Keep the strip above the floating jump-to-latest control before sending a real wheel.
+  await strip.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
   await expect.poll(() => strip.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(1);
   await strip.hover(); await page.mouse.wheel(0, 240);
   await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
