@@ -3,8 +3,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
-import {Store} from '../packages/storage/store.ts';
+import {createHash,randomUUID} from 'node:crypto';
+import {Store,digest} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import {createManagedChildWorkspaceHooks,managedChildExecutionProfile} from '../packages/workspace/managed-child.ts';
 import {Service} from '../packages/core/service.ts';
@@ -34,6 +34,11 @@ it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')
  const thread:Thread={id:'parent',title:'Parent',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'working',epoch:3,runId:'run-parent',modelId:'fixture/model',sessionPath:null,kind:'main'};
  store.internal('fixture',thread.id,()=>store.put('thread',thread.id,thread.id,thread));
  await projects.prepareWorkspace(thread);
+ const parentBinding=(await projects.binding(projectId,thread.id)).workspace!;
+ const setupText='{"node":"24"}'+String.fromCharCode(10);
+ await writeFile(join(parentBinding.path,'toolchain.json'),setupText);
+ const provisionManifest={version:1 as const,id:'native-setup-manifest',entries:[{path:'toolchain.json',digest:createHash('sha256').update(setupText).digest('hex'),bytes:Buffer.byteLength(setupText)}],approvedBy:'parent'};
+ const repositoryGroup={version:1 as const,id:'native-repository-group',repositories:[{repositoryId:projectId,worktreeBinding:digest(parentBinding),commonDirectoryIdentity:parentBinding.commonDirectoryIdentity},{repositoryId:'repo-sibling',worktreeBinding:'b'.repeat(64),commonDirectoryIdentity:{dev:'0',ino:'0'}}]};
  const options={store,projects,stagingRoot:join(root,'managed-child-staging')},hooks=createManagedChildWorkspaceHooks(options);
  __setCapabilityFlagForTests('agents.workV1',true);__setCapabilityFlagForTests('workspace.writeDelegateV1',true);
  const service=new Service(store,runtime,{
@@ -43,7 +48,7 @@ it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')
  });
  cleanups.push(async()=>{await service.dispose();await projects.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
 
- const prepare=await service.command({id:'prepare-allocation',type:'agentWork.prepareChildAllocation',threadId:thread.id,payload:{workId:'work-child',childThreadId:'child-worker'}});
+ const prepare=await service.command({id:'prepare-allocation',type:'agentWork.prepareChildAllocation',threadId:thread.id,payload:{workId:'work-child',childThreadId:'child-worker',provisionManifest,repositoryGroup}});
  const prepared=(prepare.result as {operationId:string;revision:number;profileDigest:string});
  expect(prepared.profileDigest).toMatch(/^[a-f0-9]{64}$/);
  const beforeApprove=store.get<{approved:boolean}>('operation',prepared.operationId)!;
@@ -53,12 +58,13 @@ it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')
  expect(approval).toMatchObject({remainingUses:1});
  expect(store.get<{status:string}>('operation',prepared.operationId)).toMatchObject({status:'prepared'});
 
- const admission={commandId:'admit-allocation',workId:'work-child',role:'CODE_WORKTREE' as const,childThreadId:'child-worker',prompt:'Use only the allocated child worktree.',expectedOutputSchema:{type:'object'},grantSubset:[],budget:{tokens:100,ms:5000},allocationOperationId:prepared.operationId};
+ const admission={commandId:'admit-allocation',workId:'work-child',role:'CODE_WORKTREE' as const,childThreadId:'child-worker',prompt:'Use only the allocated child worktree.',expectedOutputSchema:{type:'object'},grantSubset:[],budget:{tokens:100,ms:5000},allocationOperationId:prepared.operationId,provisionManifest,repositoryGroup};
  const work=await service.command({id:'admit-allocation',type:'agentWork.admit',threadId:thread.id,payload:admission});
  expect(work.result).toMatchObject({workId:'work-child'});
  await expect.poll(()=>store.get<{state:string}>('agentWork','work-child')?.state,{timeout:5000}).toBe('RUNNING');
  const allocation=store.all<{workId:string;workspaceId:string;path:string}>('managedChildWorkspace').find(item=>item.workId==='work-child');
  expect(allocation).toBeTruthy();
+ expect(await import('node:fs/promises').then(fs=>fs.readFile(join(allocation!.path,'toolchain.json'),'utf8'))).toBe(setupText);
  expect(store.get<Thread>('thread','child-worker')).toMatchObject({workspaceId:allocation!.workspaceId});
  expect(store.get<{remainingUses:number}>('approval',store.all<{approvalId:string;operationId:string}>('approval').find(item=>item.operationId===prepared.operationId)!.approvalId)).toMatchObject({remainingUses:0});
  expect(store.get<{status:string}>('operation',prepared.operationId)).toMatchObject({status:'succeeded'});

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { digest } from '../storage/store.ts';
 import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
+import { provisionManifestV1Schema, repositoryGroupV1Schema, type ProvisionManifestV1, type RepositoryGroupV1 } from './workspace-checkpoints.ts';
 
 /** M08 managed child workspace allocation. This record is the typed boundary
  * between an exact parent approval, the current platform/profile proof and a
@@ -28,9 +29,18 @@ export const managedChildWorkspaceBindingV1Schema = z.strictObject({
   state: z.enum(['ALLOCATED', 'RETAINED_DIRTY', 'TEARDOWN_CONFIRMED', 'RELEASED']),
   createdAt: iso,
   updatedAt: iso,
+  repositoryGroupDigest: hex64.optional(),
+  provisioning: z.strictObject({
+    manifestId: id,
+    copied: z.array(z.string().min(1).max(1024)).max(200),
+    entries: z.array(z.strictObject({path: z.string().min(1).max(1024), copied: z.boolean(), error: z.string().max(120).optional()})).max(200),
+  }).optional(),
   revision: z.number().int().positive(),
 });
 export type ManagedChildWorkspaceBindingV1 = z.infer<typeof managedChildWorkspaceBindingV1Schema>;
+
+export const managedChildProvisionManifestSchema=provisionManifestV1Schema;
+export const managedChildRepositoryGroupSchema=repositoryGroupV1Schema;
 
 export interface ManagedChildAllocationInput {
   workId: string;
@@ -41,6 +51,13 @@ export interface ManagedChildAllocationInput {
   approvalId: string;
   backendProofRef: string;
   profileDigest: string;
+  /** Exact reviewed non-secret setup manifest copied from the parent worktree
+   * into the allocated child before admission. Omitted means no provisioning. */
+  provisionManifest?: ProvisionManifestV1;
+  /** Exact multi-repository group context when the parent project belongs to
+   * one. Allocation still selects exactly input.projectId; siblings are never
+   * inferred or granted. */
+  repositoryGroup?: RepositoryGroupV1;
 }
 
 export const managedChildAllocationOperationKind='workspace.managed-child.allocate';
@@ -52,6 +69,8 @@ export function managedChildAllocationOperationArgs(input:Omit<ManagedChildAlloc
  return{
   version:1,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,
   ownerDigest:digest(input.owner),backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,
+  provisionManifestDigest:input.provisionManifest?digest(input.provisionManifest):null,
+  repositoryGroupDigest:input.repositoryGroup?digest(input.repositoryGroup):null,
   allocationCommitment:managedChildApprovalCommitment(input),
  };
 }
@@ -66,5 +85,7 @@ export function managedChildApprovalCommitment(input: Omit<ManagedChildAllocatio
     owner: input.owner,
     backendProofRef: input.backendProofRef,
     profileDigest: input.profileDigest,
+    provisionManifest: input.provisionManifest ?? null,
+    repositoryGroup: input.repositoryGroup ?? null,
   });
 }

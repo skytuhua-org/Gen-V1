@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
+import { provisionManifestV1Schema, repositoryGroupV1Schema } from './workspace-checkpoints.ts';
 
 // M09 typed multi-agent work: the durable contracts for admitted child work,
 // ordered agent input, the bounded task message board and the versioned plan
@@ -101,6 +102,10 @@ export const AgentWorkAdmissionV1Schema = z.strictObject({
   approvalId: z.string().min(1).max(256).optional(),
   /** User-approved managed-child allocation operation; the host resolves its exact approval. */
   allocationOperationId: z.string().min(1).max(256).optional(),
+  /** Exact non-secret setup manifest and multi-repository group approved by
+   * the allocation operation. They must be replayed byte-for-byte at admission. */
+  provisionManifest: provisionManifestV1Schema.optional(),
+  repositoryGroup: repositoryGroupV1Schema.optional(),
   prompt: z.string().trim().min(1).max(AGENT_WORK_LIMITS.promptBytes).refine(value => utf8(value) <= AGENT_WORK_LIMITS.promptBytes, `Prompt must fit within ${AGENT_WORK_LIMITS.promptBytes} UTF-8 bytes`),
   expectedOutputSchema: jsonSchema,
   grantSubset: z.array(id).max(AGENT_WORK_LIMITS.grants).refine(items => new Set(items).size === items.length, 'Grant IDs must be unique'),

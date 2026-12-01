@@ -12,7 +12,7 @@ import {assertNotStorage,canonical,inside} from '../core/security.ts';
 import {gitExecutable} from '../capabilities/process.ts';
 import {readBoundFile,removeOwnedFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
-import {secretPathName} from './checkpoints.ts';
+import {CheckpointService,secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
 import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily,type PrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
@@ -186,7 +186,7 @@ export class ProjectTools{
   const existing=this.store.all<ManagedChildWorkspaceBindingV1>('managedChildWorkspace').find(item=>item.workId===input.workId||item.childThreadId===input.childThreadId);
   if(existing){
    const parsed=managedChildWorkspaceBindingV1Schema.parse(existing);
-   if(parsed.workId!==input.workId||parsed.childThreadId!==input.childThreadId||parsed.parentThreadId!==input.parentThreadId||parsed.projectId!==input.projectId||parsed.approvalId!==input.approvalId||parsed.backendProofRef!==input.backendProofRef||parsed.profileDigest!==input.profileDigest)
+   if(parsed.workId!==input.workId||parsed.childThreadId!==input.childThreadId||parsed.parentThreadId!==input.parentThreadId||parsed.projectId!==input.projectId||parsed.approvalId!==input.approvalId||parsed.backendProofRef!==input.backendProofRef||parsed.profileDigest!==input.profileDigest||digest(parsed.owner)!==digest(input.owner)||(parsed.repositoryGroupDigest??null)!==(input.repositoryGroup?digest(input.repositoryGroup):null)||(parsed.provisioning?.manifestId??null)!==(input.provisionManifest?.id??null))
     throw new HarnessError('STALE_AGENT_AUTHORITY','A conflicting managed child workspace allocation already exists.');
    const binding=this.store.get<WorkspaceBinding>('workspaceBinding',parsed.workspaceId);
    if(!binding||binding.threadId!==input.childThreadId||binding.projectId!==input.projectId||binding.path!==parsed.path)throw new HarnessError('CAPABILITY_DENIED','The managed child worktree binding is unavailable.');
@@ -204,6 +204,7 @@ export class ProjectTools{
    throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation requires the exact current parent approval.');
   return this.exclusive(input.projectId,async()=>{
    const base=await this.binding(input.projectId);
+   const parentWorkspace=await this.binding(input.projectId,input.parentThreadId);
    const family=await importGitFamily(this.store,input.projectId,base.path,base.workspace,this.gitExecutable(),new AbortController().signal);
    const allocationId=randomUUID(),workspaceId=randomUUID(),path=join(this.store.dataDir,'worktrees',workspaceId),branch='gen/child-'+input.childThreadId.replace(/[^a-zA-Z0-9_-]/g,'-')+'-'+workspaceId.slice(0,8);
    await mkdir(dirname(path),{recursive:true});
@@ -219,8 +220,21 @@ export class ProjectTools{
     const pointer=(await readFile(join(path,'.git'),'utf8')).trim().replace(/^gitdir: /,'');
     const binding:WorkspaceBinding={id:workspaceId,threadId:input.childThreadId,projectId:input.projectId,familyId:family.projectId,path,branch,gitDirectory:resolve(pointer),commonDirectory:family.commonDirectory,identity:await identity(path),gitDirectoryIdentity:await identity(resolve(pointer)),commonDirectoryIdentity:await identity(family.commonDirectory)};
     await this.validateRepository(path,binding);
+    if(input.repositoryGroup){
+     const selected=new CheckpointService(this.store).selectRepository(input.repositoryGroup,{repositoryId:input.projectId});
+     if(selected.length!==1||selected[0]!.repositoryId!==input.projectId)throw new HarnessError('CAPABILITY_DENIED','Managed child allocation selects exactly one granted repository.');
+     const selectedBinding=selected[0]!;
+     if(!parentWorkspace.workspace)throw new HarnessError('CAPABILITY_DENIED','The selected parent managed worktree is unavailable.');
+     if(digest(parentWorkspace.workspace)!==selectedBinding.worktreeBinding||digest(parentWorkspace.workspace.commonDirectoryIdentity)!==digest(selectedBinding.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','The approved repository group binding does not match the selected parent worktree.');
+    }
+    let provisioning:ManagedChildWorkspaceBindingV1['provisioning'];
+    if(input.provisionManifest){
+     const provisioned=await new CheckpointService(this.store).provisionManifest(input.provisionManifest,parentWorkspace.path,path,controller.signal);
+     if(provisioned.entries.some(entry=>!entry.copied))throw new HarnessError('PROVISIONING_FAILED','The approved managed child setup manifest could not be copied completely.');
+     provisioning={manifestId:input.provisionManifest.id,copied:provisioned.copied,entries:provisioned.entries};
+    }
     const now=new Date().toISOString();
-    const allocation:ManagedChildWorkspaceBindingV1=managedChildWorkspaceBindingV1Schema.parse({version:1,allocationId,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,workspaceId,branch,path,owner:input.owner,approvalId:input.approvalId,approvalCommitment:approval.actionCommitment,backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,state:'ALLOCATED',createdAt:now,updatedAt:now,revision:1});
+    const allocation:ManagedChildWorkspaceBindingV1=managedChildWorkspaceBindingV1Schema.parse({version:1,allocationId,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,workspaceId,branch,path,owner:input.owner,approvalId:input.approvalId,approvalCommitment:approval.actionCommitment,backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,state:'ALLOCATED',createdAt:now,updatedAt:now,...(input.repositoryGroup?{repositoryGroupDigest:digest(input.repositoryGroup)}:{}),...(provisioning?{provisioning}:{}) ,revision:1});
     this.store.internal('workspace.managed-child.allocated',input.parentThreadId,()=>{
      if(this.store.get<Thread>('thread',input.childThreadId))throw new HarnessError('INVALID_INPUT','The managed child thread already exists.');
      if(this.store.get<ManagedChildWorkspaceBindingV1>('managedChildWorkspace',allocationId))throw new HarnessError('INVALID_INPUT','The managed child allocation already exists.');

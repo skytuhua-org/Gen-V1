@@ -14,6 +14,7 @@ import {
   type AgentWorkRole,
   type AgentWorkV1,
 } from '../contracts/agent-work.ts';
+import type {ProvisionManifestV1,RepositoryGroupV1} from '../contracts/workspace-checkpoints.ts';
 
 /** Live-dispatch surface over the native runtime adapter. The coordinator
  * owns ordering, dedupe and bookkeeping; the adapter owns model history. */
@@ -50,7 +51,7 @@ export interface AgentWorkHooks {
   isEnabled: (key: CapabilityFlagKey) => boolean;
   /** Registered host capabilities proving a role may run. Absent => ROLE_UNAVAILABLE. */
   roleProofs?: {
-    codeWorktree?: (ctx: RunContext, target: {workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string}) => Promise<CodeWorktreeProof | null> | CodeWorktreeProof | null;
+    codeWorktree?: (ctx: RunContext, target: {workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string; provisionManifest?: ProvisionManifestV1; repositoryGroup?: RepositoryGroupV1}) => Promise<CodeWorktreeProof | null> | CodeWorktreeProof | null;
     qa?: (ctx: RunContext) => Promise<QaProof> | QaProof;
   };
   /** Effect entry points scoped to each gated role. Read roles never reach these. */
@@ -169,7 +170,7 @@ export class AgentWorkCoordinator {
    * intersected with role policy and, for CODE_WORKTREE, the proven
    * worktree's path bound. Recomputed at every dispatch so revoked or
    * re-scoped parent rights never leak into a child. */
-  private async admittedAuthority(ctx: RunContext, spec: {role: AgentWorkRole; grantSubset: string[]; workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string}, denyCode: string): Promise<{grants: ResourceGrant[]; proofMeta: Record<string, unknown>; worktreeProof: CodeWorktreeProof | null}> {
+  private async admittedAuthority(ctx: RunContext, spec: {role: AgentWorkRole; grantSubset: string[]; workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string; provisionManifest?: ProvisionManifestV1; repositoryGroup?: RepositoryGroupV1}, denyCode: string): Promise<{grants: ResourceGrant[]; proofMeta: Record<string, unknown>; worktreeProof: CodeWorktreeProof | null}> {
     const parentGrants = this.hooks.store.all<ResourceGrant>('resource', ctx.threadId);
     const selected = spec.grantSubset.map(id => {
       const grant = parentGrants.find(item => item.id === id);
@@ -179,7 +180,7 @@ export class AgentWorkCoordinator {
     const readOnly = spec.role === 'PLAN_READ' || spec.role === 'RESEARCH_READ';
     const proofMeta: Record<string, unknown> = {};
     if (spec.role === 'CODE_WORKTREE' && !spec.approvalId && !spec.allocationOperationId) throw new HarnessError('APPROVAL_REQUIRED', 'CODE_WORKTREE admission requires an exact parent approval');
-    const worktreeProof = spec.role === 'CODE_WORKTREE' ? await this.hooks.roleProofs?.codeWorktree?.(ctx, {workId: spec.workId, childThreadId: spec.childThreadId, approvalId: spec.approvalId, allocationOperationId: spec.allocationOperationId}) ?? null : null;
+    const worktreeProof = spec.role === 'CODE_WORKTREE' ? await this.hooks.roleProofs?.codeWorktree?.(ctx, {workId: spec.workId, childThreadId: spec.childThreadId, approvalId: spec.approvalId, allocationOperationId: spec.allocationOperationId, provisionManifest: spec.provisionManifest, repositoryGroup: spec.repositoryGroup}) ?? null : null;
     if (spec.role === 'CODE_WORKTREE' && worktreeProof === null) throw new HarnessError('ROLE_UNAVAILABLE', 'Role CODE_WORKTREE is unavailable: no managed-worktree profile proof');
     if (worktreeProof) proofMeta.worktree = worktreeProof;
     if (spec.role === 'QA') {

@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {Store,digest} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,type ManagedChildAllocationInput} from '../packages/contracts/managed-child-workspace.ts';
@@ -85,6 +85,50 @@ it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires 
  expect(released).toMatchObject({released:true});
  expect(released.allocation).toMatchObject({state:'RELEASED'});
  await expect(mkdir(join(allocation.path,'probe'),{recursive:false})).rejects.toThrow();
+},30000);
+
+
+it.runIf(process.platform==='win32')('copies only the exact approved non-secret provisioning manifest and refuses secret entries with zero allocation',async()=>{
+ const f=await fixture();
+ const text='{"node":"24"}'+String.fromCharCode(10)+'',bytes=Buffer.byteLength(text),sha=createHash('sha256').update(text).digest('hex');
+ await writeFile(join(f.parentBinding.path,'toolchain.json'),text);
+ await writeFile(join(f.parentBinding.path,'.env'),'SECRET=1'+String.fromCharCode(10));
+ const manifest={version:1 as const,id:'setup-manifest',entries:[{path:'toolchain.json',digest:sha,bytes}],approvedBy:'parent'};
+ const input={...f.inputBase,approvalId:'approval-provision',provisionManifest:manifest};
+ insertApproval(f.store,input,input.approvalId);
+ const allocation=await f.projects.allocateManagedChildWorkspace(input);
+ expect(allocation.provisioning).toMatchObject({manifestId:'setup-manifest',copied:['toolchain.json']});
+ const copied=await import('node:fs/promises').then(fs=>fs.readFile(join(allocation.path,'toolchain.json'),'utf8'));
+ expect(copied).toBe(text);
+
+ const denied={...f.inputBase,workId:'work-denied',childThreadId:'child-denied',approvalId:'approval-denied',provisionManifest:{...manifest,entries:[{path:'.env',digest:sha,bytes}]}};
+ insertApproval(f.store,denied,denied.approvalId);
+ await expect(f.projects.allocateManagedChildWorkspace(denied)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ expect(f.store.all<{workId:string}>('managedChildWorkspace').filter(item=>item.workId===denied.workId)).toHaveLength(0);
+ expect(f.store.get<{remainingUses:number}>('approval',denied.approvalId)?.remainingUses).toBe(1);
+},30000);
+
+
+it.runIf(process.platform==='win32')('binds an exact multi-repository group selection without inferring sibling grants',async()=>{
+ const f=await fixture();
+ const sibling={repositoryId:'repo-sibling',worktreeBinding:'b'.repeat(64),commonDirectoryIdentity:{dev:'0',ino:'0'}};
+ const selected={repositoryId:f.projectId,worktreeBinding:digest(f.parentBinding),commonDirectoryIdentity:f.parentBinding.commonDirectoryIdentity};
+ const group={version:1 as const,id:'repo-group',repositories:[selected,sibling]};
+ const input={...f.inputBase,approvalId:'approval-group',repositoryGroup:group};
+ insertApproval(f.store,input,input.approvalId);
+ const allocation=await f.projects.allocateManagedChildWorkspace(input);
+ expect(allocation.repositoryGroupDigest).toBe(digest(group));
+
+ const deniedInput={...f.inputBase,workId:'work-sibling-denied',childThreadId:'child-sibling-denied',approvalId:'approval-sibling-denied',repositoryGroup:{...group,repositories:[sibling]}};
+ insertApproval(f.store,deniedInput,deniedInput.approvalId);
+ await expect(f.projects.allocateManagedChildWorkspace(deniedInput)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ expect(f.store.get<{remainingUses:number}>('approval',deniedInput.approvalId)?.remainingUses).toBe(1);
+
+ const wrongDigest={...group,repositories:[{...selected,worktreeBinding:'c'.repeat(64)},sibling]};
+ const mismatched={...f.inputBase,workId:'work-mismatch-denied',childThreadId:'child-mismatch-denied',approvalId:'approval-mismatch-denied',repositoryGroup:wrongDigest};
+ insertApproval(f.store,mismatched,mismatched.approvalId);
+ await expect(f.projects.allocateManagedChildWorkspace(mismatched)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ expect(f.store.get<{remainingUses:number}>('approval',mismatched.approvalId)?.remainingUses).toBe(1);
 },30000);
 
 function storeThread(store:Store,childThreadId:string,workspaceId:string,projectId:string){
