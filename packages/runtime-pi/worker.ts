@@ -1,6 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { HarnessError, type RunContext, type StartRun } from "../contracts/index.ts";
-import { dispatchInput } from "./delivery.ts";
+import { dispatchInput, installInputProjection } from "./delivery.ts";
 import { EventNormalizer } from "./events.ts";
 import { observePiAttemptUsage } from "./pi-usage-evidence.ts";
 import { encodeInput } from "./input-envelope.ts";
@@ -13,13 +13,14 @@ import { openTaskSession, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
 let initialInput:StartRun|undefined;
 let context: RunContext | undefined;
 let normalizer: EventNormalizer | undefined;
+let projection: ReturnType<typeof installInputProjection> | undefined;
 let shuttingDown = false;
 let settled = false;
 let controls = Promise.resolve();
@@ -71,6 +72,10 @@ async function initialize(command: Command) {
     tools: customTools.map(tool => tool.name), customTools,...(command.modelOnly?{noTools:'all' as const}:{}),
   });
   session = created.session;
+  if (command.modelOnly && command.projectSemanticInput === true) {
+    const owner = context;
+    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown);
+  }
   if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
   if (command.measureAttemptUsage === true) {
     const measuredSession = session;
@@ -91,6 +96,7 @@ async function initialize(command: Command) {
   const allowed = new Set(customTools.map(tool => tool.name));
   if (session.getActiveToolNames().some(name => !allowed.has(name))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
   session.subscribe(event => {
+    if (event.type === "message_start") projection?.observe(event.message);
     if (event.type === "agent_settled") { sessionPath(); usage(); }
     normalizer!.accept(event, session!);
     if (["entry_appended", "message_end", "compaction_end"].includes(event.type)) {
@@ -125,7 +131,9 @@ async function handle(command: Command) {
       if (session.isCompacting) throw new Error("Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.");
       // prompt() can cross an async input preflight and start a new run after settlement.
       // Queue-only delivery cannot restart this context, even if settlement wins that race.
-      const disposition = await session.followUp(encodeInput(command.input!), undefined, { source: "rpc" });
+      const wire = encodeInput(command.input!);
+      projection?.stage(wire);
+      const disposition = await session.followUp(wire, undefined, { source: "rpc" });
       try { assertInputAuthority(); }
       catch (error) { session.clearQueue(); throw error; }
       if (disposition === "handled") throw new Error("Pi unexpectedly consumed the application input.");
@@ -133,7 +141,7 @@ async function handle(command: Command) {
       await dispatchInput(session, command.input!, error => {
         normalizer!.emit("error", { message: safeError(error) });
         sessionPath(); usage();
-      });
+      }, projection?.stage);
     }
     sessionPath();
     return null;
