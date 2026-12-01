@@ -123,6 +123,8 @@
   .task-map-layout .task-map-evidence { flex-direction:column; align-items:stretch; gap:7px; margin:0; padding-inline-start:12px; border-inline-start:1px solid var(--border); }
   .task-map-layout .task-map-current { display:flex; min-height:28px; flex-wrap:wrap; align-items:center; align-content:center; gap:3px 6px; font-size:11px; color:var(--muted); }
   .task-map-current code { color:var(--text); overflow-wrap:anywhere; }
+  .task-map-layout .task-map-annotations > [data-redundant-mapping],
+  .task-map-layout .task-map-annotations:not(:has(> :not([data-redundant-mapping]))) { display:none; }
   .task-map-layout .task-map-inspection { display:grid; gap:0; }
 }
 @media(max-width:500px) {

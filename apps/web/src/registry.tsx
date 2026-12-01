@@ -58,6 +58,7 @@ function useData(props: Record<string, unknown>) {
 export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
 const SavedMigrationGraph = createContext<ReactNode>(null);
+const MigrationReviewSection = createContext<'records' | 'evidence' | null>(null);
 type DeliverySourcePanel = { children: string[]; fileBinding: string };
 type DeliveryHandoff = { note: string; original: string; formChildren: string[]; source?: DeliverySourcePanel };
 const DeliveryHandoffContext = createContext<DeliveryHandoff | null>(null);
@@ -124,6 +125,29 @@ function changedRecordsWithSource(element: SurfaceSpec['elements'][string] | und
     if (code?.type === 'Code') return { records: primary, code };
   }
 }
+function compactMigrationReview(
+  records: SurfaceSpec['elements'][string] | undefined,
+  graph: SurfaceSpec['elements'][string] | undefined,
+  sql: SurfaceSpec['elements'][string] | undefined,
+  evidence: SurfaceSpec['elements'][string] | undefined,
+  elements: SurfaceSpec['elements'],
+) {
+  if (!isChangedRecordTabs(records, elements) || graph?.type !== 'RelationshipGraph' ||
+      graph.props.orientation !== 'horizontal' || graph.props.highlightSelection !== true ||
+      typeof graph.props.dataBinding !== 'string' || typeof graph.props.stateKey !== 'string' ||
+      graph.props.stateKey !== records?.props.stateKey) return false;
+  const passive = (node: typeof sql) => node?.type === 'Disclosure' &&
+    [node.props.onOpenActionId, node.props.dataBinding, node.props.text, node.props.content].every(value => value === undefined);
+  if (!passive(sql) || !passive(evidence) || sql?.children?.length !== 1 || evidence?.children?.length !== 5) return false;
+  const code = elements[sql.children[0]!];
+  if (code?.type !== 'Code' || string(code.props.language).toLowerCase() !== 'sql' || code.children?.length) return false;
+  const [status, count, progress, timeline, chart] = evidence.children.map(id => elements[id]);
+  return status?.type === 'Status' && count?.type === 'Metric' && progress?.type === 'Progress' &&
+    timeline?.type === 'Timeline' && chart?.type === 'Chart' && chart.props.kind === 'bar' &&
+    chart.props.title === 'Rows by table' && chart.props.xKey === 'name' && chart.props.yKey === 'value' &&
+    typeof chart.props.rowsBinding === 'string' && chart.props.rowsBinding.length > 0 &&
+    [status, count, progress, timeline, chart].every(node => !node.children?.length);
+}
 function linkedTraceTab(board: SurfaceSpec['elements'][string] | undefined, tabs: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
   if (board?.type !== 'WorkflowBoard' || tabs?.type !== 'Tabs') return -1;
   const related = obj(board.props.related), target = obj(related.trace);
@@ -152,8 +176,18 @@ function Layout({ element, children }: ComponentRenderProps) {
     for (let index = 0; index < nodes.length; index++) {
       const pair = [types[index], types[index + 1]];
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
+      const next = elements[element.children?.[index + 2] ?? ''];
       if (element.type === 'Stack' && types.length === nodes.length) {
-        const next = elements[element.children?.[index + 2] ?? ''];
+        const evidence = elements[element.children?.[index + 3] ?? ''];
+        if (compactMigrationReview(first, second, next, evidence, elements)) {
+          grouped.push(
+            <MigrationReviewSection.Provider key={element.children?.[index]} value="records">{nodes[index]}</MigrationReviewSection.Provider>,
+            nodes[index + 1], nodes[index + 2],
+            <MigrationReviewSection.Provider key={element.children?.[index + 3]} value="evidence"><div className="migration-evidence">{nodes[index + 3]}</div></MigrationReviewSection.Provider>,
+          );
+          index += 3;
+          continue;
+        }
         if (first?.type === 'Stats' && hasSharedLogInventory(second, next, elements)) {
           grouped.push(<SharedTraceLogs.Provider key={element.children?.[index]} value="trend">{nodes[index]}</SharedTraceLogs.Provider>);
           continue;
@@ -181,7 +215,14 @@ function Layout({ element, children }: ComponentRenderProps) {
         typeof first.props.stateKey === 'string' && recordsWithSource.records.props.stateKey === first.props.stateKey;
       if (recordsFollowSchema) {
         if (string(recordsWithSource.code.props.language).toLowerCase() === 'sql') {
-          grouped.push(<SavedMigrationGraph.Provider key={element.children?.[index + 1]} value={nodes[index]}>{nodes[index + 1]}</SavedMigrationGraph.Provider>);
+          const sql = elements[second?.children?.[1] ?? ''];
+          const compact = element.type === 'Stack' && compactMigrationReview(recordsWithSource.records, first, sql, next, elements);
+          grouped.push(<SavedMigrationGraph.Provider key={element.children?.[index + 1]} value={nodes[index]}>{compact ?
+            <MigrationReviewSection.Provider value="records">{nodes[index + 1]}</MigrationReviewSection.Provider> : nodes[index + 1]}</SavedMigrationGraph.Provider>);
+          if (compact) {
+            grouped.push(<MigrationReviewSection.Provider key={element.children?.[index + 2]} value="evidence"><div className="migration-evidence">{nodes[index + 2]}</div></MigrationReviewSection.Provider>);
+            index++;
+          }
         } else grouped.push(nodes[index + 1], nodes[index]);
         index++;
         continue;
@@ -272,8 +313,24 @@ function Button({ element: { props } }: ComponentRenderProps) {
   return <span className="surface-action"><button type="button" className={props.tone === 'primary' || props.variant === 'primary' ? 'primary' : props.tone === 'danger' ? 'secondary tone-danger' : 'secondary'} disabled={action.busy || props.disabled === true || !props.actionId} title={!props.actionId ? 'This control has no registered action.' : undefined} onClick={() => { if (props.actionId) void action.run(string(props.actionId), mapActionPayload(props, store.getSnapshot().values)); }}>{action.busy && props.disabled !== true ? 'Submitting…' : string(props.label, 'Continue')}</button>{action.error && <span role="alert" className="error-text">{action.error}</span>}</span>;
 }
 function Chart({ element: { props } }: ComponentRenderProps) {
-  const data = list(useData(props) ?? props.data);
+  const section = useContext(MigrationReviewSection), input = useData(props);
+  const source = input === undefined ? props.data : input;
+  const data = list(input ?? props.data);
   const xKey = string(props.xKey, 'label'), yKey = string(props.yKey, 'value');
+  if (section === 'evidence') {
+    const title = string(props.title, 'Rows by table');
+    return <figure className="chart migration-counts">
+      <figcaption><h3>{title}</h3></figcaption>
+      {!Array.isArray(source) ? <p className="muted">Table counts unavailable.</p> : source.length === 0 ? <p className="muted">No table counts supplied.</p> :
+        <ul role="list" aria-label={title}>{source.map((row, index) => {
+          const label = obj(row)[xKey], value = obj(row)[yKey];
+          const validLabel = typeof label === 'string' && label.trim().length > 0;
+          const validCount = typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'string' && /^[0-9]+$/.test(value);
+          return <li key={index}><span>{validLabel ? label : 'Unnamed table'}</span><strong>{validLabel && validCount ? String(value) : 'Unavailable'}</strong></li>;
+        })}</ul>}
+      {source !== undefined && <details><summary>View chart data</summary><pre>{JSON.stringify(source, null, 2)}</pre></details>}
+    </figure>;
+  }
   const values = data.map(row => {
     try {
       const value = Number(obj(row)[yKey]);
@@ -320,12 +377,20 @@ function Diff({ element: { props } }: ComponentRenderProps) { const data = useDa
 function Document({ element: { props }, children }: ComponentRenderProps) { const data = useData(props); const text=typeof props.text==='string'?props.text:typeof data==='string'?data:undefined;const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';if(props.presentation==='window'||props.presentation==='embedded')return <WindowDocument props={props} text={text}/>; return <section className={`document${props.download ? ' document-download' : ''}`}><div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>{props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>; }
 function Progress({ element: { props } }: ComponentRenderProps) { const source = useData(props); const value = Number(source ?? props.value); const max = Number(props.max) || 100; return <div className="surface-progress"><div>{string(props.label)}{Number.isFinite(value) && <span>{value} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={Number.isFinite(value) ? value : undefined} max={max} /></div>; }
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
-function Timeline({ element: { props } }: ComponentRenderProps) { const items = list(useData(props) ?? props.items); return <ol className="timeline">{items.map((entry, i) => { const item = obj(entry),status=string(item.status),tone=Object.hasOwn(timelineStatusKind,status)?timelineStatusKind[status]:'neutral'; return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{item.description ? <p>{string(item.description)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>; })}</ol>; }
+function Timeline({ element: { props } }: ComponentRenderProps) {
+  const section = useContext(MigrationReviewSection), items = list(useData(props) ?? props.items);
+  const timeline = <ol className="timeline">{items.map((entry, index) => {
+    const item = obj(entry), status = string(item.status);
+    const tone = Object.hasOwn(timelineStatusKind, status) ? timelineStatusKind[status] : 'neutral';
+    return <li key={index}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{item.description ? <p>{string(item.description)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>;
+  })}</ol>;
+  return section === 'evidence' && items.length > 0 ? <div className="migration-events"><h3>Recorded events</h3>{timeline}</div> : timeline;
+}
 function Evidence({ element: { props } }: ComponentRenderProps) { const data = useData(props); const href = string(props.href); return <div className="evidence"><Check size={14} /><div>{string(props.label, string(props.title, 'Evidence'))}{props.source ? <small>{string(props.source)}</small> : null}{data !== undefined && <pre>{display(data)}</pre>}</div>{/^https?:\/\//.test(href) && <a aria-label="Open evidence source" href={href} target="_blank" rel="noreferrer"><ExternalLink size={14} /></a>}</div>; }
 function Notice({ element: { props }, children }: ComponentRenderProps) { return <div className={`notice tone-${string(props.tone)}`}><AlertTriangle size={15} /><div>{props.title ? <strong>{string(props.title)}</strong> : null}{props.text ? <p>{string(props.text)}</p> : null}{children}</div></div>; }
 function Tabs({ element, children, bindings }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
-  const workflowTraceTab = useContext(WorkflowTraceTab);
+  const workflowTraceTab = useContext(WorkflowTraceTab), section = useContext(MigrationReviewSection);
   const recordViews = isChangedRecordTabs(element, elements);
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
@@ -361,9 +426,14 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
   const parsed = tabStateData.safeParse(typeof props.statusBinding === 'string' ? store.get(`/inputs/${props.statusBinding}`) : undefined);
   const source = parsed.success ? parsed.data : undefined;
   const selected = source?.items.find(item => item.label === active);
+  const redundantMigrationHeader = section === 'records' && source && !source.title && (
+    (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments') ||
+    (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && labels.length > 0 &&
+      labels.every(label => source.items.find(item => item.label === label)?.status === 'success'))
+  );
   if (new Set(labels).size !== labels.length) return <p role="alert">This saved tab view is invalid because its labels are not unique.</p>;
   return <div className={source ? 'task-tabs-operation' : undefined}>
-    {source && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
+    {source && !redundantMigrationHeader && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
     <div ref={strip} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined} data-record-views={recordViews || undefined}>{labels.map((label, i) => {
       const status = source?.items.find(item => item.label === label)?.status;
       return <button type="button" key={i} id={`${tabId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-controls={active === label || visited.has(label) ? `${tabId}-view-${i}` : undefined} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus({preventScroll:true}); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && (!recordViews || (status && status !== 'neutral')) && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;

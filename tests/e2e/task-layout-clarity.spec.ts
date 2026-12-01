@@ -251,7 +251,225 @@ test('saved migration SQL opens after the linked graph without moving the assign
   await expect(sql).toHaveAttribute('aria-expanded', 'false');
   expect(await displacement()).toBeLessThanOrEqual(1);
   await expect(rows).toContainText('Design system');
+  await page.getByRole('button', { name: 'Migration evidence', exact: true }).press('Enter');
+  await expect(page.locator('figure.migration-counts').getByRole('heading', { name: 'Rows by table', exact: true })).toBeVisible();
+  expect(await rows.evaluate((node, original) => node === original, mountedRows)).toBe(true);
   expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
+});
+
+
+test.describe('native desktop migration evidence', () => {
+  test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+
+  test('desktop migration keeps accepted rows visible while inspecting the evidence and SQL', async ({ page }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.addInitScript(() => {
+      document.addEventListener('keydown', event => {
+        const button = event.target;
+        if (event.key !== 'Enter' || !(button instanceof HTMLButtonElement) ||
+            !['Migration evidence', 'Inspect SQL'].includes(button.textContent?.trim() ?? '') ||
+            button.getAttribute('aria-expanded') !== 'false') return;
+        const branch = button.closest('.disclosure-node')?.querySelector('.disclosure-branch-region');
+        if (!branch) return;
+        const root = document.documentElement;
+        delete root.dataset.migrationOpening;
+        const deadline = performance.now() + 3000;
+        const heights = [branch.getBoundingClientRect().height];
+        const sample = () => {
+          const height = branch.getBoundingClientRect().height;
+          heights.push(height);
+          if ((height > 0 && branch.getAttribute('data-motion-phase') === 'open') || performance.now() > deadline) {
+            root.dataset.migrationOpening = JSON.stringify(heights);
+          } else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }, { capture: true });
+    });
+
+    const scene = taskDesignScenes().find(scene => scene.id === 'migration')!;
+    const snapshot = taskFixture(scene.spec, scene.inputs, { table: 'messages' });
+    snapshot.artifacts[0].title = scene.title;
+    snapshot.messages[0].role = 'user';
+    snapshot.messages[0].content = scene.request;
+    snapshot.threads[0].title = scene.threadTitle ?? 'Ownership migration';
+    snapshot.threads[0].projectName = 'Task-specific interface review';
+    snapshot.settings.theme = 'dark';
+    snapshot.settings.preferences = { motion: 'system' };
+    const host = await serveTaskFixture(page, snapshot);
+    const names = ['workspaces', 'users', 'projects', 'messages'];
+    const workspaceIds = (scene.inputs.workspaces as { id: string }[]).map(row => row.id);
+    for (const [index, name] of names.entries()) {
+      const original = scene.inputs[name] as { id: string; name: string }[];
+      host.setInput(name, index === 0 ? original : original.map((row, rowIndex) => ({ ...row, workspace: workspaceIds[rowIndex] })));
+      host.setInput(name + 'Changes', {
+        revision: index + 1, activeRowId: original[0].id,
+        rows: original.map(row => ({
+          id: row.id, status: index === 0 ? 'added' : 'updated',
+          cells: [index === 0 ? { key: 'name', status: 'added' } : { key: 'workspace', status: 'updated', before: null }],
+        })),
+      });
+    }
+    const schema = structuredClone(scene.inputs.migrationSchema) as { nodes: { id: string; status?: string }[] };
+    for (const node of schema.nodes) node.status = 'success';
+    host.setInput('migrationSchema', schema);
+    host.setInput('result', { status: 'success', label: 'Workspace links reviewed' });
+    host.setInput('progress', 8);
+    host.setInput('migrationTabs', {
+      detail: 'All supplied assignments reviewed', status: 'success',
+      items: names.map(label => ({ label, status: 'success' })),
+    });
+    host.setInput('migrationSummary', '**2 workspace records** · **6 of 6 assignments reviewed**');
+
+    await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+    await page.goto('/');
+    await expect(page.getByRole('alert').filter({ hasText: /plugin/i })).toHaveCount(0);
+    expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+    const artifact = page.getByRole('region', { name: 'Add workspace ownership', exact: true });
+    const tabs = artifact.getByRole('tablist');
+    const graph = artifact.getByRole('figure', { name: 'Workspace links' });
+    const source = artifact.getByRole('button', { name: 'Migration evidence', exact: true });
+    const sql = artifact.getByRole('button', { name: 'Inspect SQL', exact: true });
+    const endpoint = graph.getByRole('button', { name: 'users.workspace_id', exact: true });
+    const users = artifact.getByRole('tab', { name: 'users', exact: true });
+    const first = artifact.getByRole('tabpanel', { name: 'users' }).locator('tr[data-row-id="users-1"]');
+    const position = () => artifact.evaluate(node => ({
+      y: node.getBoundingClientRect().top,
+      headerBottom: node.querySelector('.artifact-header')!.getBoundingClientRect().bottom,
+      tabs: node.querySelector('[role=tablist]')!.getBoundingClientRect().top,
+      graph: node.querySelector('.task-graph')!.getBoundingClientRect().top,
+      height: node.getBoundingClientRect().height,
+      scroll: node.closest('.conversation-scroll')?.scrollTop,
+    }));
+    const html = page.locator('html');
+    const openedHeights = async () => {
+      await expect(html).toHaveAttribute('data-migration-opening', /\[/);
+      const heights = JSON.parse((await html.getAttribute('data-migration-opening'))!) as number[];
+      expect(heights[0]).toBe(0);
+      expect(heights.at(-1)).toBeGreaterThan(0);
+      return heights;
+    };
+
+    await expect(tabs).toBeInViewport({ ratio: 1 });
+    await expect(graph).toBeInViewport({ ratio: 1 });
+    const initial = await position();
+    await source.press('Enter');
+    await expect(source).toBeFocused();
+    await expect(source).toHaveAttribute('aria-expanded', 'true');
+    let heights = await openedHeights();
+    const evidenceHeight = heights.at(-1);
+    expect(heights.some(height => height > 0 && height < heights.at(-1)!)).toBe(true);
+    await endpoint.click();
+    await expect(endpoint).toHaveAttribute('aria-pressed', 'true');
+    await expect(users).toHaveAttribute('aria-selected', 'true');
+    await expect(first).toContainText('workspaces-1');
+    const mounted = await first.elementHandle();
+    await sql.press('Enter');
+    await expect(sql).toBeFocused();
+    await expect(sql).toHaveAttribute('aria-expanded', 'true');
+    heights = await openedHeights();
+    expect(heights.some(height => height > 0 && height < heights.at(-1)!)).toBe(true);
+    const sqlSource = artifact.locator('.disclosure-node pre code');
+    await expect.poll(() => sqlSource.textContent()).toBe(String(scene.inputs.migrationSql));
+    const inspecting = await position();
+    await testInfo.attach('migration-layout', {
+      body: JSON.stringify({ initial, inspecting, evidenceHeight, sqlHeight: heights.at(-1) }),
+      contentType: 'application/json',
+    });
+    expect(inspecting.tabs, 'record tabs clear the sticky title during evidence and SQL inspection').toBeGreaterThanOrEqual(inspecting.headerBottom);
+    await expect(tabs, 'record tabs stay in view while the selected relationship and exact SQL are open').toBeInViewport({ ratio: 1 });
+    await expect(first).toBeInViewport({ ratio: .99 });
+    const assignedWorkspace = first.locator('td[data-column-key="workspace"] .task-table-value');
+    await expect(assignedWorkspace).toBeInViewport({ ratio: 1 });
+    const mapping = graph.getByRole('group', { name: 'Selected mapping', exact: true });
+    await expect(mapping).toBeInViewport({ ratio: 1 });
+    await expect(mapping).toContainText('users.workspace_id');
+    await expect(mapping).toContainText('workspaces.id');
+    await expect(graph.locator('.task-map-annotations')).toContainText('Columns: id, name');
+    await expect(graph.locator('.task-map-annotations').getByText('workspace_id → id', { exact: true })).toBeHidden();
+    for (const landmark of ['tabs', 'graph'] as const) {
+      const relativeDrift = (inspecting[landmark] - inspecting.y) - (initial[landmark] - initial.y);
+      expect(Math.abs(relativeDrift)).toBeLessThanOrEqual(1);
+    }
+
+    const supporting = artifact.locator('.disclosure-node').filter({ has: page.getByRole('button', { name: 'Migration evidence', exact: true }) }).locator('.disclosure-branch-region');
+    await expect(supporting.getByText('Workspace links reviewed', { exact: true })).toBeVisible();
+    await expect(artifact.getByText('All supplied assignments reviewed', { exact: true })).toHaveCount(0);
+    const total = supporting.locator('.surface-metric').filter({ hasText: 'Supplied records' });
+    await expect(total.locator('strong')).toHaveText('8');
+    const progress = supporting.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+    await expect(progress).toHaveAttribute('value', '8');
+    await expect(progress).toHaveAttribute('max', '8');
+    await expect(supporting.getByRole('heading', { name: 'Recorded events', exact: true })).toBeVisible();
+    await expect(supporting.locator('.timeline li')).toHaveText([
+      /^Review source schema\s*Supplied$/, /^Review workspace links\s*Pending$/,
+    ]);
+    const counts = supporting.locator('figure.migration-counts');
+    await expect(counts.getByRole('heading', { name: 'Rows by table', exact: true })).toBeVisible();
+    await expect(counts.getByRole('listitem')).toHaveText(names.map(name => new RegExp('^' + name + '\\s*2$')));
+    await expect(supporting.getByRole('img', { name: 'Rows by table', exact: true })).toHaveCount(0);
+
+    host.setInput('count', 10);
+    host.setInput('migrationTabs', {
+      detail: 'Records reviewed against the supplied branch', status: 'success',
+      items: names.map(label => ({ label, status: 'success' })),
+    });
+    host.setInput('users', [{ id: 'users-1', name: 'Ada', workspace: 'workspaces-2' }, { id: 'users-2', name: 'Lin', workspace: 'workspaces-2' }]);
+    host.setInput('usersChanges', {
+      revision: 3, activeRowId: 'users-1',
+      rows: [{ id: 'users-1', status: 'updated', cells: [{ key: 'workspace', status: 'updated', before: 'workspaces-1' }] }],
+    });
+    await host.publish();
+    await expect(assignedWorkspace).toHaveText('workspaces-2');
+    expect(await first.evaluate((node, original) => node === original, mounted)).toBe(true);
+    await expect(total.locator('strong')).toHaveText('10');
+    await expect(progress).toHaveAttribute('value', '8');
+    await expect(supporting.getByText('Pending', { exact: true })).toBeVisible();
+    await expect(artifact.getByText('Records reviewed against the supplied branch', { exact: true })).toBeVisible();
+
+    await graph.getByText('Inspect source', { exact: true }).click();
+    const graphSource = graph.locator('.task-graph-relationships');
+    await expect(graphSource.getByText('workspace_id → id', { exact: true }).first()).toBeVisible();
+    await graph.getByText('Inspect source', { exact: true }).click();
+    await counts.getByText('View chart data', { exact: true }).click();
+    await expect(counts.locator('pre')).toHaveText(JSON.stringify(scene.inputs.counts, null, 2));
+    await counts.getByText('View chart data', { exact: true }).click();
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await sql.press('Enter');
+    await source.press('Enter');
+    await expect(sql).toHaveAttribute('aria-expanded', 'false');
+    await expect(source).toHaveAttribute('aria-expanded', 'false');
+    await source.press('Enter');
+    await expect(source).toBeFocused();
+    heights = await openedHeights();
+    expect(heights.some(height => height > 0 && height < heights.at(-1)!)).toBe(false);
+    await sql.press('Enter');
+    await expect(sql).toBeFocused();
+    heights = await openedHeights();
+    expect(heights.some(height => height > 0 && height < heights.at(-1)!)).toBe(false);
+    await expect(first).toBeInViewport({ ratio: .99 });
+    await expect(assignedWorkspace).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => sqlSource.textContent()).toBe(String(scene.inputs.migrationSql));
+    await expect(users).toHaveAttribute('aria-selected', 'true');
+    expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  });
+
+  test('desktop migration lookalike retains a signed fractional chart and authored instruction', async ({ page }) => {
+    const { spec, inputs } = taskDesignScenes().find(scene => scene.id === 'migration')!;
+    spec.elements.chart.props.title = 'Latency change (ms)';
+    const signed = [{ name: 'Parse', value: -2.5 }, { name: 'Store', value: 1.5 }];
+    const snapshot = taskFixture(spec, { ...inputs, counts: signed });
+    await serveTaskFixture(page, snapshot);
+    await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+    await page.goto('/');
+    await expect(page.getByText('Inspect the proposed assignments', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Migration evidence', exact: true }).press('Enter');
+    await expect(page.getByRole('img', { name: 'Latency change (ms)', exact: true })).toBeVisible();
+    await expect(page.locator('figure.migration-counts')).toHaveCount(0);
+    const source = page.locator('figure.chart');
+    await source.getByText('View chart data', { exact: true }).click();
+    await expect.poll(() => source.locator('pre').textContent()).toBe(JSON.stringify(signed, null, 2));
+  });
 });
 
 for (const policy of ['system', 'reduced', 'off'] as const) {

@@ -16,6 +16,11 @@ type Tone = NonNullable<SourceNode['tone']>;
 const ROW_HEIGHT = 34, LANE_HEIGHT = 48, HORIZONTAL_INSET = 38;
 type Position = { x: number; y: number };
 type Geometry = { positions: Map<string, Position>; labels: Map<string, Position>; width: number; height: number; opacity?: Map<string, number> };
+function qualifiedEndpointField(label = '') {
+  const parts = label.split('.');
+  return parts.length > 1 && parts.every(part => part.length > 0 && !/\s/.test(part)) ? parts.at(-1) : undefined;
+}
+
 function graphPath(a: Position, b: Position, horizontal: boolean, endpointWidth = 0) {
   const inset = Math.sign(b.x - a.x) * endpointWidth / 2;
   if (inset) {
@@ -272,6 +277,10 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const selectedNode = selected ? nodes.find(node => node.id === selected) : undefined;
   const selectedLinks = endpointMap && selectedNode ? edges.filter(edge => edge.from === selectedNode.id || edge.to === selectedNode.id) : [];
   const selectedLink = selectedLinks.length === 1 ? selectedLinks[0] : undefined;
+  const selectedFrom = selectedLink && nodes.find(node => node.id === selectedLink.from)?.label;
+  const selectedTo = selectedLink && nodes.find(node => node.id === selectedLink.to)?.label;
+  const fromField = qualifiedEndpointField(selectedFrom), toField = qualifiedEndpointField(selectedTo);
+  const exactShorthand = inline && fromField && toField && selectedLink?.label === `${fromField} → ${toField}` ? selectedLink.label : undefined;
   const positions = new Map(nodes.map(node => [node.id, geometry.positions.get(node.id) ?? targetPositions.get(node.id)!]));
   const nodeTone = (node: SourceNode): Tone => { const value = node.tone ?? branchLabels?.find(branch => branch.lane === (node.lane ?? 0))?.tone ?? 'neutral'; return tone === 'merged' && value === 'blue' ? 'purple' : value; };
   const width = geometry.width, height = geometry.height;
@@ -319,10 +328,13 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
     </div>;
   const evidence = endpointMap ? <aside className="task-map-evidence" aria-label={`${label} evidence`}>
     {selectedNode && <div className="task-map-current" role="group" aria-label="Selected mapping">
-      {selectedLink ? <><code>{nodes.find(node => node.id === selectedLink.from)?.label}</code><ArrowRight size={12} aria-label="to" /><code>{nodes.find(node => node.id === selectedLink.to)?.label}</code></> :
+      {selectedLink ? <><code>{selectedFrom}</code><ArrowRight size={12} aria-label="to" /><code>{selectedTo}</code></> :
         <><code>{selectedNode.label}</code>{selectedLinks.length > 1 && <span>{selectedLinks.length} connections</span>}</>}
     </div>}
-    {!!branchLabels?.length && <div className="task-map-annotations">{branchLabels.map((branch, index) => <span key={`${branch.label}-${index}`} className={`tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`}>{branch.label}</span>)}</div>}
+    {!!branchLabels?.length && <div className="task-map-annotations">{branchLabels.map((branch, index) => {
+      const redundant = branch.label === exactShorthand && (!branch.tone || branch.tone === 'neutral');
+      return <span key={`${branch.label}-${index}`} data-redundant-mapping={redundant || undefined} className={`tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`}>{branch.label}</span>;
+    })}</div>}
     <div className="task-map-inspection">{selectedDetails}{sourceDetails}</div>
   </aside> : selectedDetails;
   return <figure ref={surface} className={graphClasses} aria-label={label} data-orientation={horizontal ? 'horizontal' : 'vertical'} data-tone={tone ?? 'neutral'} style={{ '--graph-rail-width': `${horizontal ? rail : geometry.width}px`, ...(endpointWidth ? { '--graph-endpoint-width': `${endpointWidth}px` } : {}) } as CSSProperties}>
