@@ -4,7 +4,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
-import {ServiceContextResults} from './service-context-results.ts';
+import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
@@ -54,6 +54,15 @@ import { computeAssessment, observationMatchesThreadOwner, SecurityFindingLedger
 import { assertVerificationSourceRoot, readVerificationSourceCut } from "./project-verification.ts";
 import { verificationDeclarationV1Schema, securityFindingV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1, type VisualObservationV1 } from "../contracts/verification.ts";
 const securityFindingInput = securityFindingV1Schema.omit({ updatedAt: true });
+const modelResultSelections: ReadonlyMap<string, ModelResultSelection> = new Map<string, ModelResultSelection>([
+  ['repository_read', { kind: 'code', lines: { start: 1, count: 20 } }],
+  // These tools return process receipts, including stderr on failure.
+  ['repository_status', { kind: 'terminal' }],
+  ['repository_diff', { kind: 'terminal' }],
+  ['repository_log', { kind: 'terminal' }],
+  ['database_inspect', { kind: 'database' }],
+  ['pdf_inspect', { kind: 'pdf' }],
+]);
 import type { ToolEffectRecord, ToolOwner } from "../contracts/tool-effects.ts";
 import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1 } from "../contracts/model-request.ts";
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
@@ -133,6 +142,8 @@ export interface ServiceOptions {
   ciFailureReport?:(projectId:string,threadId:string,reportId:string)=>Promise<CiFailureReport>;
   /** Trusted host activation only. Never accepted from UI preferences or commands. */
   requestContextEnabled?:boolean;
+  /** Separate host opt-in for model delivery. Canonical custody stays unchanged. */
+  focusedModelResults?: boolean;
   /** Private, explicit host qualification only. No preference or command enables it. */
   captureModelAttemptUsage?:boolean;
   requestContextHooks?:RequestContextHooks;
@@ -303,8 +314,9 @@ export class Service {
   private contextResultOwner(thread: Thread) { return this.contextResultsHost.owner(thread); }
   private contextResultInvocation(thread: Thread) { return this.contextResultsHost.invocation(thread); }
   private contextResultVault() { return this.contextResultsHost.vault(); }
-  private async deliverContextResult(value: unknown, publicCatalog: boolean, thread: Thread, assertCurrent: () => void, lineage?: ReturnType<typeof createContextResultLineage>) {
-    return this.contextResultsHost.deliver(value, publicCatalog, thread, assertCurrent, lineage);
+  private async deliverContextResult(value: unknown, publicCatalog: boolean, thread: Thread, assertCurrent: () => void,
+    lineage?: ReturnType<typeof createContextResultLineage>, selection?: ModelResultSelection) {
+    return this.contextResultsHost.deliver(value, publicCatalog, thread, assertCurrent, lineage, selection);
   }
   private readonly requestCustody:RequestContextCustody;
   private readonly inferenceOwners = new Map<string, { ctx: RunContext; basis: string; sequence: number }>();
@@ -366,7 +378,7 @@ export class Service {
       resourceResolver:async(_grant,_write,call)=>{const domain=await import('../capabilities/index.ts');return domain.handleDomainTool(call.name,call.args,this.agentReadDomain(_grant.threadId));},
       runtimeFactory:options.agentWorkRuntimeFactory});
     if(options.captureModelAttemptUsage===true)this.modelAttemptEvidence=new TaskAttemptEvidenceLog(store);
-    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt)}), onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.tool(call, ctx), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
+    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt)}), onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
@@ -2521,6 +2533,9 @@ export class Service {
     });
   }
   async tool(call: ToolCall, ctx: RunContext): Promise<unknown> {
+    return this.runTool(call, ctx, false);
+  }
+  private async runTool(call: ToolCall, ctx: RunContext, modelDelivery: boolean): Promise<unknown> {
     const owningThread=this.assertRun(ctx);
     this.effects.assertAdmissionsEnabled();
     if(owningThread.kind==='delegate')throw new HarnessError('AGENT_TOOL_DENIED','Delegated tools must use their parent-owned read-only coordinator.');
@@ -2530,10 +2545,10 @@ export class Service {
     if (limited) this.contextResultsHost.activeReads++;
     // A revoked call retains its slot until actual read/retention work settles.
     // Releasing on cancellation alone would allow abandoned reads to accumulate.
-    try { return await this.admittedTool(call, ctx, owningThread); }
+    try { return await this.admittedTool(call, ctx, owningThread, modelDelivery); }
     finally { if (limited) this.contextResultsHost.activeReads--; }
   }
-  private async admittedTool(call: ToolCall, ctx: RunContext, owningThread: Thread): Promise<unknown> {
+  private async admittedTool(call: ToolCall, ctx: RunContext, owningThread: Thread, modelDelivery: boolean): Promise<unknown> {
     const role:ActorRole=owningThread.sideParentId?'side':'run';
     const rangeRead = call.name === 'context_result_read';
     const bound = this.contextResultsEnabled() && !rangeRead, basis = bound ? this.contextResultInvocation(owningThread) : undefined;
@@ -2543,6 +2558,8 @@ export class Service {
     };
     const definition = this.authority.definition(call.name);
     const readRetryable = definition?.risk === 'READ' && definition.replayClass === 'READ_RETRYABLE';
+    const selection = modelDelivery && this.options.focusedModelResults === true && bound && readRetryable
+      ? modelResultSelections.get(call.name) : undefined;
     const lineage = bound && readRetryable
       ? createContextResultLineage({ store: this.store, threadId: ctx.threadId, signal: this.aborts.get(ctx.threadId)?.signal ?? new AbortController().signal, assertCurrent: assertResultCurrent }) : undefined;
     let ticket: ReturnType<typeof this.contextResultsHost.observer.begin>;
@@ -2559,7 +2576,7 @@ export class Service {
     if (readRetryable && !entered && !publicCatalog) result = rangeRead
       ? { status: 'UNAVAILABLE' }
       : { status: 'FULL_RESULT_UNAVAILABLE', handle: null, preview: '', omittedBytes: null, totalBytes: null };
-    else if (bound) result = await this.deliverContextResult(result, publicCatalog, owningThread, assertResultCurrent, lineage);
+    else if (bound) result = await this.deliverContextResult(result, publicCatalog, owningThread, assertResultCurrent, lineage, selection);
     try {
       const owner = ticket && this.contextResultsHost.relevanceOwner(this.assertRun(ctx));
       if (owner) this.contextResultsHost.observer.complete(ticket, owner, result);

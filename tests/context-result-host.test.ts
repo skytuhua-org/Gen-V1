@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -38,14 +39,14 @@ vi.mock('../packages/core/context-result-custody.ts', async original => {
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { hooks.afterPut = undefined; hooks.afterGet = undefined; hooks.beforeRead = undefined; for (const close of cleanup.splice(0)) await close(); });
-function fixture(options: { enabled?: boolean; deferred?: boolean; additionalTool?: () => Promise<unknown> } = {}) {
+function fixture(options: { enabled?: boolean; deferred?: boolean; focusedModelResults?: boolean; additionalTool?: () => Promise<unknown> } = {}) {
   const release = configureHostCapabilityFlags(options.enabled === false ? {} : { 'context.compilerV1': true, 'tools.deferredV1': options.deferred !== false });
   const folder = mkdtempSync(join(tmpdir(), 'm04-result-host-')), project = join(folder, 'project');
   mkdirSync(project);
   const store = new Store(join(folder, 'profile'));
   let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = { configure(value) { callbacks = value; }, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime, { additionalTool: options.additionalTool, toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true }, toolEffectAuthenticator: testEffectAuthenticator() });
+  const service = new Service(store, runtime, { additionalTool: options.additionalTool, focusedModelResults: options.focusedModelResults, toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true }, toolEffectAuthenticator: testEffectAuthenticator() });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 1 }, info = statSync(project, { bigint: true });
   const grant: ResourceGrant = { id: 'project', threadId: ctx.threadId, kind: 'project', path: project, label: 'Granted source', writable: false, createdAt: '', identity: { dev: String(info.dev), ino: String(info.ino) } };
   store.internal('fixture', ctx.threadId, () => {
@@ -57,10 +58,15 @@ function fixture(options: { enabled?: boolean; deferred?: boolean; additionalToo
     writeFileSync(join(project, 'source.txt'), text);
     return await service.tool({ name: 'repository_read', args: { resourceId: grant.id, path: 'source.txt' } }, ctx) as { status: string; handle: string | null; preview: string; totalBytes: number; omittedBytes: number };
   };
+  const modelRead = (text: string) => {
+    writeFileSync(join(project, 'source.txt'), text);
+    return callbacks.onTool({ name: 'repository_read', args: { resourceId: grant.id, path: 'source.txt' } }, ctx);
+  };
   const range = (handle: string, offset: number, length: number) => service.tool({ name: 'context_result_read', args: { handle, offset, length } }, ctx);
+  const modelRange = (handle: string, offset: number, length: number) => callbacks.onTool({ name: 'context_result_read', args: { handle, offset, length } }, ctx);
   const owner = (patch: Partial<Thread>) => store.internal('fixture.owner', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, { ...service.thread(ctx.threadId), ...patch }));
   const emit = (sequence: number) => callbacks.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence, promptBytes: 42, knownInputs: 1 });
-  return { service, store, ctx, grant, folder, project, read, range, owner, emit };
+  return { service, store, ctx, grant, folder, project, read, modelRead, range, modelRange, owner, emit };
 }
 
 it('spills a real domain result and returns its exact captured JSON through a bounded range', async () => {
@@ -73,6 +79,79 @@ it('spills a real domain result and returns its exact captured JSON through a bo
   const full = await f.range(result.handle!, 0, bytes.length);
   expect(full).toEqual({ status: 'OK', offset: 0, totalBytes: bytes.length, omittedBytes: 0, text: bytes.toString() });
   expect(f.store.all('toolEffect', f.ctx.threadId)).toContainEqual(expect.objectContaining({ toolId: 'repository_read', state: 'SUCCEEDED' }));
+});
+
+it('focuses only the model delivery and retains canonical bytes exactly once', async () => {
+  const f = fixture({ focusedModelResults: true });
+  let writes = 0;
+  hooks.afterPut = () => { writes++; };
+  const text = 'const café = "😀";\n' + 'following source line\n'.repeat(4000) + 'ORIGINAL_END';
+  const value = await f.modelRead(text);
+  const captured = f.store.all<DataRecord>('data', f.ctx.threadId)[0]!;
+  const bytes = Buffer.from(JSON.stringify(captured));
+  const rawDigest = createHash('sha256').update(bytes).digest('hex');
+  expect(value).toMatchObject({
+    kind: 'code', source: { handle: expect.any(String), digest: rawDigest, totalBytes: bytes.length },
+    data: { id: captured.id, revision: captured.revision, path: 'source.txt', output: { lineStart: 1, text: expect.stringContaining('const café = "😀";') } },
+    omission: { rawBytes: null },
+  });
+  const handle = (value as { source: { handle: string } }).source.handle;
+  expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(8 * 1024);
+  expect(JSON.stringify(value)).not.toContain('ORIGINAL_END');
+  expect(writes).toBe(1);
+  expect(await f.modelRange(handle, 0, bytes.length)).toEqual({
+    status: 'OK', offset: 0, totalBytes: bytes.length, omittedBytes: 0, text: bytes.toString(),
+  });
+  const split = bytes.indexOf(Buffer.from('😀')) + 1;
+  expect(await f.modelRange(handle, split, 1)).toEqual({
+    status: 'OK', offset: split, totalBytes: bytes.length, omittedBytes: bytes.length - 1,
+    encoding: 'base64', data: bytes.subarray(split, split + 1).toString('base64'),
+  });
+  expect(writes).toBe(1);
+  const legacy = await f.read(text);
+  expect(legacy).toMatchObject({ status: 'AVAILABLE', handle: expect.any(String), preview: expect.stringContaining('ORIGINAL_END') });
+  expect(Buffer.byteLength(legacy.preview)).toBeLessThanOrEqual(16384);
+  f.owner({ accountId: 'different-account' });
+  expect(await f.range(handle, 0, 16)).toEqual({ status: 'UNAVAILABLE' });
+});
+
+it('keeps short model results exact and requires the separate option and both existing gates', async () => {
+  const f = fixture({ focusedModelResults: true });
+  expect(await f.modelRead('short source 😀')).toEqual(f.store.all<DataRecord>('data', f.ctx.threadId)[0]);
+  __setCapabilityFlagForTests('tools.deferredV1', false);
+  const source = 'unchanged base behavior\n'.repeat(2000);
+  expect(await f.modelRead(source)).toEqual(f.store.all<DataRecord>('data', f.ctx.threadId).at(-1));
+});
+
+it('returns the canonical envelope on the model boundary without explicit opt-in', async () => {
+  const f = fixture();
+  const result = await f.modelRead('FIRST\n' + 'ordinary source\n'.repeat(4000) + 'LAST');
+  expect(result).toMatchObject({ status: 'AVAILABLE', handle: expect.any(String), preview: expect.stringContaining('LAST') });
+  expect(result).not.toHaveProperty('source');
+});
+
+it('never describes a recoverable focused source when spill fails', async () => {
+  const f = fixture({ focusedModelResults: true });
+  hooks.afterPut = () => { throw new Error('synthetic custody write failure'); };
+  const result = await f.modelRead('SOURCE\n' + 'large source\n'.repeat(4000));
+  expect(result).toMatchObject({ status: 'FULL_RESULT_UNAVAILABLE', handle: null });
+  expect(result).not.toHaveProperty('source');
+});
+
+it('suppresses the candidate view when original authority is revoked during spill', async () => {
+  const f = fixture({ focusedModelResults: true });
+  hooks.afterPut = () => f.store.internal('fixture.revoke', f.ctx.threadId, () => f.store.remove('resource', f.grant.id));
+  expect(await f.modelRead('private source\n'.repeat(4000))).toMatchObject({ status: 'FULL_RESULT_UNAVAILABLE', handle: null, preview: '' });
+});
+
+it('expires model-facing handles under the canonical custody TTL', async () => {
+  const f = fixture({ focusedModelResults: true });
+  const result = await f.modelRead('original unicode sample é😀\n'.repeat(4000)) as { source: { handle: string } };
+  expect(await f.range(result.source.handle, 0, 16)).toMatchObject({ status: 'OK' });
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60 * 60_000);
+  try { expect(await f.range(result.source.handle, 0, 16)).toEqual({ status: 'UNAVAILABLE' }); }
+  finally { clock.mockRestore(); }
 });
 
 it('retains original captured bytes when an authorized file is edited in place', async () => {
