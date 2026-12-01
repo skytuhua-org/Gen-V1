@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import type { ArtifactRecord, HostCommand, Snapshot, Thread } from '../../packages/contracts';
 import { DOCUMENT_SCHEMAS } from '../../packages/ui-catalog/documents';
 import { createSigningPdfFixture, SIGNING_FIELD_STATE_KEYS, SIGNING_SIGNATURE_BOX } from './document-preview-fixture';
-import { observeDraftWorkers, pageTreePdf } from './pdf-test-helper';
+import { observeDraftWorkers, observeDraftWorkersBeforeLoad, pageTreePdf } from './pdf-test-helper';
 import { serveTaskSplitLayout } from './task-interface-fixture';
 
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -147,93 +147,98 @@ test('cyclic Kids and parent chains receive a fast explicit page-tree denial', a
   expect(results).toEqual([expect.stringContaining('Invalid PDF page tree'), expect.stringContaining('Invalid PDF page tree')]);
 });
 
-test('draft abort and the hard deadline terminate actual workers while Settings remains usable', async ({ page }) => {
+test('draft abort and the hard deadline reject requests while the shared worker and Settings remain usable', async ({ page }) => {
   test.setTimeout(40_000);
-  const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await page.goto('/');
+  const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await observeDraftWorkersBeforeLoad(page); await page.goto('/');
   await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
-  await observeDraftWorkers(page);
-  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/src/pdf-draft.worker.ts*', async route => { await gate; await route.continue().catch(() => {}); });
-  try {
-    const pending = page.evaluate(async original => {
-      const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
-      const controller = new AbortController();
-      const aborted = createPdfDraft(new Uint8Array(original), {}, null, undefined, controller.signal).then(() => 'ACCEPTED', (error: Error) => error.name);
-      controller.abort();
-      const started = performance.now();
-      const timedOut = await createPdfDraft(new Uint8Array(original)).then(() => 'ACCEPTED', (error: Error) => error.message);
-      return { aborted: await aborted, timedOut, elapsed: performance.now() - started };
-    }, Array.from(bytes));
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __draftWorkers: unknown[] }).__draftWorkers.length)).toBe(2);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-    const result = await pending;
-    expect(result.aborted).toBe('AbortError'); expect(result.timedOut).toContain('time limit');
-    expect(result.elapsed).toBeGreaterThanOrEqual(14_000); expect(result.elapsed).toBeLessThan(18_000);
-    expect(await page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.every(worker => worker.terminated))).toBe(true);
-  } finally { release(); await page.unroute('**/src/pdf-draft.worker.ts*'); }
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __draftWorkers: unknown[] }).__draftWorkers.length)).toBe(1);
+  const pending = page.evaluate(async original => {
+    Object.assign(window, { __holdDraftRequests: true });
+    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const controller = new AbortController();
+    const aborted = createPdfDraft(new Uint8Array(original), {}, null, undefined, controller.signal).then(() => 'ACCEPTED', (error: Error) => error.name);
+    controller.abort();
+    const started = performance.now();
+    const timedOut = await createPdfDraft(new Uint8Array(original)).then(() => 'ACCEPTED', (error: Error) => error.message);
+    return { aborted: await aborted, timedOut, elapsed: performance.now() - started };
+  }, Array.from(bytes));
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  const result = await pending;
+  expect(result.aborted).toBe('AbortError'); expect(result.timedOut).toContain('time limit');
+  expect(result.elapsed).toBeGreaterThanOrEqual(14_000); expect(result.elapsed).toBeLessThan(18_000);
+  expect(await page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.map(worker => worker.terminated))).toEqual([false]);
 });
 
-test('replacement state and unmount abort their own pending draft worker', async ({ page }) => {
-  const state = await fixtureHost(page, await createSigningPdfFixture()); await page.goto('/');
+test('replacement state and unmount reuse the shared draft worker without per-edit worker churn', async ({ page }) => {
+  const state = await fixtureHost(page, await createSigningPdfFixture()); await observeDraftWorkersBeforeLoad(page); await page.goto('/');
   await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
-  await observeDraftWorkers(page);
-  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/src/pdf-draft.worker.ts*', async route => { await gate; await route.continue().catch(() => {}); });
-  const workers = () => page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.map(record => record.terminated));
-  try {
-    await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Replacement one');
-    await expect.poll(workers).toEqual([false]);
-    await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Replacement two');
-    await expect.poll(workers).toEqual([true, false]);
-    await page.getByRole('button', { name: 'Other task Ready', exact: true }).click();
-    expect(await workers()).toEqual([true, false]);
-    await page.getByRole('button', { name: 'PDF review Ready', exact: true }).click();
-    await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
-    await expect.poll(workers).toEqual([true, true]);
-  } finally { release(); await page.unroute('**/src/pdf-draft.worker.ts*'); }
+  const workers = () => page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean; requests: { id: string }[] }[] }).__draftWorkers.map(record => ({ terminated: record.terminated, requests: record.requests.length })));
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __draftWorkers: unknown[] }).__draftWorkers.length)).toBe(1);
+  const before = (await workers())[0].requests;
+  await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Replacement one');
+  await expect.poll(async () => (await workers())[0].requests).toBeGreaterThan(before);
+  const afterOne = (await workers())[0].requests;
+  await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Replacement two');
+  await expect.poll(async () => (await workers())[0].requests).toBeGreaterThan(afterOne);
+  expect((await workers()).map(record => record.terminated)).toEqual([false]);
+  await page.getByRole('button', { name: 'Other task Ready', exact: true }).click();
+  expect((await workers()).map(record => record.terminated)).toEqual([false]);
+  await page.getByRole('button', { name: 'PDF review Ready', exact: true }).click();
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.waitForTimeout(200);
+  expect((await workers()).map(record => record.terminated)).toEqual([false]);
   expect(state.commands.at(-1)).toMatchObject({type:'artifact.archive',threadId:'pdf-thread',payload:{artifactId:'pdf-artifact'}});
   state.snapshot.artifacts[0].lifecycle = 'active'; await page.reload();
   await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
 });
 
 test('worker cloning bounds source views and field state and validates response identity and output bounds', async ({ page }) => {
-  const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await page.goto('/');
+  const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await observeDraftWorkersBeforeLoad(page); await page.goto('/');
   await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
-  await observeDraftWorkers(page);
   const result = await page.evaluate(async original => {
     const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    type Record = { worker: Worker; terminated: boolean; request: { id: string; sourceBytes: number; backingBytes: number; keys: string[] }; requests: { id: string }[] };
+    const records = (window as unknown as { __draftWorkers: Record[] }).__draftWorkers;
+    const requestCount = () => records.reduce((count, record) => count + record.requests.length, 0);
+    const initial = { workers: records.length, requests: requestCount() };
     const denials: string[] = [];
     for (const values of [{ Name: 'a'.repeat(10001) }, { Name: new Array(101).fill('x') }, { Name: { nested: 'not a PDF field value' } }, Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`field${i}`, 'x']))]) {
       denials.push(await createPdfDraft(new Uint8Array(original), values).then(() => 'ACCEPTED', (error: Error) => error.message));
     }
-    type Record = { worker: Worker; terminated: boolean; request: { id: string; sourceBytes: number; backingBytes: number; keys: string[] } };
-    const records = (window as unknown as { __draftWorkers: Record[] }).__draftWorkers;
-    const beforeValid = records.length;
+    const afterDenials = { workers: records.length, requests: requestCount() };
     const allocation = new Uint8Array(21 * 1024 * 1024); allocation.set(original, 17);
     const source = allocation.subarray(17, 17 + original.length);
     const draft = await createPdfDraft(source, { Name: 'Alex Morgan' });
     const valid = { bytes: draft.bytes.length, originalIntact: source[0] === 37 && source.length === original.length, request: records[0]?.request, terminated: records[0]?.terminated };
+    Object.assign(window, { __holdDraftRequests: true });
     const rejected: string[] = [];
+    let wrongIdIgnored = false;
     for (const kind of ['wrong-id', 'oversized-bytes', 'nonfinite-rectangle', 'too-many-rectangles', 'oversized-error']) {
       const pending = createPdfDraft(new Uint8Array(original)).then(() => 'ACCEPTED', (error: Error) => error.message);
       const record = records.at(-1)!;
+      const requestId = record.request.id;
       const field = { name: 'Name', page: 1, rect: [0, 0, 100, 20] };
-      const response = kind === 'oversized-error' ? { id: record.request.id, error: 'x'.repeat(1001) } : {
-        id: kind === 'wrong-id' ? 'another-request' : record.request.id,
-        draft: { edited: false, bytes: kind === 'oversized-bytes' ? new Uint8Array(20 * 1024 * 1024 + 1) : new Uint8Array(original), fields: kind === 'too-many-rectangles' ? new Array(4001).fill(field) : [{ ...field, rect: kind === 'nonfinite-rectangle' ? [NaN, 0, 100, 20] : field.rect }] },
-      };
+      const malformed = { edited: false, bytes: kind === 'oversized-bytes' ? new Uint8Array(20 * 1024 * 1024 + 1) : new Uint8Array(original), fields: kind === 'too-many-rectangles' ? new Array(4001).fill(field) : [{ ...field, rect: kind === 'nonfinite-rectangle' ? [NaN, 0, 100, 20] : field.rect }] };
+      const response = kind === 'oversized-error' ? { id: requestId, error: 'x'.repeat(1001) } : { id: kind === 'wrong-id' ? 'another-request' : requestId, draft: malformed };
       // Exercise the host boundary without changing the fixed trusted worker implementation.
-      record.worker.dispatchEvent(new MessageEvent('message', { data: response })); rejected.push(await pending);
+      record.worker.dispatchEvent(new MessageEvent('message', { data: response }));
+      if (kind === 'wrong-id') {
+        wrongIdIgnored = await Promise.race([pending.then(() => false, () => false), new Promise<boolean>(resolve => setTimeout(() => resolve(true), 75))]);
+        record.worker.dispatchEvent(new MessageEvent('message', { data: { id: requestId, draft: { ...malformed, fields: [{ ...field, rect: [NaN, 0, 100, 20] }] } } }));
+      }
+      rejected.push(await pending);
     }
-    return { denials, beforeValid, valid, rejected, terminated: records.every(record => record.terminated), uniqueIds: new Set(records.map(record => record.request.id)).size === records.length };
+    const ids = records.flatMap(record => record.requests.map(request => request.id));
+    return { denials, initial, afterDenials, valid, rejected, wrongIdIgnored, terminated: records.every(record => record.terminated), uniqueIds: new Set(ids).size === ids.length };
   }, Array.from(bytes));
-  expect(result.denials.every(message => message !== 'ACCEPTED')).toBe(true); expect(result.beforeValid).toBe(0);
-  expect(result.valid.bytes).toBeGreaterThan(100); expect(result.valid.originalIntact).toBe(true); expect(result.valid.terminated).toBe(true);
+  expect(result.denials.every(message => message !== 'ACCEPTED')).toBe(true);
+  expect(result.initial.workers).toBe(1); expect(result.afterDenials).toEqual(result.initial);
+  expect(result.valid.bytes).toBeGreaterThan(100); expect(result.valid.originalIntact).toBe(true); expect(result.valid.terminated).toBe(false);
   expect(result.valid.request.sourceBytes).toBe(bytes.length); expect(result.valid.request.backingBytes).toBe(bytes.length);
   expect(result.valid.request.keys).toEqual(['box', 'id', 'signature', 'source', 'values']);
   expect(result.rejected).toEqual(Array(5).fill('Invalid PDF draft worker response.'));
-  expect(result.terminated).toBe(true); expect(result.uniqueIds).toBe(true);
+  expect(result.wrongIdIgnored).toBe(true); expect(result.terminated).toBe(false); expect(result.uniqueIds).toBe(true);
 });
 
 test('real AcroForm edits reach the PDF canvas, focused field, pages, and derived bytes without executing PDF actions', async ({ page }) => {
@@ -538,10 +543,11 @@ test('pending canonical PNG survives reload and replays its stable upload comman
     await page.goto('/'); await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
     await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Katherine Johnson');
     await page.getByRole('button', { name: 'Generate', exact: true }).click();
+    await expect(page.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
+    await page.getByRole('button', { name: 'Use this signature', exact: true }).click();
     await expect.poll(() => ids.length).toBe(1);
     const pending = await page.evaluate(async () => { const path = '/src/signature-assets.tsx'; const { hasPendingDocumentAssets } = await import(path); return hasPendingDocumentAssets('pdf-thread', 'pdf-state'); }); expect(pending).toBe(true);
     const staged = await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:pdf-thread:pdf-state')); expect(staged).toContain(ids[0]);
-    await expect(page.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
     await page.reload(); await expect.poll(() => ids.length).toBe(2); expect(ids[1]).toBe(ids[0]);
     await expect.poll(() => (state.snapshot.userStates[0].values.visualSignature as { kind?: string })?.kind).toBe('image');
     expect(await page.evaluate(async () => { const path = '/src/signature-assets.tsx'; return (await import(path)).hasPendingDocumentAssets('pdf-thread', 'pdf-state'); })).toBe(false);
