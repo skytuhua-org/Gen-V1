@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 3,
+  "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
+  "executionBaseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
+  "inspectedPaths": [
+    {
+      "path": "apps/server/code-intelligence-routes.ts",
+      "blobSha": "7eb74943aec40c26649f6d2067ada9ce1650efeb"
+    },
+    {
+      "path": "apps/web/src/CodeIntelligencePanel.tsx",
+      "blobSha": "0ce798c6e21105abcbc72414dca58f5f04bb7f65"
+    },
+    {
+      "path": "apps/web/src/WorkspaceSurfaceBody.tsx",
+      "blobSha": "5c03b4f79a6077af31b898268d7f728e1be30155"
+    },
+    {
+      "path": "apps/web/src/workspace-tools.css",
+      "blobSha": "25f67aef01ad473bcf2b3cfe98c3da0372e62831"
+    },
+    {
+      "path": "packages/capabilities/index.ts",
+      "blobSha": "1d5b7a127722d923cc12bf1f3962c9458ad880b3"
+    },
+    {
+      "path": "packages/contracts/code-intelligence.ts",
+      "blobSha": "a78ef0d8d6da30d4568c5c974ce6e730a77eb730"
+    },
+    {
+      "path": "packages/core/code-intelligence.ts",
+      "blobSha": "6a04d029da5fefeb5990aa3cb485613a8c95b286"
+    },
+    {
+      "path": "packages/core/debug-session.ts",
+      "blobSha": "b4bafdf93387ebbbcf12e9e01cec5eef9377c129"
+    },
+    {
+      "path": "packages/core/edit-preview.ts",
+      "blobSha": "ad1554c77f0fea3f91d35ae13decec5cde89634a"
+    },
+    {
+      "path": "packages/core/execution-policy.ts",
+      "blobSha": "09376d992497ade565da32fc7964aa7371df754d"
+    },
+    {
+      "path": "packages/core/host-flags.ts",
+      "blobSha": "917d7b93be01798183253b71f3a890e381dd3319"
+    },
+    {
+      "path": "packages/core/project-verification.ts",
+      "blobSha": "f93e2ccd6c3b5d46b8712df345e18b52c3659af9"
+    },
+    {
+      "path": "packages/core/security.ts",
+      "blobSha": "54e09855f2a5f40ceb52cf9ecd29e58c744662d6"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "blobSha": "e5b58015c314a178f741b5e3dbbb253bdfe15629"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "blobSha": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502"
+    },
+    {
+      "path": "scripts/browser-suites.ts",
+      "blobSha": "7f3e4a814465e92ec66f5c10982442860a0f82bb"
+    },
+    {
+      "path": "scripts/public-source-files.json",
+      "blobSha": "2595ce36af75e7254a53295a00a78b869a1d6992"
+    },
+    {
+      "path": "tests/code-intelligence-integration.test.ts",
+      "blobSha": "12631d8a8b2eb500490907d419cecf2aa8886766"
+    },
+    {
+      "path": "tests/debug-policy-v3.test.ts",
+      "blobSha": "2b69fdac167b6b7ac2c4a012d3276501fb5e5950"
+    },
+    {
+      "path": "tests/e2e/code-intelligence-fixture.tsx",
+      "blobSha": "d0354d692368a2d5b2de1fcdbfb24510df1c61a6"
+    },
+    {
+      "path": "tests/e2e/code-intelligence.spec.ts",
+      "blobSha": "bb8f39c884685da9e07bc3aaa79232cc559427e3"
+    },
+    {
+      "path": "tests/e2e/workspace.playwright.config.ts",
+      "blobSha": "7eb13156147c7968293c585c483ed5ad2ec7f179"
+    },
+    {
+      "path": "tests/edit-preview-v3.test.ts",
+      "blobSha": "585d7a81f838f30886908f36ff0509eb3f8e355d"
+    },
+    {
+      "path": "tests/lsp-revisions-v3.test.ts",
+      "blobSha": "893972a50980f7de3158417f5611a54254ba5c45"
+    },
+    {
+      "path": "tests/rename-recovery-v3.test.ts",
+      "blobSha": "81ff07059558e8a35cdbee43214780c785e0af50"
+    }
+  ],
+  "publicContracts": [
+    {
+      "name": "M01.ImplementationEvidenceV3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "testIds": [
+        "tests/research-baseline.test.ts",
+        "tests/m01-m02-compatibility.test.ts"
+      ]
+    },
+    {
+      "name": "M01.CapabilityFlags",
+      "version": "917d7b93be01798183253b71f3a890e381dd3319",
+      "testIds": [
+        "tests/tool-authority-v3.test.ts",
+        "tests/m01-m02-compatibility.test.ts"
+      ]
+    },
+    {
+      "name": "M02.OperationApprovalAdmission",
+      "version": "e0d327c0e35db5424c777ddbc8a3b3b8eba41f88",
+      "testIds": [
+        "tests/tool-effects-v3.test.ts",
+        "tests/tool-effect-replay-authority-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionBackendPlatformProof",
+      "version": "09376d992497ade565da32fc7964aa7371df754d",
+      "testIds": [
+        "tests/execution-platform-proof-v3.test.ts",
+        "tests/debug-policy-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M06.VerificationObservation",
+      "version": "bb9911e95282ac7c73211c177a9c298dec03d3b1",
+      "testIds": [
+        "tests/verification-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M07.CodeIntelligenceContracts",
+      "version": "a78ef0d8d6da30d4568c5c974ce6e730a77eb730",
+      "testIds": [
+        "tests/lsp-revisions-v3.test.ts",
+        "tests/edit-preview-v3.test.ts",
+        "tests/rename-recovery-v3.test.ts",
+        "tests/debug-policy-v3.test.ts"
+      ]
+    }
+  ],
+  "acceptedDependencyCommits": [
+    "bae375963453d63d9adbdbdfbac3c3aa8cd3556d"
+  ],
+  "approvedDrift": []
+}
