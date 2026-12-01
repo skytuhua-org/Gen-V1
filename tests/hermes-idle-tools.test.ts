@@ -58,7 +58,7 @@ it('denies writes, stale owners and cancelled fork signals before execution',asy
 it('denies a whole-repository diff when any changed path is denied by file policy',async()=>{
  const f=await fixture();
  execFileSync('git',['init'],{cwd:f.project,stdio:'ignore'});
- await writeFile(join(f.project,'visible.txt'),'visible change');
+ await writeFile(join(f.project,'visible.txt'),'visible change'+String.fromCharCode(10)+'++ b/secret.txt'+String.fromCharCode(10));
  await writeFile(join(f.project,'secret.txt'),'secret change');
  execFileSync('git',['add','.'],{cwd:f.project,stdio:'ignore'});
  const ctx:DomainContext={

@@ -110,8 +110,11 @@ function diffPath(line: string): string | null {
   return prefix ? raw.slice(2) : null;
 }
 function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
+  let inHunk = false;
   for (const line of patch.split(String.fromCharCode(10))) {
-    if (!line.startsWith("--- ") && !line.startsWith("+++ ")) continue;
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@ ")) { inHunk = true; continue; }
+    if (inHunk || (!line.startsWith("--- ") && !line.startsWith("+++ "))) continue;
     const path = diffPath(line);
     if (path && ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
   }
