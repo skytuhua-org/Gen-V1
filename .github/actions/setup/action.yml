@@ -24,6 +24,9 @@ runs:
       with:
         node-version: 24.22.2
         cache: pnpm
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          .github/actions/setup/pnpm-cache-version
 
     - name: Keep Windows package files local to the workspace
       if: runner.os == 'Windows'
