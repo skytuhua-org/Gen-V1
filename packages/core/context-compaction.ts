@@ -48,6 +48,7 @@ interface CompactionCostCut {
 interface CompactionCostBound {
   readonly cut: CompactionCostCut;
   readonly basis: CompactionCostBasis;
+  readonly inferenceHorizon: number;
 }
 
 interface CompactionCostOffer extends CompactionCostBound {
@@ -57,6 +58,8 @@ interface CompactionCostOffer extends CompactionCostBound {
   readonly perInferenceUpperBound: number | null;
   /** Complete incremental bounds over the comparison horizon, including failed attempts. */
   readonly summaryCostUpperBound: number | null;
+  /** Additional cache loss beyond the per-inference bounds. Logical-token comparisons count additional logical work.
+   * Monetary comparisons include cache-pricing effects. */
   readonly cacheLossUpperBound: number | null;
   readonly rereadAndRetryUpperBound: number | null;
   readonly paidSummary: { readonly basis: MoneyBasis; readonly costUpperBoundMicros: number } | null;
@@ -121,6 +124,7 @@ export function evaluateCompactionCosts(input: CompactionCostDecisionInput): {
   const { current, nextInference, keep } = input;
   if (!current || !nextInference || !keep || nextInference.phase !== 'foreground' ||
       !knownCount(nextInference.remainingInferencesLowerBound) || nextInference.remainingInferencesLowerBound === 0 ||
+      keep.inferenceHorizon !== nextInference.remainingInferencesLowerBound ||
       !knownCount(keep.perInferenceLowerBound) || !validCostBasis(keep.basis) ||
       !isDeepStrictEqual(nextInference.cut, current) || !isDeepStrictEqual(keep.cut, current) ||
       !evidenceRef(current.requestId) || !evidenceRef(current.owner.threadId) ||
@@ -133,19 +137,20 @@ export function evaluateCompactionCosts(input: CompactionCostDecisionInput): {
 
   const eligibility = evaluateCompactionCandidate({ ...input, expected: nextInference.cut.binding, current: current.binding,
     nativeCasAvailable: input.nativeCasAvailable === true });
-  if (eligibility.status === 'DISCARDED') return { recommendation: 'KEEP', alternatives, basis: null };
+  if (eligibility.status !== 'ELIGIBLE') return { recommendation: 'KEEP', alternatives, basis: null };
   let recommendation: 'KEEP' | CompactionApproach = 'KEEP';
   let best = 0;
   for (const approach of compactionApproaches) {
     const offer = input.alternatives[approach];
-    if (!offer || !isDeepStrictEqual(offer.cut, current) || !isDeepStrictEqual(offer.basis, keep.basis) ||
+    if (!offer || offer.inferenceHorizon !== keep.inferenceHorizon ||
+        !isDeepStrictEqual(offer.cut, current) || !isDeepStrictEqual(offer.basis, keep.basis) ||
         !evidenceRef(offer.protectedProjectionRef)) continue;
     const { perInferenceUpperBound, summaryCostUpperBound, cacheLossUpperBound, rereadAndRetryUpperBound } = offer;
     if (!knownCount(perInferenceUpperBound) || !knownCount(summaryCostUpperBound) ||
         !knownCount(cacheLossUpperBound) || !knownCount(rereadAndRetryUpperBound)) continue;
     if (approach === 'DETERMINISTIC_MASK') {
       if (summaryCostUpperBound !== 0 || offer.paidSummary !== null) continue;
-    } else if (eligibility.status !== 'ELIGIBLE' || !approvedSummary(offer, summaryCostUpperBound)) continue;
+    } else if (!approvedSummary(offer, summaryCostUpperBound)) continue;
 
     const savingsPerInference = BigInt(keep.perInferenceLowerBound) - BigInt(perInferenceUpperBound);
     const net = savingsPerInference * BigInt(nextInference.remainingInferencesLowerBound)
