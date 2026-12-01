@@ -65,7 +65,7 @@ it('selective preview and commit routes connect exact hunk selection to the mana
  const selection=[{path:preview.candidates[0].path,index:0,digest:preview.candidates[0].digest}];
  const unapproved=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/commit',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Select one hunk',approvalId:randomUUID()}});
  expect(unapproved.statusCode).not.toBe(200);
- const approval=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/approve',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Select one hunk'}});
+ const approval=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/approve',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,branch:preview.branch,selectedHunks:selection,message:'Select one hunk'}});
  expect(approval.statusCode).toBe(200);
  const wrongMessage=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/commit',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Changed after approval',approvalId:approval.json().approvalId}});
  expect(wrongMessage.statusCode).not.toBe(200);

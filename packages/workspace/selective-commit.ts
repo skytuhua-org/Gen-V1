@@ -227,6 +227,19 @@ export class SelectiveCommitService {
       const head = await execFileAsync(gitExecutable(), ["cat-file", "blob", "HEAD:" + path], { cwd: worktree, encoding: "buffer", maxBuffer: 9 * 1024 * 1024 })
         .then((result) => result.stdout as Buffer)
         .catch(() => null);
+      const exactUtf8 = (bytes: Buffer | null) => {
+        if (!bytes) return true;
+        try {
+          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      // Git emits tracked text patches as raw bytes. If either image is not
+      // exact UTF-8, the decoded patch has already replaced bytes and cannot
+      // be approved or applied safely.
+      if (!exactUtf8(post) || !exactUtf8(head)) continue;
       sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;
@@ -303,7 +316,7 @@ export class SelectiveCommitService {
   async approve(
     projectId: string,
     threadId: string,
-    input: { expectedHead: string; selectedHunks: SelectiveCommitHunk[]; message: string; scope?: CheckpointScope },
+    input: { expectedHead: string; branch: string; selectedHunks: SelectiveCommitHunk[]; message: string; scope?: CheckpointScope },
   ): Promise<{ approvalId: string }> {
     const selected = selectiveCommitV1Schema.shape.selectedHunks.parse(input.selectedHunks);
     if (!selected.length) throw new HarnessError("INVALID_INPUT", "Select at least one hunk.");
@@ -312,7 +325,7 @@ export class SelectiveCommitService {
     return this.projects.managedWorktree(projectId, threadId, async ({ git, binding }) => {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
-      if (head !== input.expectedHead || !branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head changed. Refresh the selection before approving it.");
+      if (head !== input.expectedHead || !branch || branch !== input.branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head or branch changed. Refresh the selection before approving it.");
       const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
       if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
         throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current branch. Refresh the preview before approving it.");

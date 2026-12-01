@@ -84,7 +84,7 @@ const select = (preview: { candidates: { path: string; index: number; digest: st
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 type CommitInput = Parameters<SelectiveCommitService["commit"]>[2];
 const approveAndCommit = async (f: Fixture, input: Omit<CommitInput, "approvalId">) => {
-  const approval = await f.service.approve(f.projectId, f.threadId, input);
+  const approval = await f.service.approve(f.projectId, f.threadId, { ...input, branch: git(f.workspace.path, "branch", "--show-current").trim() });
   return f.service.commit(f.projectId, f.threadId, { ...input, approvalId: approval.approvalId });
 };
 
@@ -237,12 +237,30 @@ it("commits an untracked UTF-8 file without dropping its BOM", async () => {
   expect(git(f.workspace.path, "show", "HEAD:bom.txt")).toBe("\uFEFFcaf\u00e9\n");
 });
 
+it("does not offer a tracked non-UTF-8 file for selective commit", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(false);
+});
+it("rejects approval when the reviewed branch no longer owns the worktree", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  const branch = git(f.workspace.path, "branch", "--show-current").trim();
+  await expect(
+    f.service.approve(f.projectId, f.threadId, { expectedHead: preview.expectedHead, branch: "reviewed-elsewhere", selectedHunks: select(preview, ["one.txt"]), message: "wrong branch", scope: f.scope }),
+  ).rejects.toMatchObject({ code: "REVISION_CHANGED" });
+  const approved = await f.service.approve(f.projectId, f.threadId, { expectedHead: preview.expectedHead, branch, selectedHunks: select(preview, ["one.txt"]), message: "right branch", scope: f.scope });
+  expect(approved.approvalId).toBeTruthy();
+});
+
 it("rejects a hunk whose digest no longer matches the live postimage", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   const stale = select(preview, ["one.txt"]);
-  const approved = await f.service.approve(f.projectId, f.threadId, { expectedHead: preview.expectedHead, selectedHunks: stale, message: "changed under us", scope: f.scope });
+  const approved = await f.service.approve(f.projectId, f.threadId, { expectedHead: preview.expectedHead, branch: git(f.workspace.path, "branch", "--show-current").trim(), selectedHunks: stale, message: "changed under us", scope: f.scope });
   await writeFile(join(f.workspace.path, "one.txt"), "one-2\n");
   await expect(
     f.service.commit(f.projectId, f.threadId, { expectedHead: preview.expectedHead, selectedHunks: stale, message: "changed under us", approvalId: approved.approvalId, scope: f.scope }),
@@ -281,6 +299,7 @@ it("records the commit and observed head when the branch update is uncertain", a
   const branch = git(f.workspace.path, "branch", "--show-current").trim();
   const approved = await f.service.approve(f.projectId, f.threadId, {
     expectedHead: preview.expectedHead,
+    branch,
     selectedHunks: select(preview, ["one.txt"]),
     message: "uncertain",
     scope: f.scope,

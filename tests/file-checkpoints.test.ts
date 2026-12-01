@@ -56,6 +56,7 @@ describe('frozen checkpoint read seam',()=>{
   expect(()=>readCheckpointDetail({...detail(),owner:foreign},owner,checkpoint)).toThrow('revision changed');
   expect(()=>readReview({...review(),owner:foreign})).toThrow('revision changed');
  });
+ it('accepts project source paths beneath a github directory',()=>{expect(readCheckpointDetail({...detail(),files:[file('src/github/file.ts')]},owner,checkpoint).files[0].path).toBe('src/github/file.ts');});
  it.each(['/etc/passwd','../secret','src/../secret','C:/secret','src\\file.ts','a//b','a/./b','a\0b','src/a ','src. /a','src/a.','NUL.txt','a/COM1','a/LPT³.md','con .txt','a/CONIN$','a/.GIT/config','accounts/token','nested/hermes/state','checkpoints/file','harness.sqlite','x'.repeat(1025),'é'.repeat(513),'a\ud800'])('rejects unsafe or oversized path %j',path=>{
   expect(readCheckpointDetail(detail(),owner,checkpoint)).toEqual(detail());expect(readReview(review())).toEqual(review());
   const code=path.length>1024?'too_big':'custom';

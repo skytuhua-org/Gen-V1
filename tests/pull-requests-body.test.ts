@@ -89,5 +89,8 @@ it('shows the exact source-bound check observation and keeps manual refresh expl
   expect(refreshed.some(query => query.includes('refresh=1'))).toBe(false);
   await page.getByRole('button', { name: 'Refresh' }).first().click();
   await expect.poll(() => refreshed.some(query => query.includes('refresh=1')), { timeout: 10000 }).toBe(true);
+  await page.waitForTimeout(200);
+  expect(refreshed).toHaveLength(2);
+  expect(refreshed.filter(query => query.includes('refresh=1'))).toHaveLength(1);
   await page.close();
 });
