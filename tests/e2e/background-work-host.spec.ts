@@ -118,7 +118,9 @@ test('actual App keeps offline failure distinct and retries to success', async (
   test.setTimeout(75_000);
   const seeded = await seedHumanStep(host);
   let failing = true;
+  let attempts = 0;
   await page.route(/\/api\/background(\?.*)?$/, async route => {
+    attempts++;
     if (failing) { await route.fulfill({ status: 503, body: 'offline' }); return; }
     await route.continue();
   });
@@ -126,11 +128,18 @@ test('actual App keeps offline failure distinct and retries to success', async (
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   const alert = page.locator('.background-work [role="alert"]').first();
   await expect(alert).toBeVisible();
-  failing = false;
   await expect(page.locator('.background-empty')).toHaveCount(0);
-  await page.unroute(/\/api\/background(\?.*)?$/);
-  await alert.getByRole('button', { name: 'Retry', exact: true }).dispatchEvent('click');
+
+  const retry = alert.getByRole('button', { name: 'Retry', exact: true });
+  const beforeRetry = attempts;
+  await retry.click();
+  await expect.poll(() => attempts).toBeGreaterThan(beforeRetry);
+  await expect(alert).toBeVisible();
+
+  failing = false;
+  await retry.click({ timeout: 2_000 }).catch(() => {});
   await expect(card(page, seeded.work.workId)).toBeVisible();
+  await page.unroute(/\/api\/background(\?.*)?$/);
 });
 
 test('actual App cancel settles live human work without approval or follow-up', async ({ page, host }) => {
@@ -170,6 +179,22 @@ test('actual App keeps focus identity across schedule pause and output disclosur
   await expect(outputButton).toBeFocused();
 });
 
+
+test('actual App dismissal neither submits nor approves human work', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  await openBackgroundWork(page);
+  const owned = card(page, seeded.work.workId);
+  await owned.getByLabel('Answer').fill('draft dismissed before answer');
+  await page.getByRole('button', { name: 'Area actions', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Park current view', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Background work', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Area actions', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Recover: Background work', exact: true }).click();
+  await expect(card(page, seeded.work.workId).locator('.background-state').first()).toHaveText('Waiting for you');
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
+  expect(host.store.all('outbox')).toHaveLength(0);
+  expect(host.store.all('approval')).toHaveLength(0);
+});
 
 test('actual App keeps a same-owner same-revision draft across refresh', async ({ page, host }) => {
   const seeded = await seedHumanStep(host);
