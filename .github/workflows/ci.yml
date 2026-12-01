@@ -397,6 +397,8 @@ jobs:
 
       - name: Install toolchain
         uses: ./.github/actions/setup
+        with:
+          playwright: 'true'
 
       - name: Check the repository type program
         run: pnpm typecheck
