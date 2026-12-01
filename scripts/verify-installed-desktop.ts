@@ -643,8 +643,8 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
    const enabledDirectory=await prepareInstalledMemoryPhaseDirectory(ownedDirectory,owner);
    const memoryModule=await import('./installed-memory-retention.ts'),seed=await memoryModule.seedInstalledMemoryProfile(enabledDirectory),enabled:MemoryRetention={seed,observations:[],mode:'enabled'};
    const boundLiveModel=await memoryModule.bindInstalledMemoryModel(seed);
-   if(boundLiveModel)(receipt.memoryEnabled as Record<string,unknown>).establishedModelBinding={provider:'local-openai',modelId:boundLiveModel,scope:'Seeded established thread binding before launch; no account or inference admission is created by this binding.'};
    receipt.memoryEnabled={version:1,scope:'Seeded disposable retained records in a separate installed profile with explicit production host activation and UI source opt-in. Proves review, pinned sources, deterministic consolidation, redacted native export, Forget and restart. When GEN_LOCAL_OPENAI_BASE_URL is explicitly supplied, also attempts ordinary foreground recall/exclusion/send, automatic extraction and checkpoint evidence through the loopback local provider; otherwise those remain NOT_RUN. No elapsed-retention purge proof.',seed,activation:{HARNESS_FLAG_MEMORY_PROJECT_V1:'true'},sourceConsent:'Disabled before launch; enabled only through the project-memory UI.',providerNetworkCalls:null,observations:enabled.observations};
+   if(boundLiveModel)(receipt.memoryEnabled as Record<string,unknown>).establishedModelBinding={provider:'local-openai',modelId:boundLiveModel,scope:'Seeded established thread binding before launch; no account or inference admission is created by this binding.'};
    await runScenario('enabled',enabledDirectory,enabled);
   }
   if(options.singleInstallAcceptance)await runScenario('flag-free',await prepareInstalledMemoryPhaseDirectory(ownedDirectory,owner,'flag-free'));
