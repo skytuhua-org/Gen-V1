@@ -1479,7 +1479,7 @@ describe("M10 v6 completeness regressions", () => {
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
     await waitFor(() => !f.coordinator.permitHeld(work.workId));
-    expect(f.coordinator.work(work.workId).error).toBe("source snapshot unavailable");
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "FAILED", error: "source snapshot unavailable" });
     expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "BLOCKED", blockedReason: "DELIVERY_FAILED" });
     const release = await gate.acquire("background", null);
     release();
