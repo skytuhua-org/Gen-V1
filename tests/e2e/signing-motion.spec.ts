@@ -102,11 +102,20 @@ test('completion holds editing geometry until the verified candidate and receipt
     const samples: {phase:string|undefined;width:number;t:number}[]=[]; Object.assign(window,{completionFrames:samples}); const started=performance.now();
     const sample=()=>{const node=document.querySelector<HTMLElement>('.document-preview')!;samples.push({phase:node.dataset.exportHandoff,width:node.querySelector('canvas')!.getBoundingClientRect().width,t:performance.now()-started});if(performance.now()-started<5000)requestAnimationFrame(sample);};requestAnimationFrame(sample);
   });
+  const widthTransition = page.evaluate(() => new Promise<{start:number;end:number}>((resolve, reject) => {
+    const node = document.querySelector<HTMLElement>('.document-preview-page')!;
+    const start = node.getBoundingClientRect().width;
+    const timeout = window.setTimeout(() => reject(new Error('The export handoff width transition did not complete.')), 4000);
+    node.addEventListener('transitionend', event => {
+      if (event.propertyName !== 'width') return;
+      window.clearTimeout(timeout);
+      resolve({start, end: node.getBoundingClientRect().width});
+    });
+  }));
   host.release(); await expect(preview).toHaveAttribute('data-export-handoff', 'ready');
   await expect.poll(async () => { const frames = await page.evaluate(() => (window as unknown as { completionFrames: { phase?: string; width: number }[] }).completionFrames); const ready = frames.filter(frame => frame.phase === 'ready'); return ready.length > 1 && Math.abs(ready.at(-1)!.width - ready.at(-2)!.width) < 0.5; }).toBe(true);
-  const frames=await page.evaluate(()=>(window as unknown as {completionFrames:{phase:string|undefined;width:number;t:number}[]}).completionFrames);
-  const beginning=frames.find(frame=>frame.phase==='ready')!,end=frames.at(-1)!;
-  expect(beginning.width-end.width).toBeGreaterThan(30);
+  const handoff = await widthTransition;
+  expect(handoff.start-handoff.end).toBeGreaterThan(30);
 });
 for (const failure of ['denied', 'hash', 'cross-thread', 'original-hash', 'original-grant', 'unapproved', 'unknown'] as const) test(`failed ${failure} handoff clears retained source pixels`, async ({ page }) => {
   const host = await fixture(page); await page.goto('/'); const preview = page.locator('.document-preview'); await expect(preview).toHaveAttribute('data-preview-state', 'ready', { timeout: 15_000 });
