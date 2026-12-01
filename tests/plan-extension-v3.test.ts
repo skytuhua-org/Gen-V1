@@ -278,7 +278,7 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
     planExtensions: f.extensions,
     agentWork: {
       listForParent: () => [work], inspect: () => work, lateArtifacts: () => [], dispatchedGrants: () => [], supportsLiveSteer: () => false,
-      roleAvailability: () => ({available: true}), budgetLedger: () => ({reservedTokens: 0, spentTokens: 0, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0}),
+      roleAvailability: () => ({available: true}), budgetLedger: () => ({reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0}), budgetLimits: () => ({tokens: null, ms: null}),
       inbox: {text: () => null, messages: () => []},
     },
   } as unknown as Service);
