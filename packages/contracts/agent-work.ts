@@ -97,6 +97,8 @@ export const AgentWorkAdmissionV1Schema = z.strictObject({
   workId: id,
   role: AgentWorkRoleSchema,
   childThreadId: id,
+  /** CODE_WORKTREE admission must name the exact parent approval consumed by the managed-child allocation. */
+  approvalId: z.string().min(1).max(256).optional(),
   prompt: z.string().trim().min(1).max(AGENT_WORK_LIMITS.promptBytes).refine(value => utf8(value) <= AGENT_WORK_LIMITS.promptBytes, `Prompt must fit within ${AGENT_WORK_LIMITS.promptBytes} UTF-8 bytes`),
   expectedOutputSchema: jsonSchema,
   grantSubset: z.array(id).max(AGENT_WORK_LIMITS.grants).refine(items => new Set(items).size === items.length, 'Grant IDs must be unique'),

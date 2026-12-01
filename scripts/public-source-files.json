@@ -3131,6 +3131,7 @@
     "packages/contracts/integration-secrets.ts",
     "packages/contracts/integrations.ts",
     "packages/contracts/interactive-control.ts",
+    "packages/contracts/managed-child-workspace.ts",
     "packages/contracts/manual-edit.ts",
     "packages/contracts/memory-checkpoint.ts",
     "packages/contracts/model-request.ts",
