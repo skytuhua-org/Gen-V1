@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
@@ -15,7 +16,7 @@ vi.mock('../packages/runtime-pi/models.ts', async original => ({
 vi.mock('node:child_process', async original => ({ ...await original<typeof import('node:child_process')>(), spawn: doubles.spawn }));
 vi.mock('../packages/runtime-pi/process-tree.ts', () => ({ terminateProcessTree: async (child: EventEmitter) => { child.emit('exit', 0, null); } }));
 
-type ProviderRequest = { input: Array<{ role?: string; content?: string | Array<{ type?: string; text?: string }> }>; prompt_cache_key?: string; tools?: unknown[] };
+type ProviderRequest = { input: Array<{ role?: string; content?: string | Array<{ type?: string; text?: string }> }>; model?: string; prompt_cache_key?: string; tools?: unknown[] };
 function providerUserText(request: ProviderRequest) {
   const content = request.input.find(message => message.role === 'user')?.content;
   return typeof content === 'string' ? content : content?.find(block => block.type === 'input_text')?.text;
@@ -37,19 +38,28 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
 });
 
 type Cancellation = 'before-dispatch' | 'after-dispatch';
-async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation) {
+type CaptureFixture = { root: string; input?: Partial<StartRun>; followUp?: string; model?: string };
+async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, fixture?: CaptureFixture) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
-  const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-projection-'));
+  const dataDir = fixture?.root ?? await mkdtemp(join(tmpdir(), 'harness-pi-projection-'));
+  await mkdir(dataDir, { recursive: true });
   const nativeRuntime = await sdk.ModelRuntime.create({ authPath: join(dataDir, 'auth.json'), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   vi.spyOn(nativeRuntime, 'hasConfiguredAuth').mockReturnValue(true);
   const external = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Provider network is disabled in this fixture.'));
-  const model = nativeRuntime.getModels('openai')[0]!;
-  const input = { ...makeInput(name), modelId: 'openai/' + model.id };
+  const model = fixture?.model ? nativeRuntime.getModels('openai').find(model => model.id === fixture.model)! : nativeRuntime.getModels('openai')[0]!;
+  const input = { ...makeInput(name), ...fixture?.input, modelId: 'openai/' + model.id };
   const originalWire = envelope.encodeInput(input);
+  const followUp = fixture?.followUp === undefined ? undefined : {
+    ...input, prompt: fixture.followUp, inputId: 'synthetic-appended-input', inputIds: ['synthetic-appended-input'],
+  };
+  const expectedReceipts = followUp ? [input.inputIds!, followUp.inputIds] : [input.inputIds!];
   const ipc = new EventEmitter();
   const events: RuntimeEvent[] = [];
   const requests: ProviderRequest[] = [];
+  const requestBodies: string[] = [];
+  let releaseResponse!: () => void;
+  const queuedInput = new Promise<void>(resolve => { releaseResponse = resolve; });
   let session: AgentSession | undefined;
   let priorCalled = false;
   let releaseSelection!: () => void;
@@ -85,7 +95,10 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       session.agent.streamFunction = (model, context, options) => nativeRuntime.streamSimple(model, context, {
         ...options, apiKey: 'synthetic-offline-key', maxRetries: 0,
         async fetch(input, init) {
-          requests.push(JSON.parse(typeof init?.body === 'string' ? init.body : await new Request(input, init).text()));
+          const body = typeof init?.body === 'string' ? init.body : await new Request(input, init).text();
+          requestBodies.push(body);
+          requests.push(JSON.parse(body));
+          if (followUp && requests.length === 1) await queuedInput;
           if (cancel === 'after-dispatch') {
             const signal = options?.signal;
             if (!signal) throw Error('Expected the native model cancellation signal.');
@@ -134,9 +147,14 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       expect(requests).toHaveLength(0);
       expect(events.some(event => event.type === 'input.processing')).toBe(false);
       expect(exited).toHaveBeenCalledTimes(1);
-      return { request: requests[0], wire: originalWire };
+      return { request: requests[0], wire: originalWire, requestBodies };
     }
     await start;
+    if (followUp) {
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      await runtime.followUp(followUp);
+      releaseResponse();
+    }
     if (cancel === 'after-dispatch') {
       await vi.waitFor(() => expect(requests).toHaveLength(1));
       const requested = { ...input, inputId: 'denied-follow-up', inputIds: ['denied-follow-up'] };
@@ -149,26 +167,27 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       expect(requests).toHaveLength(1);
       expect(external).not.toHaveBeenCalled();
       expect(exited).toHaveBeenCalledTimes(1);
-      return { request: requests[0], wire: originalWire };
+      return { request: requests[0], wire: originalWire, requestBodies };
     }
     await vi.waitFor(() => expect(events.some(event => event.type === 'settled')).toBe(true));
-    expect(events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual([input.inputIds]);
+    expect(events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual(expectedReceipts);
     expect(priorCalled).toBe(true);
     expect(session?.getActiveToolNames()).toEqual([]);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(expectedReceipts.length);
     expect(external).not.toHaveBeenCalled();
     const sessionPath = events.find(event => event.type === 'session' && typeof event.sessionPath === 'string')?.sessionPath;
     expect(typeof sessionPath).toBe('string');
-    expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
+    expect(await runtime.history(sessionPath as string)).toEqual(expectedReceipts.flat());
     expect(await readFile(sessionPath as string, 'utf8')).toContain(JSON.stringify(originalWire).slice(1, -1));
     await runtime.dispose();
     expect(exited).toHaveBeenCalledTimes(1);
     await appendFile(sessionPath as string, '{"type":"message","message":{"role":"user","content":');
     runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
-    expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
-    return { request: requests[0], wire: originalWire };
+    expect(await runtime.history(sessionPath as string)).toEqual(expectedReceipts.flat());
+    return { request: requests[0], wire: originalWire, requestBodies };
   } finally {
     releaseSelection();
+    releaseResponse();
     try { await runtime?.dispose(); await session?.abort(); session?.dispose(); }
     finally {
       vi.unstubAllGlobals();
@@ -195,6 +214,82 @@ it('projects only current transport IDs out of exact provider messages and prese
   expect(typeof first.request.prompt_cache_key).toBe('string');
   expect(first.request.prompt_cache_key).not.toEqual(second.request.prompt_cache_key);
 });
+
+function recordBytes(value: string) {
+  return { bytes: Buffer.byteLength(value), sha256: createHash('sha256').update(value).digest('hex') };
+}
+
+function commonPrefix(left: string, right: string) {
+  const first = Buffer.from(left);
+  const second = Buffer.from(right);
+  let same = 0;
+  while (same < first.length && same < second.length && first[same] === second[same]) same++;
+  return same;
+}
+
+const t12CasesPath = process.env.GEN_TEST_PREFIX_CASES;
+it.skipIf(!t12CasesPath)('captures exact final SDK request framing and counterfactuals without provider access', async () => {
+  const cases = JSON.parse(await readFile(t12CasesPath!, 'utf8')) as Record<string, string>;
+  const root = await mkdtemp(join(tmpdir(), 'harness-t12-offline-'));
+  const baseline = await capture('fixed', false, false, undefined, { root, input: { prompt: cases.base } });
+  const projection = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.base } });
+  const innerInput = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.base, inputId: 'other-input', inputIds: ['other-input'] } });
+  const adapterOwner = await capture('outer-identity', true, false, undefined, { root, input: { prompt: cases.base } });
+  const hermesInput = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.outerInput } });
+  const role = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.role } });
+  const schema = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.schema } });
+  const instruction = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.instruction } });
+  const account = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.base, accountId: 'alternate-synthetic-account' } });
+  const grant = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.base, resources: [
+    { kind: 'file', id: 'synthetic-resource', path: '/fixture/approved', label: 'Fixture input', threadId: 'thread-fixed', writable: false, createdAt: '2026-12-01' },
+  ] } });
+  const append = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.base }, followUp: 'Follow-up 日本語.' });
+  const model = await capture('fixed', true, false, undefined, { root, input: { prompt: cases.base }, model: 'gpt-4-turbo' });
+  const projectedUser = providerUserText(projection.request)!;
+  expect(providerUserText(baseline.request)).toBe(baseline.wire);
+  expect(providerUserText(innerInput.request)).toBe(projectedUser);
+  expect(providerUserText(adapterOwner.request)).toBe(projectedUser);
+  expect(JSON.parse(projectedUser).prompt).toBe(cases.base);
+  expect(adapterOwner.request.input[0]).not.toEqual(projection.request.input[0]);
+  expect(adapterOwner.request.prompt_cache_key).not.toEqual(projection.request.prompt_cache_key);
+  expect([hermesInput, role, schema, instruction, grant].every(row => providerUserText(row.request) !== projectedUser)).toBe(true);
+  expect(projection.request.model).toBe('gpt-4');
+  expect(model.request.model).toBe('gpt-4-turbo');
+  expect(append.requestBodies).toHaveLength(2);
+  const second = JSON.parse(append.requestBodies[1]) as ProviderRequest;
+  const leading = JSON.stringify(second.input.slice(0, append.request.input.length));
+  expect(leading).toBe(JSON.stringify(append.request.input));
+
+  const samples = { baseline, projection, innerInput, adapterOwner, hermesInput, role, schema, instruction, account, grant, append, model };
+  const reference = projection.requestBodies[0];
+  const report = Object.fromEntries(Object.entries(samples).map(([name, sample]) => {
+    const body = sample.requestBodies[0];
+    return [name, {
+      model: sample.request.model, wire: recordBytes(body), commonWireBytes: commonPrefix(reference, body),
+      messages: sample.request.input.map(message => ({ role: message.role, ...recordBytes(JSON.stringify(message)) })),
+      user: recordBytes(providerUserText(sample.request)!),
+      commonUserBytes: commonPrefix(projectedUser, providerUserText(sample.request)!),
+      matchingCacheKey: sample.request.prompt_cache_key === projection.request.prompt_cache_key,
+      tools: recordBytes(JSON.stringify(sample.request.tools ?? [])),
+    }];
+  }));
+  const evidence = {
+    report, append: {
+      wire: recordBytes(append.requestBodies[1]),
+      commonWireBytes: commonPrefix(append.requestBodies[0], append.requestBodies[1]),
+      leading: recordBytes(leading), sameLeadingMessages: append.request.input.length, messages: second.input.length,
+    },
+    observedProviderUsage: null, providerCache: null,
+  };
+  if (process.env.GEN_TEST_PREFIX_REPORT) {
+    await writeFile(process.env.GEN_TEST_PREFIX_REPORT, JSON.stringify(evidence), { flag: 'wx', mode: 0o600 });
+  }
+  if (process.env.GEN_TEST_PREFIX_CONTENT) {
+    await writeFile(process.env.GEN_TEST_PREFIX_CONTENT, JSON.stringify(Object.fromEntries(
+      Object.entries(samples).map(([name, sample]) => [name, providerUserText(sample.request)]),
+    )), { flag: 'wx', mode: 0o600 });
+  }
+}, 45_000);
 
 it('keeps the existing SDK context output if it changed the staged envelope', async () => {
   const transformed = await capture('changed', true, true);

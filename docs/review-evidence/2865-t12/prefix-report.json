@@ -1,0 +1,416 @@
+{
+  "version": 1,
+  "mode": "OFFLINE_SCRIPTED_WIRE",
+  "composedSource": "ef5b950ca48e7dbd1b726fe9e1db5d9b36014512",
+  "exactT10Evidence": "03ae6874b060b2f00eaf8617aa641940ae0f9e0d",
+  "exactT11Evidence": "31704a39166cc8be401cd5ad3b3a39600c0e0337",
+  "fixtureSha256": "a5e05f5883c4f049784bf47f2c4d84740747defa05efd5fda6ac2002e9f40539",
+  "providerRoute": "pinned Pi OpenAI Responses SDK with intercepted fetch and scripted SSE",
+  "outboundFixtureFetches": 13,
+  "liveProviderRequests": 0,
+  "tokenizer": {
+    "tool": "OpenAI tiktoken 0.12.0",
+    "encoding": "cl100k_base",
+    "encodingSha256": "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
+    "wheelSha256": "d186a5c60c6a0213f04a7a802264083dea1bbde92a2d4c7069e1a56630aef830",
+    "scope": "Ordered user-content text only, before provider-specific prompt framing. All provider and billing counts are unknown."
+  },
+  "interpretation": [
+    "Byte counts use UTF-8. Raw body SHA256 digests document this capture; fresh SDK session IDs and temporary fixture locations vary between runs.",
+    "Tool definitions and role labels from the retained Hermes formatter remain flattened inside the provider user message. The adapter fixture reports its actual empty native tool list.",
+    "The alternate account case uses the same inert synthetic key. It compares request content while tests separately verify stale or mismatched owner rejection.",
+    "The resource case exercises rendered resource presentation. It does not measure provider cache invalidation or authorize access.",
+    "The model case tests different model selection and is not a matched efficiency comparison.",
+    "Claude is limited to the application SDKUserMessage boundary. Gemini and Cursor keep canonical predispatch input.",
+    "No server cache hit, token total, cost, quality or latency inference is available."
+  ],
+  "report": {
+    "baseline": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2561,
+        "sha256": "966443ff3d2d827d83013562962f26a20e149ebab6f28acf6974f139bdd14309"
+      },
+      "commonWireBytes": 708,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1820,
+          "sha256": "473da2095d773cbe66daa54533dc4639bcac01fb2209ac23dbcefa0b38900953"
+        }
+      ],
+      "user": {
+        "bytes": 1570,
+        "sha256": "61e6eb7cf26e001427bfb78bf22fd6cae9f8af3772a57d53fd84aff28125a0f6"
+      },
+      "commonUserBytes": 0,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 380
+    },
+    "projection": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2398,
+        "sha256": "f80e8b097e52efb103c8a6cb6fa40e8f99b84fa81d352cfde5b7ef19006bc517"
+      },
+      "commonWireBytes": 2398,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "f811de08c1db23ef760600eee01e328d5a9aff1a9598ed9559bd342ab48288d5"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "e9e84448dd462f22155c5590e600d8c696531b7a5cf421c3b524c6124709139b"
+      },
+      "commonUserBytes": 1428,
+      "matchingCacheKey": true,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "innerInput": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2398,
+        "sha256": "482084d5423a5c06cb4f369ecb17a276081139c4d604f68d68e89867e1c93cd8"
+      },
+      "commonWireBytes": 2356,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "f811de08c1db23ef760600eee01e328d5a9aff1a9598ed9559bd342ab48288d5"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "e9e84448dd462f22155c5590e600d8c696531b7a5cf421c3b524c6124709139b"
+      },
+      "commonUserBytes": 1428,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "adapterOwner": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2398,
+        "sha256": "3b9f40a4fb2323a362072fb5d452f44eab15b6fc7d66dbb25ed54bf400286c04"
+      },
+      "commonWireBytes": 578,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "29d85fb45679aa64d3b0d25227898679c23aa864422b9b664386616f876a783f"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "f811de08c1db23ef760600eee01e328d5a9aff1a9598ed9559bd342ab48288d5"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "e9e84448dd462f22155c5590e600d8c696531b7a5cf421c3b524c6124709139b"
+      },
+      "commonUserBytes": 1428,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "hermesInput": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2398,
+        "sha256": "d190bd4c4a3bd99e5a578a4ced888c31b6493bd036aa70b6008c8939d7be5fce"
+      },
+      "commonWireBytes": 1883,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "a2f363dda99896b87d056621076220ea232eba7038beaba0ee5ebb9537d7606a"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "68000d2338f4d46a01d8c7f740970da38bc680107ec9f00c35a3557016400291"
+      },
+      "commonUserBytes": 1059,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "role": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2403,
+        "sha256": "c182811e0e6e10478acc29e82c4c0333135aad70a3462dfb570cd6c7027783fa"
+      },
+      "commonWireBytes": 1823,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1662,
+          "sha256": "1cebc3a82d5ce3761c3f8b68f13a71efbc06ba8d062a14116d3dc7654173e512"
+        }
+      ],
+      "user": {
+        "bytes": 1433,
+        "sha256": "5e52e358b81128166aaf080f7914916d373cf9656120669e4f72f26391b83cfc"
+      },
+      "commonUserBytes": 1006,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "schema": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2420,
+        "sha256": "3de05053eb0ad93477d7f987eb5f7f755a3fb8b330e79d3866627a692db1e250"
+      },
+      "commonWireBytes": 1464,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1679,
+          "sha256": "dc8c1cbaf8bf28d9c5b1dc89a3de5648b86c0524abf91368fe4f43eb2c5a002b"
+        }
+      ],
+      "user": {
+        "bytes": 1446,
+        "sha256": "92ae1117974f0fd6fd3d19e1819f8366c4863c96620fbd7f00f4e302e3395b79"
+      },
+      "commonUserBytes": 700,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 348
+    },
+    "instruction": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2423,
+        "sha256": "db34fe9716825f9b8add2c8e7060ad532aa1a62ce56f4649e42e4db0fab444c9"
+      },
+      "commonWireBytes": 1817,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1682,
+          "sha256": "fa85835d5b228949da71d5107e91a9a8d38daf387af8522ddaa06cbefb8bbc7c"
+        }
+      ],
+      "user": {
+        "bytes": 1453,
+        "sha256": "2975da8c2a23f0f100ea84306b9bd63ab14c4dd5182e0994070bcdaf457e0057"
+      },
+      "commonUserBytes": 1002,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 346
+    },
+    "account": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2398,
+        "sha256": "b57cc5d8b327db50f65c6dc772e160a0d0f52f0d281be0fbecdd9ab0eb159a9f"
+      },
+      "commonWireBytes": 2356,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "f811de08c1db23ef760600eee01e328d5a9aff1a9598ed9559bd342ab48288d5"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "e9e84448dd462f22155c5590e600d8c696531b7a5cf421c3b524c6124709139b"
+      },
+      "commonUserBytes": 1428,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "grant": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2494,
+        "sha256": "5f915628efc80d2af760cd68fb2a8e903330fcce598f49b8f0aaf7a62a0f61c3"
+      },
+      "commonWireBytes": 2304,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1753,
+          "sha256": "47e1426c5c3e73c20e49dab432ea1c2e6c76addf6498b60aefa95fe30bc8b113"
+        }
+      ],
+      "user": {
+        "bytes": 1510,
+        "sha256": "cfcf7937f68fb5b32e192ca03043aea666fd826daa406c1d66f9f193b384be30"
+      },
+      "commonUserBytes": 1426,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 362
+    },
+    "append": {
+      "model": "gpt-4",
+      "wire": {
+        "bytes": 2398,
+        "sha256": "f5588d70d404c1b67a49f7dcf9614cd10123c87223ede15258f430be31ef3d10"
+      },
+      "commonWireBytes": 2356,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "f811de08c1db23ef760600eee01e328d5a9aff1a9598ed9559bd342ab48288d5"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "e9e84448dd462f22155c5590e600d8c696531b7a5cf421c3b524c6124709139b"
+      },
+      "commonUserBytes": 1428,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    },
+    "model": {
+      "model": "gpt-4-turbo",
+      "wire": {
+        "bytes": 2404,
+        "sha256": "b1afd660097e625b8f30b0b613e49b5e46d9145e69228fbc55a5a1edfc789fd4"
+      },
+      "commonWireBytes": 15,
+      "messages": [
+        {
+          "role": "system",
+          "bytes": 626,
+          "sha256": "ed078778bf8cfc82a3288effa54dab22c3cc83628f65e7b8204715b9560a53fd"
+        },
+        {
+          "role": "user",
+          "bytes": 1657,
+          "sha256": "f811de08c1db23ef760600eee01e328d5a9aff1a9598ed9559bd342ab48288d5"
+        }
+      ],
+      "user": {
+        "bytes": 1428,
+        "sha256": "e9e84448dd462f22155c5590e600d8c696531b7a5cf421c3b524c6124709139b"
+      },
+      "commonUserBytes": 1428,
+      "matchingCacheKey": false,
+      "tools": {
+        "bytes": 2,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "localUserTextTokens": 342
+    }
+  },
+  "append": {
+    "wire": {
+      "bytes": 2512,
+      "sha256": "5c3bd66452a8ccc7854cb5bc164751215c81f80e6e4cefc711ca77b30e75091b"
+    },
+    "commonWireBytes": 2310,
+    "leading": {
+      "bytes": 2286,
+      "sha256": "84d9a4dffc8287297b4fce5f1b7bcd753dc94d3a1e8d20c6dfafb1723d205a91"
+    },
+    "sameLeadingMessages": 2,
+    "messages": 3
+  },
+  "observedProviderUsage": null,
+  "providerCache": null
+}
