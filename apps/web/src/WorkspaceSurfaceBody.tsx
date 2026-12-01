@@ -14,6 +14,7 @@ import {Artifact} from './Artifact.tsx';
 import {PlanStatus} from './PlanStatus.tsx';
 import {TaskMemory} from './TaskMemory.tsx';
 import {z} from 'zod';
+import {Sha256Hex} from '../../../packages/contracts/hashing.ts';
 import {journalRead,journalWrite,journalSubscribe,journalFlush,journalGeneration,journalCompareAndSwap} from './journal.ts';
 import {useDesktopCloseGuard} from './desktop-context.tsx';
 import {GitHubSignIn} from './GitHubSignIn.tsx';
@@ -47,7 +48,7 @@ export function porcelainStatus(index:string,worktree:string):string{
  for(const [letter,word] of [['U','Unmerged'],['R','Renamed'],['C','Copied'],['D','Deleted'],['A','Added'],['T','Type changed'],['M','Modified'],['?','Untracked']] as const)if(codes.includes(letter))return word;
  return 'Modified';
 }
-const selectiveHunkSchema=z.strictObject({path:z.string(),index:z.number().int().nonnegative(),digest:z.string().regex(/^[a-f0-9]{64}$/)});
+const selectiveHunkSchema=z.strictObject({path:z.string(),index:z.number().int().nonnegative(),digest:Sha256Hex});
 const selectivePreviewSchema=z.strictObject({repositoryIdentity:z.string(),managedWorktreeId:z.string(),branch:z.string(),expectedHead:z.string().regex(/^[a-f0-9]{40}$/),candidates:z.array(selectiveHunkSchema.extend({patch:z.string(),attribution:z.enum(['proven','process-window','unattributed']),requiresExplicitSelection:z.boolean()})).max(2000)});
 type SelectivePreview=z.infer<typeof selectivePreviewSchema>;
 const attributionLabel={proven:'Proven agent edit','process-window':'Process window only','unattributed':'Unattributed'} as const;
