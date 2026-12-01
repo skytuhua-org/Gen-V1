@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "status": "PASS",
   "purpose": "Evidence integrity only; not release approval or a passing implementation bundle.",
-  "implementationBundleStatus": "FAIL",
+  "implementationBundleStatus": "PARTIAL",
   "executionBaseSha": "49cd633273a3f61c14a4191a9877e99ab23ec88f",
   "inspectedPaths": 63,
-  "verifiedCommandRecords": 963,
-  "changedFiles": 7224,
+  "verifiedCommandRecords": 965,
+  "changedFiles": 7227,
   "reviewerApproval": false,
   "errors": []
 }

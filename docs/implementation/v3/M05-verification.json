@@ -16226,7 +16226,7 @@
     },
     {
       "id": "PLATFORM_NATIVE_STORAGE_AND_INSTALLED_DESKTOP",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "actual-native-FILE-capture",
@@ -16241,7 +16241,7 @@
         {
           "id": "installed-enabled-memory-flow",
           "status": "PASS",
-          "evidence": "docs/implementation/v3/M05-installed-live-local-openai-20261201.json; docs/implementation/v3/m05-logs/session-enabled-postexit-storage-audit.log; separate installed PASS receipts prove foreground send, model-visible recall/exclusion, automatic extraction and required checkpoint; post-exit durable audit passed with retrieval request request:263a21ad-0f12-41ca-9b13-b956c8cbbb0f and checkpoint digest 85941e355a9bc5e898bd6ca2dfca3c03a17a1d0a54cc1a21013b9649f7cfaade. This does not claim elapsed retention or successful close."
+          "evidence": "docs/implementation/v3/M05-installed-closefix-live-local-openai-20261201.json; full installed close-fix verifier passed enabled live memory observations installed-live-memory-foreground,installed-live-memory-recall,installed-live-memory-extraction,installed-live-memory-checkpoint. Earlier post-exit durable audit remains at docs/implementation/v3/m05-logs/session-enabled-postexit-storage-audit.log; no elapsed-retention claim."
         },
         {
           "id": "installed-main-page-readiness-boundary",
@@ -16250,8 +16250,8 @@
         },
         {
           "id": "installed-enabled-close-after-live-checkpoint",
-          "status": "FAIL",
-          "evidence": "docs/implementation/v3/m05-logs/session-installed-live-local-openai.log; after the enabled live checkpoint the renderer/native close handshake remained cancelled through bounded repeated close attempts for 75 seconds and the overall verifier receipt stayed passed=false. Cleanup uninstalled the owned installation. This close defect is outside the memory receipts but blocks the complete installed-desktop phase."
+          "status": "PASS",
+          "evidence": "docs/implementation/v3/M05-installed-closefix-live-local-openai-20261201.json; docs/implementation/v3/m05-logs/session-installed-closefix-live-local-openai.log; full installed verifier completed the enabled live checkpoint flow and the installed application exited cleanly after closing its last window. Product fix d226506cc prevents auxiliary attention popup windows from blocking window-all-closed; quick packaged repro log remains docs/implementation/v3/m05-logs/session-installed-enabled-close-after-live-checkpoint.log."
         }
       ],
       "commands": [
@@ -17737,6 +17737,46 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m05-logs/session-enabled-postexit-storage-audit.log",
           "logDigest": "02b3495960bb3e99ccb34e2e48b07f1ee6a2dcaf8bd35704f22256337233e5c7"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "tsx",
+            ".tmp-close-fix-repro.mjs"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-12-01T08:54:57.832012Z",
+          "endedAt": "2026-12-01T08:54:57.832012Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-installed-enabled-close-after-live-checkpoint.log",
+          "logDigest": "3de6fcaa64190ab012a79b73d741d99895f7af403c90d3c22c6acd558f9c99b5"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/verify-installed-desktop.ts",
+            "C:/Users/Administrator/repos/Gen-V1-m05/.harness-installed-package-close-fix/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe",
+            "C:/Users/Administrator/repos/Gen-V1-m05/.harness-installed-package-close-fix/desktop-release-0.6.5/win-unpacked",
+            "--project-memory-retention",
+            "--project-memory-enabled"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-12-01T10:08:49.853506Z",
+          "endedAt": "2026-12-01T10:08:49.853506Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/session-installed-closefix-live-local-openai.log",
+          "logDigest": "589263fdfdd9a84adf3642a2e75a56e1295adcd7200de204dd22dbb8d0e780f2"
         }
       ],
       "artifactRefs": [
@@ -17778,7 +17818,10 @@
         "docs/implementation/v3/m05-platform-43789647166/admission-report.json",
         "docs/implementation/v3/m05-platform-43789647166/admission-execution.json",
         "docs/implementation/v3/M05-final-evidence-verifier-launcher-review-20261116.json",
-        "docs/implementation/v3/M05-installed-live-local-openai-20261201.json"
+        "docs/implementation/v3/M05-installed-live-local-openai-20261201.json",
+        "docs/implementation/v3/m05-logs/session-installed-enabled-close-after-live-checkpoint.log",
+        "docs/implementation/v3/M05-installed-closefix-live-local-openai-20261201.json",
+        "docs/implementation/v3/m05-logs/session-installed-closefix-live-local-openai.log"
       ]
     },
     {
@@ -17874,6 +17917,24 @@
         "docs/implementation/v3/m05-study-local-openai-20261130/results.json",
         "docs/implementation/v3/m05-study-local-openai-20261130/frozen-cases.json"
       ]
+    },
+    {
+      "id": "ELAPSED_RETENTION_AND_REVIEW_MATRIX",
+      "status": "BLOCKED",
+      "requiredCases": [
+        {
+          "id": "installed-seven-day-elapsed-retention",
+          "status": "NOT_RUN",
+          "evidence": "HOLD_ELAPSED_INSTALLED_RETENTION: real seven-day elapsed installed retention evidence is not claimed or compressed."
+        },
+        {
+          "id": "T03-R10-complete-review-state-matrix",
+          "status": "NOT_RUN",
+          "evidence": "T03-R10 complete loading/empty/denied/stale/unavailable/cancelled/offline/IME/focus matrix remains NOT_RUN as a complete matrix."
+        }
+      ],
+      "commands": [],
+      "artifactRefs": []
     }
   ],
   "changedFiles": [
@@ -19017,6 +19078,7 @@
     "docs/implementation/v3/M05-installed-artifact-recovery-43755565107.json",
     "docs/implementation/v3/M05-installed-artifact-recovery-43760736519.json",
     "docs/implementation/v3/M05-installed-ci-input-review.json",
+    "docs/implementation/v3/M05-installed-closefix-live-local-openai-20261201.json",
     "docs/implementation/v3/M05-installed-independent-phase-review-43755565107.json",
     "docs/implementation/v3/M05-installed-independent-phase-review-43760736519.json",
     "docs/implementation/v3/M05-installed-live-local-openai-20261201.json",
@@ -19830,6 +19892,8 @@
     "docs/implementation/v3/m05-logs/service-memory-review-fixes-green-attempt-1.log",
     "docs/implementation/v3/m05-logs/service-memory-schedule-drain-red.log",
     "docs/implementation/v3/m05-logs/session-enabled-postexit-storage-audit.log",
+    "docs/implementation/v3/m05-logs/session-installed-closefix-live-local-openai.log",
+    "docs/implementation/v3/m05-logs/session-installed-enabled-close-after-live-checkpoint.log",
     "docs/implementation/v3/m05-logs/session-installed-live-local-openai.log",
     "docs/implementation/v3/m05-logs/session-r2-build.log",
     "docs/implementation/v3/m05-logs/session-r2-focused-memory.log",
@@ -25243,7 +25307,6 @@
   "remainingGates": [
     "HOLD_ELAPSED_INSTALLED_RETENTION: real seven-day elapsed installed retention evidence is not claimed or compressed.",
     "T03-R10 complete loading/empty/denied/stale/unavailable/cancelled/offline/IME/focus matrix remains NOT_RUN as a complete matrix.",
-    "Installed enabled application close after the live checkpoint remains BLOCKED: bounded repeated close attempts did not produce renderer/native close; this must be fixed before the complete installed-desktop phase can pass.",
     "Production activation remains default off and independently gated; external embeddings/recall, user-wide sharing and auto-acceptance remain disabled."
   ],
   "reviewerApproval": false
