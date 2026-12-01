@@ -62,7 +62,7 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
   'diff-color-scheme': { key: 'diffColors', options: ['red-green', 'blue-orange'], labels: ['Red and green', 'Blue and orange'], description: 'Before/after tint for recorded comparisons.' },
 };
 const row = (id: string, title: string, section: string, terms = ''): SettingsInventoryRow => ({ id, title, section, terms });
-const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true });
+const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
@@ -276,6 +276,32 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
   })}</>;
 }
 
+type PendingSettingsTarget = {targetId: string; focusLabel?: string; focusId?: string};
+const SETTINGS_FOCUSABLE = 'button, input, textarea, select, a[href], summary, [tabindex]';
+const normalizeFocusText = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim();
+const hyphenatedFocusText = (value: string) => normalizeFocusText(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const focusControlElements = (root: HTMLElement) => [root, ...root.querySelectorAll<HTMLElement>(SETTINGS_FOCUSABLE)].filter((element, index, all) => element instanceof HTMLElement && element.matches(SETTINGS_FOCUSABLE) && all.indexOf(element) === index);
+const isVisibleEnabledControl = (element: HTMLElement) => !element.matches(':disabled') && element.getAttribute('aria-disabled') !== 'true' && element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert], [hidden]') && getComputedStyle(element).visibility !== 'hidden';
+const exactSettingControl = (root: HTMLElement, focusLabel: string, focusId?: string) => {
+  const controls = focusControlElements(root), wanted = normalizeFocusText(focusLabel), hyphenated = hyphenatedFocusText(wanted);
+  const exactText = (value: string | null | undefined) => normalizeFocusText(value) === wanted;
+  return controls.find(element => exactText(element.getAttribute('aria-label')))
+    ?? controls.find(element => exactText(element.closest('label')?.textContent))
+    ?? controls.find(element => exactText(element.textContent))
+    ?? controls.find(element => { const id = element.dataset.settingId; return id === focusId || id === hyphenated; }) ?? null;
+};
+/** Resolve the exact nested control by accessible name/text/explicit id; primary rows retain first-focusable behavior. */
+export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<PendingSettingsTarget, 'focusLabel' | 'focusId'>): HTMLElement | null {
+  if (!target.focusLabel) return focusControlElements(root).find(isVisibleEnabledControl) ?? null;
+  const exact = exactSettingControl(root, target.focusLabel, target.focusId);
+  if (!exact) return null;
+  exact.closest('details')?.setAttribute('open', '');
+  if (isVisibleEnabledControl(exact)) return exact;
+  const owner = exact.parentElement?.closest<HTMLElement>('[data-setting-id]') ?? root;
+  owner.tabIndex = -1;
+  return owner;
+}
+
 export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
@@ -289,7 +315,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const [leaveRequest, setLeaveRequest] = useState<null | {proceed: () => void}>(null), [applying, setApplying] = useState(false);
   const leaveRequestRef = useRef(leaveRequest); leaveRequestRef.current = leaveRequest;
   const requestLeave = (proceed: () => void) => { if (appearanceGuard.current?.dirty()) setLeaveRequest({ proceed }); else proceed(); };
-  const keepEditing = () => { setLeaveRequest(null); if (section === 'appearance') { setQuery(''); setPendingTarget('harness-personalization'); } };
+  const keepEditing = () => { setLeaveRequest(null); if (section === 'appearance') { setQuery(''); setPendingTarget({targetId: 'harness-personalization'}); } };
   // The "Saved" chip only describes the save just performed (issue #1929):
   // it clears on section/search change, on any refresh that did not come
   // from the save itself, and after 4000ms so it never lingers.
@@ -297,7 +323,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const guardedRefresh = useCallback(async () => { if (!fromSave.current) setSaved(false); return refresh(); }, [refresh]);
   useEffect(() => { setSaved(false); }, [section, query]);
   useEffect(() => { if (!saved) return; const timer = setTimeout(() => setSaved(false), 4000); return () => clearTimeout(timer); }, [saved]);
-  const [pendingTarget, setPendingTarget] = useState<string | null>(null);
+  const [pendingTarget, setPendingTarget] = useState<PendingSettingsTarget | null>(null);
   const [connectionProvider,setConnectionProvider]=useState('openai');
   const [connectionsOpened,setConnectionsOpened]=useState(target==='providers');
   const [newTaskModels, setNewTaskModels] = useState<ModelInfo[]>([]), [newTaskModelError, setNewTaskModelError] = useState(modelError);
@@ -320,20 +346,37 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   useEffect(() => { if (!desktop && section === 'browser') setSection('general'); }, [desktop, section]);
   useLayoutEffect(() => { navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); content.current?.scrollTo(0, 0); }, [section]);
   useLayoutEffect(() => { if (leaveGuard) leaveGuard.current = { dirty: () => appearanceGuard.current?.dirty() ?? false, pending: () => leaveRequestRef.current !== null, confirm: (proceed) => setLeaveRequest({ proceed }) }; return () => { if (leaveGuard) leaveGuard.current = null; }; }, [leaveGuard]);
-  // A selected search result scrolls to its real target and focuses its control (T06).
+  // A selected search result opens its section, resolves the exact nested control,
+  // then measures after one frame so lazy children have laid out.
   useLayoutEffect(() => {
     if (!pendingTarget) return;
-    const node = content.current?.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget)}"]`);
-    setPendingTarget(null);
-    if (!node) { if (content.current) { content.current.tabIndex = -1; content.current.focus(); } return; }
-    if (node instanceof HTMLDetailsElement) node.open = true;
-    node.closest('details')?.setAttribute('open', '');
-    const viewport=content.current!,target=node.getBoundingClientRect(),bounds=viewport.getBoundingClientRect();
-    const scale=bounds.height/viewport.offsetHeight||1;
-    viewport.scrollTop+=(target.top-bounds.top)/scale-Math.max(0,(viewport.clientHeight-target.height/scale)/2);
-    const focusable = [...node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex]')].find(element=>!element.matches(':disabled')&&element.tabIndex>=0&&element.getClientRects().length&&!element.closest('[inert], [hidden]')&&getComputedStyle(element).visibility!=='hidden');
-    if (focusable) focusable.focus({preventScroll:true}); else { node.tabIndex = -1; node.focus({preventScroll:true}); }
-  }, [pendingTarget, section]);
+    const viewport = content.current;
+    if (!viewport) { setPendingTarget(null); return; }
+    let cancelled = false;
+    let frame = 0, attempts = 0;
+    const measure = () => {
+      if (cancelled) return;
+      const node = viewport.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget.targetId)}"]`);
+      if (!node) { viewport.tabIndex = -1; viewport.focus(); setPendingTarget(null); return; }
+      if (node instanceof HTMLDetailsElement) node.open = true;
+      node.closest('details')?.setAttribute('open', '');
+      const resolved = resolveSettingsFocusTarget(node, pendingTarget);
+      attempts++;
+      // Nested controls can be mounted by a lazy child after the section itself.
+      // Give those children a bounded chance before using the row fallback.
+      if (!resolved && pendingTarget.focusLabel && attempts < 60) { frame = requestAnimationFrame(measure); return; }
+      const focusTarget = resolved ?? (() => { node.tabIndex = -1; return node; })();
+      focusTarget.closest('details')?.setAttribute('open', '');
+      const targetRect = focusTarget.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
+      const scale = bounds.height / viewport.offsetHeight || 1;
+      const height = targetRect.height / scale, centered = Math.max(0, (viewport.clientHeight - height) / 2);
+      viewport.scrollTop += (targetRect.top - bounds.top) / scale - (height > viewport.clientHeight ? 12 : centered);
+      focusTarget.focus({preventScroll: true});
+      setPendingTarget(null);
+    };
+    frame = requestAnimationFrame(measure);
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
+  }, [pendingTarget, section, query]);
   const persist = useCallback(async (payload: Record<string, unknown>, onAccepted?: () => void) => {
     if (busy) return false;
     setBusy(true); setSaved(false); setError('');
@@ -377,7 +420,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
   const customRows = new Set(['harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
   const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
-  const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget(item.targetId); }); };
+  const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
     if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
     if (item.id === 'in-app-notifications') return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={busy}/> };
