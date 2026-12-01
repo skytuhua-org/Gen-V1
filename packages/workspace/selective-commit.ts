@@ -216,8 +216,25 @@ export class SelectiveCommitService {
         sections.push({ ...newFilePatch(path, text), postBytes: bytes });
         continue;
       }
-      const patch = await git(["diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path], readOnlyGit);
-      if (!patch) continue;
+      const nullFile = process.platform === "win32" ? "NUL" : "/dev/null";
+      const patchOutput = await execFileAsync(gitExecutable(), [
+        "--no-pager", "--no-replace-objects",
+        "-c", "core.hooksPath=" + nullFile, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
+        "-c", "submodule.recurse=false", "-c", "diff.external=", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "credential.helper=",
+        "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path,
+      ], {
+        cwd: worktree,
+        encoding: "buffer",
+        maxBuffer: 9 * 1024 * 1024,
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0" },
+      }).then((result) => result.stdout as Buffer);
+      if (!patchOutput.length) continue;
+      let patch: string;
+      try {
+        patch = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(patchOutput);
+      } catch {
+        continue;
+      }
       const post = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
       // The hunk preimage is HEAD's image of the file; per-hunk coverage maps
       // each removed line back through the foreign delta into each receipt's

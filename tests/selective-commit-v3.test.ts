@@ -257,6 +257,16 @@ it("offers a declared working-tree-encoding file because Git emits an exact UTF-
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(true);
 });
+it("hides a transcoded file when Git cannot exactly encode its working copy", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, ".gitattributes"), "latin.txt working-tree-encoding=cp1251\n");
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  git(f.workspace.path, "add", ".gitattributes", "latin.txt");
+  git(f.workspace.path, "commit", "-qm", "track transcoded latin");
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0x98, 0x63, 0x0a]));
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(false);
+});
 it("rejects approval when the reviewed branch no longer owns the worktree", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
