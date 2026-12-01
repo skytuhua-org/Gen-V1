@@ -29,7 +29,7 @@ window.fetch = async (url, init) => {
   if (path.startsWith('/api/agent-work/output')) return json({workId: 'w1', output: {result: 'done'}, lateArtifacts: 0});
   if (path.startsWith('/api/agent-work')) {
     if (window.__failList) return new Response(JSON.stringify({error: {code: 'UNAVAILABLE'}}), {status: 503, headers: {'Content-Type': 'application/json'}});
-    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, spentTokens: 0, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0}, roles: {CODE_WORKTREE: {available: true}}, resources: []});
+    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, reservedMs: 60000, spentTokens: 1000, spentMs: 10000, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: 10000, ms: 120000}}, roles: {CODE_WORKTREE: {available: true}}, resources: []});
   }
   if (path.startsWith('/api/commands')) { window.__sent.push(JSON.parse(init.body)); return json({commandId: 'c1', result: {}, seq: 1}); }
   return new Response('not found', {status: 404});
@@ -61,6 +61,15 @@ describe('AgentWorkPanel', () => {
     await expect(disclosure).toHaveText('Agent work · 1', {timeout: 8000});
     await expect(page.locator('.agents-work-row')).toHaveCount(1);
     await expect(page.locator('.agents-work-state')).toHaveText('RUNNING');
+  });
+
+  it('shows conservative child budget state and finite global remaining budget', async () => {
+    const page = await open();
+    await page.evaluate(() => { window.__works = [{workId: 'w-budget', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-budget', runId: null, epoch: 1}, worktree: null, grants: [], budget: {tokens: 5000, ms: 60000}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
+    await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
+    await page.locator('.agents-disclosure').click();
+    await expect(page.locator('.agents-work-body')).toContainText('global budget reserved 5000tok/60000ms · lifetime charged 1000tok/10000ms · remaining 4000tok/50000ms');
+    await expect(page.locator('.agents-work-row')).toContainText('5000tok/60000ms reserved · used/remaining unknown');
   });
 
   it('enables Steer only for a running steerable work and posts agentWork.input', async () => {
