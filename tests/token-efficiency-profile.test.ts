@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { proposeTaskProfile, type TaskProfileInput } from '../packages/core/token-efficiency-profile.ts';
 
-const owner = { threadId: 'task', runId: 'run', epoch: 3, workspaceId: 'workspace', projectId: 'project',
+const owner = { threadId: 'task', runId: 'run', epoch: 3, mode: 'build' as const, kind: 'main' as const, workspaceId: 'workspace', projectId: 'project',
   modelId: 'provider/model', accountId: 'account', thinkingLevel: 'high', grantDigest: 'current-grants',
   catalogDigest: 'current-catalog', configDigest: 'current-config' };
 const required = Object.freeze(['task_finish', 'source_access', 'ui.inspect', 'accessibility', 'plan_update',
@@ -17,12 +17,14 @@ const admitted = [
   { id: 'child-option', kind: 'child', phases: ['execute', 'plan'] },
 ] as const;
 
-function input(overrides: Partial<TaskProfileInput> = {}): TaskProfileInput {
+function input(overrides: Partial<TaskProfileInput> & { mode?: 'plan' | 'build' } = {}): TaskProfileInput {
+  const { mode = owner.mode, ...changes } = overrides;
+  const binding = { ...owner, mode };
   return {
-    optIn: true, captured: owner, current: owner, lifecycle: 'new', mode: 'build', phase: 'answer',
+    optIn: true, captured: binding, current: binding, lifecycle: 'new', phase: 'answer',
     intent: 'plain_answer', override: null, required, admitted, budget, child: null,
     optionalReviewApproved: false, pendingApproval: false, deniedRequired: false, cancelled: false,
-    ...overrides,
+    ...changes,
   };
 }
 
@@ -95,7 +97,7 @@ describe('pure task profile advice', () => {
       optional: ['interface-examples', 'verification-guidance'] });
     expect(proposeTaskProfile({ ...verify, optionalReviewApproved: true })).toMatchObject({ profile: 'advanced', required,
       optional: ['interface-examples', 'review-option', 'verification-guidance'] });
-    expect(proposeTaskProfile({ ...verify, mode: 'plan', optionalReviewApproved: true })).toMatchObject({ profile: 'advanced', required,
+    expect(proposeTaskProfile(input({ mode: 'plan', phase: 'verify', intent: 'complex_work', optionalReviewApproved: true }))).toMatchObject({ profile: 'advanced', required,
       optional: ['interface-examples', 'verification-guidance'] });
   });
 
@@ -107,6 +109,27 @@ describe('pure task profile advice', () => {
       { ...child, remainingMs: 1_001 }, { ...child, remainingTokens: 0 }, null]) {
       expect(proposeTaskProfile({ ...build, child: invalid })).toMatchObject({ optional: ['interface-examples', 'repo-guidance'] });
     }
+  });
+
+  it('does not use a separate Build claim to propose child work under a bound Plan owner', () => {
+    const planBinding = { ...owner, mode: 'plan' as const };
+    const source = { ...input({ captured: planBinding, current: planBinding, override: 'advanced', phase: 'execute',
+      child: { remainingTokens: 30, remainingMs: 300, usageComplete: true } }), mode: 'build' as const };
+    expect(proposeTaskProfile(source)).toMatchObject({ profile: 'advanced', required,
+      optional: ['interface-examples', 'repo-guidance'] });
+    expect(proposeTaskProfile({ ...source, current: { ...planBinding, mode: 'build' } })).toMatchObject({
+      status: 'UNCHANGED', reason: 'STALE_OWNER', required, optional: [],
+    });
+  });
+
+  it.each(['side', 'delegate'] as const)('does not propose child or paid optional review for a bound %s owner', kind => {
+    const restricted = { ...owner, kind };
+    const source = input({ captured: restricted, current: restricted, override: 'advanced', phase: 'execute',
+      child: { remainingTokens: 30, remainingMs: 300, usageComplete: true }, optionalReviewApproved: true });
+    expect(proposeTaskProfile(source)).toMatchObject({ profile: 'advanced', required,
+      optional: ['interface-examples', 'repo-guidance'] });
+    expect(proposeTaskProfile({ ...source, phase: 'verify' })).toMatchObject({ profile: 'advanced', required,
+      optional: ['interface-examples', 'verification-guidance'] });
   });
 
   it('keeps approved hard requirements even when a grant, approval or shared budget is unavailable', () => {

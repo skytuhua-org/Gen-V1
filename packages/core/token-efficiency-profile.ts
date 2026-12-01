@@ -9,6 +9,8 @@ type TaskBinding = Readonly<{
   threadId: string;
   runId: string | null;
   epoch: number;
+  kind: 'main' | 'side' | 'delegate';
+  mode: 'plan' | 'build';
   workspaceId: string | null;
   projectId: string | null;
   modelId: string;
@@ -29,7 +31,6 @@ export interface TaskProfileInput {
   readonly captured: TaskBinding;
   readonly current: TaskBinding | null;
   readonly lifecycle: 'new' | 'resumed';
-  readonly mode: 'plan' | 'build';
   readonly phase: TaskPhase;
   readonly intent: TaskIntent | null;
   readonly override: TaskProfile | null;
@@ -62,17 +63,20 @@ const profileKinds: Readonly<Record<TaskProfile, readonly ModuleKind[]>> = {
 };
 const phases: readonly TaskPhase[] = ['answer', 'investigate', 'plan', 'execute', 'verify'];
 const intents: readonly TaskIntent[] = ['plain_answer', 'grounded_work', 'complex_work', 'ambiguous'];
+const ownerKinds: readonly TaskBinding['kind'][] = ['main', 'side', 'delegate'];
 const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
 const stamp = (value: string) => typeof value === 'string' && value.length > 0;
 
 function sameBinding(captured: TaskBinding, current: TaskBinding | null): boolean {
-  return current !== null && stamp(captured.threadId) && stamp(captured.modelId) && stamp(captured.grantDigest)
+  return current !== null && ownerKinds.includes(captured.kind)
+    && (captured.mode === 'plan' || captured.mode === 'build')
+    && stamp(captured.threadId) && stamp(captured.modelId) && stamp(captured.grantDigest)
     && stamp(captured.catalogDigest) && stamp(captured.configDigest) && (captured.runId === null || stamp(captured.runId))
     && Number.isSafeInteger(captured.epoch) && captured.epoch >= 0 && isDeepStrictEqual(captured, current);
 }
 
-function maySuggestChild(child: ChildBudget | null, budget: SharedBudget, mode: TaskProfileInput['mode']): boolean {
-  return mode === 'build' && child !== null && child.usageComplete === true
+function hasChildBudget(child: ChildBudget | null, budget: SharedBudget): boolean {
+  return child !== null && child.usageComplete === true
     && positive(child.remainingTokens) && positive(child.remainingMs) && child.remainingTokens <= budget.remainingTokens
     && child.remainingMs <= budget.remainingMs;
 }
@@ -94,11 +98,11 @@ export function proposeTaskProfile(input: TaskProfileInput): Advice {
   if (input.pendingApproval) return unchanged('PENDING_APPROVAL');
   if (input.deniedRequired) return unchanged('REQUIRED_AUTHORITY');
 
-  const { budget, intent, override, mode, phase, admitted } = input;
+  const { budget, intent, override, phase, admitted } = input;
   if (!budget || !positive(budget.remainingCalls) || !positive(budget.remainingTokens) || !positive(budget.remainingMs)) {
     return unchanged('BUDGET_UNAVAILABLE');
   }
-  if (input.lifecycle !== 'new' || (mode !== 'plan' && mode !== 'build') || !phases.includes(phase)
+  if (input.lifecycle !== 'new' || !phases.includes(phase)
     || (intent !== null && !intents.includes(intent)) || (override !== null && !Object.hasOwn(profileKinds, override))
     || new Set(admitted.map(module => module.id)).size !== admitted.length
     || admitted.some(module => !stamp(module.id) || !profileKinds.advanced.includes(module.kind)
@@ -107,11 +111,13 @@ export function proposeTaskProfile(input: TaskProfileInput): Advice {
   }
   if (override === null && (intent === null || intent === 'ambiguous')) return unchanged('AMBIGUOUS_TASK');
 
+  const { kind, mode } = input.captured;
   const profile = override ?? (mode === 'plan' || intent === 'complex_work' ? 'advanced'
     : intent === 'grounded_work' ? 'standard' : 'everyday');
   const kinds = profileKinds[profile];
-  const suggestChild = maySuggestChild(input.child, budget, mode);
-  const suggestReview = mode === 'build' && input.optionalReviewApproved === true;
+  const allowPaidOptions = kind === 'main' && mode === 'build';
+  const suggestChild = allowPaidOptions && hasChildBudget(input.child, budget);
+  const suggestReview = allowPaidOptions && input.optionalReviewApproved === true;
   const mandatory = new Set(required);
   const optional = admitted.filter(module => !mandatory.has(module.id) && kinds.includes(module.kind) && module.phases.includes(phase)
     && (module.kind !== 'child' || suggestChild) && (module.kind !== 'review' || suggestReview))
