@@ -39,3 +39,18 @@ export function entitlementFailure(error: unknown, signal: AbortSignal | undefin
   signal?.throwIfAborted();
   return error instanceof ProbeHttpError && rejected.includes(error.status) ? 'rejected' : 'unconfirmed';
 }
+
+const COPILOT_HEADERS = { 'User-Agent': 'GitHubCopilotChat/0.35.0', 'Editor-Version': 'vscode/1.107.0', 'Editor-Plugin-Version': 'copilot-chat/0.35.0', 'Copilot-Integration-Id': 'vscode-chat' };
+/** The same Copilot token exchange the pinned SDK performs before every request; the issued token is validated and discarded, never stored. */
+export async function probeCopilotEntitlement(credential: { refresh?: unknown; enterpriseUrl?: unknown }, signal?: AbortSignal): Promise<EntitlementOutcome> {
+  // Only github.com: a saved enterpriseUrl could otherwise redirect the GitHub token to another host.
+  if (typeof credential.refresh !== 'string' || !credential.refresh || (credential.enterpriseUrl !== undefined && credential.enterpriseUrl !== null && credential.enterpriseUrl !== '')) return 'unconfirmed';
+  try {
+    const result = await fetchBoundedJson('https://api.github.com/copilot_internal/v2/token', { Authorization: `Bearer ${credential.refresh}`, ...COPILOT_HEADERS }, 64 * 1024, signal);
+    const token = (result as { token?: unknown } | null)?.token, expiresAt = (result as { expires_at?: unknown } | null)?.expires_at;
+    // expires_at is unix seconds; a non-finite, past or missing expiry means the issued token is not usable.
+    if (typeof token !== 'string' || !token || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt * 1000 <= Date.now()) return 'unconfirmed';
+    return 'accepted';
+  // api.github.com answers bad credentials with 401; 403/429 on this exchange are throttling or policy, not proof the saved sign-in was refused.
+  } catch (error) { return entitlementFailure(error, signal, [401]); }
+}

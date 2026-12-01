@@ -21,6 +21,7 @@
 .memory-recovery-slot { min-block-size:18px; }
 .memory-recovery-slot > p.memory-recovery { margin:0; }
 .memory-resume { margin-top: 8px; }
+.memory-note .memory-conflict details { margin-bottom: 8px; }
 .memory-field-error { margin: 0; font-size: 11px; line-height: 1.4; color: var(--danger); }
 .memory-count { justify-self: end; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .memory-count.is-full { color: var(--danger); }
