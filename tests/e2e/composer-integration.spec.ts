@@ -162,6 +162,99 @@ test('composer focus restoration does not steal outside focus chosen during send
  await expect(search).toBeFocused();
 });
 
+test('composer focus restoration preserves a dialog opened during send',async({page})=>{
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ let sendSeen=false,releaseSend=()=>{};
+ const sendGate=new Promise<void>(resolve=>{releaseSend=resolve;});
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send'){sendSeen=true;await sendGate;}
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>sendSeen).toBe(true);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ const settings=page.getByRole('dialog',{name:'Settings',exact:true});
+ await expect(settings).toBeVisible();
+ releaseSend();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(settings).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.closest('dialog,[role="dialog"]')!==null)).toBe(true);
+});
+
+test('reduced motion does not change composer focus restoration or add animation',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(draft).toBeFocused();
+ expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([0,0]);
+ expect(await draft.evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
+});
+
+test('composition started during a pending send keeps the composition owner',async({page})=>{
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ let sendSeen=false,releaseSend=()=>{};
+ const sendGate=new Promise<void>(resolve=>{releaseSend=resolve;});
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send'){sendSeen=true;await sendGate;}
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>sendSeen).toBe(true);
+ const search=page.getByRole('textbox',{name:'Search threads',exact:true});
+ await search.click();
+ await search.dispatchEvent('compositionstart');
+ releaseSend();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(search).toBeFocused();
+ await search.dispatchEvent('compositionend');
+});
+
+test('composer focus restoration does not target an inactive split pane',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ let sendSeen=false,releaseSend=()=>{};
+ const sendGate=new Promise<void>(resolve=>{releaseSend=resolve;});
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send'){sendSeen=true;await sendGate;}
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeEnabled({timeout:15000});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>sendSeen).toBe(true);
+ await page.getByRole('button',{name:'Area actions',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+ await expect(page.getByText('Empty area',{exact:true})).toBeVisible();
+ await page.setViewportSize({width:620,height:800});
+ await expect(draft).toBeHidden();
+ releaseSend();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(page.locator('textarea[aria-label="Message"]')).toHaveValue('');
+ expect(await page.evaluate(()=>document.activeElement instanceof HTMLTextAreaElement&&document.activeElement.getAttribute('aria-label')==='Message')).toBe(false);
+});
+
 test('disabled composer controls expose their reasons through aria-describedby',async({page})=>{
  const snapshot=taskFixture(spec);
  await serveTaskFixture(page,snapshot);
