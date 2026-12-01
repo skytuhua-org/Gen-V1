@@ -131,7 +131,8 @@ test('an active run closes model selection and locks the trigger', async ({ page
   const host = await mount(page), trigger = page.getByRole('combobox', { name: 'Model', exact: true });
   await trigger.click(); await expect(page.getByRole('searchbox', { name: 'Search models', exact: true })).toBeFocused();
   host.snapshot.threads[0].status = 'working'; host.snapshot.threads[0].runId = 'fixture-run'; await host.publish();
-  await expect(trigger).toBeDisabled(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toHaveAttribute('aria-disabled','true'); expect(await trigger.evaluate(node=>node.hasAttribute('disabled'))).toBe(false); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click({force:true}); await expect(page.getByRole('searchbox', { name: 'Search models', exact: true })).toHaveCount(0);
   await expect(page.getByRole('listbox', { name: 'Available models', exact: true })).not.toBeVisible();
   expect(host.commands).toHaveLength(0);
 });
@@ -240,12 +241,15 @@ test('reopening resets a picked type filter back to All', async ({ page }) => {
 test('an empty catalog disables the chip with a stated reason', async ({ page }) => {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic model selection fixture' } } } });
   snapshot.settings = { theme: 'dark', modelId: null };
+  snapshot.threads[0].modelId = '';
   await serveTaskFixture(page, snapshot);
   await page.route('**/api/models*', route => route.fulfill({ json: { models: [] } }));
   await page.goto('/');
-  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await expect(trigger).toBeDisabled();
-  await expect(trigger).toHaveAttribute('title', 'No models available — check the provider connection');
+  const trigger = page.getByRole('combobox', { name: 'No model connected. Open Settings › Models to connect one', exact: true });
+  await expect(trigger).toHaveAttribute('aria-disabled','true');
+  expect(await trigger.evaluate(node=>node.hasAttribute('disabled'))).toBe(false);
+  await expect(trigger).toHaveAttribute('title', 'No model connected. Open Settings › Models to connect one');
+  await expect(trigger).toContainText('No model');
 });
 
 test('the model picker never paints over the sidebar at supported widths', async ({ page }, testInfo) => {
