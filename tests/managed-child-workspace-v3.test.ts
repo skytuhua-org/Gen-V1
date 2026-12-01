@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store,digest} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
-import {managedChildApprovalCommitment,type ManagedChildAllocationInput} from '../packages/contracts/managed-child-workspace.ts';
+import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,type ManagedChildAllocationInput} from '../packages/contracts/managed-child-workspace.ts';
+import {actionCommitment as operationActionCommitment} from '../packages/core/tool-effects.ts';
 import type {ApprovalV1} from '../packages/contracts/tool-effects.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
@@ -29,18 +30,23 @@ async function fixture(){
  return{root,store,projects,projectId,thread,parentBinding,inputBase};
 }
 function insertApproval(store:Store,input:Omit<ManagedChildAllocationInput,'approvalId'>,approvalId:string,over:Partial<ApprovalV1>={}){
- const approval:ApprovalV1={approvalId,operationId:'operation-parent',actionCommitment:managedChildApprovalCommitment(input),owner:input.owner,targetPreconditions:[],issuedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60_000).toISOString(),remainingUses:1,issuer:'authenticated_user',...over};
- store.internal('fixture.approval',input.parentThreadId,()=>store.put('approval',approvalId,input.parentThreadId,approval));
+ const operation={id:'operation-parent',threadId:input.parentThreadId,revision:1,kind:managedChildAllocationOperationKind,description:'Allocate managed child worktree',args:managedChildAllocationOperationArgs(input),resourceIds:[],preconditions:{},status:'prepared' as const,approved:true,createdAt:new Date(Date.now()-1000).toISOString()};
+ const ownerThread={id:input.parentThreadId,epoch:input.owner.epoch,projectId:input.projectId,workspaceId:input.owner.workspaceId,accountId:null};
+ const approval:ApprovalV1={approvalId,operationId:operation.id,actionCommitment:operationActionCommitment(operation,ownerThread as never),owner:input.owner,targetPreconditions:[],issuedAt:operation.createdAt,expiresAt:new Date(Date.now()+60_000).toISOString(),remainingUses:1,issuer:'authenticated_user',...over};
+ store.internal('fixture.approval',input.parentThreadId,()=>{
+  store.put('operation',operation.id,input.parentThreadId,operation);
+  store.put('approval',approvalId,input.parentThreadId,approval);
+ });
  return approval;
 }
 
 it.runIf(process.platform==='win32')('allocates a distinct managed child worktree only through exact parent approval',async()=>{
  const f=await fixture(),input={...f.inputBase,approvalId:'approval-child'};
- insertApproval(f.store,input,input.approvalId);
+ const approved=insertApproval(f.store,input,input.approvalId);
  const allocation=await f.projects.allocateManagedChildWorkspace(input);
  expect(allocation.workspaceId).not.toBe(f.parentBinding.id);
  expect(allocation.path).not.toBe(f.parentBinding.path);
- expect(allocation).toMatchObject({workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,state:'ALLOCATED',approvalCommitment:managedChildApprovalCommitment(input)});
+ expect(allocation).toMatchObject({workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,state:'ALLOCATED',approvalCommitment:approved.actionCommitment});
  expect(f.store.get<{remainingUses:number}>('approval',input.approvalId)?.remainingUses).toBe(0);
  const binding=f.store.get<{threadId:string;projectId:string;path:string}>('workspaceBinding',allocation.workspaceId);
  expect(binding).toMatchObject({threadId:input.childThreadId,projectId:input.projectId,path:allocation.path});

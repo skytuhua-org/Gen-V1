@@ -43,6 +43,19 @@ export interface ManagedChildAllocationInput {
   profileDigest: string;
 }
 
+export const managedChildAllocationOperationKind='workspace.managed-child.allocate';
+
+/** Exact user-reviewed operation payload for one allocation. The operation's
+ * ordinary M02 action commitment binds these bytes to the parent owner; the
+ * nested allocation commitment makes the target/profile legible and stable. */
+export function managedChildAllocationOperationArgs(input:Omit<ManagedChildAllocationInput,'approvalId'>):Record<string,unknown>{
+ return{
+  version:1,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,
+  ownerDigest:digest(input.owner),backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,
+  allocationCommitment:managedChildApprovalCommitment(input),
+ };
+}
+
 export function managedChildApprovalCommitment(input: Omit<ManagedChildAllocationInput, 'approvalId'>): string {
   return digest({
     kind: 'workspace.managedChild.allocate.v1',
