@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -381,7 +381,6 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const started = await f.coordinator.startCommand(work.workId);
     expect(started.state).toBe("RUNNING");
     expect(started.processIdentity?.pid).toBeGreaterThan(0);
-    if (process.platform === "linux") expect(started.processIdentity?.creationToken).toBeTruthy();
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
     // Publication into canonical custody is asynchronous after stream close
     // (contract §5); wait for outputRef rather than racing it against settle.
@@ -396,6 +395,43 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     expect(settled.outputRef).toMatch(CANONICAL_HANDLE);
     expect(() => f.coordinator.readOutput(work.workId, "other-thread")).toThrowError(expect.objectContaining({ code: "CAPABILITY_DENIED" }));
   });
+  it("captures an OS creation token for a live supported-platform child", async () => {
+    const f = fixture({ executionGate: allowObserved });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "identity", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
+    const started = await f.coordinator.startCommand(work.workId);
+    if (process.platform === "linux" || process.platform === "win32") {
+      expect(started.processIdentity?.creationToken).toBeTruthy();
+      expect(verifyProcessIdentity(started.processIdentity!)).toBe("MATCH");
+    }
+    killOwnedProcess(started.processIdentity!.pid);
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED" || f.coordinator.work(work.workId).state === "UNKNOWN");
+  });
+
+  it("uses live-handle evidence for a null-token fast exit but never uses null equality as restart identity", async () => {
+    const backend = directObservedBackend();
+    backend.launchObserved = async () => {
+      let resolveWait!: (value: { exitCode: number | null; termination: "NONE" }) => void;
+      const waiting = new Promise<{ exitCode: number | null; termination: "NONE" }>(resolve => { resolveWait = resolve; });
+      setTimeout(() => resolveWait({ exitCode: 0, termination: "NONE" }), 10).unref();
+      return { pid: 4_000_000, tree: async () => [4_000_000], wait: () => waiting, terminate: async () => {}, log: async () => ({ text: "fast exit", truncated: false }), stdioClosed: waiting.then(() => {}), outputEvents: async () => [] };
+    };
+    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "fast-null", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.processIdentity?.creationToken).toBeNull();
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+    const receipt = f.coordinator.exitReceipt(work.workId)!;
+    expect(receipt.creationToken).toBeNull();
+    f.store.internal("fixture.unknown-null", work.workId, () => {
+      const current = f.store.get<BackgroundWorkRecord>("backgroundWork", work.workId)!;
+      f.store.put("backgroundWork", work.workId, current.owner.threadId, { ...current, state: "UNKNOWN", outcome: null, settledAtMs: null });
+    });
+    expect(() => f.coordinator.resolveProcessExit(work.workId, receipt)).toThrowError(expect.objectContaining({ code: "RECONCILIATION_REQUIRED" }));
+  });
+
   it("failed exit codes settle FAILED, never SUCCEEDED", async () => {
     const f = fixture({ executionGate: allowObserved });
     enable("jobs.backgroundV1");
@@ -1851,6 +1887,62 @@ describe("foreground process transfer runner foundation", () => {
     await waitFor(() => service.backgroundWork.work(offered!.workId).state === "SETTLED");
     expect(service.backgroundWork.work(offered!.workId).outcome).toBe("SUCCEEDED");
     expect(service.backgroundWork.readOutput(offered!.workId, thread.id, 0).output).toContain("service-transfer-done");
+  });
+
+  it("continues the same child through the real approved repository.test service path", async () => {
+    enable("jobs.backgroundV1");
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-real-transfer-"));
+    const project = join(root, "project");
+    mkdirSync(project);
+    writeFileSync(join(project, "slow.test.cjs"), "require('node:test')('slow owned test', async () => { const fs = require('node:fs'); await new Promise(resolve => { const interval = setInterval(() => { if (fs.existsSync('release-transfer')) { clearInterval(interval); fs.writeFileSync('real-transfer-done.txt', 'yes'); resolve(undefined); } }, 25); }); });")
+    const store = new Store(join(root, "state"));
+    const starts: StartRun[] = [];
+    const runtime = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "transfer fixture" }], start: async (input: StartRun) => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const service = new Service(store, runtime, {});
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const thread = (await service.command(command("thread.create", { title: "real transfer" }))).result as Thread;
+    const grant = (await service.command(command("resource.grant", { path: project, kind: "project", writable: true }, thread.id))).result as { id: string };
+    await service.command(command("message.send", { content: "prepare the repository test", modelId: "test/model" }, thread.id));
+    await service.deliverOutbox(thread.id);
+    expect(starts.length).toBeGreaterThan(0);
+    const operation = await service.tool({ name: "repository_test_prepare", args: { resourceId: grant.id, testFile: "slow.test.cjs" } }, starts[0]!) as import("../packages/contracts/index.ts").Operation;
+    expect(operation.description).toContain("total runtime is hard-limited to 600 seconds");
+    const spawnMock = childProcess.spawn as unknown as { mock: { calls: unknown[][] } };
+    const ownedSpawns = () => spawnMock.mock.calls.filter(call => call[0] === process.execPath).length;
+    const before = ownedSpawns();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await service.command(command("operation.approve", { operationId: operation.id, revision: operation.revision }, thread.id));
+      const realDelay = (ms: number) => new Promise(resolve => { const interval = setInterval(() => { clearInterval(interval); resolve(undefined); }, ms); });
+      for (let index = 0; index < 500 && ownedSpawns() === before; index++) await realDelay(10);
+      expect(ownedSpawns(), JSON.stringify(store.get("operation", operation.id))).toBe(before + 1);
+      await vi.advanceTimersByTimeAsync(120_000);
+      for (let index = 0; index < 50; index++) {
+        const current = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id);
+        if (current?.status === "succeeded" && current.foregroundTransfer?.state === "PENDING") break;
+        await vi.advanceTimersByTimeAsync(10);
+        await realDelay(5);
+      }
+      const transferred = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)!;
+      expect(transferred.status, JSON.stringify({ operation: transferred, work: store.all("backgroundWork"), timers: vi.getTimerCount() })).toBe("succeeded");
+      expect(transferred.result).toMatchObject({ transferred: true, timedOut: true });
+      expect(transferred.foregroundTransfer).toMatchObject({ state: "PENDING", revision: 1 });
+      expect(ownedSpawns()).toBe(before + 1);
+      const transfer = transferred.foregroundTransfer!;
+      expect(service.backgroundWork.work(transfer.workId).state).toBe("RUNNING");
+      expect(service.backgroundWork.work(transfer.workId).processIdentity?.pid).toBe((transferred.result as { pid?: number }).pid);
+      await service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: transferred.revision, transferRevision: transfer.revision, decision: "continue" }, thread.id));
+      writeFileSync(join(project, "release-transfer"), "release");
+      await realDelay(200);
+      await vi.advanceTimersByTimeAsync(300);
+    } finally { vi.useRealTimers(); }
+    const continued = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)!;
+    const workId = continued.foregroundTransfer!.workId;
+    try { await waitFor(() => service.backgroundWork.work(workId).state === "SETTLED", 4_000); } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")) })); }
+    expect(continued.foregroundTransfer?.state).toBe("CONTINUED");
+    expect(service.backgroundWork.work(workId).outcome).toBe("SUCCEEDED");
+    expect(service.backgroundWork.readOutput(workId, thread.id, 0).output).toContain("slow owned test");
+    expect(ownedSpawns()).toBe(before + 1);
   });
 
   it("legacy bindings without the approved hard runtime never transfer and preserve timeout termination", async () => {
