@@ -195,6 +195,16 @@ function ResourcePicker({ threadId, close, refresh, opener }: { threadId: string
 
 type PrepareThread = (id: string) => Promise<unknown>;
 type SendErrorPayload = { content: string; modelId: string; threadId: string; retry: () => Promise<unknown>; accepted: () => Promise<unknown> };
+type ComposerFocusRestore={caret:number;origin:Element|null;composing:()=>boolean};
+const composerFocusRestores=new Map<string,ComposerFocusRestore>();
+function trackComposerFocusRestore(key:string,caret:number,origin:Element|null,composing:()=>boolean=()=>false){
+ composerFocusRestores.set(key,{caret,origin,composing});
+}
+function takeComposerFocusRestore(key:string){
+ const restore=composerFocusRestores.get(key);
+ if(restore)composerFocusRestores.delete(key);
+ return restore;
+}
 const acceptedSendUpdateError = "The message was sent, but the conversation could not finish updating.";
 type ProjectSelection = {threadId?:string;opener:HTMLElement|null;prepare?:PrepareThread;initialActiveProjectId?:string};
 type ComposerChangesAvailability=(threadId:string,available:boolean)=>void;
@@ -280,6 +290,18 @@ function Composer({ modelPickerRequest, onModelPickerOpened, sharedComposers, on
     autofocusKey.current = key;
     input.current?.focus({ preventScroll: true });
   }, [key, emptyConversation, ready, busy, working, predictionBlocked, draft, restoredSurface]);
+  useLayoutEffect(() => {
+    const restore=composerFocusRestores.get(key);
+    if(!restore)return;
+    const textarea=input.current,form=textarea?.closest('form');
+    if(!textarea||!form||!ready||textarea.disabled)return;
+    takeComposerFocusRestore(key);
+    if(restore.composing()||predictionBlocked||document.querySelector('[role="dialog"],.ui-modal'))return;
+    const active=document.activeElement;
+    if(active instanceof HTMLElement&&active!==document.body&&active!==restore.origin&&active!==textarea)return;
+    textarea.focus({preventScroll:true});
+    textarea.setSelectionRange(restore.caret,restore.caret);
+  });
   useEffect(() => shared ? undefined : journalSubscribe(`draft:${key}`, value => { if (draftTarget.current === key) { prediction.dismiss(); setDraft(typeof value === 'string' ? value : ''); } }), [key, shared]);
   const prediction = useComposerPrediction({ thread, snapshot, modelId, enabled: preferences.composerPredictions, ready, blocked: predictionBlocked || busy || unavailable || contextOpen, draft, generation: journalGeneration(`draft:${key}`), input });
   useLayoutEffect(() => {
@@ -339,22 +361,30 @@ function Composer({ modelPickerRequest, onModelPickerOpened, sharedComposers, on
       return;
     }
     if (working && workbench?.draft?.sendMode !== 'AFTER_CURRENT' || unavailable) return;
-    await runAction(async () => {
+    const composerForm=input.current?.closest('form'),restoreFocus=Boolean(composerForm&&composerForm.contains(document.activeElement)),restoreCaret=input.current?.selectionStart??0,restoreOrigin=document.activeElement;
+    const composingAfterSend={composing:false};
+    const compositionStarted=()=>{composingAfterSend.composing=true;};
+    document.addEventListener('compositionstart',compositionStarted,true);
+    try{await runAction(async () => {
       setError('');
       const submittedDraft = draft, submittedSkills = skills.slice(), submittedThinking = thinkingLatest.current || null;
       const submittedGeneration = journalGeneration(`draft:${key}`), submittedExcerptGeneration = journalGeneration(excerptDraftKey(key));
       let submittedPrompt = submittedDraft;
-      let failedSend: SendErrorPayload | undefined, accepted = false;
+      let failedSend: SendErrorPayload | undefined, accepted = false, submittedThreadId: string | undefined;
+      const queueFocusRestore=(id:string,success:boolean)=>{if(restoreFocus)trackComposerFocusRestore(id,success?0:restoreCaret,restoreOrigin,()=>composingAfterSend.composing);};
       try {
         const submittedExcerpts=readTerminalExcerpts(excerpts,thread?.projectId?{projectId:thread.projectId,threadId:thread.id}:undefined);
         submittedPrompt = serializeTerminalExcerpts(submittedDraft, submittedExcerpts);
         const requestContextId = retry ? undefined : preparedMemory.requestContextId({prompt: submittedPrompt, modelId, thinkingLevel: submittedThinking});
         let migrated: Awaited<ReturnType<typeof migrateDraft>> | undefined;
         const id = await ensureThread(async id => { migrated = await migrateDraft(id, submittedDraft, true); });
+        submittedThreadId=id;
 
         if (sharedComposers) {
           const target: ConversationComposerTarget = {kind: 'conversation', projectId:thread?.projectId, workspaceId:thread?.workspaceId, threadId: id, modelId, working};
           await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration}});
+          const completion=sharedComposers.getSnapshot(target);
+          queueFocusRestore(id,!completion.error&&!completion.retry);
           await refresh(); return;
         }
         if(workbench?.draft?.sourceRefs.length||workbench?.draft?.sendMode==='AFTER_CURRENT')throw Error('Source-aware sending is unavailable in this composer. The draft was retained.');
@@ -368,17 +398,19 @@ function Composer({ modelPickerRequest, onModelPickerOpened, sharedComposers, on
         }};
         await failedSend.retry(); accepted = true;
         await failedSend.accepted();
+        queueFocusRestore(id,true);
         await refresh();
       } catch (error) {
         // A thrown send never leaks its exception text into the transcript:
         // the owning thread renders a fixed-copy .send-error-row with retry.
         console.error(error);
+        queueFocusRestore(submittedThreadId??key,accepted);
         if (failedSend && !accepted && onSendError) onSendError(failedSend);
         else if (accepted) fail(Error(acceptedSendUpdateError));
         else fail(onSendError ? Error('The conversation could not finish updating. Review the retained draft before sending again.') : error);
         if (key === 'new') reportError(messageOf(error));
       }
-    });
+    });}finally{document.removeEventListener('compositionstart',compositionStarted,true);}
   };
   const upload = async (files: FileList | File[]) => {
     const selectedFiles = Array.from(files);
