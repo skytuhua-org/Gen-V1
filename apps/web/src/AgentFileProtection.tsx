@@ -76,7 +76,7 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
       {conflict&&<p role="alert" className="afp-conflict">Save blocked by a newer revision.</p>}
       <div className="settings-inline-controls">
         {conflict?<button type="button" className="secondary" disabled={working} onClick={reload}>Reload</button>:<>
-          <button type="button" className="primary" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>
+          <button type="button" className="primary" data-setting-id="agent-file-save-rules" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>
           <button type="button" className="secondary" disabled={busy||working||!dirty} onClick={discard}>Discard changes</button>
           {scope==='global'&&<button type="button" className="quiet" disabled={busy||working} onClick={()=>{const text=AGENT_FILE_POLICY_DEFAULTS.join('\n');setDraft(text);void save(text);}}>Reset defaults</button>}
         </>}

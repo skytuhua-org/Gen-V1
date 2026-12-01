@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {InboxView} from '../../../apps/web/src/InboxView';
+import {useAttention} from '../../../apps/web/src/useAttention';
 import type {AttentionItem} from '../../../packages/contracts/attention';
 import '../../../apps/web/src/styles.css';
 
@@ -48,4 +49,8 @@ function Fixture() {
     onOpenThread={id => {window.inboxControls.calls.push({type: 'open', id}); const mode=window.inboxControls.openMode,apply=()=>result(mode, 'Navigation failed.', () => {});return window.inboxControls.holdOpen?window.inboxControls.holdOpen.then(apply):apply();}}/>
   </div></main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+function NetworkInbox(){
+  const attention=useAttention();
+  return <main><div className="fixture-inbox"><InboxView attention={attention} onOpenThread={()=>{}}/></div></main>;
+}
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('network')?<NetworkInbox/>:<Fixture/>);

@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 const oid = z.string().regex(/^[a-f0-9]{40}$/);
-const revision = z.string().regex(/^[a-f0-9]{64}$/);
+const revision = Sha256Hex;
 const repo = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
 const ref = z.string().min(1).max(1024);
 

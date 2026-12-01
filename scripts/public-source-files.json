@@ -4366,6 +4366,7 @@
     "tests/settings-appearance-guard.test.ts",
     "tests/settings-archive-placement.test.ts",
     "tests/settings-fontsize.test.ts",
+    "tests/sha256-schema-consolidation.test.ts",
     "tests/shared-schema-boundaries.test.ts",
     "tests/shared-ui-lifecycle-v3.test.ts",
     "tests/shell-settings.test.ts",

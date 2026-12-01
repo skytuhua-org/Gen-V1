@@ -385,7 +385,7 @@ jobs:
   test-linux:
     name: Linux tests
     needs: [proof, changes]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Same skip policy as Windows checks: only proven plan-only PRs skip.
     # Excluded from merge groups: the lane still has measured Linux-only failures
     # (#1318), and merge groups treat any job failure as a group failure, so a
@@ -403,6 +403,8 @@ jobs:
 
       - name: Install toolchain
         uses: ./.github/actions/setup
+        with:
+          playwright: 'true'
 
       - name: Check the repository type program
         run: pnpm typecheck

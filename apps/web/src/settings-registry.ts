@@ -16,14 +16,14 @@ export const GROUPS: Record<string, string> = {
  notifications: 'Notifications & usage', browser: 'Browser', keybindings: 'Keyboard', maintenance: 'Data & recovery', about: 'About & licenses',
 };
 // Rows whose effect only exists on one platform; everything else is cross-platform.
-const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = {'browser-start-page':'desktop'};
+const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = {'browser-start-page':'desktop','browser-save-start-page':'desktop','browser-open-browser':'desktop','connect-from-terminal':'browser'};
 
 export function buildSupportedSettings(rows: readonly SettingsInventoryRow[], sections: readonly (readonly [string, string])[]): SupportedSettingRow[] {
  const labels = Object.fromEntries(sections);
  return rows.map(row => ({
   ...row,
   group: GROUPS[row.section] ?? labels[row.section] ?? row.section,
-  targetId: row.id,
+  targetId: row.targetId ?? row.id,
   platform: PLATFORM_OVERRIDES[row.id] ?? 'all',
   sectionLabel: labels[row.section] ?? row.section,
  }));

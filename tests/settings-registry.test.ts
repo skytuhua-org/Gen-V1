@@ -25,6 +25,12 @@ describe('settings registry search (T06)',()=>{
  it('matches the section label like the rendered search',()=>{
   expect(ids('keyboard')).toContain('harness-keybinding-search');
  });
+ it('finds nested buttons, disclosures and field labels named in the settings plan',()=>{
+  expect(ids('terminal','browser')).toContain('connect-from-terminal');
+  expect(ids('save rules')).toContain('agent-file-save-rules');
+  expect(ids('runtime')).toContain('runtime-setup-details');
+  for(const id of ['environment-variable-name','environment-variable-value','environment-save-variable'])expect(ids('variable')).toContain(id);
+ });
  it('scopes rows by platform',()=>{
   const scoped:SupportedSettingRow[]=[
    {id:'all-row',title:'Everywhere',section:'general',terms:'',group:'Basics',targetId:'all-row',platform:'all',sectionLabel:'General'},
