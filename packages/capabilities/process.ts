@@ -7,7 +7,7 @@ import { HarnessError } from "../contracts/index.ts";
 import type { LaunchedProcess } from "../core/project-verification.ts";
 export interface ProcessResult { status: "succeeded" | "failed" | "cancelled"; exitCode: number | null; signal: string | null; cancelled: boolean; timedOut: boolean; stdout: string; stderr: string; truncated: boolean; pid: number | undefined; transferred?: boolean; transferWorkId?: string }
 export interface ForegroundProcessTimeoutOffer {
-  command: string; args: string[]; cwd: string; pid: number | undefined;
+  command: string; args: string[]; cwd: string; pid: number | undefined; startedAtMs: number;
   process: LaunchedProcess;
   settled(): boolean;
 }
@@ -28,6 +28,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
   if (signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled before process start");
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env: {...processEnvironment(),...environment}, shell: false, windowsHide: true, detached: process.platform !== "win32", stdio: [input===undefined?"ignore":"pipe", "pipe", "pipe"] });
+    const startedAtMs = Date.now();
     let truncated = false, cancelled = false, timedOut = false, explicitTermination = false, settled = false, transferred = false, transferWorkId: string | undefined;
     // Observability cannot interrupt process cleanup or replace its outcome.
     const report = (message: string) => { try { progress(message); } catch { /* Progress is best-effort. */ } };
@@ -92,7 +93,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     const timer = setTimeout(() => {
       if (settled) return;
       if (!foregroundTimeout) { timedOut = true; stop(); return; }
-      const offer: ForegroundProcessTimeoutOffer = { command, args: [...args], cwd, pid: child.pid, process: handle, settled: () => settled || child.exitCode !== null || child.signalCode !== null };
+      const offer: ForegroundProcessTimeoutOffer = { command, args: [...args], cwd, pid: child.pid, startedAtMs, process: handle, settled: () => settled || child.exitCode !== null || child.signalCode !== null };
       void Promise.resolve()
         .then(() => foregroundTimeout(offer))
         .then(decision => {

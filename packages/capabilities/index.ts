@@ -11,7 +11,7 @@ import { gitExecutable, runProcess, type ForegroundProcessTimeoutDecision, type 
 import { readBoundFile, removeOwnedFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
-import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding } from './repository-test-binding.ts';
+import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -129,7 +129,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         const testPath = await ctx.resolveResource(a.resourceId, a.testFile, false);
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async binding =>
           ctx.prepareOperation("repository.test", { ...a, recipe: "node-test", executionBinding: binding }, [a.resourceId],
-            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges`));
+            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges. Foreground waiting ends after ${binding.runtime.foregroundWaitMs / 1000} seconds; total runtime is hard-limited to ${binding.runtime.hardRuntimeMs / 1000} seconds from process start, including any approved background continuation`));
       });
     }
     case "database_inspect": {
@@ -193,7 +193,7 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async (binding, signal) => {
           requireRepositoryTestBinding(a.executionBinding, binding, operation.preconditions.testSha256);
           ctx.assertRepositoryTestTrust?.(operation, binding);
-          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), 120_000, {}, 256 * 1024, undefined, ctx.foregroundProcessTimeout);
+          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), REPOSITORY_TEST_FOREGROUND_WAIT_MS, {}, 256 * 1024, undefined, ctx.foregroundProcessTimeout);
           publish(ctx, result, `operation:${operation.id}; resource:${a.resourceId}; node --test -- ${a.testFile}; test sha256:${binding.test.sha256}`); return result;
         });
       });

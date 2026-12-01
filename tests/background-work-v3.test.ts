@@ -1836,7 +1836,7 @@ describe("foreground process transfer runner foundation", () => {
     cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
     const thread = (await service.command(command("thread.create", { title: "transfer" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('service-transfer-done'),100)"];
-    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-continue", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-continue", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
     store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
     const control = new AbortController();
     const result = await runProcess(process.execPath, argv, root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
@@ -1853,6 +1853,25 @@ describe("foreground process transfer runner foundation", () => {
     expect(service.backgroundWork.readOutput(offered!.workId, thread.id, 0).output).toContain("service-transfer-done");
   });
 
+  it("legacy bindings without the approved hard runtime never transfer and preserve timeout termination", async () => {
+    enable("jobs.backgroundV1");
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-legacy-"));
+    const store = new Store(join(root, "state"));
+    const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const service = new Service(store, runtime, {});
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const thread = (await service.command(command("thread.create", { title: "legacy transfer denial" }))).result as Thread;
+    const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-transfer'),200)"];
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-legacy", threadId: thread.id, revision: 1, kind: "repository.test", description: "legacy transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
+    const result = await runProcess(process.execPath, argv, root, new AbortController().signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
+      (service as unknown as { offerForegroundTransfer: (operationId: string, offer: ForegroundProcessTimeoutOffer) => Promise<{ action: "continue"; workId?: string } | { action: "terminate" }> }).offerForegroundTransfer(operation.id, offer));
+    expect(result.transferred).not.toBe(true);
+    expect(result.timedOut).toBe(true);
+    expect(store.get("backgroundWork", "foreground-transfer:op-transfer-legacy")).toBeNull();
+    expect(store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)?.foregroundTransfer).toBeUndefined();
+  });
+
   it("a process exit during the pending choice supersedes the button and refuses a late click", async () => {
     enable("jobs.backgroundV1");
     const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-race-"));
@@ -1862,7 +1881,7 @@ describe("foreground process transfer runner foundation", () => {
     cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
     const thread = (await service.command(command("thread.create", { title: "transfer race" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('race-done'),75)"];
-    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-race", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer race fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-race", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer race fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
     store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
     const control = new AbortController();
     const result = await runProcess(process.execPath, argv, root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
@@ -1884,7 +1903,7 @@ describe("foreground process transfer runner foundation", () => {
     cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
     const thread = (await service.command(command("thread.create", { title: "transfer decline" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-complete'),5000)"];
-    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-decline", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer decline fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
+    const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-decline", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer decline fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
     store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
     const control = new AbortController();
     const result = await runProcess(process.execPath, argv, root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>

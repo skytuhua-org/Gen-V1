@@ -8,6 +8,8 @@ import { withPathGuard } from '../core/file-access.ts';
 import { buildToolRegistry } from '../core/tool-authority.ts';
 import { toolSchemas } from './schemas.ts';
 
+export const REPOSITORY_TEST_FOREGROUND_WAIT_MS = 120_000;
+export const REPOSITORY_TEST_HARD_RUNTIME_MS = 10 * 60_000;
 const sha256 = Sha256Hex;
 const identity = z.strictObject({
   path: z.string().min(1).max(32767).refine(path => isAbsolute(path) && !path.includes('\0')),
@@ -19,6 +21,7 @@ const bindingSchema = z.strictObject({
   argv: z.tuple([z.literal('--test'), z.literal('--'), toolSchemas.repository_test_prepare.shape.testFile]),
   definition: z.strictObject({ id: z.literal('repository_test_prepare'), version: z.number().int().positive(),
     schemaDigest: sha256, executorBinding: z.literal('domain-prepare') }),
+  runtime: z.strictObject({ foregroundWaitMs: z.literal(REPOSITORY_TEST_FOREGROUND_WAIT_MS), hardRuntimeMs: z.literal(REPOSITORY_TEST_HARD_RUNTIME_MS) }),
 });
 export type RepositoryTestBinding = z.infer<typeof bindingSchema>;
 // This schema is internal to stored operations. The public tool remains strict
@@ -90,7 +93,8 @@ export async function withRepositoryTestBinding<T>(cwdPath: string, testPath: st
     if (!definition || definition.executorBinding !== 'domain-prepare') throw changed();
     active(guardedSignal);
     return action({ version: 1, executable: executableFile, cwd, test: testSource, argv: ['--test', '--', testFile],
-      definition: { id: 'repository_test_prepare', version: definition.version, schemaDigest: definition.schemaDigest, executorBinding: definition.executorBinding } }, guardedSignal);
+      definition: { id: 'repository_test_prepare', version: definition.version, schemaDigest: definition.schemaDigest, executorBinding: definition.executorBinding },
+      runtime: { foregroundWaitMs: REPOSITORY_TEST_FOREGROUND_WAIT_MS, hardRuntimeMs: REPOSITORY_TEST_HARD_RUNTIME_MS } }, guardedSignal);
   }, () => loss.abort());
 }
 

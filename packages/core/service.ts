@@ -1181,9 +1181,10 @@ export class Service {
       if (!op || op.kind !== 'repository.test' || op.status !== 'running' || !op.approved) return fail();
       const thread = this.store.get<Thread>('thread', op.threadId);
       if (!thread || this.store.get('archivedThread', op.threadId) || this.closed || this.updateClosing) return fail();
-      const binding = op.args.executionBinding as { executable?: { path?: string; sha256?: string }; argv?: string[]; cwd?: { path?: string } } | undefined;
-      const executable = binding?.executable?.path, argv = binding?.argv, cwd = binding?.cwd?.path, executableSha256 = binding?.executable?.sha256;
+      const binding = op.args.executionBinding as { executable?: { path?: string; sha256?: string }; argv?: string[]; cwd?: { path?: string }; runtime?: { foregroundWaitMs?: number; hardRuntimeMs?: number } } | undefined;
+      const executable = binding?.executable?.path, argv = binding?.argv, cwd = binding?.cwd?.path, executableSha256 = binding?.executable?.sha256, runtime = binding?.runtime;
       if (!executable || !Array.isArray(argv) || !cwd || typeof executableSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(executableSha256)) return fail();
+      if (runtime?.foregroundWaitMs !== 120_000 || runtime.hardRuntimeMs !== 10 * 60_000) return fail();
       if (offer.command !== executable || offer.cwd !== cwd || offer.args.length !== argv.length || offer.args.some((arg, index) => arg !== argv[index])) return fail();
       const workId = `foreground-transfer:${op.id}`, deadlineMs = Date.now() + 10 * 60_000;
       let work = this.store.get<BackgroundWorkRecord>('backgroundWork', workId);
