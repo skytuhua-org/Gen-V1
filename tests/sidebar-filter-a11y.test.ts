@@ -16,7 +16,7 @@ beforeAll(async()=>{
   const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
-   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{pinned:true}},
   ];
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
@@ -51,6 +51,19 @@ it('exposes the tri-state filter as a labeled cycle and announces changes',async
   await filter.click(); // clear back to 'all': the return is announced too
   await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
   expect(await status.innerText()).toBe('Showing all threads');
+ }finally{await page.close();}
+});
+
+it('renders the decorative pin badge only on pinned rows',async()=>{
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  const pinned=page.locator('[data-thread-id="t2"]'),unpinned=page.locator('[data-thread-id="t1"]');
+  await expect.poll(()=>pinned.locator('.thread-pin-badge').count()).toBe(1);
+  expect(await unpinned.locator('.thread-pin-badge').count()).toBe(0);
+  const badge=pinned.locator('.thread-pin-badge');
+  expect(await badge.locator('svg').getAttribute('aria-hidden')).toBe('true');
+  expect(await badge.locator('svg').getAttribute('width')).toBe('11');
+  expect(await pinned.locator('.thread-item-title').evaluate(node=>Array.from(node.children).map(child=>child.className))).toEqual(['thread-item-title-text','thread-pin-badge']);
  }finally{await page.close();}
 });
 

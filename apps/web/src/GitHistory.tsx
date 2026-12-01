@@ -7,6 +7,7 @@ import {displayFilePath} from './files/FilesView';
 import {CheckpointDiff,errorMessage,escapeAction,formatTime,plural} from './FileCheckpoints';
 import {CopyButton} from './CopyButton';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {ConnectFolderNotice} from './ConnectFolderNotice';
 import './git-history.css';
 
 const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
@@ -21,8 +22,8 @@ export const relative=(iso:string)=>{
 const statusLabel=(status:string)=>status.startsWith('R')?'Renamed':status.startsWith('C')?'Copied':status==='A'?'Added':status==='D'?'Deleted':status==='T'?'Type changed':status==='M'?'Modified':status;
 const stale=(error:unknown)=>error instanceof ApiError&&['HISTORY_EXPIRED','HISTORY_CHANGED','COMPARISON_EXPIRED'].includes(error.code);
 const unavailable=(error:unknown)=>error instanceof ApiError&&['PROJECT_NOT_CONNECTED','CAPABILITY_DENIED'].includes(error.code);
-const unavailableCard=()=><div className="file-checkpoints-history-empty"><strong>Git history unavailable</strong><p className="file-checkpoints-caption">Git history needs a connected project folder. Connect a folder, then refresh.</p></div>;
-export function GitHistory({base,query,preferences}:{base:string;query:URLSearchParams;preferences:UiPreferences}){
+const unavailableCard=(connectable=true)=><div className="file-checkpoints-history-empty"><strong>Git history unavailable</strong>{connectable?<p className="file-checkpoints-caption">Git history needs a connected project folder. Connect a folder, then refresh.</p>:<div className="surface-prerequisite"><ConnectFolderNotice connectable={false}/></div>}</div>;
+export function GitHistory({base,query,preferences,connectable=true}:{base:string;query:URLSearchParams;preferences:UiPreferences;onConnect?:()=>void;connectable?:boolean}){
   const [commits,setCommits]=useState<GitHistoryCommit[]>([]),[snapshotId,setSnapshotId]=useState<string>(),[upstreamRef,setUpstreamRef]=useState<string|null>(null),[nextCursor,setNextCursor]=useState<string>(),[selected,setSelected]=useState<GitHistoryCommit>();
   const [error,setError]=useState<{text:string;stale:boolean;unavailable:boolean}>(),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>();
   const opener=useRef<HTMLButtonElement|null>(null),queryKey=query.toString();
@@ -45,7 +46,7 @@ export function GitHistory({base,query,preferences}:{base:string;query:URLSearch
       {!upstreamRef&&commits.some(row=>row.pushState==='unknown')&&<p className="file-checkpoints-note" role="note">Push status unavailable.</p>}
       {loading&&commits.length===0&&<p role="status" className="file-checkpoints-note">Loading commits…</p>}
       {loading&&commits.length>0&&<p role="status" className="file-checkpoints-note">Loading more commits…</p>}
-      {error&&(error.unavailable?unavailableCard():<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':undefined} onRetry={error.stale?refresh:()=>setAttempt(value=>value+1)}/>)}
+      {error&&(error.unavailable?unavailableCard(connectable):<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':undefined} onRetry={error.stale?refresh:()=>setAttempt(value=>value+1)}/>)}
       {!loading&&!error&&commits.length===0&&<p className="file-checkpoints-empty"><span>No commits yet.</span> Commits on this working copy will appear here.</p>}
       {commits.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries git-history-list">{commits.map(row=><li key={row.oid}>
         <button type="button" className="git-history-row" aria-label={`Open commit ${row.subject||row.oid.slice(0,10)}`} title={row.oid} onClick={event=>{opener.current=event.currentTarget;setSelected(row);}}>
@@ -57,10 +58,10 @@ export function GitHistory({base,query,preferences}:{base:string;query:URLSearch
       </li>)}</ul>}
       {nextCursor&&<button type="button" className="file-checkpoints-quiet file-checkpoints-more" disabled={loading} onClick={()=>setCursor(nextCursor)}>Load more commits</button>}
     </div>
-    {selected&&snapshotId&&<GitHistoryCommitView key={selected.oid+':'+snapshotId} base={base} query={query} snapshotId={snapshotId} commit={selected} preferences={preferences} onBack={()=>{setSelected(undefined);queueMicrotask(()=>opener.current?.focus());}} onRefresh={refresh}/>}
+    {selected&&snapshotId&&<GitHistoryCommitView key={selected.oid+':'+snapshotId} base={base} query={query} snapshotId={snapshotId} commit={selected} preferences={preferences} onBack={()=>{setSelected(undefined);queueMicrotask(()=>opener.current?.focus());}} onRefresh={refresh} connectable={connectable}/>}
   </div>;
 }
-function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,onRefresh}:{base:string;query:URLSearchParams;snapshotId:string;commit:GitHistoryCommit;preferences:UiPreferences;onBack:()=>void;onRefresh:()=>void}){
+function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,onRefresh,connectable=true}:{base:string;query:URLSearchParams;snapshotId:string;commit:GitHistoryCommit;preferences:UiPreferences;onBack:()=>void;onRefresh:()=>void;connectable?:boolean}){
   const [detail,setDetail]=useState<GitHistoryCommitDetail>(),[error,setError]=useState<{text:string;stale:boolean;unavailable:boolean}>(),[attempt,setAttempt]=useState(0),[file,setFile]=useState<string>(),queryKey=query.toString();
   const back=useRef<HTMLButtonElement>(null);
   useEffect(()=>{back.current?.focus();},[]);
@@ -77,7 +78,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
     <h3>{commit.subject||commit.oid.slice(0,10)}</h3>
     <p className="file-checkpoints-meta">{commit.author||'Unknown author'}{commit.authoredAt&&<> · <time dateTime={commit.authoredAt}>{formatTime(commit.authoredAt,preferences)}</time></>}</p>
     <p className="file-checkpoints-meta git-history-sha"><code>{commit.oid}</code><CopyButton text={commit.oid} label="Copy SHA"/></p>
-    {error?(error.unavailable?unavailableCard():<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':'Retry'} onRetry={error.stale?onRefresh:()=>setAttempt(value=>value+1)}/>):!detail?<p role="status" className="file-checkpoints-note">Loading changed files…</p>:<>
+    {error?(error.unavailable?unavailableCard(connectable):<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':'Retry'} onRetry={error.stale?onRefresh:()=>setAttempt(value=>value+1)}/>):!detail?<p role="status" className="file-checkpoints-note">Loading changed files…</p>:<>
       <p className="file-checkpoints-note">{detail.basis==='root'?'Root commit, compared with an empty tree.':'Compared with its first parent.'}{detail.filesTruncated?' File list truncated.':''}</p>
       {detail.files.length===0&&<p className="file-checkpoints-empty"><span>No file changes.</span></p>}
       {detail.files.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries git-history-files">{detail.files.map(item=><li key={item.path}>

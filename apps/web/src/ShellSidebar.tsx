@@ -13,6 +13,8 @@ import {
   ListFilter,
   MoreHorizontal,
   PanelLeftClose,
+  PanelRight,
+  Pencil,
   Pin,
   Search,
   Settings2,
@@ -57,7 +59,7 @@ export const threadStatus = (thread: Thread) =>
         : thread.status.charAt(0).toUpperCase() + thread.status.slice(1);
 
 export const threadRowLabel = (thread: Thread) =>
-  `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}`;
+  `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
 export type SidebarGroups = { pinned: Thread[]; working: Thread[]; settled: Thread[]; remaining: Thread[] };
 
@@ -72,7 +74,7 @@ export const sidebarThreadGroups = (
       (filter === 'working' && (Boolean(item.runId) || item.status === 'working')) ||
       (filter === 'waiting' && item.status === 'awaiting_input'),
   );
-  const pinned = matching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
+  const pinned = visibleMatching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
   const working = showWorkingSection
     ? visibleMatching.filter(
         item => !pinned.includes(item) && !item.presentation?.settled && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
@@ -294,12 +296,12 @@ export function ShellSidebar({
       <ActionMenu label={`Options for ${displayThreadTitle(item)}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
         open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)}
         items={[
-          ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
+          ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
           ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
-          {id: 'rename', label: 'Rename thread', onSelect: () => rename(item)},
+          {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
-          {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={12} />,
+          {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
             onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
@@ -363,7 +365,7 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                {displayThreadTitle(item)}
+                <span className="thread-item-title-text">{displayThreadTitle(item)}</span>
               </span>
               <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
                 {isWorking && <span className="thread-run-badge" aria-hidden="true" />}
@@ -392,7 +394,8 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                {displayThreadTitle(item)}
+                <span className="thread-item-title-text">{displayThreadTitle(item)}</span>
+                {item.presentation?.pinned && <span className="thread-pin-badge"><Pin size={11} aria-hidden="true" /></span>}
               </span>
               {(branch || item.kind === 'delegate') && (
                 <span className="thread-item-submeta">

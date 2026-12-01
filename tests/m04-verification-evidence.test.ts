@@ -25,10 +25,13 @@ it('binds every committed bounded log to its recorded digest', () => {
   }
 });
 
-it('keeps negative and blocked live outcomes explicit instead of passing them', () => {
+it('keeps negative live outcomes explicit after completed measurement', () => {
   const live = bundle.phases.find(phase => phase.id === 'v6.auxiliary-model-live-local-2026-11-30');
   expect(live?.status).toBe('FAIL');
   expect(live?.requiredCases.find(item => item.id === 'live-quality-adoption-decision')?.status).toBe('FAIL');
   expect(live?.requiredCases.find(item => item.id === 'gemma3-1b-pilot-failure-disclosure')?.status).toBe('NOT_RUN');
-  expect(bundle.phases.find(phase => phase.id === 'v6.auxiliary-model')?.status).toBe('BLOCKED');
+  expect(bundle.phases.find(phase => phase.id === 'v6.auxiliary-model')?.status).toBe('PASS');
+  const phi = bundle.phases.find(phase => phase.id === 'v6.auxiliary-model-live-local-phi4-2026-11-30');
+  expect(phi?.status).toBe('PASS');
+  expect(phi?.requiredCases.find(item => item.id === 'live-quality-adoption-decision')?.status).toBe('EXPECTED_NEGATIVE');
 });

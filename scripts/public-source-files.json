@@ -3323,6 +3323,7 @@
     "packages/runtime-pi/connections.ts",
     "packages/runtime-pi/credentials.ts",
     "packages/runtime-pi/delivery.ts",
+    "packages/runtime-pi/entitlement.ts",
     "packages/runtime-pi/events.ts",
     "packages/runtime-pi/index.ts",
     "packages/runtime-pi/input-envelope.ts",
@@ -5482,7 +5483,8 @@
     "third-party/vespin/provenance.json",
     "tsconfig.json",
     "vite.config.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "vitest.linux.config.ts"
   ],
   "runtime": [
     "apps/server/account-auth.ts",
@@ -5751,6 +5753,7 @@
     "packages/runtime-pi/connections.ts",
     "packages/runtime-pi/credentials.ts",
     "packages/runtime-pi/delivery.ts",
+    "packages/runtime-pi/entitlement.ts",
     "packages/runtime-pi/events.ts",
     "packages/runtime-pi/index.ts",
     "packages/runtime-pi/input-envelope.ts",

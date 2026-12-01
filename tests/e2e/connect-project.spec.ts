@@ -112,6 +112,15 @@ test('Connect project failure reports the folder error with aria-invalid',async(
   await expect(folder).toHaveAttribute('aria-invalid','false');
 });
 
+test('Connect project dialog explains a started-thread rejection before submit',async({page})=>{
+  const h=await host(page,{mode:'unprojected'});
+  const dialog=await openDialog(page);
+  await expect(dialog).not.toContainText('Connect a project before starting this thread.');
+  h.snapshot.threads[0].sessionPath='started-session';
+  await h.publish();
+  await expect(dialog.locator('.panel-note').filter({hasText:'Connect a project before starting this thread.'})).toBeVisible();
+});
+
 test('Connect project conversation-level failure stays form-level and off the folder field',async({page})=>{
   await host(page);
   await page.unroute('**/api/workspace/commands');

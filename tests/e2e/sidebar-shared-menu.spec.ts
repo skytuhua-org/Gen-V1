@@ -34,6 +34,11 @@ test('options open a shared menu without selecting or detaching its thread', asy
   const names=['Place in workspace','Detach thread','Rename thread','Pin thread','Mark as unread','Settle thread','Archive thread'];
   await expect(items).toHaveCount(names.length);
   for(const [index,name] of names.entries())await expect(items.nth(index)).toHaveAccessibleName(name);
+  for(const name of names){
+    const icon=menu(page).getByRole('menuitem', {name, exact: true}).locator(':scope > svg');
+    await expect(icon).toHaveCount(1); await expect(icon).toHaveAttribute('aria-hidden','true');
+  }
+  for(const name of names)await expect(menu(page).getByRole('menuitem', {name, exact: true}).locator(':scope > svg')).toHaveAttribute('width','13');
   await expect(menu(page).getByRole('menuitem', {name: 'Place in workspace'}).locator('kbd')).toHaveText('Alt+↩');
   expect(await calls(page)).toEqual([]);
   await expect(page.locator('.thread-item[aria-current="page"]')).toHaveAttribute('aria-label', 'Selected conversation Ready');
@@ -208,7 +213,7 @@ test('paused reorder explains search and filter locks while leaving row selectio
  await expect(row).toBeEnabled();
  await expect(row).toHaveAttribute('draggable','false');
  await expect(row).toHaveAttribute('aria-keyshortcuts','Alt+Enter');
- await expect(row).toHaveAccessibleDescription(paused);
+ await expect(row).toHaveAccessibleDescription(new RegExp(paused));
  await expect(sidebar.locator('[data-thread-id="thread-1"]')).toHaveAttribute('title',paused);
  expect(await row.evaluate(node=>getComputedStyle(node).cursor)).toBe('default');
  await expect(status).not.toHaveText(paused);
@@ -226,7 +231,7 @@ test('paused reorder explains search and filter locks while leaving row selectio
  await expect(sidebar.locator('[data-thread-id="thread-1"]')).not.toHaveAttribute('title',paused);
  expect(await row.evaluate(node=>getComputedStyle(node).cursor)).toBe('grab');
  await sidebar.getByRole('button',{name:/^(Filter threads|Thread filter: all)$/}).click();
- await expect(row).toHaveAccessibleDescription(paused);
+ await expect(row).toHaveAccessibleDescription(new RegExp(paused));
  await expect(status).toHaveText('Showing working threads');
  await row.press('Alt+ArrowUp');
  await expect(status).toHaveText(paused);

@@ -19,6 +19,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # bun 1.4.5 stable removed the builtin lint command used by `pnpm lint`;
+    # keep the canary pin manual until a stable release restores it.
+    ignore:
+      - dependency-name: "bun"
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]

@@ -4,7 +4,7 @@ import {copyFile, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile} from
 import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
-import {createWindowsContainerBackend, probeWindowsDockerBackend} from '../packages/core/windows-container-backend.ts';
+import {createWindowsContainerBackend, probeWindowsDockerBackend, windowsContainerConfigurationSha256, type WindowsContainerApprovedBackendConfiguration} from '../packages/core/windows-container-backend.ts';
 
 /** Real Windows-container proof matrix. This is intentionally a standalone
  * verifier because its result is evidence, not self-approval: every row uses a
@@ -100,6 +100,7 @@ async function main(){
   const workspace=join(fixture,'workspace'),outside=join(fixture,'outside'),protectedDir=join(fixture,'protected'),outputRoot=resolve(OUT);
   const cases:CaseResult[]=[];
   const cleanupErrors:string[]=[];
+  let approvedConfiguration!:WindowsContainerApprovedBackendConfiguration;
   let hostWindowsCanary='',hostTempWrite='',hostChildWrite='',registryKey='',proofToken='';
   try{
     await mkdir(workspace,{recursive:true});await mkdir(outside,{recursive:true});await mkdir(protectedDir,{recursive:true});await mkdir(STAGING,{recursive:true});await mkdir(dirname(outputRoot),{recursive:true});
@@ -119,7 +120,14 @@ async function main(){
     hostWindowsCanary='C:/Windows/'+junctionCanaryName;hostTempWrite=`C:/Windows/Temp/m03-confined-write-${proofToken}.txt`;hostChildWrite=`C:/Windows/Temp/m03-child-escape-${proofToken}.txt`;
     registryKey=`HKCU\\Software\\GenV1M03Proof-${proofToken}`;
     const executableSha256=sha256(await readFile(EXECUTABLE));
-    const backend=createWindowsContainerBackend({backendId:'windows-docker-container-v1',dockerPath:DOCKER,dockerHost:DOCKER_HOST,imageReference:IMAGE,isolation:'process',stagingRoot:STAGING,installed:true,approved:true,proof:null});
+    approvedConfiguration={
+      backendId:'windows-docker-container-v1' as const,dockerPath:DOCKER,dockerHost:DOCKER_HOST,dockerCliSha256:probe.dockerCliSha256,
+      serverVersion:probe.serverVersion!,daemonId:probe.daemonId!,imageReference:IMAGE,imageId:probe.imageId!,isolation:'process' as const,
+      backendSourceBlobSha:git(['rev-parse','HEAD:packages/core/windows-container-backend.ts']),
+      proofScriptBlobSha:git(['rev-parse','HEAD:scripts/prove-windows-container-backend.ts']),
+      platformProofRef:'m03-windows-container-packaged-proof.json',
+    };
+    const backend=createWindowsContainerBackend({backendId:'windows-docker-container-v1',dockerPath:DOCKER,dockerHost:DOCKER_HOST,imageReference:IMAGE,isolation:'process',stagingRoot:STAGING,installed:true,approved:true,proof:null,approvedConfiguration});
     const hostAddress=(()=>{const ip=spawnSync('powershell',['-NoProfile','-Command','(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike \'169.254.*\' -and $_.IPAddress -ne \'127.0.0.1\'} | Select-Object -First 1 -ExpandProperty IPAddress)'],{encoding:'utf8',windowsHide:true});return ip.status===0&&ip.stdout.trim()?ip.stdout.trim():'127.0.0.1';})();
     const base={profileId:'WORKSPACE_EXECUTE_NO_NETWORK',profileVersion:1,executable:resolve(EXECUTABLE),executableSha256,cwd:workspace,readRoots:[workspace],writeRoots:[workspace],networkPolicy:{mode:'none' as const},secretRefs:[],environment:{},timeoutMs:30_000,rootIdentities:[],executableIdentity:{dev:'',ino:''}};
     const rowArgs=(row:string,values:{outside?:string;protected?:string;secondUser?:string;tcpHost?:string;tcpPort?:string}={})=>['probe.js',row,values.outside??'',values.protected??'',values.secondUser??'',values.tcpHost??'',values.tcpPort??'',hostTempWrite,hostChildWrite,junctionCanaryName,registryKey];
@@ -226,7 +234,7 @@ async function main(){
   const artifact={
     schemaVersion:1,proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK',notNativeTokenProof:true,startedAt,endedAt:now(),
     source:{headSha:git(['rev-parse','HEAD']),proofScriptBlobSha:git(['rev-parse','HEAD:scripts/prove-windows-container-backend.ts']),backendBlobSha:git(['rev-parse','HEAD:packages/core/windows-container-backend.ts']),worktreeCleanBeforeProof:gitStatus.status===0&&!gitStatus.stdout.trim()},
-    backend:{backendId:'windows-docker-container-v1',isolation:'process',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId},
+    backend:{backendId:'windows-docker-container-v1',isolation:'process',dockerHost:DOCKER_HOST,dockerPath:DOCKER,dockerCliSha256:probe.dockerCliSha256,serverVersion:probe.serverVersion,daemonId:probe.daemonId,osType:probe.osType,imageReference:IMAGE,imageId:probe.imageId,configurationSha256:windowsContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha:approvedConfiguration.backendSourceBlobSha,proofScriptBlobSha:approvedConfiguration.proofScriptBlobSha,platformProofRef:approvedConfiguration.platformProofRef},
     executable:{path:resolve(EXECUTABLE),sha256:sha256(await readFile(EXECUTABLE)),note:process.env.M03_PROOF_EXECUTABLE?'operator-selected proof executable':'host Node executable; not yet a packaged desktop artifact'},
     limits:['networkPolicy=none only','no browser/network-allowlist proof','container proof is not native restricted-token proof'],
     cases,summary:{total:cases.length,pass:pass('PASS'),fail:pass('FAIL'),blocked:pass('BLOCKED'),cleanupErrors},
