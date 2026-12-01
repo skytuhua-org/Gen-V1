@@ -55,17 +55,15 @@
       "type": "node",
       "request": "launch",
       "cwd": "${workspaceFolder}",
-      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron",
       "runtimeArgs": [
-        "${workspaceFolder}/dist/desktop-app/main.mjs"
+        "--import",
+        "tsx"
       ],
+      "program": "${workspaceFolder}/scripts/run-desktop.ts",
       "console": "integratedTerminal",
       "skipFiles": [
         "<node_internals>/**"
-      ],
-      "windows": {
-        "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/electron.cmd"
-      }
+      ]
     }
   ]
 }
