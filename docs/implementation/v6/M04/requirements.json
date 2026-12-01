@@ -166,13 +166,19 @@
       "id": "M04-S09",
       "disposition": "VERIFIED",
       "sourcePaths": [
-        "packages/core/context-relevance.ts"
+        "packages/core/context-relevance.ts",
+        "packages/core/context-auxiliary.ts",
+        "packages/core/service.ts",
+        "scripts/m04-local-live-eval.ts",
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ],
       "testIds": [
         "tests/compaction-v3.test.ts",
-        "tests/context-contract-preservation-v6.test.ts"
+        "tests/context-contract-preservation-v6.test.ts",
+        "tests/context-auxiliary-integration.test.ts"
       ],
-      "reason": "The report-only observer and opt-in 6-second shadow wrapper are implemented and tested with immutable metadata. Missing approval/budget yields OBSERVER_UNAVAILABLE without a model call. No source-bound live authorization, approved account or provider call receipt was established in this review. The retained aux-live-gpt-6-luna.json file is an unauthenticated summary, not live-model acceptance; its claimed authorization date, 2026-12-16, is future-dated relative to this 2026-11-18 audit. HOLD_AUXILIARY_MODEL remains for real-provider qualification."
+      "reason": "The report-only observer and opt-in immutable shadow wrapper are implemented and composed through Service in merged PR #2869; PR #2947 adds exact host-side eligibility/arithmetic validation. Missing approval/budget yields OBSERVER_UNAVAILABLE with zero dispatch; foreground bytes are invariant. The Phi-4-mini ONNX zero-cost pilot executed five paired shadow repetitions to terminal outcomes: 0/5 exactly matched both candidate set and byte savings (four FAILED after returning the truncated id old-1 instead of tool-result:old-1 and one TIMED_OUT), the protected row was never selected, foreground bytes remained unchanged in 5/5, and every call has ModelRequestV1-shaped custody. Live shadow quality is therefore NEGATIVE for adoption, not missing; no pruning or activation follows."
     },
     {
       "id": "M04-S10",
@@ -205,26 +211,34 @@
       "disposition": "VERIFIED",
       "sourcePaths": [
         "packages/core/context-compaction.ts",
-        "packages/core/capability-flags.ts"
+        "packages/core/context-auxiliary.ts",
+        "packages/core/service.ts",
+        "scripts/m04-local-live-eval.ts",
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ],
       "testIds": [
-        "tests/compaction-v3.test.ts"
+        "tests/compaction-v3.test.ts",
+        "tests/context-auxiliary-integration.test.ts"
       ],
-      "reason": "A default-off precompute coordinator exists in packages/core/context-compaction.ts and has deterministic tests for one in-flight attempt, invalidation, cancellation, retained-tail bounds and failed/discarded accounting. The coordinator has no approved production auxiliary-model route in this review. The retained metadata-only aux-live-gpt-6-luna.json summary cannot establish a provider call or valid authorization; its claimed 2026-12-16 approval is future-dated. Live precompute remains NOT_RUN and HOLD_AUXILIARY_MODEL, with flags disabled."
+      "reason": "The default-off one-slot precompute coordinator is composed with source custody, use-time binding validation and ModelRequestV1-shaped accounting in merged PR #2869. The Phi-4-mini ONNX zero-cost pilot executed 15 precompute repetitions across head/middle/tail decisive-line fixtures: 15/15 candidates became READY but were never applied, 15/15 changed-binding uses were DISCARDED, ALPHA-17 survived in 15/15, complete call/result pair identity survived in 15/15, and the active free-local decision survived in 15/15. All attempts/cost bytes were accounted. Live precompute quality passed these fixed loss-preservation fixtures while remaining advisory-only; no pruning, flag activation or native apply follows."
     },
     {
       "id": "M04-S13",
       "disposition": "VERIFIED",
       "sourcePaths": [
         "tests/fixtures/m04-context-v3.json",
-        "docs/implementation/v3/logs/m04-paired-synthetic.log"
+        "scripts/m04-local-live-eval.ts",
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ],
       "testIds": [
         "tests/context-compiler-v3.test.ts",
         "tests/context-results-v3.test.ts",
-        "tests/compaction-v3.test.ts"
+        "tests/compaction-v3.test.ts",
+        "tests/context-auxiliary-integration.test.ts"
       ],
-      "reason": "Fixed deterministic paired fixtures cover seeded unresolved constraints and tool-call/result relationships. Live quality and cost comparison is NOT_RUN on this source-bound audit: no verifiable provider model/account approval, authenticated request receipts, or reliable usage/cost accounting accompany the retained aux-live-gpt-6-luna.json summary. The summary's 2026-12-16 approval claim postdates this 2026-11-18 audit and cannot qualify the requirement. Historical log is retained without treating its estimates as verified spend."
+      "reason": "Fixed deterministic paired fixtures continue to pass, and the approved zero-cost local Phi-4-mini ONNX pilot now has raw paired artifacts plus a decision table. Twenty live calls were attempted and accounted with spend 0. Shadow quality was not adoption-quality (0/5 exact candidate+bytes; exact IDs were truncated in four outputs and one public observation timed out); precompute quality passed the fixed loss fixtures (ALPHA-17 15/15, pair identity 15/15, active decision 15/15); stale candidates were discarded 15/15 and no actual required state loss, pruning, flag activation or native apply occurred. No statistical-significance claim is made from this five-pair-per-fixture pilot."
     },
     {
       "id": "M04-U01",

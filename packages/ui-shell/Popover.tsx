@@ -1,19 +1,38 @@
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { placePopover, type OverlayAnchor, type OverlaySide, type PopoverPlacement } from './overlay-position';
 import { retainFocus } from './focus-retention';
 import './tokens.css';
 
+const popoverAnchors = new WeakMap<Element, () => Element | null>();
+
+function isDescendantPopover(container: Element | null, target: Node): boolean {
+  if (!container) return false;
+  let current = target instanceof Element ? target.closest('.ui-popover') : null;
+  const seen = new Set<Element>();
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    const parentAnchor = popoverAnchors.get(current)?.();
+    if (!parentAnchor) return false;
+    if (container.contains(parentAnchor)) return true;
+    current = parentAnchor.closest('.ui-popover');
+  }
+  return false;
+}
+
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   anchor: RefObject<HTMLElement | null>;
   /** Optional viewport geometry within the real anchor, such as a visible text range. */
   getAnchorRect?: () => OverlayAnchor;
+  /** Optional inner layout region the popup should stay inside horizontally, such as the chat column. */
+  getBoundary?: () => OverlayAnchor | null;
   contentRef?: RefObject<HTMLDivElement | null>;
   initialFocus?: RefObject<HTMLElement | null>;
   open: boolean;
   present?: boolean;
   width: number;
   height: number;
+  contentSized?: boolean;
   preferredSide?: OverlaySide;
   align?: 'start' | 'end';
   layoutRevision?: number;
@@ -22,7 +41,7 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   children: ReactNode;
 }
 
-export function Popover({ anchor, getAnchorRect, contentRef, initialFocus, open, present, width, height, preferredSide, align, layoutRevision,
+export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initialFocus, open, present, width, height, contentSized = false, preferredSide, align, layoutRevision,
   onDismiss, onReady, children, className = '', style, onKeyDown, ...attributes }: PopoverProps) {
   const ownRef = useRef<HTMLDivElement>(null), content = contentRef ?? ownRef;
   const dismiss = useRef(onDismiss); dismiss.current = onDismiss;
@@ -63,7 +82,10 @@ export function Popover({ anchor, getAnchorRect, contentRef, initialFocus, open,
         const value = Number.parseFloat(window.getComputedStyle(owner).zoom);
         if (Number.isFinite(value) && value > 0) zoom *= value;
       }
-      const physical = placePopover({ anchor: getAnchorRect?.() ?? element.getBoundingClientRect(), width: width * zoom, height: height * zoom, preferredSide, align,
+      const popup = contentSized && content.current
+        ? content.current.scrollHeight + Number.parseFloat(window.getComputedStyle(content.current).borderTopWidth) + Number.parseFloat(window.getComputedStyle(content.current).borderBottomWidth)
+        : height;
+      const physical = placePopover({ anchor: getAnchorRect?.() ?? element.getBoundingClientRect(), width: width * zoom, height: Math.min(height, popup) * zoom, preferredSide, align, boundary: getBoundary?.() ?? undefined,
         viewport: { left, top, width: viewport?.width ?? window.innerWidth, height: Math.max(0, visibleTop + visibleHeight - top) } });
       const next = {...physical, left: physical.left / zoom, top: physical.top / zoom, width: physical.width / zoom, height: physical.height / zoom};
       setPlacement(previous => previous && Object.keys(next).every(key => previous[key as keyof PopoverPlacement] === next[key as keyof PopoverPlacement]) ? previous : next);
@@ -72,6 +94,7 @@ export function Popover({ anchor, getAnchorRect, contentRef, initialFocus, open,
     const onScroll = (event: Event) => { if (!content.current?.contains(event.target as Node)) place(); };
     const observer = new ResizeObserver(place);
     for (let owner: HTMLElement | null = element; owner; owner = owner.parentElement) observer.observe(owner);
+    if (contentSized && content.current) observer.observe(content.current);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onScroll, true);
     window.visualViewport?.addEventListener('resize', place);
@@ -90,17 +113,27 @@ export function Popover({ anchor, getAnchorRect, contentRef, initialFocus, open,
       portalRoot.removeEventListener('animationend', place);
       portalRoot.removeEventListener('transitionend', place);
     };
-  }, [open, anchor, getAnchorRect, content, width, height, preferredSide, align, layoutRevision]);
+  }, [open, anchor, getAnchorRect, getBoundary, content, width, height, contentSized, preferredSide, align, layoutRevision, root]);
+
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (!open || !node) return;
+    popoverAnchors.set(node, () => anchor.current);
+    return () => { popoverAnchors.delete(node); };
+  }, [open, root, placement, anchor, content]);
 
   useLayoutEffect(() => {
     if (open && root) { initialFocus?.current?.focus(); ready.current?.(); }
   }, [open, root, initialFocus]);
+
   useEffect(() => {
     if (!open || !anchor.current) return;
     const document = anchor.current.ownerDocument;
     const outside = (event: Event) => {
       const target = event.target as Node;
-      if (!anchor.current?.contains(target) && !content.current?.contains(target)) dismiss.current();
+      if (anchor.current?.contains(target) || content.current?.contains(target)) return;
+      if (isDescendantPopover(content.current, target)) return;
+      dismiss.current();
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
@@ -108,16 +141,21 @@ export function Popover({ anchor, getAnchorRect, contentRef, initialFocus, open,
     // Microtask scheduling lets this nested retention win over an owning modal's
     // frame-deferred retention, so focus is not yanked out of the popover.
     const release = retainFocus(document, () => content.current);
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); release(); };
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      release();
+    };
   }, [open, anchor, content]);
 
   if (!(present ?? (open || leaving)) || !root || !placement) return null;
   const { side, ...geometry } = placement;
+  const popupGeometry = contentSized ? { ...geometry, height: 'auto', maxHeight: geometry.height } : geometry;
   return createPortal(<div {...attributes} ref={content} className={`ui-popover ${className}`} data-side={side} data-escape-scope
     data-state={open ? 'open' : 'closed'} aria-hidden={!open} inert={!open}
-    style={{ ...style, ...geometry, position: 'fixed' }} onKeyDown={event => {
+    style={{ ...style, ...popupGeometry, position: 'fixed', '--popover-max-height': `${geometry.height}px` } as CSSProperties & { '--popover-max-height': string }} onKeyDown={event => {
       onKeyDown?.(event);
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault(); event.stopPropagation(); dismiss.current(); anchor.current?.focus();
       }
     }}>{children}</div>, root);

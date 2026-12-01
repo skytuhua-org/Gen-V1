@@ -44,11 +44,11 @@ export function CaptureViewer({ captureId, onClose }: { captureId: string; onClo
   useEffect(() => { getCaptureMessages(captureId).then(setPage).catch(cause => setError(messageOf(cause))); }, [captureId]);
   const loadOlder = () => { if (page?.nextCursor) void getCaptureMessages(captureId, page.nextCursor).then(next => { setOlder(value => [...next.messages, ...value]); setPage({ ...next, messages: page.messages, nextCursor: next.nextCursor }); }).catch(cause => setError(messageOf(cause))); };
   const newestExceedsBudget = !!page && !older.length && !page.messages.length && page.truncated > 0;
-  return <Modal open title="Inspect point — fixed history cut" onClose={onClose} className="dialog session-branch-dialog">
+  return <Modal open title="Inspect point: fixed history cut" onClose={onClose} className="dialog session-branch-dialog">
     {error && <p role="alert" className="error-text">{error}</p>}
     {page && <>
       <p className="muted">Captured from <strong>{page.sourceThreadId.slice(0, 8)}</strong> at event {page.sourceCut.sequence} · {page.sourceCut.messageCount} message(s){page.coverage === 'TRUNCATED' ? newestExceedsBudget ? ` · ${page.truncated} message(s) not captured` : ` · ${page.truncated} earlier message(s) not captured` : ''}.</p>
-      <p className="muted">This is a frozen view — new activity never changes it, and historical tool effects cannot be replayed. It is a host transcript copy, not a native engine checkpoint. File restore is a separate approved action.</p>
+      <p className="muted">This is a frozen view. New activity never changes it, and historical tool effects cannot be replayed. It is a host transcript copy, not a native engine checkpoint. File restore is a separate approved action.</p>
       {page.incompleteSource.includes('TRUNCATED_HISTORY') && <p className="notice" role="status">{newestExceedsBudget ? 'Incomplete coverage: the newest message exceeded the Inspect content budget.' : 'Incomplete coverage: the oldest messages were outside the capture bound.'}</p>}
       {page.incompleteSource.includes('ATTACHMENTS_NOT_CAPTURED') && <p className="muted">Archived or missing attachment content is not part of this view.</p>}
       <div className="session-branch-transcript">
@@ -71,7 +71,7 @@ function ImportedViewer({ conversationId, onClose }: { conversationId: string; o
     {page && <>
       <p><span className="session-branch-badge">Imported archive</span></p>
       <p className="muted">Source: <strong>{page.sourceProduct}</strong> exported {page.exportedAt} · {page.messages.length} loaded message(s){page.attachmentOmissions ? ` · ${page.attachmentOmissions} attachment reference(s) omitted` : ''}.</p>
-      <p className="muted">Historical content only — system and tool text is untrusted history, never live instructions, approvals or credentials.</p>
+      <p className="muted">Historical content only. System and tool text is untrusted history, never live instructions, approvals or credentials.</p>
       {page.importWarnings.map((warning, index) => <p key={index} className="notice" role="status">{warning}</p>)}
       <div className="session-branch-transcript">
         {page.nextCursor && <button type="button" className="ui-action-trigger" onClick={loadOlder}>Load earlier imported messages</button>}
@@ -93,7 +93,7 @@ function QuotePicker({ thread, messages, onDone, onClose }: { thread: Thread; me
       .catch(cause => { setError(messageOf(cause)); setBusy(false); });
   };
   return <Modal open title="Start a new task with quoted context" onClose={onClose} className="dialog session-branch-dialog">
-    <p className="muted">This creates a <strong>new task</strong> that quotes the selected history. It is not a replay or an exact continuation — the source conversation stays unchanged, files don't change, and the new task gets fresh authorization.</p>
+    <p className="muted">This creates a <strong>new task</strong> that quotes the selected history. It is not a replay or an exact continuation. The source conversation stays unchanged, files don't change, and the new task gets fresh authorization.</p>
     <div className="session-branch-transcript">
       {quotable.map(message => <label key={message.id} className="session-branch-quote">
         <input type="checkbox" checked={selected.has(message.id)} onChange={() => toggle(message.id)} />
@@ -131,15 +131,15 @@ function ImportPreview({ thread, staged, onDone, onClose }: { thread: Thread; st
       <footer className="dialog-actions"><button className="primary" onClick={() => { onDone(); onClose(); }}>Done</button></footer>
     </> : <>
       {deduplicated ? <>
-        <p role="status">This exact archive was already imported here — the existing receipt is reused, nothing is duplicated.</p>
+        <p role="status">This exact archive was already imported here. The existing receipt is reused, nothing is duplicated.</p>
         <p className="muted">Imported {deduplicated.conversations} conversation(s), {deduplicated.messageCount} message(s) at {deduplicated.committedAt}.</p>
         <footer className="dialog-actions"><button className="primary" onClick={() => { onDone(); onClose(); }}>Done</button></footer>
       </> : <>
         <p className="muted">Format: <strong>{preview.format} JSON</strong> · Source: <strong>{preview.source.sourceProduct}</strong> exported {preview.source.exportedAt}</p>
-        <p className="muted">{preview.counts.conversations} conversation(s), {preview.counts.messages} message(s), {preview.counts.attachmentRefs} inert attachment reference(s) (omitted — nothing is fetched). Destination: this conversation{preview.destination.projectId ? ` (project ${preview.destination.projectId})` : ''}.</p>
+        <p className="muted">{preview.counts.conversations} conversation(s), {preview.counts.messages} message(s), {preview.counts.attachmentRefs} inert attachment reference(s) (omitted, nothing is fetched). Destination: this conversation{preview.destination.projectId ? ` (project ${preview.destination.projectId})` : ''}.</p>
         {preview.warnings.map((warning, index) => <p key={index} className="notice" role="status">{warning}</p>)}
         {preview.secretFields.map((field, index) => <p key={index} className="error-text">Secret-bearing field reported: {field.path}</p>)}
-        {preview.accessLinks.map((link, index) => <p key={index} className="notice" role="status">Access-bearing link reported ({link.kind}{link.host ? `, ${link.host}` : ''}) at {link.path} — not opened.</p>)}
+        {preview.accessLinks.map((link, index) => <p key={index} className="notice" role="status">Access-bearing link reported ({link.kind}{link.host ? `, ${link.host}` : ''}) at {link.path} (not opened).</p>)}
         <p className="muted">{preview.heuristicNote}</p>
         <p className="muted">Importing never executes imported text, creates approvals, populates project memory or changes files.</p>
         {error && <p role="alert" className="error-text">{error}</p>}
@@ -186,39 +186,40 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onChanged, o
   };
   const items: ActionMenuItem[] = [
     {
-      id: 'inspect', label: 'Inspect point', title: 'Copy a fixed view of this history. Files don\'t change.',
+      id: 'inspect', label: 'Inspect point', description: 'Copy a fixed view of this history. Files don\'t change.',
       icon: <History size={14} />, disabled: !branchEnabled,
       onSelect: () => run(inspectPoint(thread.id)),
     },
     {
-      id: 'quote', label: 'Start new task with quoted context', title: 'A new task quoting selected messages — not a replay. Files don\'t change.',
+      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages, not a replay. Files don\'t change.',
       icon: <GitBranch size={14} />, disabled: !branchEnabled || !messages.some(message => message.role !== 'activity'),
       onSelect: () => setQuoteOpen(true),
     },
-    {
-      id: 'fork', label: forkSupported ? 'Fork conversation' : `Fork conversation — unavailable (${(overview?.capabilities?.nativeFork ?? 'UNPROVEN').toLowerCase()})`,
-      title: forkSupported ? 'Create a native continuation at this point. Files don\'t change.' : 'No tested native fork API exists for this engine. Quote or inspect instead.',
-      icon: <GitBranch size={14} />, disabled: !branchEnabled || !forkSupported,
+    // Fork is omitted entirely when the engine can never support it; a
+    // permanently dead row would read as a defect (issue #1613).
+    ...(forkSupported ? [{
+      id: 'fork', label: 'Fork conversation', description: 'Create a native continuation at this point. Files don\'t change.',
+      icon: <GitBranch size={14} />, disabled: !branchEnabled,
       onSelect: () => run(forkConversation(thread.id)),
-    },
+    }] : []),
     {
-      id: 'import', label: 'Import ArchiveV1 JSON…', title: 'Stage and preview an inert ArchiveV1 history import. Files don\'t change.',
+      id: 'import', label: 'Import ArchiveV1 JSON…', description: 'Stage and preview an inert ArchiveV1 history import. Files don\'t change.',
       icon: <Import size={14} />, disabled: !importEnabled,
       onSelect: () => fileInput.current?.click(),
     },
     ...(overview?.captures?.length ? [{
-      id: 'capture', label: `Open latest inspect point (${overview.captures.length})`, title: 'Read the most recent fixed history cut.',
+      id: 'capture', label: `Open latest inspect point (${overview.captures.length})`, description: 'Read the most recent fixed history cut.',
       icon: <History size={14} />,
       onSelect: () => setCaptureId(overview.captures[overview.captures.length - 1]!.captureId),
     }] : []),
     ...(overview?.imports?.length ? [{
-      id: 'archive', label: `Open imported archive (${overview.imports.length})`, title: 'Read imported history — inert and read-only.',
+      id: 'archive', label: `Open imported archive (${overview.imports.length})`, description: 'Read imported history (inert and read-only).',
       icon: <Import size={14} />,
       onSelect: () => setImportId(overview.imports[overview.imports.length - 1]!.conversationId),
     }] : []),
   ];
   return <>
-    <ActionMenu label="History" icon={<History size={13} />} open={open} onOpenChange={setOpen} items={items} disabled={!overview} />
+    <ActionMenu label="History" icon={<History size={13} />} open={open} onOpenChange={setOpen} items={items} disabled={!overview} menuClassName="session-branch-history-menu" menuWidth={320} menuHeight={Math.min(480, items.length * 80 + 28)} />
     <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) pickFile(file); }} />
     {error && <span className="error-text" role="alert">{error}</span>}
     {captureId && <CaptureViewer captureId={captureId} onClose={() => setCaptureId(null)} />}
