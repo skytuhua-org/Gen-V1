@@ -249,10 +249,16 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     const args = operation.args as { resourceId?: unknown; path?: unknown; content?: unknown; expectedSha256?: unknown };
     if (typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return;
     let targetPath = typeof args.path === 'string' ? args.path : null;
+    let grantedRoot: string | null = null;
     if (typeof args.resourceId === 'string') {
       const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
-      if (!grant || grant.threadId !== operation.threadId || grant.kind !== 'file') return;
-      targetPath = grant.path;
+      if (!grant || grant.threadId !== operation.threadId || (grant.kind !== 'file' && grant.kind !== 'project')) return;
+      if (grant.kind === 'file') targetPath = grant.path;
+      else {
+        if (typeof args.path !== 'string') return;
+        grantedRoot = grant.path;
+        targetPath = resolve(grant.path, args.path);
+      }
     }
     if (!targetPath) return;
     const content = args.content, expectedSha256 = args.expectedSha256;
@@ -261,6 +267,9 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     let previewId: string | null = null;
     void (async () => {
       try {
+        const canonicalTarget = await canonical(targetPath, true).catch(() => null);
+        if (!canonicalTarget || (grantedRoot && canonicalTarget !== grantedRoot && !canonicalTarget.startsWith(grantedRoot + sep))) return;
+        targetPath = canonicalTarget;
         const preview = previews.begin(owner, fileReplaceSchemaDigest);
         previewId = preview.previewId;
         previews.append(preview.previewId, owner, raw);

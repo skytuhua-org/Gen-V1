@@ -72,7 +72,7 @@ it('a completed approved file write feeds the same Problems reader without block
 it('a prepared guarded file replacement appears as an inert preview and settles only through its completed write',async()=>{
  const f=await fixture(),before='const alpha = 1;\n',after='const alpha = 2;\n',path=join(f.root,'a.ts');
  await writeFile(path,before);
- const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path,kind:'file',writable:true}})).result as {id:string};
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
  const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:grant.id,path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
  (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
  for(let i=0;i<40;i++){const previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;if(previews.length)break;await wait(25)}
