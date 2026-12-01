@@ -2768,9 +2768,14 @@
           "evidence": "t05-actual-host-r10-browser.log"
         },
         {
-          "id": "R10-M10-03 denied/foreign replay fault matrix and R10-M10-08 complete cross-control focus matrix",
+          "id": "R10-M10-03 actual host rejects foreign-thread response and preserves replay identity/conflict without duplicate follow-up",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-browser.log"
+        },
+        {
+          "id": "R10-M10-03 remaining denial matrix and R10-M10-08 complete cross-control focus matrix",
           "status": "NOT_RUN",
-          "evidence": "installed/native delivery plus the remaining denial and full focus matrix are outside the completed deterministic actual-App slice"
+          "evidence": "installed/native delivery plus the remaining denial and full cross-control focus matrix are outside the completed deterministic actual host/App lane"
         },
         {
           "id": "installed OS IME and native human-delivery receipts",
@@ -2874,13 +2879,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:57:42.405Z",
-          "endedAt": "2026-12-01T17:57:43.740Z",
+          "startedAt": "2026-12-01T18:32:11.367Z",
+          "endedAt": "2026-12-01T18:32:12.718Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-typecheck.log",
-          "logDigest": "5de5edc5def367b60d532cce4928a391f9efd1df59b589225426c968826e4f16"
+          "logDigest": "720b735eb80e72c5cc3e6b9a3fdd1f807f109bae93c723eff9786a6aeede2aeb"
         },
         {
           "argv": [
@@ -2896,13 +2901,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T18:00:02.554Z",
-          "endedAt": "2026-12-01T18:00:23.961Z",
+          "startedAt": "2026-12-01T18:31:38.646Z",
+          "endedAt": "2026-12-01T18:32:02.402Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-browser.log",
-          "logDigest": "0303a2295c526455cdcc7a35a148016245d73b2b96e4884d81b07806aa3facf6"
+          "logDigest": "eaf40aff14e4ef22511becba4dd3cd16cc1b61037b7a64058d8307d937e0da31"
         },
         {
           "argv": [
@@ -2915,13 +2920,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T18:00:56.703Z",
-          "endedAt": "2026-12-01T18:01:01.264Z",
+          "startedAt": "2026-12-01T18:32:12.731Z",
+          "endedAt": "2026-12-01T18:32:17.732Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-public-source.log",
-          "logDigest": "6c1113340f4d33bc271ad59b262631c09496e6a430869923b538f1ba06719e2e"
+          "logDigest": "06c88889a345d42d64d9f7d74192e677fbb963af02daec3e892ada1dd9017094"
         }
       ],
       "artifactRefs": [

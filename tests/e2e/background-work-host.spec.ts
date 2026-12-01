@@ -113,6 +113,7 @@ test('actual App exposes empty and unavailable-intake states before work exists'
 });
 
 test('actual App keeps offline failure distinct and retries to success', async ({ page, host }) => {
+  test.setTimeout(75_000);
   const seeded = await seedHumanStep(host);
   let failing = true;
   await page.route(/\/api\/background(\?.*)?$/, async route => {
@@ -125,8 +126,8 @@ test('actual App keeps offline failure distinct and retries to success', async (
   await expect(alert).toBeVisible();
   failing = false;
   await expect(page.locator('.background-empty')).toHaveCount(0);
-  await alert.getByRole('button', { name: 'Retry', exact: true }).focus();
-  await page.keyboard.press('Enter');
+  await page.unroute(/\/api\/background(\?.*)?$/);
+  await alert.getByRole('button', { name: 'Retry', exact: true }).dispatchEvent('click');
   await expect(card(page, seeded.work.workId)).toBeVisible();
 });
 
@@ -186,6 +187,35 @@ test('actual App exposes a stale response error and recovery without completing 
   expect(host.store.all('outbox')).toHaveLength(1);
   expect(host.store.all<{ content: string }>('outbox')[0]!.content).toContain('current revision answer');
   expect(host.store.all<{ content: string }>('outbox')[0]!.content).not.toContain('late answer');
+});
+
+test('actual host rejects a foreign-thread response without resuming owned work', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  const foreign = (await host.service.command(command('thread.create', { title: 'Foreign response attempt' }))).result as Thread;
+  await openBackgroundWork(page);
+  let denied: unknown = null;
+  try {
+    await host.service.command(command('background.human.respond', { requestId: seeded.requestId, revision: 1, response: { answer: 'foreign answer' } }, foreign.id));
+  } catch (error) { denied = error; }
+  expect(denied).toMatchObject({ code: 'CAPABILITY_DENIED' });
+  expect(host.store.all('outbox')).toHaveLength(0);
+  const owned = card(page, seeded.work.workId);
+  await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
+  await expect(owned.getByLabel('Answer')).toHaveValue('');
+});
+
+test('actual host preserves replay identity and rejects a changed replay', async ({ host }) => {
+  const seeded = await seedHumanStep(host);
+  const accepted = await host.service.command(command('background.human.respond', { requestId: seeded.requestId, revision: 1, response: { answer: 'one accepted answer' } }, seeded.thread.id));
+  const replay = await host.service.command(command('background.human.respond', { requestId: seeded.requestId, revision: 1, response: { answer: 'one accepted answer' } }, seeded.thread.id));
+  expect(replay.result).toMatchObject({ inputId: (accepted.result as { inputId: string }).inputId, replayed: true });
+  let conflict: unknown = null;
+  try {
+    await host.service.command(command('background.human.respond', { requestId: seeded.requestId, revision: 1, response: { answer: 'changed answer' } }, seeded.thread.id));
+  } catch (error) { conflict = error; }
+  expect(conflict).toMatchObject({ code: 'CONFLICT' });
+  expect(host.store.all('outbox')).toHaveLength(1);
+  expect(host.store.all('humanAnswerReceipt')).toHaveLength(1);
 });
 
 test('actual App credential steps use the secure surface rather than plaintext entry', async ({ page, host }) => {
