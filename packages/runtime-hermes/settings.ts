@@ -1,8 +1,9 @@
-import {HarnessError,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {HarnessError,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
-import {createHostTools,hostSystemPrompt,loadDomainTools} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,loadDomainTools,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
 import type {HermesSettings} from './index.ts';
 import {z} from 'zod';
 import {agentResultSchemaFor,type AgentWorkV1} from '../contracts/agent-work.ts';
@@ -41,9 +42,37 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
  {name:'worktree_git',description:'Confined Git execution is currently unavailable; calling it returns an explicit unsupported error rather than falling back to host Git.',parameters:{type:'object',properties:{grantId:{type:'string'}},required:['grantId'],additionalProperties:false}},
 ];
 
+function currentPromptModules(store: Store, input: StartRun | undefined,
+  tools: NonNullable<HermesSettings['hostTools']>): HostPromptModules | undefined {
+  if (!input) return undefined;
+  // Catalog realization awaits, so candidate selection must use the current stored owner and preferences.
+  const thread = store.get<Thread>('thread', input.threadId);
+  if (!thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || !Array.isArray(input.resources)
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || store.get('archivedThread', thread.id)) return undefined;
+
+  const hasTool = (name: string) => tools.some(tool => tool.name === name);
+  const currentGrant = (kind: ResourceGrant['kind']) => input.resources.some(grant => grant.kind === kind
+    && grant.threadId === thread.id && isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id)));
+  const activeArtifact = store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
+    AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.kind') IN ('structured','widget')
+    AND json_extract(body,'$.lifecycle')='active' LIMIT 1`).get(thread.id, thread.id);
+  const build = thread.mode !== 'plan';
+  const explicitLearning = store.get<Snapshot['settings']>('settings', 'global')?.preferences?.learningEnabled === true;
+  return {
+    software: hasTool('repository_read') && currentGrant('project'),
+    interactions: hasTool('ui_discover') && hasTool('ui_present') && Boolean(activeArtifact),
+    database: build && hasTool('database_inspect') && hasTool('database_prepare') && currentGrant('database'),
+    skillAuthoring: build && explicitLearning,
+  };
+}
+
 /** Capture the app's role and controls; original Hermes owns cadence and tool schemas. */
-export async function hermesSettings(store:Store,input?:StartRun):Promise<HermesSettings>{
- const preferences=getPreferences(store.get<Snapshot['settings']>('settings','global')??{}),thread=input?store.get<Thread>('thread',input.threadId):null;
+export async function hermesSettings(store:Store,input?:StartRun,options?:{readonly promptModules?:boolean}):Promise<HermesSettings>{
+ const saved=store.get<Snapshot['settings']>('settings','global');
+ const preferences=getPreferences(saved??{}),thread=input?store.get<Thread>('thread',input.threadId):null;
  const work=thread?.kind==='delegate'&&thread.jobId?store.get<AgentWorkV1>('agentWork',thread.jobId):null;
  if(work&&(!input||work.childOwner.threadId!==input.threadId||work.childOwner.runId!==input.runId||work.childOwner.epoch!==input.epoch||thread?.runId!==input.runId||thread.epoch!==input.epoch))throw new HarnessError('CAPABILITY_DENIED','The typed child run owner is stale.');
  const skills=store.all<SkillSummary>('skill'),disabled=skills.filter(skill=>!skill.enabled||skill.state==='archived'||skill.migrationError).map(skill=>skill.name),protectedNames=skills.filter(skill=>skill.protected).map(skill=>skill.name);
@@ -57,10 +86,11 @@ export async function hermesSettings(store:Store,input?:StartRun):Promise<Hermes
   {name:'agent_progress',description:'Acknowledge progress on this assigned child work.',parameters:{type:'object',properties:{message:{type:'string',maxLength:2000}},additionalProperties:false}},
   {name:'agent_result',description:'Submit the assigned work result against both its declared output contract and role schema.',parameters:{type:'object',properties:{output:{allOf:[embedSchema(work.expectedOutputSchema,'/properties/output/allOf/0'),embedSchema(z.toJSONSchema(agentResultSchemaFor(work.role)),'/properties/output/allOf/1')]}},required:['output'],additionalProperties:false}},
  ]:hostTools;
+ const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false}},
   skillPolicy:{enabled:true,allowWrites:!readOnly,disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:hostSystemPrompt(input?.memory),
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:hostSystemPrompt(input?.memory,modules),
   hostTools:childTools,
  };
 }
