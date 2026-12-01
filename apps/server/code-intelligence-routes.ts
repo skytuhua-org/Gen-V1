@@ -43,9 +43,9 @@ const APPROVED_SERVERS: Record<string, { executable: string; argv: string[] }> =
 
 function installedExecutable(name: string): string | null {
   try {
-    const command = process.platform === 'win32' ? 'where' : 'command';
-    const args = process.platform === 'win32' ? [name] : ['-v', name];
-    const out = execFileSync(command, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const out = process.platform === 'win32'
+      ? execFileSync('where', [name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      : execFileSync('sh', ['-c', 'command -v "$1"', 'sh', name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
     const first = out.split(/\r?\n/).find(line => line.trim());
     return first?.trim() || null;
   } catch { return null; }
