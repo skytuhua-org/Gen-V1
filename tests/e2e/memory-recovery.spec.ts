@@ -111,6 +111,41 @@ test('the UTF-8 byte cap gates submit and an exactly-full note still saves', asy
   expect(commands[0]).toMatchObject({ type: 'memory.save', payload: { key: 'bytecap', content: 'x'.repeat(768), baseRevision: 0 } });
 });
 
+test('duplicate create key explains the conflict and focuses the existing note', async ({ page }) => {
+  const commands = await mount(page, {}, async (route, command) => {
+    if (command.type === 'memory.save' && command.payload.key === 'decision') {
+      await route.fulfill({ status: 400, json: { error: { code: 'STALE_MEMORY', message: 'This note changed. Inspect it before saving again.' } } });
+      return;
+    }
+    await route.fulfill({ json: { commandId: command.id, seq: 2, result: { ...note(String(command.payload.key), 1), content: String(command.payload.content) } } });
+  });
+  await page.getByRole('button', { name: 'Add memory note' }).click();
+  const key = page.getByRole('textbox', { name: 'Note key', exact: true });
+  await key.fill('decision');
+  await page.getByRole('textbox', { name: 'New thread note', exact: true }).fill('A duplicate draft.');
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect.poll(() => commands.length).toBe(1);
+  const taken = page.locator('.memory-key-taken'), alert = taken.getByRole('alert');
+  await expect(alert).toHaveText('A note named “decision” already exists.');
+  await expect(taken.getByRole('button', { name: 'Edit existing note', exact: true })).toBeVisible();
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  expect((await key.getAttribute('aria-describedby'))?.split(/\s+/)).toContain(await alert.getAttribute('id'));
+  await expect(page.locator('.memory-note p').filter({ hasText: 'This note changed. Inspect it before saving again.' })).toHaveCount(0);
+
+  await key.fill('replacement');
+  await expect(taken).toHaveCount(0);
+  await expect(key).not.toHaveAttribute('aria-invalid', 'true');
+  await key.fill('decision');
+  await expect(taken).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect.poll(() => commands.length).toBe(2);
+  await expect(alert).toHaveText('A note named “decision” already exists.');
+
+  await taken.getByRole('button', { name: 'Edit existing note', exact: true }).click();
+  await expect(key).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+});
+
 test('Delete keeps the existing editor lock until its exact-revision acknowledgment', async ({ page }) => {
   const gate = deferred();
   const commands = await mount(page, {}, async (route, command) => { await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } }); });
