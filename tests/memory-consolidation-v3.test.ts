@@ -65,6 +65,47 @@ describe('M05 reference consolidation', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves deterministic reference maintenance when optional inference spend is unproved', async () => {
+    const x = fixture(), run = vi.fn(async ({ acceptedRefs }: { acceptedRefs: MemoryDerivedIndex['refs'] }) => ({ refs: acceptedRefs,
+      usage: { inputTokens: 7, outputTokens: 3, cost: 0.01 } }));
+    let remainingTokens: number | null = null;
+    const coordinator = new MemoryConsolidator(x.store, {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => ({ ...source, enabled: true, settled: true, foregroundPending: false,
+        processedSourceDigest: null, budget: { remainingCalls: 1, remainingTokens, reservedTokens: 10 } }),
+    });
+    const skip = { phase: 'consolidation', reason: 'BUDGET_UNKNOWN', dispatched: false };
+    expect(await coordinator.consolidate(access)).toMatchObject({
+      status: 'UPDATED', index: { refs: [{ itemId: 'utc', revision: 1 }] }, optionalInferenceSkip: skip,
+      usage: { modelCalls: 0, inputTokens: null, outputTokens: null, cost: null },
+    });
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toContainEqual(expect.objectContaining({ optionalInferenceSkip: skip, settled: true }));
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UNCHANGED', optionalInferenceSkip: { reason: 'NO_NEW_EVIDENCE' } });
+    expect(run).not.toHaveBeenCalled();
+    remainingTokens = 10;
+    x.set({ items: [item('utc', 2, 'Use ISO 8601 with explicit offset.')], watermark: 5 });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', usage: { modelCalls: 1, inputTokens: 7, outputTokens: 3, cost: 0.01 } });
+    expect(run).toHaveBeenCalledOnce();
+    x.set({ tombstones: [tombstone()], watermark: 6 });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', index: { refs: [] }, optionalInferenceSkip: { reason: 'NO_NEW_EVIDENCE' } });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks optional budget immediately after the pending-dispatch receipt', async () => {
+    const x = fixture(), run = vi.fn(async () => ({ refs: [{ itemId: 'utc', revision: 1 }] }));
+    let reads = 0;
+    const coordinator = new MemoryConsolidator(x.store, {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => ({ ...source, enabled: true, settled: true, foregroundPending: false,
+        processedSourceDigest: null, budget: ++reads === 1 ? { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } : null }),
+    });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', usage: { modelCalls: 0, cost: null },
+      optionalInferenceSkip: { reason: 'BUDGET_UNKNOWN' } });
+    expect(run).not.toHaveBeenCalled();
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toHaveLength(1);
+    expect(x.store.all('projectMemoryAuxiliaryUsage')[0]).toMatchObject({ settled: true, usage: { modelCalls: 0, cost: null } });
+  });
+
   it('supplies only changed accepted bodies to an optional provider and keeps corrected references', async () => {
     const x = fixture(), captured: unknown[] = [];
     const coordinator = new MemoryConsolidator(x.store, { snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run: async input => { captured.push(input); return { refs: input.acceptedRefs }; } } });

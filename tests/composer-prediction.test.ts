@@ -38,6 +38,23 @@ it('discards results after context, model, account or epoch changes',async()=>{
 it('rejects mismatched captured models and unsupported providers before factory creation',async()=>{
  const x=fixture();x.predictions.settled(x.current!);expect(await x.predictions.request({...x.current!,modelId:'anthropic/other'})).toMatchObject({suggestion:null});x.current={...x.current!,modelId:'unrecognized/model'};x.predictions.settled(x.current);expect(await x.predictions.request(x.current)).toMatchObject({suggestion:null});expect(x.models).toEqual([]);
 });
+it('gates optional prediction before the factory and rechecks admitted spend before native dispatch',async()=>{
+ const current=basis(), creating=deferred<RuntimeAdapter>(), native=adapter(), skip=vi.fn();
+ let remainingTokens:number|null=null;
+ const factory=vi.fn(()=>remainingTokens===null?Promise.reject(new Error('Unexpected factory entry')):creating.promise);
+ const prediction=new ComposerPredictions({factory,current:()=>current,onOptionalInferenceSkip:skip,
+  readOptionalInferencePolicy:source=>({...source,enabled:true,settled:true,foregroundPending:false,processedSourceDigest:null,
+   budget:{remainingCalls:1,remainingTokens,reservedTokens:10}})});
+ cleanups.push(()=>prediction.dispose());prediction.settled(current);
+ expect(await prediction.request(current)).toMatchObject({suggestion:null});expect(factory).not.toHaveBeenCalled();
+ expect(skip).toHaveBeenLastCalledWith({phase:'prediction',reason:'BUDGET_UNKNOWN',dispatched:false});
+ remainingTokens=10;
+ const result=prediction.request(current);
+ await vi.waitFor(()=>expect(factory).toHaveBeenCalledOnce());remainingTokens=0;creating.resolve(native.runtime);
+ expect(await result).toMatchObject({suggestion:null});expect(native.runtime.start).not.toHaveBeenCalled();
+ expect(skip).toHaveBeenLastCalledWith({phase:'prediction',reason:'BUDGET_EXHAUSTED',dispatched:false});
+ await vi.waitFor(()=>expect(native.runtime.dispose).toHaveBeenCalledOnce());
+});
 it('denies tools, bounds output and exposes only actual reported prediction usage',async()=>{
  const x=fixture();x.predictions.settled(x.current!);const result=request(x);await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));const native=x.models[0],run=native.starts[0];native.callbacks.onEvent({...run,type:'usage',usage:{inputTokens:7,outputTokens:2,cost:0.01,sessionPercent:NaN,activity:'running'}});native.settle();expect(await result).toMatchObject({usage:{inputTokens:7,outputTokens:2,cost:0.01}});expect((await result).usage).not.toHaveProperty('activity');expect((await result).usage).not.toHaveProperty('sessionPercent');
  const y=fixture();y.predictions.settled(y.current!);const denied=request(y);await vi.waitFor(()=>expect(y.models[0]?.starts).toHaveLength(1));await expect(y.models[0].callbacks.onTool({name:'task_finish',args:{}},y.models[0].starts[0])).rejects.toMatchObject({code:'PREDICTION_TOOL_DENIED'});expect(await denied).toMatchObject({suggestion:null});
