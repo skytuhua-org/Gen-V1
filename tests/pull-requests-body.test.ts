@@ -29,12 +29,25 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => { await browser?.close(); server?.close(); });
 
-async function mount(linked: boolean, items: { number: number; title: string; url: string; state: string }[]): Promise<Page> {
+const headA = 'a'.repeat(40), revision = 'c'.repeat(64);
+const detailFixture = {
+  repo: 'owner/repo',
+  item: { number: 7, title: 'Add the thing', headRefOid: headA, state: 'OPEN', files: [], statusCheckRollup: [{ name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' }] },
+  head: headA, revision, canReview: false,
+  checkObservation: { headOid: headA, observedAt: '2026-11-29T12:00:00Z', state: 'passed', checks: [{ name: 'build', status: 'passed' }], stale: true, attempt: 2, nextEligibleAt: '2026-11-29T12:03:00Z' },
+};
+async function mount(linked: boolean, items: { number: number; title: string; url: string; state: string }[], detail: unknown = null, refreshed?: string[]): Promise<Page> {
   const page = await browser.newPage();
   await page.route('**/api/**', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
   await page.route('**/api/bootstrap**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ csrfToken: 'test' }) }));
-  await page.route('**/api/pull-requests**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ repo: 'owner/repo', items }) }));
-  await page.route('**/api/git**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ gitWrite: true, head: 'abc', revision: 1, branch: 'main', files: [] }) }));
+  await page.route('**/api/pull-requests**', route => {
+    const url = new URL(route.request().url());
+    if (/\/api\/pull-requests\/\d+$/.test(url.pathname)) {
+      refreshed?.push(url.search);
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify(detail) });
+    } else route.fulfill({ contentType: 'application/json', body: JSON.stringify({ repo: 'owner/repo', items }) });
+  });
+  await page.route('**/api/git**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ gitWrite: true, head: headA, revision, branch: 'main', files: [] }) }));
   await page.goto(`http://127.0.0.1:${port}/?linked=${linked ? 1 : 0}`);
   return page;
 }
@@ -62,5 +75,22 @@ it('shows distinct empty-state copy instead of an empty list', async () => {
 it('still renders the list when pull requests exist', async () => {
   const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://example.test/pr/7', state: 'OPEN' }]);
   await browserExpect(page.locator('.live-change-list li').first()).toContainText('#7 Add the thing');
+  await page.close();
+});
+
+it('shows the exact source-bound check observation and keeps manual refresh explicit', async () => {
+  const refreshed: string[] = [];
+  const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://example.test/pr/7', state: 'OPEN' }], detailFixture, refreshed);
+  await page.getByText('#7 Add the thing').click();
+  await browserExpect(page.getByText(/Stale source observation/)).toBeVisible();
+  await browserExpect(page.getByText(/tested aaaaaaaaaa/)).toBeVisible();
+  await browserExpect(page.getByText(/retry 2/)).toBeVisible();
+  await browserExpect(page.getByText(/next provider retry/)).toBeVisible();
+  expect(refreshed.some(query => query.includes('refresh=1'))).toBe(false);
+  await page.getByRole('button', { name: 'Refresh' }).first().click();
+  await expect.poll(() => refreshed.some(query => query.includes('refresh=1')), { timeout: 10000 }).toBe(true);
+  await page.waitForTimeout(200);
+  expect(refreshed).toHaveLength(2);
+  expect(refreshed.filter(query => query.includes('refresh=1'))).toHaveLength(1);
   await page.close();
 });

@@ -11,6 +11,7 @@ import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { mkdir, readFile, writeFile, stat, open } from "node:fs/promises";
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
@@ -28,7 +29,7 @@ import { discoverCapabilities } from './discovery.ts';
 import { inspectTask } from './task-inspection.ts';
 import {PlanningCoordinator} from './planning.ts';
 import {AgentWorkCoordinator} from './agent-work.ts';
-import type {AgentInputV1} from '../contracts/agent-work.ts';
+import type {AgentInputV1,AgentWorkV1} from '../contracts/agent-work.ts';
 import {PlanExtensionStore} from './plan-extension.ts';
 import {PLAN_RUNTIME_GUIDANCE} from './planning-tools.ts';
 import type {CanonicalPlanJobProvider} from './plan-timeline.ts';
@@ -125,6 +126,17 @@ export interface ServiceOptions {
   toolEffectAuthenticator?: EffectAuthenticator;
   source?:SourceIntegration;sideRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;planningRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;
   agentWorkRuntimeFactory?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['runtimeFactory'];
+  /** Host-composed managed child proof/effect bindings. Never accepted from UI commands. */
+  agentWorkRoleProofs?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleProofs'];
+  agentWorkRoleHandlers?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleHandlers'];
+  /** Host-only proof lookup used to prepare exact managed-child allocation operations. */
+  managedChildProfile?:()=>Promise<{profileDigest:string;backendProofRef:string}|null>;
+  /** Host-composed managed-child retained-worktree lifecycle. */
+  managedChildLifecycle?:{
+   open(workId:string):Promise<unknown>;
+   review(workId:string):Promise<unknown>;
+   release(input:{workId:string;confirm:string;expectedRevision:number}):Promise<unknown>;
+  };
   predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
   /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
@@ -352,13 +364,14 @@ export class Service {
     this.research=new PersonalResearchRepository(store,{assertHostActive:()=>{if(this.closed||this.updateClosing)throw new HarnessError('HOST_CLOSING','Gen is closing. Saved work is retained.');}});
     this.predictions=new ComposerPredictions({factory:()=>{if(!options.predictionRuntimeFactory)throw new HarnessError('PREDICTION_UNAVAILABLE','Composer predictions are unavailable in this host.');return options.predictionRuntimeFactory();},current:id=>this.predictionBasis(id)});
     this.planning=new PlanningCoordinator({store,assertRun:ctx=>this.assertRun(ctx),domainContext:(ctx,signal)=>this.context(ctx.threadId,signal,undefined,ctx),runtimeFactory:options.planningRuntimeFactory,canonicalJobs:options.canonicalPlanJobs,observeTool:(call,parent,execute)=>{this.effects.assertAdmissionsEnabled();return this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:parent,thread:this.thread(parent.threadId),role:"planning_child"},execute):execute();}});
-    // M09: typed multi-agent work. Native child allocation and exact M02/M03
-    // proof are not registered on this host. Keep CODE_WORKTREE and QA
-    // unavailable; parent workspace identity is not native execution proof.
-    // PLAN_READ/RESEARCH_READ retain the restricted read-only resolver.
+    // M09: typed multi-agent work. CODE_WORKTREE is available only through
+    // constructor-injected exact managed-child proof/effect bindings; tests or
+    // hosts without those bindings keep the role unavailable. PLAN_READ and
+    // RESEARCH_READ retain the restricted read-only resolver.
     this.planExtensions=new PlanExtensionStore({store});
     this.agentWork=new AgentWorkCoordinator({store,assertRun:ctx=>this.assertRun(ctx),isEnabled:capabilityEnabled,
       resourceResolver:async(_grant,_write,call)=>{const domain=await import('../capabilities/index.ts');return domain.handleDomainTool(call.name,call.args,this.agentReadDomain(_grant.threadId));},
+      roleProofs:options.agentWorkRoleProofs,roleHandlers:options.agentWorkRoleHandlers,
       runtimeFactory:options.agentWorkRuntimeFactory});
     runtime.configure({ onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.tool(call, ctx), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
@@ -1018,7 +1031,8 @@ export class Service {
     const project=thread.projectId?this.store.get<{id:string;authority:{kind:string}}>('workspaceProject',thread.projectId):null;
     const root=thread.projectId?this.store.get<{path:string;identity:{dev:string;ino:string}}>('workspaceProjectRoot',thread.projectId):null;
     const workspace=thread.workspaceId?this.store.get<{id:string;threadId:string;projectId:string;path:string;identity:{dev:string;ino:string}}>('workspaceBinding',thread.workspaceId):null;
-    if(thread.projectId&&(!project||project.authority.kind!=='local'||!root)||thread.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||workspace.threadId!==thread.id||workspace.projectId!==thread.projectId))throw new HarnessError('STALE_REQUEST_CONTEXT','The project or workspace binding is unavailable.');
+    const inheritedParentWorkspace=thread.kind==='delegate'&&workspace?.threadId===thread.parentThreadId;
+    if(thread.projectId&&(!project||project.authority.kind!=='local'||!root)||thread.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||(workspace.threadId!==thread.id&&!inheritedParentWorkspace)||workspace.projectId!==thread.projectId))throw new HarnessError('STALE_REQUEST_CONTEXT','The project or workspace binding is unavailable.');
     const rootIdentity=root?physical(root.path,root.identity):null,workspaceIdentity=workspace?physical(workspace.path,workspace.identity):null;
     const resources=(this.store.db.prepare("SELECT body FROM entities WHERE kind='resource' AND thread_id=? ORDER BY id LIMIT 257").all(thread.id) as {body:string}[]).map(row=>JSON.parse(row.body) as ResourceGrant);
     if(resources.length>256)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
@@ -1208,7 +1222,7 @@ export class Service {
   }
   private m08Journal?: EditJournal;
   private m08Checkpoints?: CheckpointService;
-  private m08PreimageDigests = new Map<string, {digest: string; ref: string | null}>();
+  private m08PreimageDigests = new Map<string, {digest: string; ref: string | null; bytes: number; identity: {dev: string; ino: string} | null}>();
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
@@ -1231,6 +1245,14 @@ export class Service {
       prepareOperation: (): never => { throw new HarnessError('AGENT_TOOL_DENIED', 'Agent children cannot prepare operations'); },
       progress: (message: string, counts?: Record<string, number>) => domain.progress(message, counts),
     };
+  }
+  private managedChildProfileCache:{at:number;available:boolean}|undefined;
+  async managedChildProofAvailable():Promise<boolean>{
+   if(this.managedChildProfileCache&&Date.now()-this.managedChildProfileCache.at<15_000)return this.managedChildProfileCache.available;
+   if(!this.effectFlags.enabled('security.authorityV1'))return false;
+   const available=this.options.managedChildProfile?await this.options.managedChildProfile().then(value=>value!==null,()=>false):false;
+   this.managedChildProfileCache={at:Date.now(),available};
+   return available;
   }
   /** M10/S07: execute one registered read-only domain tool for an idle review
    * fork under the exact admitted background owner. This is not a generic agent
@@ -1280,7 +1302,7 @@ export class Service {
     return this.effects.invoke({ call, ctx: { threadId: owner.threadId, runId: owner.runId, epoch: owner.epoch }, thread, role: 'background_read' }, execute);
   }
   private async agentWorkCommand(ctx: RunContext, command: HostCommand): Promise<CommandReceipt> {
-    const p = command.payload;
+    let p = command.payload;
     // Execute first, then record the receipt: a crash before the receipt
     // leaves the command retryable; the durable ids (inputId/dedupeKey,
     // workId, messageId) dedupe a retried op itself.
@@ -1295,6 +1317,31 @@ export class Service {
     };
     const run = async (): Promise<unknown> => {
       switch (command.type) {
+        case 'agentWork.prepareChildAllocation': {
+          if(!this.effectFlags.enabled('security.authorityV1'))throw new HarnessError('CAPABILITY_UNAVAILABLE','Exact managed child approval requires security.authorityV1.');
+          if(!this.options.managedChildProfile)throw new HarnessError('CAPABILITY_UNAVAILABLE','Managed child allocation is unavailable on this host.');
+          const profile=await this.options.managedChildProfile();
+          if(!profile)throw new HarnessError('PLATFORM_PROOF_REQUIRED','Managed child execution proof is unavailable.');
+          const thread=this.thread(ctx.threadId);
+          if(!thread.runId)throw new HarnessError('APPROVAL_REQUIRED','Start or resume the parent task before approving managed child allocation.');
+          if(!thread.projectId||thread.kind==='delegate'||thread.kind==='side'||thread.sideParentId)throw new HarnessError('CAPABILITY_DENIED','Select a project-bound parent task.');
+          const owner={threadId:thread.id,runId:thread.runId,epoch:thread.epoch,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null,accountBinding:thread.accountId??null};
+          const input={workId:text(p,'workId',160),parentThreadId:thread.id,childThreadId:text(p,'childThreadId',160),projectId:thread.projectId,owner,backendProofRef:profile.backendProofRef,profileDigest:profile.profileDigest,...(p.provisionManifest===undefined?{}:{provisionManifest:managedChildProvisionManifestSchema.parse(p.provisionManifest)}),...(p.repositoryGroup===undefined?{}:{repositoryGroup:managedChildRepositoryGroupSchema.parse(p.repositoryGroup)})};
+          const operation:Operation={id:randomUUID(),threadId:thread.id,revision:1,kind:managedChildAllocationOperationKind,args:managedChildAllocationOperationArgs(input),resourceIds:[],preconditions:{owner:digest(owner)},description:'Allocate one confined managed child worktree for '+input.childThreadId,status:'prepared',approved:false,createdAt:now()};
+          this.store.internal('operation.prepared',thread.id,()=>{this.store.put('operation',operation.id,thread.id,operation);this.projectTrust.markPrepared(operation);this.operationData(operation);return operation;});
+          return {operationId:operation.id,revision:operation.revision,profileDigest:profile.profileDigest};
+        }
+        case 'agentWork.managedChild.open':
+        case 'agentWork.managedChild.review':
+        case 'agentWork.managedChild.delete': {
+          if(!this.options.managedChildLifecycle)throw new HarnessError('CAPABILITY_UNAVAILABLE','Managed child workspace lifecycle is unavailable on this host.');
+          const workId=text(p,'workId',160),work=this.store.get<AgentWorkV1>('agentWork',workId),parentThread=this.thread(ctx.threadId);
+          if(!work||work.parentOwner.threadId!==parentThread.id)throw new HarnessError('NOT_FOUND','Managed child work is unavailable.');
+          if(command.type==='agentWork.managedChild.open')return this.options.managedChildLifecycle.open(workId);
+          if(command.type==='agentWork.managedChild.review')return this.options.managedChildLifecycle.review(workId);
+          await this.agentWork.confirmChildTeardown(workId);
+          return this.options.managedChildLifecycle.release({workId,confirm:text(p,'confirm',32),expectedRevision:typeof p.expectedRevision==='number'&&Number.isInteger(p.expectedRevision)&&p.expectedRevision>=0?p.expectedRevision:(()=>{throw new HarnessError('INVALID_INPUT','A nonnegative expectedRevision is required.')})()});
+        }
         case 'agentWork.admit':
           if (p.commandId !== command.id) throw new HarnessError('INVALID_INPUT', 'Admission commandId must match the admitted command');
           return this.agentWork.admit(ctx, p, new AbortController().signal);
@@ -2804,7 +2851,7 @@ export class Service {
   private dispatchApprovedPrepared(threadId: string): void {
     const thread = this.store.get<Thread>("thread", threadId);
     if (!thread || thread.mode === "plan" || ["stopped", "interrupted"].includes(thread.status) || this.store.get("archivedThread", threadId) || this.hasGate(threadId) || this.effects.admissionsDisabled()) return;
-    for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared")) this.background(this.dispatchOperation(op.id));
+    for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared" && o.kind!==managedChildAllocationOperationKind)) this.background(this.dispatchOperation(op.id));
   }
   async dispatchOperation(id: string): Promise<unknown> {
     const requested = this.store.get<Operation>('operation', id);
@@ -2921,7 +2968,16 @@ export class Service {
     try{
       if(capabilityEnabled('workspace.provenanceV1'))preimageRef=(this.m08Journal??=new EditJournal(this.store)).writeBlob(Buffer.from(evidence.bytes));
     }catch{/* blob custody is best effort */}
-    this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef});
+    let preimageIdentity: {dev: string; ino: string} | null = null;
+    try{
+      const file=await open(evidence.path,'r');
+      try{
+        const info=await file.stat({bigint:true});
+        const bytes=await file.readFile();
+        if(sha256hex(bytes)===evidence.sha256)preimageIdentity={dev:String(info.dev),ino:String(info.ino)};
+      }finally{await file.close();}
+    }catch{/* identity capture is best effort; a race simply cannot prove authorship */}
+    this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef,bytes:evidence.bytes.length,identity:preimageIdentity});
     try{
       if(capabilityEnabled('workspace.checkpointsV1')){
         const info=await stat(evidence.path).catch(()=>null);
@@ -2950,8 +3006,8 @@ export class Service {
         const post=readFileSync(evidence.path);
         if(post.length<=8*1024*1024&&sha256hex(post)===evidence.sha256)boundedBlobRefs.push({ref:journal.writeBlob(post),bytes:post.length,retention:'AVAILABLE'});
       }catch{/* blob custody is best effort */}
-      if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:0,retention:'AVAILABLE'});
-      journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
+      if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:preimage.bytes,retention:'AVAILABLE'});
+      journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:preimage?.identity??null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
     }catch{/* journal receipts never block the outbox */}
   }
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
