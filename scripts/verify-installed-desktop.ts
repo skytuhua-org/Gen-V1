@@ -335,9 +335,13 @@ $result=@{entries=@($entries);runningAppPids=@($pids);shortcuts=@($shortcuts);up
 Report-Phase 'result-complete'
 Write-Output $result
 `;
+function windowsSystemRoot():string{
+ const drive=process.env.SystemDrive??'C:',normalized=/^[A-Za-z]:$/.test(drive)?drive+String.fromCharCode(92):drive,root=win32.parse(normalized).root;
+ if(!root||!win32.isAbsolute(root))throw Error('Windows system directory is unavailable.');
+ return root;
+}
 async function installPreflight(directory:string,stage:PreflightStage,observations:PreflightObservation[]):Promise<InstallPreflight>{
- const systemRoot=win32.parse(process.env.SystemDrive??'C'+String.fromCharCode(92)).root;
- if(!systemRoot||!win32.isAbsolute(systemRoot))throw Error('Windows system directory is unavailable.');
+ const systemRoot=windowsSystemRoot();
  if(observations.length>=256)throw Error('Installation preflight observations exceeded their bound.');
  const started=Date.now(),observation:PreflightObservation={stage,startedAt:new Date(started).toISOString(),timeoutMs:PREFLIGHT_TIMEOUT_MS,elapsedMs:0,status:'running',subphases:[]};observations.push(observation);
  try{
@@ -561,7 +565,7 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
  // Deep local checkouts may still exceed the Windows budget, so fall back to a
  // fresh root-owned exclusive directory rather than weakening the path limit.
  const version=(JSON.parse(await readFile(join(expectedUnpacked,'resources/host/package.json'),'utf8')) as {version:string}).version,expected=await packageContentManifest(expectedUnpacked),suffix=randomUUID().replaceAll('-','').slice(0,12);
- const systemRoot=win32.parse(process.env.SystemDrive??'C'+String.fromCharCode(92)).root;
+ const systemRoot=windowsSystemRoot();
  let installDirectory='',maxInstalledPathLength=0,destinationError:unknown;
  for(const candidate of [join(workspace,'.harness-app-'+suffix),join(systemRoot,'ha-'+suffix)])try{
   maxInstalledPathLength=assertWindowsDestinationFits(candidate,expected.files.map(file=>file.path));installDirectory=candidate;break;
