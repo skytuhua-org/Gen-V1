@@ -73,7 +73,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   if(isComposing(event)){if(event.key==='Escape')event.preventDefault();return;}
   if(event.altKey||event.ctrlKey||event.metaKey)return;
   if(event.key==='Escape'&&!event.shiftKey){event.preventDefault();event.stopPropagation();close(true);return;}
-  if(event.key==='Tab'&&!combined){close(true);return;}
+  // Tab is handled at the popover boundary so non-combined mode keeps the composite controls reachable.
   if(event.key==='Enter'){event.preventDefault();if(active)choose(active);return;}
   if(!['ArrowDown','ArrowUp','Home','End','PageUp','PageDown'].includes(event.key))return;
   // Home/End stay caret and selection keys mid-text; they navigate the list only when a collapsed caret is already at that edge.
@@ -93,6 +93,20 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   else return;
   event.preventDefault();chooseEffort(next);
   efforts.current?.querySelector<HTMLElement>(`[data-effort="${CSS.escape(next)}"]`)?.focus();
+ }
+ function visibleFocusable(root:ParentNode):HTMLElement[]{
+  return [...root.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex]')].filter(element=>element.tabIndex>=0&&element.getClientRects().length>0&&!element.closest('[inert]'));
+ }
+ function pickerTabOrder():HTMLElement[]{
+  const root=popover.current,input=search.current;if(!root||!input)return[];
+  const focusable=visibleFocusable(root),rail=focusable.filter(element=>element.closest('.model-picker-rail'));
+  const rest=focusable.filter(element=>!element.closest('.model-picker-rail')&&element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-new-task')||element.classList.contains('model-picker-effort')));
+  return [input,...rail,...rest];
+ }
+ function focusAfterTrigger(){
+  const anchor=trigger.current,document=anchor?.ownerDocument;if(!anchor||!document)return;
+  const next=visibleFocusable(document).filter(element=>element!==anchor&&!popover.current?.contains(element)&&(anchor.compareDocumentPosition(element)&Node.DOCUMENT_POSITION_FOLLOWING)!==0)[0];
+  (next??anchor).focus();
  }
  useEffect(()=>{if(open||!present)return;const timeout=window.setTimeout(()=>setPresent(false),POPUP_EXIT_MS);return()=>window.clearTimeout(timeout);},[open,present]);
  useEffect(()=>{if(locked)setOpen(false);},[locked]);
@@ -114,6 +128,16 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
    id={id+'-picker'} role={combined?'dialog':undefined} aria-label={combined?'Model and reasoning':undefined}
    className="model-picker-popover" onKeyDown={event=>{
     if(event.key==='Escape'&&isComposing(event)){event.preventDefault();return;}
+    if(event.key==='Tab'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!isComposing(event)){
+     const order=pickerTabOrder(),index=order.indexOf(event.target as HTMLElement);
+     if(index>=0){
+      event.preventDefault();
+      if(event.shiftKey){if(index===0)close(true);else order[index-1]?.focus();}
+      else if(index===order.length-1){close(false);focusAfterTrigger();}
+      else order[index+1]?.focus();
+      return;
+     }
+    }
     if(desktop&&(event.ctrlKey||event.metaKey)&&!event.altKey&&!isComposing(event)&&/^[1-9]$/.test(event.key)){
      const model=visible[Number(event.key)-1];
      if(model){event.preventDefault();choose(model);}
