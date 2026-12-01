@@ -116,10 +116,13 @@ export class RequestBudget {
   private calls = 0;
   private inputTokens = 0;
   private outputTokens = 0;
+  private unresolvedEvidence = false;
   constructor(private readonly limits: ModelRequestBudgetV1) {}
 
   /** Throws before dispatch when a declared call/token budget is exhausted. */
   admit(): void {
+    if (this.unresolvedEvidence)
+      throw new HarnessError('MODEL_BUDGET_UNVERIFIED', 'The previous model dispatch could not be proven within the optional budget.');
     if (this.limits.maxCalls !== undefined && this.calls >= this.limits.maxCalls)
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model request call budget is exhausted.');
     if (this.limits.maxInputTokens !== undefined && this.inputTokens >= this.limits.maxInputTokens)
@@ -137,6 +140,23 @@ export class RequestBudget {
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model input-token budget is exhausted.');
     if (this.limits.maxOutputTokens !== undefined && this.outputTokens > this.limits.maxOutputTokens)
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model output-token budget is exhausted.');
+  }
+
+  /** Opt-in accounting carries unknown spend forward instead of assuming
+   * the previous dispatch left the declared optional allowance intact. */
+  reconcileEvidence(usage: {
+    dispatched: number; dispatchUncertain: number; unknownAttemptCoverage: number;
+    logicalInput: { knownSubtotal: number | null; completeTotal: number | null };
+    totalOutput: { knownSubtotal: number | null; completeTotal: number | null };
+  }): void {
+    this.calls += usage.dispatched;
+    this.inputTokens += usage.logicalInput.knownSubtotal ?? 0;
+    this.outputTokens += usage.totalOutput.knownSubtotal ?? 0;
+    this.unresolvedEvidence ||= Boolean(
+      (this.limits.maxCalls !== undefined && (usage.dispatchUncertain || usage.unknownAttemptCoverage)) ||
+      (this.limits.maxInputTokens !== undefined && usage.logicalInput.completeTotal === null) ||
+      (this.limits.maxOutputTokens !== undefined && usage.totalOutput.completeTotal === null)
+    );
   }
 
   get spent(): { calls: number; inputTokens: number; outputTokens: number } {

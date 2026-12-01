@@ -1,12 +1,14 @@
 import {createServer,type ServerResponse} from 'node:http';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
-import {EMPTY_USAGE,HarnessError,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage,type StartRun} from '../contracts/index.ts';
+import {EMPTY_USAGE,HarnessError,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage,type StartRun,type NativeAttemptUsageV1,type RunContext} from '../contracts/index.ts';
 import type {ModelRequestObservationV1,ModelRequestUsageV1} from '../contracts/model-request.ts';
 import {MODEL_ONLY_MAX_PROMPT_BYTES,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import type {ModelCapacity} from '../runtime/model-capacity.ts';
 import {hermesRequestScheduler,requestClassFor,type RequestBudget,type RequestScheduler} from '../runtime/request-scheduler.ts';
 import type {ModelRequestStage} from '../runtime/request-metrics.ts';
-import {RequestMetrics} from '../runtime/request-metrics.ts';
+import {modelAttemptDigest,RequestMetrics} from '../runtime/request-metrics.ts';
+import {attemptUsageInputV1Schema,type AttemptUsageInputV1} from '../contracts/token-efficiency.ts';
+import {aggregateAttemptUsage,upsertAttemptUsage,type AttemptUsageLedger} from '../runtime/token-usage-normalization.ts';
 import type {NativeContextCompilation} from './context.ts';
 import type {ContextInferenceBudgetV1} from '../contracts/request-context.ts';
 import {createInferenceBudgetLedger,type InferenceBudgetAnchor} from './context-budget.ts';
@@ -23,6 +25,8 @@ export interface HermesBrokerOptions {
  onContextRequest?:(summary:{sequence:number;promptBytes:number;knownInputs:number;nativeContext?:NativeContextCompilation;nativeSourcesUnavailable?:'UNSUPPORTED_ADAPTER'})=>void;
  onStage?:(stage:ModelRequestStage|'queued',request:ModelRequest)=>void;
  onObservation?:(observation:ModelRequestObservationV1,request:ModelRequest)=>void;
+ onAttemptUsage?:(receipt:AttemptUsageInputV1)=>void;
+ attemptPhase?:AttemptUsageInputV1['phase'];
  capacity?:ModelCapacity;
  scheduler?:RequestScheduler;
  budget?:RequestBudget;
@@ -52,6 +56,8 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
  const usages=new Map<number,RuntimeUsage>(),observations=new Map<number,ModelRequestObservationV1>();
  const contextBudget=options.contextBudget?createInferenceBudgetLedger(options.contextBudget.scope,options.contextBudget.previous):undefined;
  const scheduler=options.scheduler??(options.capacity?undefined:hermesRequestScheduler);
+ const attemptSink=options.onAttemptUsage;
+ const configDigest=attemptSink?modelAttemptDigest(JSON.stringify([input.modelId,input.thinkingLevel??null,options.contextBudget?.scope??null])):null;
  const cancel=()=>{const owner=active;if(!owner)return Promise.resolve();return owner.cancel??=(async()=>{owner.cancelled=true;owner.controller.abort();try{await owner.runtime?.cancel(owner.ctx);owner.completion.reject(new HarnessError('HERMES_MODEL_CANCELLED','The owned model request was cancelled.'));}catch(error){cleanupError=error;owner.completion.reject(error);throw error;}})();};
  const send=(response:ServerResponse,status:number,value:unknown)=>{if(response.destroyed)return;const text=JSON.stringify(value);if(Buffer.byteLength(text)>MODEL_ONLY_MAX_WIRE_BYTES)throw invalid();response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(text);};
  const server=createServer((request,response)=>{
@@ -72,8 +78,31 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    const completion=deferred<void>();void completion.promise.catch(()=>{});let content='',usage:RuntimeUsage|null=null,failure:unknown,entered=false,writes=Promise.resolve();
    owner=active={ctx:nativeInput,controller:new AbortController(),cancelled:false,completion,operation:Promise.resolve()};
    const owned=owner;
+   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'background');
+   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false;
+   const appendAttempt=(receipt:NativeAttemptUsageV1)=>{
+    if(!attemptSink||configDigest===null)return;
+    const candidate=attemptUsageInputV1Schema.safeParse({
+     ...receipt,version:1,taskKey:input.threadId,requestId:id,parentAttemptId:null,
+     owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},
+     binding:{providerId,modelId:input.modelId,accountId:input.accountId??null,configDigest},
+     phase:receipt.phase==='foreground'||receipt.phase==='unknown'?requestPhase:receipt.phase,
+     reportedCurrency:null,pricing:null,estimate:null,
+    });
+    if(!candidate.success)return;
+    const update=upsertAttemptUsage(attemptLedger,candidate.data);
+    if(update.status!=='inserted'&&update.status!=='updated')return;
+    attemptLedger=update.ledger;
+    if(receipt.attemptScope==='unresolved')unknownCoverage=true;
+    try{attemptSink(candidate.data);}catch{/* Evidence cannot prevent delivery or teardown. */}
+   };
+   const capture=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
+    if(active!==owned||ctx.threadId!==nativeInput.threadId||ctx.runId!==nativeInput.runId||ctx.epoch!==nativeInput.epoch)return;
+    if(attemptLedger.size>=256&&!attemptLedger.has(receipt.attemptId))return;
+    appendAttempt(receipt);
+   };
    owned.operation=(async()=>{
-    let release:(()=>void)|undefined,dispatched=false,failed=false,firstDeltaAt:number|undefined;
+    let release:(()=>void)|undefined,enteredStart=false,dispatched=false,failed=false,firstDeltaAt:number|undefined;
     const firstDelta=()=>{
      if(firstDeltaAt!==undefined)return;
      firstDeltaAt=performance.now();
@@ -92,7 +121,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      if(metadata.phase==='foreground'&&contextBudget){const budget=contextBudget.preview(metadata,promptBytes);try{options.onContextBudget?.(budget);}catch{/* Budget projection cannot change the independently enforced byte bound. */}}
      if(promptBytes>MODEL_ONLY_MAX_PROMPT_BYTES)throw new HarnessError('HERMES_CONTEXT_BYTE_LIMIT','The next inference exceeds the admitted prompt byte limit.');
      const runtime=owned.runtime=options.createRuntime();
-     runtime.configure({onTool:async()=>{throw new HarnessError('MODEL_ONLY_TOOL_DENIED','The model transport cannot execute host tools.');},onEvent(event:RuntimeEvent){
+     runtime.configure({...attemptSink&&{onNativeAttemptUsage:capture},onTool:async()=>{throw new HarnessError('MODEL_ONLY_TOOL_DENIED','The model transport cannot execute host tools.');},onEvent(event:RuntimeEvent){
     if(active!==owned||owned.cancelled||event.threadId!==nativeInput.threadId||event.runId!==nativeInput.runId||event.epoch!==nativeInput.epoch)return;
     if(event.type==='input.processing'&&!entered&&Array.isArray(event.inputIds)&&event.inputIds.includes(id)){entered=true;if(metadata.phase==='foreground')writes=writes.then(()=>options.onInput?.([...metadata.inputIds]));}
     if(event.type==='assistant.delta')firstDelta();
@@ -105,7 +134,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      if(metadata.phase==='foreground')try{options.onContextRequest?.({sequence:metadata.sequence,promptBytes:Buffer.byteLength(nativeInput.prompt),knownInputs:new Set(metadata.inputIds).size,...(metadata.nativeContext?{nativeContext:metadata.nativeContext}:{}),...(metadata.nativeSourcesUnavailable?{nativeSourcesUnavailable:metadata.nativeSourcesUnavailable}:{})});}catch{/* Observations do not affect admission or teardown. */}
      // The adapter can deliver output before its start promise resolves.
      // Confirm dispatch on resolution, retaining the actual event timestamps.
-     const sentAt=performance.now();await runtime.start(nativeInput);dispatched=true;stage('requestSent',sentAt);
+     const sentAt=performance.now();enteredStart=true;await runtime.start(nativeInput);dispatched=true;stage('requestSent',sentAt);
      if(firstDeltaAt!==undefined)stage('firstProviderDelta',firstDeltaAt);
      await completion.promise;stage('settled');await writes;if(owned.cancelled||failure)throw failure??invalid();return{content,usage:usage??{...EMPTY_USAGE}};
     }catch(error){
@@ -125,7 +154,21 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
       // Every dispatched request spends a call, usage report or not; missing
       // usage never means zero spend. A request cancelled before dispatch
       // consumed no model call.
-      try{if(dispatched)options.budget?.reconcile(usage);}catch{/* Budget conflicts surface through the next admission. */}
+      if(attemptSink&&(!enteredStart||!unknownCoverage)){
+       // A broker call never proves how many physical attempts an SDK made.
+       // A failure inside start can be post-dispatch, even without an ack.
+       appendAttempt({
+        attemptId:id,phase:requestPhase,attemptScope:enteredStart?'unresolved':'physical_attempt',
+        dispatch:enteredStart?'dispatch_uncertain':'not_dispatched',outcome,
+        source:'unavailable',format:'unknown',
+        raw:{input:null,output:null,cacheRead:null,cacheWrite:null,reasoning:null,reportedCost:null},
+        measurementRef:'hermes-broker:unobserved-attempt-coverage',
+       });
+      }
+      try{
+       if(attemptSink)options.budget?.reconcileEvidence(aggregateAttemptUsage(attemptLedger));
+       else if(dispatched)options.budget?.reconcile(usage);
+      }catch{/* Budget conflicts surface through the next admission. */}
       if(active===owned)active=undefined;
      }
     }
