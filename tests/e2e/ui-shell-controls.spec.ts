@@ -254,7 +254,8 @@ for (const theme of ['dark', 'light']) test(`selected, hovered and focused state
   const hoverStyle = await other.evaluate(node => getComputedStyle(node).backgroundColor);
   expect(selectedStyle).not.toBe(hoverStyle);
   await page.keyboard.press('End');
-  expect(await other.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('solid');
+  expect(await other.evaluate(node => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle === 'none')).toBe(true);
+  expect(await other.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(selectedStyle);
   const first = await page.getByRole('option', { name: 'Alpha', exact: true }).boundingBox();
   const second = await page.getByRole('option', { name: 'Beta unavailable' }).boundingBox();
   expect(first!.height).toBeGreaterThanOrEqual(28);

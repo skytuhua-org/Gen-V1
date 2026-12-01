@@ -39,7 +39,7 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
     return (
       <section className="control-consent-panel" aria-label="Browser and desktop control">
         <header><span className="control-consent-title">Browser and desktop control</span><span className="control-consent-state">Unavailable</span></header>
-        <p>No live control is active{model.reason ? ` — ${model.reason}` : ''}.</p>
+        <p>No live control is active{model.reason ? `: ${model.reason}` : ''}.</p>
         <ul className="control-consent-modes">
           {model.modes.map(mode => <li key={mode.mode}>{MODE_LABEL[mode.mode] ?? mode.mode}: unavailable{mode.reason ? ` (${mode.reason})` : ''}</li>)}
         </ul>

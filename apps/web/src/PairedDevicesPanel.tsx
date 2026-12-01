@@ -72,7 +72,7 @@ export function PairedDevicesPanel() {
               Fingerprint: {pending.deviceIdentity?.fingerprint ?? 'not supplied'} ·
               Projects: {pending.requestedProjects.map(projectLabel).join(', ') || 'none'} ·
               Permission: {pending.requestedScopes.map(scope => SCOPE_LABEL[scope] ?? scope).join(', ') || 'none'} ·
-              Read only — no remote control
+              Read only (no remote control)
             </p>
             {pending.requestedScopes.includes('VIEW_EVIDENCE') && (
               <label className="field"><input type="checkbox" checked={evidenceConsent} onChange={event => setEvidenceConsent(event.target.checked)} /> Explicitly consent to evidence read access</label>

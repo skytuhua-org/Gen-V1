@@ -10,8 +10,9 @@ button,input,textarea,select { font:inherit; }
 button { color:inherit; cursor:pointer; border:0; background:none; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
 button:disabled { cursor:not-allowed; opacity:.45; }
 button,input,textarea,select,summary,a { -webkit-tap-highlight-color:transparent; }
-button,a,input,textarea,select,summary { outline-offset:3px; }
+button,a,select,summary { outline-offset:3px; }
 :focus-visible { outline:2px solid var(--ui-focus-ring,#808080); }
+input:focus-visible,textarea:focus-visible { outline:none; border-color:var(--composer-focus-border); }
 button { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move),opacity var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),transform var(--ui-motion-press) var(--ui-ease-move); }
 /* Zero specificity: any control that owns its transform (drag handles, centred buttons) keeps it. */
 :where(button:active:not(:disabled,[draggable="true"],[role="tab"],[role="option"],[role="row"],[role="separator"],[class*="-move"],[class*="grip"],[class*="resize"],[class*="handle"])) { transform:scale(.97); }

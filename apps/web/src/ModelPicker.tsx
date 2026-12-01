@@ -59,7 +59,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  function show(){if(locked)return;setQuery('');setActiveId(modelId);setKeyboard(false);setFilter({kind:'all'});setPresent(true);setOpen(true);}
  useImperativeHandle(ref,()=>({open:show}));
  const emptyModels=!models.length,missingSelection=emptyModels&&!modelId,label=emptyModels?(modelId||'No model'):name;
- const triggerTitle=missingSelection?'No model connected — open Settings › Models to connect one':heldReason&&disabled?`Model selection is locked — thread is ${heldReason}`:disabled?'Wait for the active run to finish to change models':source==='project'?'Project default for '+(projectName??'project'):name+(caption?' · '+caption:'');
+ const triggerTitle=missingSelection?'No model connected. Open Settings › Models to connect one':heldReason&&disabled?`Model selection is locked: thread is ${heldReason}`:disabled?'Wait for the active run to finish to change models':source==='project'?'Project default for '+(projectName??'project'):name+(caption?' · '+caption:'');
  const triggerLabel=missingSelection||heldReason&&disabled?triggerTitle:'Model';
  function choose(model:ModelInfo){if(locked)return;onChange(model.id);if(!combined)close(true);}
  function chooseEffort(level:string){if(locked||!onThinkingChange||level===thinkingLevel||(level!==''&&!levels.includes(level)))return;onThinkingChange(level);}

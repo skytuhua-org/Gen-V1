@@ -274,7 +274,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       watchdog = setInterval(() => {
         const now = performance.now(), elapsed = now - lastTick; lastTick = now;
         if (!valid()) return;
-        if (now - lastFrame > 300) { setActivity('Preview paused — waiting for display frames'); return; }
+        if (now - lastFrame > 300) { setActivity('Preview paused, waiting for display frames'); return; }
         activeTime += elapsed; setActivity('Rendering PDF…');
         if (activeTime >= TASK_TIMEOUT) { controller.abort(); task?.cancel(); failPreview(new Error('PDF rendering exceeded the preview time limit. Open the source or try another page.')); }
       }, 100);

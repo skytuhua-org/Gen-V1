@@ -11,6 +11,21 @@ const signingSpec = (fit?: 'width' | 'page'): TaskSpec => ({ root: 'pair', eleme
   signature: { type: 'SignaturePad', props: { stateKey: 'signature', nameStateKey: 'name', label: 'Add your signature', initialMode: 'generate' } },
 } });
 
+test('generated mount preview stays local until explicitly used',async({page})=>{
+ const fixture=await signingFixture(page,undefined,{step:'signature'});await page.goto('/');
+ const signature=page.getByRole('region',{name:'Add your signature',exact:true}),use=signature.getByRole('button',{name:'Use this signature',exact:true});
+ await expect(signature.getByText('Preview — choose "Use this signature" to save',{exact:true})).toBeVisible();
+ await expect(use).toBeVisible();
+ await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+ expect(fixture.images.size).toBe(0);
+ expect(fixture.snapshot.userStates[0].values.signature).toBeUndefined();
+ await use.click();
+ await expect.poll(()=>fixture.images.size).toBe(1);
+ await expect.poll(()=>(fixture.snapshot.userStates[0].values.signature as {kind?:string}|undefined)?.kind).toBe('image');
+ await expect(use).toHaveCount(0);
+ await signature.getByRole('button',{name:'Another style',exact:true}).click();
+ await expect.poll(()=>fixture.images.size).toBe(2);
+});
 test('unmount preserves the last points of an active signature',async({page})=>{
  const host=await signingFixture(page,undefined,{step:'signature',name:''});await page.goto('/');
  const signature=page.getByRole('region',{name:'Add your signature',exact:true});await signature.getByRole('button',{name:'Draw',exact:true}).click();
@@ -221,6 +236,8 @@ test('signature modes share one well; style variation saves a different PNG with
   await expect(signature.getByRole('textbox', { name: 'Type your name', exact: true })).toHaveCount(0);
   await expect(signature.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
   const before = await signature.locator('.signature-well').boundingBox();
+  expect(fixture.images.size).toBe(0);
+  await signature.getByRole('button', { name: 'Use this signature', exact: true }).click();
   await expect.poll(() => fixture.images.size).toBe(1); const first = [...fixture.images.values()][0];
   await signature.getByRole('button', { name: 'Another style', exact: true }).click();
   await expect.poll(() => fixture.images.size).toBe(2); expect([...fixture.images.values()][1].equals(first)).toBe(false);

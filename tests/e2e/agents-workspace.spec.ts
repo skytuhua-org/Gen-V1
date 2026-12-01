@@ -81,7 +81,7 @@ for (const width of [1440, 1024, 768]) test(`first agent reads reserve project r
   await expect(page.locator('.loading-agents')).toHaveCount(0);
   await expect(input).toHaveValue('Keep this draft');
   expect(await input.evaluate((node, original) => node === original, original)).toBe(true);
-  await input.focus(); expect(await input.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('solid');
+  await input.focus(); expect(await input.evaluate(node => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle === 'none')).toBe(true);
  } finally {h.release();}
 });
 
@@ -244,7 +244,7 @@ test('agent evidence separates reported outcome from verification and explains u
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
   const parent = page.getByRole('group', {name: 'Agent parent-00', exact: true});
   const panel = parent.getByRole('group', {name: 'Agent work', exact: true});
-  await expect(panel).toContainText('reported blocked — not verified');
+  await expect(panel).toContainText('reported blocked (not verified)');
   await expect(panel).toContainText('1/2 refs stale');
   const request = page.waitForRequest(value => value.url().includes('/api/agent-work/output?') && value.url().includes('workId=evidence-work'));
   await panel.getByRole('button', {name: 'Open evidence for evidence-work', exact: true}).click();
@@ -260,8 +260,8 @@ test('agent evidence separates reported outcome from verification and explains u
 });
 
 for (const fixture of [
- {status: 'missing', label: 'reported output missing — not verified', detail: 'Reported output missing — not verified.'},
- {status: 'changed', label: 'reported output changed — not verified', detail: 'Reported output changed — not verified.'},
+ {status: 'missing', label: 'reported output missing (not verified)', detail: 'Reported output missing (not verified).'},
+ {status: 'changed', label: 'reported output changed (not verified)', detail: 'Reported output changed (not verified).'},
  {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
@@ -279,7 +279,7 @@ for (const fixture of [
   const panel = parent.getByRole('group', {name: 'Agent work', exact: true});
   await page.getByRole('button', {name: 'Agent work · 1', exact: true}).click();
   await expect(panel).toContainText(fixture.label);
-  await expect(panel).not.toContainText('reported complete — not verified');
+  await expect(panel).not.toContainText('reported complete (not verified)');
   await panel.getByRole('button', {name: `Open evidence for ${fixture.status}-output`, exact: true}).click();
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
   await expect(evidence).toContainText(fixture.detail);

@@ -15,7 +15,7 @@ const pullBlockedReason=(blockers:GitSyncBlocker[],overlapPath?:string)=>{
  if(blockers.includes('NO_UPSTREAM'))return 'This branch is not on origin yet.';
  if(blockers.includes('UP_TO_DATE'))return 'Already up to date.';
  if(blockers.includes('AHEAD_ONLY'))return 'Nothing to pull. Your branch is ahead.';
- if(blockers.includes('DIVERGED'))return 'Diverged — ask the agent or rebase.';
+ if(blockers.includes('DIVERGED'))return 'Diverged. Ask the agent or rebase.';
  if(blockers.includes('DIRTY_OVERLAP'))return `Commit or discard changes to ${overlapPath??'overlapping files'} first; the pull changes them.`;
  if(blockers.includes('DETACHED'))return 'Checkout a branch before pulling.';
  if(blockers.includes('NO_REMOTE'))return 'No GitHub remote.';
