@@ -102,6 +102,9 @@ test('R10-M05 empty review tabs, composition guard and composer draft use the ac
   await expect(review(page)).toBeVisible();
   await expect(review(page)).toContainText('Not enabled for this project');
   await expect(review(page).getByRole('button', {name: 'Enable for this project', exact: true})).toBeDisabled();
+  expect((await memoryHost.memory(thread.id)).sourceThreadIds).toEqual([]);
+  await expect(review(page).locator('fieldset', {hasText: 'Choose source conversations'}).getByRole('checkbox')).toHaveCount(1);
+  await expect(review(page).locator('fieldset', {hasText: 'Choose source conversations'}).getByRole('checkbox').first()).not.toBeChecked();
 
   const tab = (name: 'Accepted' | 'Proposals' | 'Conflicts' | 'Deleted history') => review(page).getByRole('tab', {name, exact: true});
   const expectTab = async (name: 'Accepted' | 'Proposals' | 'Conflicts' | 'Deleted history', empty: string) => {
@@ -138,7 +141,7 @@ test('R10-M05 empty review tabs, composition guard and composer draft use the ac
   await info.attach('memory-r10-empty-keyboard-composition-receipt', {body: Buffer.from(JSON.stringify({
     cases: ['R10-M05-02 partial', 'R10-M05-08 partial', 'R10-M05-09 partial'],
     threadId: thread.id,
-    observed: ['all four empty memory tab states', 'roving tab aria-selected and focus together', 'composition keydown did not navigate', 'ordinary composer draft survived review open/close'],
+    observed: ['all four empty memory tab states', 'empty authorized source conversation set with no fabricated selection or action', 'roving tab aria-selected and focus together', 'composition keydown did not navigate', 'ordinary composer draft survived review open/close'],
     scope: 'Actual browser App through the real memory host fixture. This receipt does not close the complete R10 rows and does not claim installed Windows coverage.'
   }, null, 2)), contentType: 'application/json'});
 });
@@ -206,9 +209,9 @@ test('R10-M05 loading refresh keeps controls honest and invalidates the earlier 
   await expect(review(page)).not.toContainText('Refreshing project memory…');
   await expect(review(page)).not.toContainText('Project memory changed owner');
   const readsAfter = memoryHost.requests.filter(request => request.method === 'GET' && /\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url)).length;
-  expect(readsAfter).toBeGreaterThan(readsBefore);
+  expect(readsAfter).toBe(readsBefore + 1);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(1);
-  await info.attach('memory-r10-loading-refresh-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial'],observed:['held actual current-owner refresh response','loading status visible','mutation/export/source controls disabled','keyboard tab traversal remained available','second refresh superseded first through generation/abort guard','only admitted same-owner rows rendered after release'],unexecuted:['held detail response','foreign-owner late response','installed Windows row'],scope:'Actual browser App with memory GET responses held inside the owned host fixture. Scripted runtime; no installed claim.'},null,2)),contentType:'application/json'});
+  await info.attach('memory-r10-loading-refresh-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial'],observed:['held actual current-owner refresh response','loading status visible','mutation/export/source controls disabled','keyboard tab traversal remained available','disabled refresh control prevented a double submit; the superseding read used the generation/abort guard','only admitted same-owner rows rendered after release'],unexecuted:['foreign-owner/binding-change late response','installed Windows row'],scope:'Actual browser App with memory GET responses held inside the owned host fixture. Scripted runtime; no installed claim.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 closing during a held source detail cannot publish the late response', async ({page, memoryHost}, info) => {
@@ -362,6 +365,11 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
   expect((await memoryHost.memory(thread.id)).tombstones).toEqual([]);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(initialWriteCount);
 
+  await review(page).getByRole('button', {name: 'Export redacted JSON', exact: true}).click();
+  await expect(review(page)).toContainText('Redacted export download started.');
+  await expect(review(page).locator('[data-memory-export-status]')).toHaveCount(0);
+  await expect(review(page)).not.toContainText('Redacted export downloaded.');
+
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
   const draft = 'Composer text survives memory cancellation.';
   await writeDraft(page, draft);
@@ -373,7 +381,7 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
   await info.attach('memory-r10-cancel-controls-receipt', {body: Buffer.from(JSON.stringify({
     cases: ['R10-M05-06 partial'],
     itemId: proposed.id,
-    observed: ['source close cancelled detail display', 'cancelled edit made zero mutation', 'cancelled forget preview made zero tombstone', 'ordinary composer draft survived review close/reopen'],
+    observed: ['source close cancelled detail display', 'cancelled edit made zero mutation', 'cancelled forget preview made zero tombstone', 'browser fallback export is download-started/admitted=false rather than a cancellable or download-success claim', 'ordinary composer draft survived review close/reopen'],
     unexecuted: ['held late detail after dialog close', 'cancelled native export', 'installed Windows row'],
     scope: 'Actual browser App and real memory host fixture with scripted runtime. No installed/native export cancellation claim.'
   }, null, 2)), contentType: 'application/json'});

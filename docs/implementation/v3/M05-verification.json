@@ -17930,7 +17930,7 @@
         {
           "id": "T03-R10-complete-review-state-matrix",
           "status": "NOT_RUN",
-          "evidence": "T03-R10 complete matrix remains NOT_RUN. Exact source/test inventory docs/implementation/v3/M05-R10-inventory-20261201.json now separates existing partial assertions from missing App and installed rows; no inventory row closes an unexecuted case."
+          "evidence": "T03-R10 complete matrix remains NOT_RUN. Actual browser validation now passes 23/23; App rows R02/R03/R05/R07/R08/R09 are executed, while R01/R04/R06 remain partial for narrower owner-binding late-response or native cancelled-export evidence. Installed rows remain partial/missing in docs/implementation/v3/M05-R10-inventory-20261201.json; no unexecuted row is closed."
         }
       ],
       "commands": [],
@@ -17951,7 +17951,10 @@
         "docs/implementation/v3/m05-logs/m05-r10-uncertain-idempotency-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-readonly-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-owner-draft-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-offline-source-choice-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-offline-source-choice-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-project-memory-browser-full-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-final-focused-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log"
       ]
     }
   ],
@@ -19728,9 +19731,12 @@
     "docs/implementation/v3/m05-logs/lifecycle-first.log",
     "docs/implementation/v3/m05-logs/lifecycle-red.log",
     "docs/implementation/v3/m05-logs/m05-installed-verification-unit-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-project-memory-browser-full-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-extended-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-partial-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-final-focused-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-focus-identity-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-inspector-focus-20261201.log",
