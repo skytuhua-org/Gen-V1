@@ -49,7 +49,7 @@ const now = () => new Date().toISOString();
 
 export interface StoredCheckpoint extends CheckpointV1 {
   label: string;
-  provenance: { kind: "guarded_write" | "restore_backup" | "manual_edit"; operationId: string };
+  provenance: { kind: "guarded_write" | "restore_backup" | "manual_edit" | "user_savepoint"; operationId: string };
   expiresAt: string | null;
 }
 
@@ -426,6 +426,10 @@ export class CheckpointService {
       label: entry.label,
       provenance: entry.provenance,
       fileCount: entry.files.length + entry.exclusions.length,
+      capturedCount: entry.files.length,
+      excludedCount: entry.exclusions.length,
+      retention: entry.retention,
+      sourceCut: entry.sourceCut,
       revision: entry.sourceCut,
       expiresAt: entry.expiresAt,
     };

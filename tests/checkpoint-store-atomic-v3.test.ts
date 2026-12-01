@@ -174,7 +174,7 @@ it("accepts the verified winning publication when a same-content rename race fai
   const { project, service, owner, store } = await fixture();
   const bytes = Buffer.from("raced shared bytes\n");
   await writeFile(join(project, "race-shared.txt"), bytes);
-  custody.beforePublish = async (source, destination) => {
+  custody.beforePublish = async (_source, destination) => {
     await writeFile(destination, bytes);
     throw Object.assign(new Error("simulated Windows rename race"), { code: "EPERM" });
   };

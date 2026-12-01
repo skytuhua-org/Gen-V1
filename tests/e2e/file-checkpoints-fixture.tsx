@@ -30,13 +30,14 @@ if(query.get('ws')){
  snapshot.data.push({id:'unified-record',threadId:'task-thread',revision:1,createdAt:'2026-11-10T18:42:00Z',provenance:'executor; git diff; synthetic',value:{stdout:'@@ -1 +1 @@\n-alpha\n+beta'}});
 }
 const hash='a'.repeat(64),otherHash='b'.repeat(64);
-const checkpoints:FileCheckpoint[]=[{id:'layout',label:'Before updating workspace layout',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'layout-edit'},revision:hash,fileCount:(state==='full-100'||state?.startsWith('long-'))?100:2,expiresAt:null},{id:'guide',label:'Before editing the project guide',createdAt:'2026-11-09T23:18:00Z',provenance:{kind:'guarded_write',operationId:'guide-edit'},revision:otherHash,fileCount:1,expiresAt:null}];
+const checkpoints:FileCheckpoint[]=[{id:'layout',label:'Before updating workspace layout',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'layout-edit'},revision:hash,fileCount:(state==='full-100'||state?.startsWith('long-'))?100:2,capturedCount:(state==='full-100'||state?.startsWith('long-'))?100:2,excludedCount:0,retention:'AVAILABLE',sourceCut:hash,expiresAt:null},{id:'guide',label:'Before editing the project guide',createdAt:'2026-11-09T23:18:00Z',provenance:{kind:'guarded_write',operationId:'guide-edit'},revision:otherHash,fileCount:1,capturedCount:1,excludedCount:0,retention:'AVAILABLE',sourceCut:otherHash,expiresAt:null}];
 const pathsById:Record<string,string[]>={layout:state?.startsWith('long-')?Array.from({length:100},(_,i)=>`src/${i}/${'a'.repeat(200)}/${'b'.repeat(200)}/file.ts`):state==='full-100'?Array.from({length:100},(_,i)=>`src/file-${i}.ts`):state==='controls'?['src/notes\t2026.txt','src/notes\n2026.txt']:state==='leading-space'?[' src/a','src/a']:['src/workspace-layout.ts','src/workspace-layout.test.ts'],guide:['docs/project-guide.md']};
 if(state==='stress')for(const checkpoint of checkpoints){checkpoint.label+=' extraordinarily-long-project-and-file-name-with-unbroken-content-abcdefghijklmnopqrstuvwxyz0123456789';pathsById[checkpoint.id]=pathsById[checkpoint.id].map(path=>'very/long/nested/folder/abcdefghijklmnopqrstuvwxyz0123456789/'+path);}
 let attempts=0,reviews=0;
 const wait=()=>new Promise<void>(resolve=>{window.addEventListener('checkpoint-release',()=>resolve(),{once:true});});
 const call=(kind:string,owner:CheckpointOwner,checkpoint?:FileCheckpoint,paths?:string[])=>window.dispatchEvent(new CustomEvent('checkpoint-call',{detail:{kind,owner,checkpointId:checkpoint?.id,paths}}));
 const adapter:FileCheckpointAdapter={available:true,restore:disabledCheckpointAdapter.restore,
+ save:async()=>{throw Error('Save points are not part of this fixture.');},
  list:async(owner)=>{
   call('list',owner);attempts++;if(state==='loading'||state==='race'&&owner.threadId==='task-thread')await wait();
   if(state==='error'&&attempts===1)throw Error('Checkpoint history could not be read. Try again.');

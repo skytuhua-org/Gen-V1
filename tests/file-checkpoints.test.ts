@@ -8,7 +8,7 @@ import {checkpointOwnerKey,checkpointReviewPaths,disabledCheckpointAdapter,readC
 
 const hash='a'.repeat(64),otherHash='b'.repeat(64);
 const owner:CheckpointOwner={projectId:'project',threadId:'thread',workingCopyId:null,binding:hash};
-const checkpoint:FileCheckpoint={id:'one',label:'Before editing',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,expiresAt:null};
+const checkpoint:FileCheckpoint={id:'one',label:'Before editing',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,capturedCount:1,excludedCount:0,retention:'AVAILABLE',sourceCut:hash,expiresAt:null};
 const list=()=>({owner,items:[checkpoint],nextCursor:null});
 const file=(path='src/file.ts')=>({path,targetHash:hash,bytes:20,restorable:true,reason:null});
 const detail=()=>({owner,checkpoint,files:[file()]});
