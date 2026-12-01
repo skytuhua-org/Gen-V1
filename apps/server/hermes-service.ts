@@ -14,18 +14,15 @@ import {evaluateExecution} from '../../packages/core/execution-policy.ts';
 import {GitHubAuth} from '../../packages/workspace/github-auth.ts';
 import {createIntegrationHost} from './integration-host.ts';
 import {ProjectTools} from '../../packages/workspace/tools.ts';
-import {createManagedChildWorkspaceHooks} from '../../packages/workspace/managed-child.ts';
 import {TerminalHost} from '../../packages/workspace/terminal.ts';
 import {registerWorkspaceHost,workspaceHost,githubFor} from './workspace-host.ts';
 import {existsSync} from 'node:fs';
-import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 /** Production composition. Injected Service runtimes remain available to embedders/tests. */
 export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'>={}):Service{
  let service:Service|undefined;
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
- const managedChild=createManagedChildWorkspaceHooks({store,projects,stagingRoot:join(store.dataDir,'managed-child-execution')});
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,
   settings:input=>integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),
@@ -38,7 +35,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const packagedPython=fileURLToPath(new URL('../../hermes-python/python.exe',import.meta.url));
  integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path});
  const backgroundAuth=new GitHubAuth(store.dataDir,networkProxyFetch);
- service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,agentWorkRoleProofs:{codeWorktree:managedChild.prove},agentWorkRoleHandlers:{codeWorktree:managedChild.handle},background:{gate:hermesModelCapacity,
+ service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,background:{gate:hermesModelCapacity,
   // M03: the policy decides; without an operator-approved profile, trust and
   // installed backend the command stays HOLD_EXECUTION_PROFILE. No fallback.
   executionGate:async({profileId,spec})=>{
