@@ -10,9 +10,18 @@ function png(width: number, height: number, rgb: [number, number, number]) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 const bootstraps = new WeakMap<Page, Promise<void>>();
-async function fixture(page: Page, differentSizes = false) {
+async function fixture(page: Page, differentSizes = false, workbench = false) {
   bootstraps.set(page, page.waitForResponse('**/api/snapshot').then(() => {}));
   const snapshot = taskFixture({ root: 'compare', elements: { compare: { type: 'ImageCompare', props: { beforeResourceId: 'before', afterResourceId: 'after', stateKey: 'comparison', title: 'Front elevation' } } } });
+  if (workbench) {
+    const elements = snapshot.artifacts[0].spec!.elements;
+    elements.compare.props.presentation = 'export-workbench';
+    elements.compare.children = ['parameters', 'annotation'];
+    elements.parameters = { type: 'ParameterControls', props: { dataBinding: 'parameters', stateKey: 'export', actionId: 'ask' } };
+    elements.annotation = { type: 'ImageAnnotator', props: { resourceId: 'after', alt: 'Revised elevation', stateKey: 'pins', actionId: 'feedback', actionLabel: 'Send image feedback' } };
+    snapshot.artifacts[0].bindings.parameters = { mode: 'live', id: 'parameters' };
+    snapshot.data.push({ id: 'parameters', threadId: 'task-thread', revision: 1, value: { controls: [{ id: 'width', label: 'Width', type: 'number', value: 1600, min: 320, max: 3840 }] }, provenance: 'Synthetic image parameters', createdAt: '2026-10-30' });
+  }
   snapshot.resources = ['before', 'after', 'replacement'].map(id => ({ id, threadId: 'task-thread', kind: 'file' as const, path: `C:/fixture/${id}.png`, label: `${id}.png`, writable: false, createdAt: '2026-10-30' }));
   const host = await serveTaskFixture(page, snapshot); let denied = false, delayed: Promise<void> | undefined, release = () => {}, requests = 0;
   await page.route('**/api/resources/**/content', async route => {
@@ -23,6 +32,35 @@ async function fixture(page: Page, differentSizes = false) {
   return { ...host, requests: () => requests, deny() { denied = true; }, allow() { denied = false; }, hold() { delayed = new Promise<void>(resolve => { release = resolve; }); }, release() { release(); } };
 }
 const ready = async (page: Page) => { await bootstraps.get(page); await expect(page.locator('html')).toHaveAttribute('data-motion', /^(system|reduced|off)$/); await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toBeEnabled(); };
+
+test('export workbench retains its pixels and proposal while pinning feedback to the after image', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const host = await fixture(page, true, true);
+  await page.goto('/');
+  await ready(page);
+  const stage = page.locator('.image-compare-stage');
+  const after = await page.getByRole('img', { name: 'After', exact: true }).elementHandle();
+  const previousStage = await stage.elementHandle();
+  const requests = host.requests();
+  await page.getByRole('spinbutton', { name: 'Width' }).fill('1920');
+  await page.getByRole('button', { name: 'Image feedback', exact: true }).click();
+  await expect(page.getByRole('spinbutton', { name: 'Width' })).toHaveValue('1920');
+  const target = page.getByRole('button', { name: 'Add pin to image', exact: true });
+  await expect(target).toBeEnabled();
+  const bounds = (await target.boundingBox())!;
+  expect(bounds.width / bounds.height).toBeCloseTo(.8, 2);
+  await target.click({ position: { x: bounds.width / 4, y: bounds.height * .75 } });
+  await page.getByRole('textbox', { name: 'Pin feedback' }).fill('Inspect the elevation detail.');
+  await page.getByRole('button', { name: 'Send image feedback', exact: true }).click();
+  const actions = () => host.commands.find(command => command.type === 'action.submit')?.payload.payload as { resourceId: string; annotations: Array<{ x: number; y: number; text: string }> } | undefined;
+  await expect.poll(() => actions()?.resourceId).toBe('after');
+  expect(actions()?.annotations[0]).toMatchObject({ text: 'Inspect the elevation detail.' });
+  expect(actions()?.annotations[0].x).toBeCloseTo(.25, 1);
+  expect(actions()?.annotations[0].y).toBeCloseTo(.75, 1);
+  expect(await stage.evaluate((node, prior) => node === prior, previousStage)).toBe(true);
+  expect(await page.getByRole('img', { name: 'After', exact: true }).evaluate((node, prior) => node === prior, after)).toBe(true);
+  expect(host.requests()).toBe(requests);
+});
 test('another pointer losing capture cannot end the active comparison drag', async ({ page }) => {
   await fixture(page); await page.goto('/'); await ready(page);
   const stage = page.locator('.image-compare-stage'), slider = page.getByRole('slider', { name: 'Comparison position', exact: true }), bounds = (await stage.boundingBox())!;

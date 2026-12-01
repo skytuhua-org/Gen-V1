@@ -9,7 +9,7 @@
 .software-list { display:flex; flex-wrap:wrap; align-items:stretch; gap:6px; min-width:0; }
 .software-list button { position:relative; display:flex; flex-direction:column; align-items:stretch; gap:5px; min-width:0; min-height:44px; padding:8px 10px; border:1px solid var(--control-border); border-radius:7px; background:transparent; color:var(--text); cursor:pointer; text-align:left; transition:background-color 150ms ease-out,border-color 150ms ease-out; }
 .software-list button:hover { background:var(--hover); }
-.software-list button[aria-selected=true] { background:var(--hover); border-color:var(--muted); }
+.software-list button:is([aria-selected=true],[aria-pressed=true]) { background:var(--hover); border-color:var(--muted); }
 .software-list button:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-1px; }
 .software-item-copy { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px; font-weight:500; line-height:1.45; }
 .software-item-copy>svg { flex:0 0 14px; color:var(--muted); }
@@ -22,6 +22,16 @@
 .software-check-inventory { display:grid; gap:0; margin-top:18px; padding-top:7px; border-top:1px solid var(--border); }
 .software-check-inventory button { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:9px; min-height:42px; padding:8px; border-color:transparent; border-radius:5px; }
 .software-check-inventory .software-item-meta { padding-left:0; align-items:center; }
+.software-release-blockers { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--pending); margin:0 0 8px; }
+.software-release-blockers>span { min-width:0; overflow-wrap:anywhere; }
+.software-release-gate .software-release-detail { margin-top:0; padding-top:8px; border-top:0; }
+@container software (min-width:620px) {
+  .software-investigation { display:grid; grid-template-columns:minmax(220px,36%) minmax(0,1fr); gap:14px; align-items:start; }
+  .software-investigation .software-detail { grid-row:1; grid-column:2; border:1px solid var(--border); padding:12px; border-radius:8px; }
+  .software-investigation .software-check-inventory { grid-row:1; grid-column:1; margin:0; border:1px solid var(--border); padding:4px; border-radius:8px; }
+  .software-investigation .software-check-inventory button { grid-template-columns:minmax(0,1fr); gap:3px; }
+  .software-investigation .software-item-meta { padding-left:22px; }
+}
 .software-file-review .software-list { padding-bottom:3px; }
 .software-file-review .software-list button { min-height:40px; }
 .software-contract .software-list { gap:0; padding-bottom:2px; border-bottom:1px solid var(--border); }

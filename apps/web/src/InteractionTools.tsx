@@ -20,6 +20,61 @@ type Review={decision:ReviewDecision;comment:string};
 const decision=(raw:unknown):ReviewDecision=>typeof raw==='string'&&['approve','revise','defer'].includes(raw)?raw as Exclude<ReviewDecision,null>:null;
 function reviewValue(raw:unknown):Review{const record=object(raw);return {decision:decision(record.decision),comment:typeof record.comment==='string'?record.comment:''};}
 const decisionName=(value:ReviewDecision)=>value==='approve'?'Accepted':value==='revise'?'Changes requested':value==='defer'?'Deferred':'Not reviewed';
+type ReviewItem = ReviewQueueData['items'][number];
+
+function ReviewExcerpts({ item }: { item: ReviewItem }) {
+  return item.evidence?.length ? <dl className="review-material-excerpts">{item.evidence.map((excerpt, index) => <div key={index}><dt>{excerpt.label}</dt><dd>{excerpt.value}</dd></div>)}</dl> : null;
+}
+
+function ReviewPatch({ item }: { item: ReviewItem }) {
+  const container = useRef<HTMLDivElement>(null), previous = useRef(item.id);
+  useLayoutEffect(() => {
+    if (previous.current === item.id) return;
+    previous.current = item.id;
+    const animation = animateTask(container.current, [{ opacity: .55 }, { opacity: 1 }], 140, { duration: '--ui-motion-tab', easing: '--ui-ease-enter' });
+    return () => animation?.cancel();
+  }, [item.id]);
+  const patch = item.patch;
+  return <div className="review-patch-slot" ref={container}>
+    {patch ? <figure className="review-hunk" aria-label="Selected patch">
+      <figcaption><strong>{item.label}</strong><code>{patch.file}</code></figcaption>
+      <div className="review-hunk-lines">
+        {([['Before', patch.before, patch.beforeStart, '−'], ['After', patch.after, patch.afterStart, '+']] as const).map(([side, excerpt, start, marker]) =>
+          excerpt === '' ? null : excerpt.replace(/\r?\n$/, '').split(/\r?\n/).map((line, index) =>
+            <div className="review-hunk-line" data-side={side} key={side + index}>
+              <span className="sr-only">{start === undefined ? side : `${side} line ${start + index}`}</span>
+              {start !== undefined && <span className="review-hunk-line-number" aria-hidden="true">{start + index}</span>}
+              <span className="review-hunk-marker" aria-hidden="true">{marker}</span>
+              <code>{line || ' '}</code>
+            </div>
+          ))}
+      </div>
+    </figure> : <p className="interaction-note">No patch supplied for this item.</p>}
+  </div>;
+}
+
+function ReviewEditor({ value, group, update }: { value: Review; group: string; update: (patch: Partial<Review>) => void }) {
+  return <>
+    <fieldset className="review-decisions">
+      <legend>Your decision</legend>
+      {([{ value: 'approve', label: 'Accept' }, { value: 'revise', label: 'Request changes' }, { value: 'defer', label: 'Defer' }] as const).map(option =>
+        <label key={option.value} className={`review-decision-choice decision-${option.value}`} data-selected={value.decision === option.value}>
+          <input type="radio" name={group} value={option.value} checked={value.decision === option.value} onChange={() => update({ decision: option.value })}/>
+          <span>{option.label}</span>
+        </label>
+      )}
+    </fieldset>
+    <label className="interaction-field review-comment">
+      <span>Review comment<small>{value.decision === 'revise' ? 'Required' : 'Optional'}</small></span>
+      <textarea aria-label="Review comment" value={value.comment} maxLength={2000} rows={2} placeholder={value.decision === 'revise' ? 'What should change?' : 'Add a comment'} onChange={event => update({ comment: event.target.value })}/>
+    </label>
+  </>;
+}
+
+function ReviewMark({ value }: { value: ReviewDecision }) {
+  return <span className="review-item-marker" aria-hidden="true">{value === 'approve' ? <Check size={14}/> : value === 'revise' ? <MessageSquare size={13}/> : value === 'defer' ? <Pause size={13}/> : <Circle size={13}/>}</span>;
+}
+
 function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number];index:number;count:number}){
  const element=useRef<HTMLElement>(null),previous=useRef({id:item.id,index}),motion=useRef<Animation|undefined>(undefined);
  useLayoutEffect(()=>{
@@ -39,7 +94,7 @@ function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number
   return()=>{settle();theme.disconnect();material.removeEventListener('pointerdown',settle);material.removeEventListener('focusin',settle);preference.removeEventListener('change',settle);};
  },[]);
  return <div className="review-material-stage"><article ref={element} className="review-item-material" aria-label={item.label}><p className="review-item-position">Item {index+1} of {count}</p><h4>{item.label}</h4>{item.detail&&<p className="review-item-description">{item.detail}</p>}
-  {item.evidence&&item.evidence.length>0&&<dl className="review-material-excerpts">{item.evidence.map((excerpt,excerptIndex)=><div key={excerptIndex}><dt>{excerpt.label}</dt><dd>{excerpt.value}</dd></div>)}</dl>}
+  <ReviewExcerpts item={item}/>
  </article></div>;
 }
 export function ReviewQueue({element:{props}}:ComponentRenderProps){
@@ -52,16 +107,38 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const update=(patch:Partial<Review>,selectedId=selected.id)=>{const latest=object(store.get(statePath(p.stateKey))),items=object(latest.items);store.set(statePath(p.stateKey),{...latest,selectedId,items:{...items,[selectedId]:{...reviewValue(items[selectedId]),...patch}}});setError('');};
  const select=(id:string)=>{const latest=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...latest,selectedId:id});setError('');};
  const submit=async()=>{const latest=object(object(store.get(statePath(p.stateKey))).items),entries=data.items.map(item=>({itemId:item.id,...reviewValue(latest[item.id])}));if(entries.some(item=>item.decision===null)){setError('Choose a decision for every item before sending the review.');return;}const incomplete=entries.find(item=>item.decision==='revise'&&!item.comment.trim());if(incomplete){select(incomplete.itemId);setError('Add a comment explaining the requested changes.');return;}if(entries.some(item=>item.comment.length>2000)){setError('Keep each comment within 2,000 characters.');return;}setError('');if(p.actionId)await action.run(p.actionId,{reviews:entries});};
- return <section className="interaction-tools interaction-review review-queue" aria-label={data.title??'Review queue'}>
+ const pagination = <div className="review-item-pagination"><button type="button" className="quiet" aria-label="Previous item" disabled={index===0} onClick={()=>select(data.items[index-1].id)}><ChevronLeft size={14}/>Previous</button><button type="button" className="quiet" aria-label="Next item" disabled={index===data.items.length-1} onClick={()=>select(data.items[index+1].id)}>Next<ChevronRight size={14}/></button></div>;
+ return <section className="interaction-tools interaction-review review-queue" data-presentation={p.presentation} aria-label={data.title??'Review queue'}>
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
-  <div className="review-queue-layout">
+  {p.presentation ? <>
+    {p.presentation === 'patch-notes' && <ReviewPatch item={selected}/>}
+    <div className="review-evidence-layout">
+      {data.items.map(item => {
+        const active = item.id === selected.id, value = reviewValue(reviews[item.id]);
+        return <article className="review-evidence-item" data-selected={active} key={item.id} aria-labelledby={`${group}-item-${item.id}`}>
+          <div className="review-evidence-material">
+            <h4 id={`${group}-item-${item.id}`}>{item.label}</h4>
+            {item.detail && <p className="review-item-description">{item.detail}</p>}
+            <ReviewExcerpts item={item}/>
+          </div>
+          <div className="review-evidence-margin">
+            <button type="button" className={`quiet review-evidence-selection decision-${value.decision ?? 'none'}`} aria-label={`Review ${item.label}`} aria-current={active ? 'step' : undefined} onClick={() => select(item.id)}>
+              <ReviewMark value={value.decision}/>
+              <span>{decisionName(value.decision)}</span>
+            </button>
+            {active ? <ReviewEditor value={value} group={group} update={update}/> : value.comment && <p className="review-margin-comment">{value.comment}</p>}
+          </div>
+        </article>;
+      })}
+    </div>
+    {pagination}
+  </> : <div className="review-queue-layout">
    <div className="review-item-detail"><ReviewMaterial item={selected} index={index} count={data.items.length}/>
-    <fieldset className="review-decisions"><legend>Your decision</legend>{([{value:'approve',label:'Accept'},{value:'revise',label:'Request changes'},{value:'defer',label:'Defer'}] as const).map(({value,label})=><label key={value} className={`review-decision-choice decision-${value}`} data-selected={current.decision===value}><input type="radio" name={group} value={value} checked={current.decision===value} onChange={()=>update({decision:value})}/><span>{label}</span></label>)}</fieldset>
-    <label className="interaction-field review-comment"><span>Review comment{current.decision==='revise'?<small>Required</small>:<small>Optional</small>}</span><textarea aria-label="Review comment" value={current.comment} maxLength={2000} rows={2} placeholder={current.decision==='revise'?'What should change?':'Add a comment'} onChange={event=>update({comment:event.target.value})}/></label>
-    <div className="review-item-pagination"><button type="button" className="quiet" aria-label="Previous item" disabled={index===0} onClick={()=>select(data.items[index-1].id)}><ChevronLeft size={14}/>Previous</button><button type="button" className="quiet" aria-label="Next item" disabled={index===data.items.length-1} onClick={()=>select(data.items[index+1].id)}>Next<ChevronRight size={14}/></button></div>
+    <ReviewEditor value={current} group={group} update={update}/>
+    {pagination}
    </div>
-   <nav aria-label="Review items"><ol>{data.items.map((item,itemIndex)=>{const value=reviewValue(reviews[item.id]);return <li key={item.id}><button type="button" className={`review-item-nav decision-${value.decision??'none'}`} aria-current={item.id===selected.id?'step':undefined} onClick={()=>select(item.id)}><span className="review-item-marker" aria-hidden="true">{value.decision==='approve'?<Check size={14}/>:value.decision==='revise'?<MessageSquare size={13}/>:value.decision==='defer'?<Pause size={13}/>:<Circle size={13}/>}</span><span><strong>{item.label}</strong><small>{decisionName(value.decision)}</small></span><span className="sr-only">Item {itemIndex+1}</span></button></li>;})}</ol></nav>
-  </div>
+   <nav aria-label="Review items"><ol>{data.items.map((item,itemIndex)=>{const value=reviewValue(reviews[item.id]);return <li key={item.id}><button type="button" className={`review-item-nav decision-${value.decision??'none'}`} aria-current={item.id===selected.id?'step':undefined} onClick={()=>select(item.id)}><ReviewMark value={value.decision}/><span><strong>{item.label}</strong><small>{decisionName(value.decision)}</small></span><span className="sr-only">Item {itemIndex+1}</span></button></li>;})}</ol></nav>
+  </div>}
   {p.actionId&&<div className="interaction-footer"><span id={`${group}-requirements`} className="interaction-note review-readiness">{remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?'Explain the requested changes before sending.':`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`}</span><button type="button" className="primary" aria-describedby={`${group}-requirements`} disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Send review'}</button></div>}
   {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/>
  </section>;
@@ -93,6 +170,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
  const outerTitle=useContext(ArtifactTitle),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
  const raw=store.get(inputPath(p.dataBinding)),artifact=useSecureArtifact();
  const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
+ const table=useRef<HTMLDivElement>(null);
  const parsed=useMemo(()=>boundedInteractionData('EditableTable',raw)?INTERACTION_DATA_SCHEMAS.EditableTable.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:undefined,edits=object(object(store.get(statePath(p.stateKey))).edits);
  const value=(rowId:string,column:InteractionField,source:unknown)=>column.readOnly?source:own(object(edits[rowId]),column.id,source);
@@ -121,6 +199,15 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   store.set(statePath(p.stateKey),{...latest,edits:{...rows,[rowId]:{...object(rows[rowId]),[columnId]:next}}});
   setError('');
  };
+ const revert=(rowId:string)=>{
+  const latest=object(store.get(statePath(p.stateKey))),rows={...object(latest.edits)};
+  delete rows[rowId];
+  reviewGeneration.current++;
+  setReceipt(null);
+  setError('');
+  store.set(statePath(p.stateKey),{...latest,edits:rows});
+  table.current?.querySelector<HTMLElement>(`[data-record-id="${CSS.escape(rowId)}"] :is(input,select,button)`)?.focus({preventScroll:true});
+ };
  const submit=async()=>{
   if(!p.actionId||unavailable)return;
   setChecked(true);
@@ -141,8 +228,25 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   if(accepted&&reviewGeneration.current===generation&&currentKey.current===key)setReceipt(key);
  };
  return <section className="interaction-tools interaction-table editable-table" aria-label={data.title??'Editable records'}>{data.title&&data.title!==outerTitle&&<h3 className="editable-table-title">{data.title}</h3>}
-  <div className="editable-table-scroll" tabIndex={0} aria-label="Editable records grid"><table><caption className="sr-only">Editable records</caption><thead><tr><th scope="col">Record</th>{data.columns.map(column=><th key={column.id} scope="col" data-field-type={column.type} data-readonly={column.readOnly||undefined}>{column.label}{column.readOnly&&<small>Read only</small>}{column.required&&<span className="sr-only">Required</span>}</th>)}</tr></thead><tbody>{data.rows.map(row=><tr key={row.id}><th scope="row">{row.label??row.id}</th>{data.columns.map(column=>{const source=row.values[column.id]??null,current=value(row.id,column,source),typed=typedInteractionValue(column,current),invalid=checked&&Boolean(typed.error),edited=!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)&&(Boolean(typed.error)||!Object.is(typed.value,source));return <td key={column.id} data-label={column.label} data-field-type={column.type} data-readonly={column.readOnly||undefined} className={edited?'is-edited':''}>{column.readOnly?<span className="editable-readonly">{showField(column,current)}</span>:<><FieldControl field={column} label={`${row.label??row.id} · ${column.label}`} value={current} invalid={invalid} onChange={next=>update(row.id,column.id,next)}/>{edited&&<small className="editable-original">Was {showField(column,source)}</small>}</>}</td>;})}</tr>)}</tbody></table></div>
+  <div ref={table} className="editable-table-scroll" tabIndex={0} aria-label="Editable records grid"><table><caption className="sr-only">Editable records</caption><thead><tr><th scope="col">Record</th>{data.columns.map(column=><th key={column.id} scope="col" data-field-type={column.type} data-readonly={column.readOnly||undefined}>{column.label}{column.readOnly&&<small>Read only</small>}{column.required&&<span className="sr-only">Required</span>}</th>)}</tr></thead><tbody>{data.rows.map(row=><tr key={row.id} data-record-id={row.id}><th scope="row">{row.label??row.id}</th>{data.columns.map(column=>{const source=row.values[column.id]??null,current=value(row.id,column,source),typed=typedInteractionValue(column,current),invalid=checked&&Boolean(typed.error),edited=!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)&&(Boolean(typed.error)||!Object.is(typed.value,source));return <td key={column.id} data-label={column.label} data-field-type={column.type} data-readonly={column.readOnly||undefined} className={edited?'is-edited':''}>{column.readOnly?<span className="editable-readonly">{showField(column,current)}</span>:<><FieldControl field={column} label={`${row.label??row.id} · ${column.label}`} value={current} invalid={invalid} onChange={next=>update(row.id,column.id,next)}/>{edited&&<small className="editable-original">Was {showField(column,source)}</small>}</>}</td>;})}</tr>)}</tbody></table></div>
   {!data.rows.length&&<p className="interaction-note">No records supplied.</p>}
+  <MotionRegion open={changes.length>0}>
+   {changes.length>0&&<section className="editable-record-proposal" aria-label="Proposed record changes">
+    <div className="editable-proposal-heading"><strong>Proposed record changes</strong>{acknowledged&&<span role="status">Review sent</span>}</div>
+    {data.rows.map(row=>{
+     const rowChanges=changes.filter(change=>change.rowId===row.id);
+     if(!rowChanges.length)return null;
+     const label=row.label??row.id;
+     return <div key={row.id} role="group" aria-label={label} className="editable-proposal-row">
+      <div className="editable-proposal-heading"><strong>{label}</strong><button type="button" className="quiet" aria-label={`Revert changes to ${label}`} onClick={()=>revert(row.id)}>Revert row</button></div>
+      <dl>{rowChanges.map(change=>{
+       const field=data.columns.find(column=>column.id===change.columnId)!;
+       return <div key={change.columnId}><dt>{field.label}</dt><dd><span className="editable-proposal-source">{showField(field,change.previous)}</span><span aria-hidden="true">→</span><span className={change.error?'error-text':undefined}>{change.error??showField(field,change.value)}</span></dd></div>;
+      })}</dl>
+     </div>;
+    })}
+   </section>}
+  </MotionRegion>
   <div className="interaction-footer">
    <span className="interaction-note" role="status">{acknowledged
     ?`${changes.length} ${changes.length===1?'change':'changes'} sent for review`

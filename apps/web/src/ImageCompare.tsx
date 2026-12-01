@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { Children, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { MoveHorizontal } from 'lucide-react';
 import { IMAGE_COMPARE_SCHEMAS, type ImageCompareProps } from '../../../packages/ui-catalog/image-compare';
@@ -8,15 +8,23 @@ import { createSpringValue } from './motion-spring';
 import { readMotionPolicy, observeMotionPolicy } from './motion-policy';
 import './image-compare.css';
 
-type View = { percent: number; mode: 'overlay' | 'split' };
+type View = { percent: number; mode: 'overlay' | 'split'; tool?: 'feedback' };
 type Size = { width: number; height: number };
+export const ImageFeedbackTarget = createContext<{ resourceId: string; element: HTMLDivElement | null } | null>(null);
 const resourceContentUrl=(id:string)=>`/api/resources/${encodeURIComponent(id)}/content`;
 const readView = (raw: unknown): View => {
   const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-  return { percent: typeof value.percent === 'number' && Number.isFinite(value.percent) ? Math.min(100, Math.max(0, value.percent)) : 50, mode: value.mode === 'split' ? 'split' : 'overlay' };
+  return {
+    percent: typeof value.percent === 'number' && Number.isFinite(value.percent) ? Math.min(100, Math.max(0, value.percent)) : 50,
+    mode: value.mode === 'split' ? 'split' : 'overlay',
+    ...(value.tool === 'feedback' ? { tool: 'feedback' } : {})
+  };
 };
 
-function ImagePair({ props, view, change }: { props: ImageCompareProps; view: View; change: (patch: Partial<View>) => void }) {
+function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }: {
+  props: ImageCompareProps; view: View; change: (patch: Partial<View>) => void;
+  feedback?: boolean; setFeedbackTarget?: (target: HTMLDivElement | null) => void;
+}) {
   const beforeLabel = props.beforeLabel ?? 'Before', afterLabel = props.afterLabel ?? 'After';
   const [sizes, setSizes] = useState<[Size | null, Size | null]>([null, null]);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
@@ -53,7 +61,7 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
     if (bounds.width) change({ percent: Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 100) });
   };
   const start = (event: PointerEvent<HTMLDivElement>) => {
-    if (!ready || view.mode !== 'overlay' || !event.isPrimary || event.button !== 0 || drag.current !== null) return;
+    if (feedback || !ready || view.mode !== 'overlay' || !event.isPrimary || event.button !== 0 || drag.current !== null) return;
     drag.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); slider.current?.focus({ preventScroll: true }); position(event);
   };
   const end = (event: PointerEvent<HTMLDivElement>) => {
@@ -62,26 +70,56 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
   };
   const different = ready && (sizes[0]!.width !== sizes[1]!.width || sizes[0]!.height !== sizes[1]!.height);
   return <>
-    <div className="image-compare-modes" role="group" aria-label="Comparison view">
+    <div className="image-compare-modes" role="group" aria-label="Comparison view" inert={feedback} data-suspended={feedback || undefined}>
       <button type="button" aria-pressed={view.mode === 'overlay'} onClick={() => change({ mode: 'overlay' })}>Overlay</button>
       <button type="button" aria-pressed={view.mode === 'split'} onClick={() => change({ mode: 'split' })}>Side by side</button>
     </div>
-    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} aria-busy={!ready && !error} style={{ '--image-compare-position': `${view.percent}%` } as React.CSSProperties}
-      onPointerDown={start} onPointerMove={event => { if (drag.current === event.pointerId) position(event); }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={event => { if (drag.current === event.pointerId) drag.current = null; }}>
+    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-feedback={feedback || undefined} aria-busy={!ready && !error} style={{ '--image-compare-position': `${view.percent}%` } as CSSProperties}
+      onPointerDown={start} onPointerMove={event => { if (!feedback && drag.current === event.pointerId) position(event); }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={event => { if (drag.current === event.pointerId) drag.current = null; }}>
       {!error && <div className="image-compare-images" style={{ visibility: ready ? 'visible' : 'hidden' }} key={retry}>
         <div className="image-compare-after"><img src={resourceContentUrl(props.afterResourceId)} alt={afterLabel} draggable={false} onLoad={event => loaded(1, event.currentTarget)} onError={() => setError(`${afterLabel} image could not be loaded. Check access and retry.`)} /></div>
-        <div className="image-compare-before"><img src={resourceContentUrl(props.beforeResourceId)} alt={beforeLabel} draggable={false} onLoad={event => loaded(0, event.currentTarget)} onError={() => setError(`${beforeLabel} image could not be loaded. Check access and retry.`)} /></div>
+        <div className="image-compare-before" aria-hidden={feedback || undefined}><img src={resourceContentUrl(props.beforeResourceId)} alt={beforeLabel} draggable={false} onLoad={event => loaded(0, event.currentTarget)} onError={() => setError(`${beforeLabel} image could not be loaded. Check access and retry.`)} /></div>
       </div>}
-      {ready && <><span className="image-compare-label image-compare-label-before">{beforeLabel}</span><span className="image-compare-label image-compare-label-after">{afterLabel}</span><div className="image-compare-divider" aria-hidden="true"><span><MoveHorizontal size={18} /></span></div></>}
+      {ready && (feedback
+        ? <div className="image-compare-feedback-target" ref={setFeedbackTarget} style={{ '--image-feedback-ratio': sizes[1]!.width / sizes[1]!.height } as CSSProperties}/>
+        : <><span className="image-compare-label image-compare-label-before">{beforeLabel}</span><span className="image-compare-label image-compare-label-after">{afterLabel}</span><div className="image-compare-divider" aria-hidden="true"><span><MoveHorizontal size={18} /></span></div></>)}
       {!ready && !error && <p className="image-compare-message" role="status">Loading images…</p>}
       {error && <div className="image-compare-message"><p role="status">{error}</p><button type="button" onClick={() => { setSizes([null, null]); setError(''); setRetry(value => value + 1); }}>Retry images</button></div>}
     </div>
-    <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" aria-valuetext={`${Math.round(view.percent)}% ${beforeLabel}`} disabled={!ready || view.mode !== 'overlay'} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>
-    {different && <p className="image-compare-size-note">Different image sizes</p>}
+    {feedback ? <p className="image-workbench-feedback-label">{afterLabel} image</p> :
+      <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" aria-valuetext={`${Math.round(view.percent)}% ${beforeLabel}`} disabled={!ready || view.mode !== 'overlay'} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>}
+    {different && !feedback && <p className="image-compare-size-note">Different image sizes</p>}
   </>;
 }
 
-export function ImageCompare(props: ImageCompareProps) {
+function ImageWorkbench({ props, view, change, sourceKey, children }: {
+  props: ImageCompareProps; view: View; change: (patch: Partial<View>) => void; sourceKey: string; children: ReactNode;
+}) {
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const feedback = view.tool === 'feedback';
+  const [parameters, annotate] = Children.toArray(children);
+  return <div className="image-workbench">
+    <div className="image-workbench-tools" role="group" aria-label="Image workspace">
+      <button type="button" aria-pressed={!feedback} onClick={() => change({ tool: undefined })}>Compare supplied images</button>
+      <button type="button" aria-pressed={feedback} onClick={() => change({ tool: 'feedback' })}>Image feedback</button>
+    </div>
+    <div className="image-workbench-layout">
+      <div className="image-workbench-canvas">
+        <ImagePair key={sourceKey} props={props} view={view} change={change} feedback={feedback} setFeedbackTarget={setTarget}/>
+      </div>
+      <div className="image-workbench-inspector">
+        {parameters}
+        <div hidden={!feedback}>
+          <ImageFeedbackTarget.Provider value={{ resourceId: props.afterResourceId, element: feedback ? target : null }}>
+            {annotate}
+          </ImageFeedbackTarget.Provider>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+export function ImageCompare({ children, ...props }: ImageCompareProps & { children?: ReactNode }) {
   const store = useStateStore(), title = useContext(ArtifactTitle), evidence = useDocumentEvidence();
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
   if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;
@@ -89,12 +127,16 @@ export function ImageCompare(props: ImageCompareProps) {
   if (grants.some(grant => !grant)) return <p className="error-text" role="status">One of these images is no longer available to this thread. Attach it again to compare.</p>;
   const key = JSON.stringify(grants.map(grant => [grant!.id, grant!.threadId, grant!.path, grant!.identity ?? null]));
   const view = readView(store.get(statePath(props.stateKey)));
-  const change = (patch: Partial<View>) => store.set(statePath(props.stateKey), { ...readView(store.get(statePath(props.stateKey))), ...patch });
-  return <figure className="image-compare" aria-label={props.title ?? 'Image comparison'}>
+  const change = (patch: Partial<View>) => {
+    const next = { ...readView(store.get(statePath(props.stateKey))), ...patch };
+    store.set(statePath(props.stateKey), readView(next));
+  };
+  const workbench = props.presentation === 'export-workbench';
+  return <figure className="image-compare" data-presentation={props.presentation} aria-label={props.title ?? 'Image comparison'}>
     {props.title && props.title !== title && <figcaption>{props.title}</figcaption>}
-    <ImagePair key={key} props={props} view={view} change={change} />
+    {workbench ? <ImageWorkbench props={props} view={view} change={change} sourceKey={key}>{children}</ImageWorkbench> : <ImagePair key={key} props={props} view={view} change={change}/>}
   </figure>;
 }
 export const IMAGE_COMPARE_REGISTRY = {
-  ImageCompare: ({ element: { props } }: ComponentRenderProps) => <ImageCompare {...IMAGE_COMPARE_SCHEMAS.ImageCompare.parse(props)} />,
+  ImageCompare: ({ element: { props }, children }: ComponentRenderProps) => <ImageCompare {...IMAGE_COMPARE_SCHEMAS.ImageCompare.parse(props)}>{children}</ImageCompare>,
 } satisfies ComponentRegistry;

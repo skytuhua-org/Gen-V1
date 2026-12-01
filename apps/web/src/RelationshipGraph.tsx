@@ -243,7 +243,8 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
       <div className="task-graph-body" style={{ ...(horizontal ? { width } : {}), height }}>
         <svg className="task-graph-lines" width={width} height={height} aria-hidden="true">{edges.map((edge, index) => {
           const a = positions.get(edge.from)!, b = positions.get(edge.to)!, destination = nodes.find(node => node.id === edge.to)!;
-          return <path key={`${edge.from}-${edge.to}-${index}`} d={graphPath(a, b, horizontal)} pathLength={1} data-from={edge.from} data-to={edge.to} data-prospective={edge.prospective || undefined} className={`graph-edge status-${edge.status ?? 'neutral'} tone-${nodeTone(destination)}`} />;
+          const highlighted = horizontal && props.highlightSelection === true && (edge.from === selected || edge.to === selected);
+          return <path key={`${edge.from}-${edge.to}-${index}`} d={graphPath(a, b, horizontal)} pathLength={1} data-from={edge.from} data-to={edge.to} data-selected={highlighted || undefined} data-prospective={edge.prospective || undefined} className={`graph-edge status-${edge.status ?? 'neutral'} tone-${nodeTone(destination)}`} />;
         })}</svg>
         {horizontal && branchLabels?.map((branch, index) => { const branchId = `${branch.label}-${index}`, point = geometry.labels.get(branchId) ?? targetLabels.get(branchId)!; return <span key={branchId} data-branch-id={branchId} className={`task-graph-branch-label tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`} style={{ left: point.x, top: point.y }}>{branch.label}</span>; })}
         <ol>{nodes.map(node => {

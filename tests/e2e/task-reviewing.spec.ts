@@ -44,6 +44,47 @@ test('material review keeps decisions, comments, validation and the exact conten
   expect(host.commands.some(command=>command.type==='operation.approve')).toBe(false);
 });
 
+for (const presentation of ['passages', 'patch-notes'] as const) test(`${presentation} keeps both evidence items visible while editing their decisions`, async ({ page }) => {
+  const patch = presentation === 'patch-notes';
+  const source = patch ? { ...review, items: [
+    { ...review.items[0], patch: { file: 'src/cart.ts', before: 'return price;', after: 'return price * quantity;', beforeStart: 18, afterStart: 20 } },
+    { ...review.items[1], patch: { file: 'tests/cart.test.ts', before: '', after: 'expect(total([])).toBe(0);' } }
+  ] } : review;
+  const snapshot = taskFixture({ root: 'review', elements: {
+    review: { type: 'ReviewQueue', props: { dataBinding: 'review', stateKey: 'decisions', actionId: 'ask', presentation } }
+  } }, { review: source });
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const signature = page.getByRole('article', { name: 'Public signature', exact: true });
+  const empty = page.getByRole('article', { name: 'Empty basket', exact: true });
+  await expect(signature.getByText(review.items[0].evidence[0].value, { exact: true })).toBeVisible();
+  await expect(empty.getByText(review.items[1].evidence[0].value, { exact: true })).toBeVisible();
+  const hunk = page.getByRole('figure', { name: 'Selected patch', exact: true });
+  if (patch) {
+    await expect(hunk).toContainText('src/cart.ts');
+    await expect(hunk).toContainText('return price * quantity;');
+    await expect(hunk.getByText('Before line 18', { exact: true })).toBeAttached();
+    await expect(hunk.getByText('After line 20', { exact: true })).toBeAttached();
+    await expect(hunk.getByText('18', { exact: true })).toBeVisible();
+    await expect(hunk.getByText('20', { exact: true })).toBeVisible();
+    expect((await hunk.boundingBox())!.y).toBeLessThan((await signature.boundingBox())!.y);
+  }
+  await signature.getByRole('radio', { name: 'Request changes', exact: true }).check();
+  await signature.getByRole('textbox', { name: 'Review comment', exact: true }).fill('Name the compatible argument.');
+  await empty.getByRole('button', { name: 'Review Empty basket', exact: true }).click();
+  if (patch) {
+    await expect(hunk).toContainText('tests/cart.test.ts');
+    await expect(hunk).toContainText('expect(total([])).toBe(0);');
+    await expect(hunk.getByText(/(?:Before|After) line [0-9]/)).toHaveCount(0);
+  }
+  await empty.getByRole('radio', { name: 'Accept', exact: true }).check();
+  await expect(signature).toContainText('Name the compatible argument.');
+  await page.getByRole('button', { name: 'Send review', exact: true }).click();
+  await expect.poll(() => host.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({
+    reviews: [{ itemId: 'signature', decision: 'revise', comment: 'Name the compatible argument.' }, { itemId: 'empty', decision: 'approve', comment: '' }]
+  });
+});
+
 test('parameter adjustments expose a precise source to draft proposal and reset only the chosen change',async({page})=>{
   const host=await open(page,'ParameterControls');
   const quality=page.getByRole('slider',{name:'Quality',exact:true});await quality.focus();await page.keyboard.press('ArrowRight');

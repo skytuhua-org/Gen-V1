@@ -303,3 +303,152 @@ test('map feedback confirmation follows the selected place and prevents repeat s
   await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
   expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
 });
+
+test('operation redesign keeps source question branches and the active answer after switching and reloading', async ({ page }) => {
+  const spec = {root:'questions',elements:{
+    questions:{type:'Stack',props:{presentation:'question-navigation',stateKey:'activeQuestion'},children:['retry','conflict']},
+    retry:{type:'Disclosure',props:{title:'How do retries work?',stateKey:'retryOpen',dataBinding:'retry'},children:['followup']},
+    followup:{type:'Disclosure',props:{title:'When should the key change?',stateKey:'keyOpen',text:'Use a new key for another order.'}},
+    conflict:{type:'Disclosure',props:{title:'What causes a conflict?',stateKey:'conflictOpen',text:'A reused key can conflict.'}},
+  }};
+  const snapshot = taskFixture(spec,{retry:{status:'ready',answer:'Reuse the key for the same order.'}});
+  const fixture = await serveTaskFixture(page,snapshot);
+  await openApp(page);
+  const questions = page.getByRole('navigation',{name:'Questions',exact:true});
+  await expect(questions).toBeVisible();
+  await questions.getByRole('button',{name:'When should the key change?',exact:true}).click();
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
+  await questions.getByRole('button',{name:'What causes a conflict?',exact:true}).click();
+  await expect(page.getByText('A reused key can conflict.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeHidden();
+  await expect.poll(()=>fixture.snapshot.userStates[0].values).toMatchObject({activeQuestion:'conflict',retryOpen:true,keyOpen:true});
+  await page.reload();
+  await expect(page.getByText('A reused key can conflict.',{exact:true})).toBeVisible();
+  const composer=page.getByRole('textbox',{name:'Message',exact:true});
+  await composer.focus();
+  const artifact=fixture.snapshot.artifacts[0];
+  artifact.spec!.elements.latest={type:'Disclosure',props:{title:'Where is the original order?',stateKey:'latestOpen',defaultOpen:true,text:'Inspect the saved order before retrying.'}};
+  artifact.spec!.elements.questions.children!.push('latest');
+  artifact.revision++;
+  await fixture.publish();
+  await expect(page.getByText('Inspect the saved order before retrying.',{exact:true})).toBeVisible({timeout:6000});
+  await expect(composer).toBeFocused();
+  await questions.getByRole('button',{name:'How do retries work?',exact:true}).click();
+  await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
+});
+
+test('operation redesign keeps the authored handoff in one editor through dock, float and local restoration', async ({ page }) => {
+  const snapshot = taskFixture({root:'handoff',elements:{
+    handoff:{type:'Document',props:{title:'Delivery handoff',presentation:'embedded',dataBinding:'handoff',editableStateKey:'handoffDraft'}},
+  }},{handoff:'Review the supplied agreement.'});
+  const fixture = await serveTaskFixture(page,snapshot);
+  await openApp(page);
+  const editor = page.getByRole('textbox',{name:'Document text',exact:true});
+  await expect(editor).toBeEditable();
+  await editor.fill('Keep the source with the agreement.');
+  await expect.poll(()=>fixture.snapshot.userStates[0].values.handoffDraft).toMatchObject({text:'Keep the source with the agreement.'});
+  const initial = await editor.elementHandle();
+  await page.getByRole('button',{name:'Dock document',exact:true}).click();
+  const panel = page.getByRole('region',{name:'Delivery handoff document window',exact:true});
+  await expect(panel).toHaveAttribute('data-placement','docked');
+  await panel.getByRole('button',{name:'Float document',exact:true}).click();
+  await expect(panel).toHaveAttribute('data-placement','floating');
+  await panel.getByRole('button',{name:'Return to handoff',exact:true}).click();
+  await expect(panel).toHaveAttribute('data-placement','embedded');
+  expect(await editor.evaluate((element,original)=>element===original,initial)).toBe(true);
+  await expect(editor).toHaveValue('Keep the source with the agreement.');
+  await page.reload();
+  await expect(editor).toHaveValue('Keep the source with the agreement.');
+  expect(fixture.commands.some(command=>command.type==='action.submit')).toBe(false);
+});
+
+test('operation redesign keeps the lane move evidence beside its selected card', async ({ page }) => {
+  const data={revision:'board-review-2',lanes:[{id:'ready',label:'Ready'},{id:'review',label:'In review'}],cards:[{id:'retry',laneId:'ready',title:'Keep retries ordered'}]};
+  const fixture=await serveTaskFixture(page,taskFixture({root:'board',elements:{board:{type:'WorkflowBoard',props:{dataBinding:'work',stateKey:'board',actionId:'ask'}}}},{work:data}));
+  await openApp(page);
+  const selected=page.getByRole('button',{name:'Keep retries ordered',exact:true});
+  await selected.click();
+  await selected.press('Alt+ArrowRight');
+  const proposal=page.getByRole('region',{name:'Proposed lane changes'});
+  await expect(proposal).toContainText('Keep retries ordered');
+  await expect(proposal).toContainText('Ready → In review');
+  await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');
+  await page.getByRole('button',{name:'Send move proposal',exact:true}).click();
+  await expect.poll(()=>fixture.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({sourceRevision:'board-review-2',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]});
+});
+
+test('operation redesign reviews exact edited record values and reverts only the selected row', async ({ page }) => {
+  const rows={columns:[{id:'quantity',label:'Quantity',type:'number'}],rows:[
+    {id:'prints',label:'Prints',values:{quantity:4}},
+    {id:'frames',label:'Frames',values:{quantity:2}},
+  ]};
+  const fixture=await serveTaskFixture(page,taskFixture({root:'records',elements:{records:{type:'EditableTable',props:{dataBinding:'data',stateKey:'edits',actionId:'ask'}}}},{data:rows}));
+  await openApp(page);
+  await page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true}).fill('6');
+  await page.getByRole('spinbutton',{name:'Frames · Quantity',exact:true}).fill('3');
+  const proposal=page.getByRole('region',{name:'Proposed record changes'});
+  const prints=proposal.getByRole('group',{name:'Prints'});
+  await expect(prints).toContainText('4');
+  await expect(prints).toContainText('6');
+  await prints.getByRole('button',{name:'Revert changes to Prints',exact:true}).click();
+  await expect(page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true})).toHaveValue('4');
+  await expect(page.getByRole('spinbutton',{name:'Frames · Quantity',exact:true})).toHaveValue('3');
+  await page.getByRole('button',{name:'Review changes',exact:true}).click();
+  await expect.poll(()=>fixture.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({changes:[{rowId:'frames',columnId:'quantity',value:3}]});
+  await expect(proposal).toContainText('Review sent');
+});
+
+test('operation redesign selects only revision-matched architecture and trace evidence supplied for the card', async ({ page }) => {
+  const spec={root:'work',elements:{
+    work:{type:'Stack',props:{gap:'sm'},children:['board','inspector']},
+    board:{type:'WorkflowBoard',props:{dataBinding:'board',stateKey:'board',related:{
+      inspectorStateKey:'inspector',
+      architecture:{dataBinding:'architecture',stateKey:'architecture',tabLabel:'Architecture'},
+      trace:{dataBinding:'trace',stateKey:'trace',tabLabel:'Trace'},
+    }}},
+    inspector:{type:'Tabs',props:{labels:['Architecture','Trace'],stateKey:'inspector'},children:['graph','waterfall']},
+    graph:{type:'ArchitectureCanvas',props:{dataBinding:'architecture',stateKey:'architecture',presentation:'compact'}},
+    waterfall:{type:'TraceWaterfall',props:{dataBinding:'trace',stateKey:'trace'}},
+  }};
+  const fixture=await serveTaskFixture(page,taskFixture(spec,{
+    board:{revision:'board-2',lanes:[{id:'ready',label:'Ready'}],cards:[
+      {id:'grant',laneId:'ready',title:'Bound document grants',evidence:{architecture:{revision:'arch-2',nodeId:'parser'},trace:{revision:'trace-2',spanId:'validate'}}},
+      {id:'unmapped',laneId:'ready',title:'Inspect retry ordering'},
+    ]},
+    architecture:{revision:'arch-2',layers:[{id:'boundary',label:'Boundary'}],nodes:[{id:'parser',layerId:'boundary',kind:'service',label:'Bounded parser'}],edges:[]},
+    trace:{revision:'trace-2',spans:[{id:'request',name:'Import request',status:'ok',startMs:0,durationMs:100},{id:'validate',parentId:'request',name:'Validate grant',status:'ok',startMs:10,durationMs:20}]},
+  },{trace:{query:'unrelated filter',status:'error',collapsedIds:['request'],zoom:2}}));
+  await openApp(page);
+  const card=page.getByRole('button',{name:'Bound document grants',exact:true});
+  await card.click({timeout:6000});
+  await page.getByRole('button',{name:'Inspect architecture: Bounded parser',exact:true}).click({timeout:6000});
+  await expect(page.getByRole('button',{name:'Bounded parser',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Inspect trace: Validate grant',exact:true}).click();
+  await expect(page.getByRole('tab',{name:'Trace',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(card).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>fixture.snapshot.userStates[0].values.trace).toMatchObject({selectedId:'validate',sourceRevision:'trace-2',zoom:2});
+  fixture.setInput('trace',{revision:'trace-3',spans:[{id:'validate',name:'Different source',status:'ok'}]});
+  await fixture.publish();
+  await expect(page.getByRole('button',{name:/Inspect trace:/})).toHaveCount(0);
+  await page.getByRole('button',{name:'Inspect retry ordering',exact:true}).click();
+  await expect(page.getByRole('button',{name:/Inspect architecture:/})).toHaveCount(0);
+  expect(fixture.commands.some(command=>command.type==='action.submit')).toBe(false);
+});
+
+test('operation redesign submits the exact authored handoff when the user keeps it unedited', async ({ page }) => {
+  const spec={root:'delivery',elements:{
+    delivery:{type:'Split',props:{ratio:.58},children:['handoff','form']},
+    handoff:{type:'Document',props:{title:'Delivery handoff',presentation:'embedded',dataBinding:'handoff',editableStateKey:'handoffDraft'}},
+    form:{type:'Form',props:{actionId:'ask',submitLabel:'Review bundle',payloadFromState:{document:'handoffDraft',format:'format'},documentDraft:{dataBinding:'handoff',payloadKey:'document'}}},
+  }};
+  const host=await serveTaskFixture(page,taskFixture(spec,{handoff:'Review the supplied agreement.'},{format:'pdf'}));
+  await openApp(page);
+  await expect(page.getByRole('textbox',{name:'Document text',exact:true})).toHaveValue('Review the supplied agreement.');
+  await page.getByRole('button',{name:'Review bundle',exact:true}).click();
+  await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({
+    format:'pdf',document:{text:'Review the supplied agreement.'},
+  });
+  expect(host.snapshot.userStates[0].values.handoffDraft).toBeUndefined();
+});

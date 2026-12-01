@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
+import {openApp} from './app-ready';
 declare global { interface Window { __taskAnimationCalls: number } }
 
 // Synthetic renderer input; no calendar, terminal, model or external effect.
@@ -113,4 +114,32 @@ test('schedule navigation leaves a composing arrow key to the input method', asy
  await expect(first).toHaveAttribute('aria-selected','true');
  await first.press('ArrowDown');
  await expect(first).toHaveAttribute('aria-selected','false');
+});
+
+test('a visit proposal follows the map selection and retains only its acknowledged itinerary', async ({page}) => {
+ const places = {points:[{id:'studio',label:'Studio',x:30,y:35},{id:'cafe',label:'Café',x:70,y:60}]};
+ const snapshot = taskFixture({root:'visit',elements:{
+   visit:{type:'Split',props:{ratio:.55},children:['map','schedule']},
+   map:{type:'MapView',props:{dataBinding:'places',stateKey:'place'}},
+   schedule:{type:'SchedulePicker',props:{dataBinding:'windows',stateKey:'time',actionId:'ask',actionLabel:'Propose visit',visit:{placesBinding:'places',placeStateKey:'place'}}},
+ }},{places,windows:{...windows,slots:windows.slots.map(slot=>slot.id==='short'?{...slot,placeIds:['cafe']}:slot)}});
+ const host = await serveTaskFixture(page,snapshot);
+ await openApp(page);
+ await page.getByRole('button',{name:'Select Café'}).click();
+ await page.getByRole('option',{name:'Opening review',exact:true}).click();
+ const itinerary = page.locator('.schedule-proposal-selection');
+ await expect(itinerary).toContainText('Café');
+ await expect(itinerary).toContainText('30 min');
+ await page.getByRole('button',{name:'Propose visit',exact:true}).click();
+ await expect(itinerary).toContainText('Visit proposed');
+ expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({
+   pointId:'cafe',slotId:'short',start:windows.slots[0].start,end:windows.slots[0].end,timeZone:'America/New_York',
+ });
+ await page.getByRole('button',{name:'Select Studio'}).click();
+ await expect(itinerary).toContainText('Studio');
+ await expect(itinerary).not.toContainText('Visit proposed');
+ await expect(page.getByRole('option',{name:'Opening review',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('option',{name:'Implementation review',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Propose visit',exact:true})).toBeDisabled();
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
 });

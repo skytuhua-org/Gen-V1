@@ -33,3 +33,22 @@
 @container exploration (max-width:650px){.annotation-layout{grid-template-columns:minmax(0,1fr)}.annotation-detail{padding-top:6px}.annotation-list{max-height:140px}.annotation-image img{max-height:400px}.log-levels{gap:9px}.log-levels legend{margin-right:7px}.log-event{grid-template-columns:10px 54px minmax(0,1fr) 64px 13px;gap:6px;padding-left:5px;padding-right:5px}.log-entry:before{left:10px}.log-toolbar{gap:9px}.log-search{padding:8px}.log-toolbar>button{font-size:10px}.log-selection{margin-left:22px;padding-left:9px}}
 @container exploration (max-width:420px){.schedule-interval{grid-template-columns:minmax(0,1fr);padding:10px 7px;row-gap:5px}.schedule-slot-time{flex-direction:row;align-items:baseline;justify-content:space-between;gap:8px}.schedule-interval-ruler{grid-column:1/-1}.schedule-time-axis{margin-left:7px;margin-right:7px}.schedule-slot-heading{gap:8px}.schedule-slot-detail{padding-left:7px;padding-right:7px}.schedule-availability{font-size:9px}.log-event{grid-template-columns:8px 54px minmax(0,1fr) 13px;gap:7px}.log-event time{grid-column:3;text-align:left;font-size:9px}.log-event-indicator{grid-column:4;grid-row:1/3}.log-entry:before{left:9px}.log-event-level{font-size:8px}.log-selection{margin-left:18px}.log-levels{gap:8px}}
 @media(prefers-reduced-motion:reduce){.annotation-pin{transition:background-color var(--ui-motion-press) var(--ui-ease-enter)}.annotation-pin[aria-pressed=true]{transform:translate(-50%,-50%)}.schedule-window,.schedule-interval-band,.log-event{transition:background-color var(--ui-motion-press) var(--ui-ease-enter)}.log-event-indicator{transition:none}}
+
+/* Offered windows share their day's ruler. Visit windows align to the route's itinerary. */
+.schedule-picker .schedule-day {border:1px solid var(--border);border-radius:8px;margin-top:12px;}
+.schedule-picker .schedule-day:first-child {margin-top:0;}
+.schedule-day-heading {display:grid;grid-template-columns:142px minmax(0,1fr);align-items:center;gap:12px;padding:8px 11px;background:var(--subtle);border-radius:8px 8px 0 0;}
+.schedule-day-heading h4,.schedule-day-heading .schedule-time-axis {margin:0;}
+.schedule-picker .schedule-interval-ruler {height:32px;border-right:1px solid var(--border);background:linear-gradient(to right,var(--border) 1px,transparent 1px) left / 50% 100%;}
+.schedule-picker .schedule-interval-band {height:28px;}
+.schedule-proposal-selection {display:grid;align-content:center;gap:3px;min-height:34px;}
+.schedule-proposal-selection strong {color:var(--text);font-size:12px;}
+.schedule-proposal-receipt {display:flex;align-items:center;gap:5px;font-weight:550;color:var(--success);}
+.schedule-picker[data-visit=true] .schedule-day-heading {display:flex;}
+.schedule-picker[data-visit=true] .schedule-time-axis,
+.schedule-picker[data-visit=true] .schedule-interval-ruler {display:none;}
+.schedule-picker[data-visit=true] .schedule-interval {grid-template-columns:minmax(0,1fr);padding-block:7px;}
+.schedule-picker[data-visit=true] .schedule-slot-time {flex-flow:row wrap;align-items:baseline;gap:6px;}
+@container exploration (max-width:420px) {
+ .schedule-day-heading {grid-template-columns:minmax(0,1fr);gap:5px;padding-inline:7px;}
+}

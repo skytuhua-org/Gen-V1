@@ -10,17 +10,55 @@ async function open(page:Page,name:SoftwareFixtureName,input:unknown=structuredC
   await expect(page.locator('.software-surface')).toBeVisible();return host;
 }
 
-test('the assertion and source lead an investigation, with other checks below the working evidence',async({page})=>{
+test('the selected assertion stays beside the check inventory as supplied results arrive',async({page})=>{
   const host=await open(page,'Diagnostics');
   const comparison=page.getByRole('region',{name:'Assertion comparison',exact:true});
   const checks=page.getByRole('tablist',{name:'Diagnostics',exact:true});
   const assertionBox=await comparison.boundingBox(),checksBox=await checks.boundingBox();
-  expect(assertionBox!.y+assertionBox!.height).toBeLessThan(checksBox!.y);
+  expect(checksBox!.x+checksBox!.width).toBeLessThan(assertionBox!.x);
   await expect(page.locator('.software-investigation')).toContainText('assert.equal');
+  const failingTab=page.getByRole('tab',{name:'includes item quantity',exact:true});
+  await failingTab.focus();
+  const changed=structuredClone(SOFTWARE_FIXTURE_DATA.Diagnostics);
+  changed.items[2].status='passed';
+  host.setInput('software',changed);await host.publish();
+  await expect(failingTab).toBeFocused();
+  await expect(failingTab).toHaveAttribute('aria-selected','true');
+  await expect(comparison).toContainText('3');
+  await expect(page.getByRole('tab',{name:'rounds the final total',exact:true})).toContainText('Passed');
   await page.getByRole('tab',{name:'rounds the final total',exact:true}).click();
-  await expect(page.getByRole('tabpanel',{name:'rounds the final total',exact:true})).toContainText('Not run');
+  await expect(page.getByRole('tabpanel',{name:'rounds the final total',exact:true})).toContainText('Passed');
   await expect.poll(()=>host.snapshot.userStates[0].values.selection).toBe('rounding');
   await page.reload();await expect(page.getByRole('tab',{name:'rounds the final total',exact:true})).toHaveAttribute('aria-selected','true');
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
+test('release dependencies remain mounted while reviewing source and return to the selected check',async({page})=>{
+  const spec={
+    root:'release',elements:{
+      release:{type:'Stack',props:{gap:'sm'},children:['gate','evidence']},
+      gate:{type:'Pipeline',props:{dataBinding:'pipeline',stateKey:'stage',presentation:'overview',detailView:{stateKey:'releaseView',label:'Check output'}}},
+      evidence:{type:'Tabs',props:{labels:['Check output','Changes','API contract'],stateKey:'releaseView'},children:['check','patch','api']},
+      check:{type:'Pipeline',props:{dataBinding:'pipeline',stateKey:'stage',presentation:'detail'}},
+      patch:{type:'ChangeSet',props:{dataBinding:'changes',stateKey:'file'}},
+      api:{type:'ApiExplorer',props:{dataBinding:'api',stateKey:'endpoint'}},
+    },
+  };
+  const host=await serveTaskFixture(page,taskFixture(spec,{pipeline:SOFTWARE_FIXTURE_DATA.Pipeline,changes:SOFTWARE_FIXTURE_DATA.ChangeSet,api:SOFTWARE_FIXTURE_DATA.ApiExplorer}));
+  await page.goto('/');
+  const gate=page.getByRole('group',{name:'Pipeline stages',exact:true});
+  const id=await gate.elementHandle();
+  await expect(page.getByRole('status').filter({hasText:'Blocked by Typecheck'})).toBeVisible();
+  await page.getByRole('tab',{name:'Changes',exact:true}).click();
+  await expect(page.getByLabel('Selected patch',{exact:true})).toBeVisible();
+  expect(await gate.evaluate((node,old)=>node===old,id)).toBe(true);
+  await page.getByRole('tab',{name:'API contract',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Response example',exact:true})).toBeVisible();
+  await gate.getByRole('button',{name:'Build',exact:true}).click();
+  await expect(page.getByRole('tab',{name:'Check output',exact:true})).toHaveAttribute('aria-selected','true');
+  await page.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Typecheck',exact:true})).toContainText('Type number is not assignable to type string');
+  await expect(gate.getByRole('button',{name:'Typecheck',exact:true})).toHaveAttribute('aria-pressed','true');
   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 

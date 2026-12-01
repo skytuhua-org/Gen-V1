@@ -1,6 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {taskFixture,serveTaskFixture} from './task-interface-fixture';
+import {openApp} from './app-ready';
 
 const metrics={title:'Site performance',period:'Past seven days',metrics:[{id:'latency',label:'Response time',value:184,unit:'ms',comparison:{value:-12,label:'vs previous seven days',unit:'percent',favorable:true},series:[{label:'Mon',value:210},{label:'Tue',value:205},{label:'Wed',value:null},{label:'Thu',value:190},{label:'Fri',value:184}]},{id:'requests',label:'Requests',value:1280},{id:'missing',label:'Error budget',value:null}],source:'Supplied synthetic telemetry; no monitoring service is connected.'};
 const choices={title:'Choose hosting',criteria:[{id:'price',label:'Monthly price',unit:'credits'},{id:'capacity',label:'Project slots'},{id:'region',label:'Region'}],options:[{id:'small',label:'Starter',summary:'For one active project.',values:{price:12,capacity:1,region:'EU'}},{id:'large',label:'Team',summary:'Room for the shared workspace.',values:{price:28,capacity:6,region:'EU'}},{id:'unknown',label:'Custom',values:{price:null,capacity:null,region:'EU'}}],source:'Synthetic supplied plan comparison; no purchase is performed.'};
@@ -40,8 +41,8 @@ test('comparison retains complete decision facts at desktop and narrow widths',a
  }
 });
 
-async function credentials(page:Page,{outerForm=false,ambiguous=false}:{outerForm?:boolean;ambiguous?:boolean}={}){
- const elements:Record<string,{type:string;props:Record<string,unknown>;children?:string[]}>= {credential:{type:'CredentialEntry',props:{slotKey:'apiToken',label:'Project API token',service:'Example project API'}}};if(outerForm)elements.form={type:'Form',props:{actionId:'ask'},children:['credential']};
+async function credentials(page:Page,{outerForm=false,ambiguous=false,receipt=false}:{outerForm?:boolean;ambiguous?:boolean;receipt?:boolean}={}){
+ const elements:Record<string,{type:string;props:Record<string,unknown>;children?:string[]}>= {credential:{type:'CredentialEntry',props:{slotKey:'apiToken',label:'Project API token',service:'Example project API',...(receipt?{presentation:'receipt'}:{})}}};if(outerForm)elements.form={type:'Form',props:{actionId:'ask'},children:['credential']};
  const snapshot=taskFixture({root:outerForm?'form':'credential',elements});const host=await serveTaskFixture(page,snapshot);let meta={present:false,version:0,expiresAt:null as number|null};const writes:{method:string;body:Record<string,unknown>}[]=[];
  await page.route('**/api/artifacts/task-surface/credentials/apiToken*',async route=>{const method=route.request().method();if(method==='GET')return route.fulfill({json:meta});const body=route.request().postDataJSON();writes.push({method,body});if(method==='PUT'){meta={present:true,version:meta.version+1,expiresAt:Date.now()+3600000};if(ambiguous){ambiguous=false;return route.abort('failed');}}else meta={present:false,version:meta.version+1,expiresAt:null};return route.fulfill({json:meta});});
  await page.goto('/');return {host,writes,snapshot};
@@ -98,4 +99,40 @@ if(process.env.HARNESS_EVERYDAY_CAPTURE)test('captures the everyday interfaces i
   const page=await browser.newPage({viewport:variant==='narrow'?{width:390,height:844}:{width:1440,height:1000},colorScheme:variant==='dark'?'dark':'light'});
   try{if(name==='CredentialEntry')await credentials(page);else{await open(page,name,name==='Stats'?metrics:choices);await page.goto('/');}await expect(page.locator(name==='Stats'?'.everyday-stats':name==='Comparison'?'.everyday-comparison':'.credential-entry')).toBeVisible();if(name==='CredentialEntry')await expect(page.getByLabel('Project API token',{exact:true})).toBeEnabled();await expect(page.getByText('Unsaved changes',{exact:true})).toHaveCount(0);await page.screenshot({path:`${folder}/${name}-${variant}.png`});}finally{await page.close();}
  }
+});
+
+test('comparison keeps its sourced observations and selected column visible after acknowledging a preference', async ({page}) => {
+ const snapshot = taskFixture({root:'comparison',elements:{comparison:{
+   type:'Comparison',props:{dataBinding:'plans',stateKey:'plan',measurements:{dataBinding:'metrics',stateKey:'metric'},actionId:'ask',actionLabel:'Save preference'},
+ }}},{plans:choices,metrics});
+ const host = await serveTaskFixture(page,snapshot);
+ await openApp(page);
+ const table = page.getByRole('table',{name:'Compare options',exact:true});
+ const observations = page.getByRole('region',{name:'Selected statistic',exact:true});
+ await expect(observations).toContainText('184');
+ await page.getByRole('tab',{name:'Error budget',exact:true}).click();
+ await expect(observations).toContainText('Unavailable');
+ await table.getByRole('radio',{name:/^Team/}).click();
+ await page.getByRole('button',{name:'Save preference',exact:true}).click();
+ await expect(page.locator('.everyday-comparison-footer')).toContainText('Preference submitted');
+ await expect(observations).toContainText('Unavailable');
+ expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({optionId:'large',label:'Team'});
+});
+
+test('the credential scope panel retains its identity across local save and removal', async ({page}) => {
+ await credentials(page,{receipt:true});
+ const scope = page.getByRole('group',{name:'Local host storage',exact:true});
+ const original = await scope.elementHandle();
+ await expect(scope).toContainText('No token saved');
+ await scope.getByLabel('Project API token',{exact:true}).fill('SYNTHETIC-ONLY-receipt');
+ await scope.getByRole('button',{name:'Save token',exact:true}).click();
+ await expect(scope).toContainText('Saved for this host session');
+ await expect(scope.getByLabel('Project API token',{exact:true})).toHaveValue('');
+ await expect(scope.getByLabel('Project API token',{exact:true})).toBeHidden();
+ await scope.getByRole('button',{name:'Replace token',exact:true}).click();
+ await expect(scope.getByLabel('Project API token',{exact:true})).toBeFocused();
+ await scope.getByRole('button',{name:'Cancel',exact:true}).click();
+ await scope.getByRole('button',{name:'Remove token',exact:true}).click();
+ await expect(scope).toContainText('No token saved');
+ expect(await scope.evaluate((node,prior)=>node===prior,original)).toBe(true);
 });

@@ -1,6 +1,6 @@
 import { Children, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { operationStatusData, statusData, WORKFLOW_SCHEMAS } from '../../../packages/ui-catalog/workflow';
 import './task-interface.css';
 
@@ -38,7 +38,7 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
 }
 
 export function Steps({ element: { props }, children }: ComponentRenderProps) {
-  const { stateKey, steps, defaultStep } = WORKFLOW_SCHEMAS.Steps.parse(props);
+  const { stateKey, steps, defaultStep, presentation } = WORKFLOW_SCHEMAS.Steps.parse(props);
   const store = useStateStore();
   const value = store.get(statePath(stateKey));
   const current = Math.max(0, steps.findIndex(step => step.key === (value ?? defaultStep)));
@@ -80,13 +80,34 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
   useLayoutEffect(()=>()=>height.current?.dispose(),[]);
   const id = useId();
   const go = (index: number) => store.set(statePath(stateKey), steps[index].key);
-  return <section className="task-steps" aria-label="Current task step">
-    <div className="task-step-label" id={`${id}-label`}>{steps[current].label}<span>{current + 1} of {steps.length}</span></div>
+  const fieldRail = presentation === 'field-rail';
+  const fieldStates = fieldRail ? steps.map(step => {
+    if (!step.valueStateKey) return null;
+    const field = store.get(statePath(step.valueStateKey));
+    return typeof field === 'string' ? field.trim().length > 0 : field != null && field !== false;
+  }) : [];
+  const fieldCount = fieldStates.filter(state => state !== null).length;
+  return <section className="task-steps" data-presentation={presentation} aria-label="Current task step">
+    {fieldRail ? <nav className="task-field-rail" aria-label="Document fields">
+      <div className="task-field-rail-heading"><strong>Agreement fields</strong>{fieldCount > 0 && <span>{fieldStates.filter(Boolean).length} of {fieldCount} filled</span>}</div>
+      <ol>
+        {steps.map((step, index) => {
+          const filled = fieldStates[index], status = filled === null ? null : filled ? 'Filled' : 'Needs input';
+          const detailId = `${id}-field-${index}`;
+          return <li key={step.key}>
+            <button type="button" className="task-field-rail-item" aria-label={`Go to ${step.label}`} aria-current={index === current ? 'step' : undefined} aria-describedby={status ? detailId : undefined} data-filled={filled === true} onClick={() => go(index)}>
+              <span className="task-field-rail-marker" aria-hidden="true">{filled && <Check size={11}/>}</span>
+              <span><strong>{step.label}</strong>{status && <small id={detailId}>{status}</small>}</span>
+            </button>
+          </li>;
+        })}
+      </ol>
+    </nav> : <div className="task-step-label" id={`${id}-label`}>{steps[current].label}<span>{current + 1} of {steps.length}</span></div>}
     {steps[current].description && <p className="task-step-description">{steps[current].description}</p>}
     <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{panel}</div>)}</div>
     <nav className="task-step-navigation" aria-label="Task steps">
       <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={() => go(current - 1)}><ArrowLeft size={13} />Back</button>
-      <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>
+      {!fieldRail && <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>}
       {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" onClick={() => go(current + 1)}>Next<ArrowRight size={13} /></button>}
     </nav>
   </section>;

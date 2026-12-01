@@ -17,3 +17,44 @@
 
 .work-selection-halo{position:absolute;inset:-2px;border:1px solid transparent;border-radius:inherit;pointer-events:none;user-select:none}
 @media(prefers-reduced-motion:reduce){.work-selection-halo{display:none}}
+.trace-evidence-layout { display:grid; gap:12px; align-items:start; }
+.trace-evidence-layout>.trace-scroll { min-width:0; }
+.trace-evidence {
+  min-width:0;
+  padding:11px 12px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  overflow-wrap:anywhere;
+}
+.trace-evidence .trace-detail { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:0; }
+.trace-evidence .trace-detail dl { gap:8px; }
+.trace-evidence .trace-detail dt { margin-bottom:3px; }
+.trace-evidence .trace-detail-service { margin-bottom:5px; }
+.trace-events { padding-top:10px; margin-top:12px; border-top:1px solid var(--border); }
+.trace-events h5 { margin:0 0 5px; font-size:11px; font-weight:550; }
+.trace-evidence-empty,.trace-event p { color:var(--muted); font-size:11px; margin:0; }
+.trace-events summary { cursor:pointer; padding:6px 0; font-size:11px; }
+.trace-event+.trace-event { border-top:1px solid var(--border); }
+.trace-event-level { font-size:10px; text-transform:capitalize; color:var(--muted); }
+.trace-event-level.is-error { color:var(--danger); }
+.trace-event-level.is-warning { color:var(--pending); }
+.trace-event dl { margin:0 0 6px; font-size:10px; }
+.trace-event dl>div { display:grid; grid-template-columns:62px 1fr; gap:5px; }
+.trace-event dt,.trace-events-other>summary { color:var(--muted); }
+.trace-event dd { margin:0; overflow-wrap:anywhere; }
+.trace-event p { margin-bottom:6px; white-space:pre-wrap; }
+.trace-events-other { margin-top:5px; }
+@container work-object (min-width:600px) {
+  .trace-evidence-layout { grid-template-columns:minmax(0,1.65fr) minmax(210px,1fr); }
+}
+
+.workflow-move-proposal {margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--subtle);}
+.workflow-move-proposal h4 {margin:0 0 5px;font-size:11px;font-weight:600;}
+.workflow-move-proposal ul {display:grid;gap:4px;margin:0;padding:0;list-style:none;}
+.workflow-move-proposal li {display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px 12px;overflow-wrap:anywhere;font-size:11px;}
+.workflow-move-proposal li>span {color:var(--muted);}
+.architecture-canvas[data-presentation=compact] .architecture-toolbar {margin-bottom:8px;}
+.architecture-canvas[data-presentation=compact] .architecture-detail {padding-top:10px;}
+.workflow-related {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.workflow-related button {display:inline-flex;align-items:center;gap:7px;max-width:100%;text-align:start;overflow-wrap:anywhere;font-size:11px;line-height:1.35;}
+.workflow-related button>svg {flex:none;color:var(--muted);}

@@ -12,8 +12,9 @@ it('keeps all 48 advertised components in 18 valid recording scenes with visible
 it('records an editable prepared handoff and an explicit download proposal beside disclosed source evidence',()=>{
  const delivery=taskDesignScenes().find(scene=>scene.id==='delivery')!;
  const {elements}=delivery.spec;
- expect(elements.delivery).toMatchObject({type:'Stack',children:['handoff','form','sources']});
- expect(elements.handoff).toMatchObject({type:'Document',props:{title:'Delivery handoff',dataBinding:'handoff',presentation:'window',editableStateKey:'handoffDraft',linkLabel:'Open handoff'}});
+ expect(elements.delivery).toMatchObject({type:'Split',children:['handoff','inspector']});
+ expect(elements.inspector).toMatchObject({type:'Stack',children:['form','sources']});
+ expect(elements.handoff).toMatchObject({type:'Document',props:{title:'Delivery handoff',dataBinding:'handoff',presentation:'embedded',editableStateKey:'handoffDraft',linkLabel:'Open handoff'}});
  expect(delivery.inputs.handoff).toMatch(/Agreement handoff/);
  expect(elements.form.props).toMatchObject({actionId:'proposeDelivery',submitLabel:'Prepare download',payloadFromState:{document:'handoffDraft',note:'note',format:'format',includeOriginal:'original'}});
  expect(elements.sources).toMatchObject({type:'Disclosure',props:{title:'Source files'},children:['bundle']});
@@ -23,7 +24,7 @@ it('records an editable prepared handoff and an explicit download proposal besid
 
 it('records topic continuation through the composer without an automatic question footer',()=>{
  const questions=taskDesignScenes().find(scene=>scene.id==='questions')!;
- expect(questions.spec.elements.questions.children).toEqual(['retry','limits']);
+ expect(questions.spec.elements.questions).toMatchObject({children:['retry','limits'],props:{presentation:'question-navigation'}});
  expect(questions.spec.elements.ask).toBeUndefined();
  expect(questions.spec.elements.question).toBeUndefined();
  expect(questions.spec.elements.retry).toMatchObject({type:'Disclosure',props:{onOpenActionId:'answer'}});

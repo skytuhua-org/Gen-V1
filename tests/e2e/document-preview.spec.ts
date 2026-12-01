@@ -62,6 +62,28 @@ async function fixtureHost(page: Page, bytes: Uint8Array, options: { snapshot?: 
 const preview = (page: Page) => page.getByRole('region', { name: 'Agreement.pdf', exact: true });
 async function image(page: Page) { return preview(page).locator('canvas').evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL()); }
 
+test('agreement field rail edits notices without replacing the PDF canvas', async ({ page }) => {
+  const snapshot = workspace();
+  snapshot.artifacts[0].spec!.elements.fields = { type: 'Steps', props: {
+    stateKey: 'activeField', presentation: 'field-rail',
+    steps: [{ key: 'Name', label: 'Contractor', valueStateKey: 'name' }, { key: 'Email', label: 'Notices', valueStateKey: 'email' }, { key: 'visualSignature', label: 'Visual mark', valueStateKey: 'visualSignature' }]
+  }, children: ['name', 'email', 'signature'] };
+  snapshot.userStates[0].values.activeField = 'Name';
+  await fixtureHost(page, await createSigningPdfFixture(), { snapshot });
+  await page.goto('/');
+  await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
+  const before = await preview(page).locator('canvas').elementHandle();
+  const navigation = page.getByRole('navigation', { name: 'Document fields', exact: true });
+  await expect(navigation).toContainText('1 of 3 filled');
+  const notices = navigation.getByRole('button', { name: 'Go to Notices' });
+  await notices.click();
+  await expect(notices).toHaveAttribute('aria-current', 'step');
+  await page.getByRole('textbox', { name: 'Notice email' }).fill('notices@example.test');
+  await expect(navigation).toContainText('2 of 3 filled');
+  await expect(preview(page).locator('.document-active-field')).toBeVisible();
+  expect(await preview(page).locator('canvas').evaluate((node, previous) => node === previous, before)).toBe(true);
+});
+
 test('signing pairs by available artifact width and keeps the same canvas on narrow reflow', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await fixtureHost(page, await createSigningPdfFixture()); await page.goto('/');

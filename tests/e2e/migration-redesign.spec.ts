@@ -21,13 +21,17 @@ const inputs = {
 };
 
 test('migration leads with workspace relationships, visible value changes and inspectable SQL', async ({ page }) => {
-  const snapshot = taskFixture(migrationSpec(), inputs, { table: 'users' }); snapshot.settings.theme = 'dark';
+  const spec=migrationSpec();
+  spec.elements.schema.props.highlightSelection=true;
+  const snapshot = taskFixture(spec, inputs, { table: 'users' }); snapshot.settings.theme = 'dark';
   await serveTaskFixture(page, snapshot); await openApp(page);
   await expect(page.getByRole('figure', { name: 'Workspace links', exact: true })).toBeVisible();
   await expect(page.getByText('3 workspaces added', { exact: true })).toBeVisible();
   await expect(page.getByText('New table · id, name', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'projects.workspace_id', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'projects', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.task-graph path[data-from="projects"][data-to="workspaces"]')).toHaveAttribute('data-selected','true');
+  await expect(page.locator('.task-graph path[data-from="users"][data-to="workspaces"]')).not.toHaveAttribute('data-selected','true');
   await page.getByRole('button', { name: 'users.workspace_id', exact: true }).click();
   const table = page.getByRole('tabpanel').filter({ visible: true }).locator('.task-table');
   await expect(table.locator('.task-table-summary')).toContainText('2 updated');

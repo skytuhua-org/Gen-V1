@@ -69,6 +69,28 @@ test('trace tree keyboard and collapse keep supplied spans discoverable',async({
  await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');const root=page.getByRole('treeitem',{name:'Import request',exact:true});await root.focus();await root.press('ArrowDown');await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toBeFocused();await page.getByRole('button',{name:'Collapse Parse document',exact:true}).click();await expect(page.getByRole('treeitem',{name:'Read source bytes',exact:true})).toHaveCount(0);await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('source');await expect(page.getByRole('treeitem',{name:'Read source bytes',exact:true})).toBeVisible();await expect(page.getByRole('treeitem',{name:'Parse document',exact:true})).toBeVisible();
 });
 
+test('trace evidence connects supplied events only by exact correlation',async({page})=>{
+ const spec={root:'trace',elements:{trace:{type:'TraceWaterfall',props:{dataBinding:'trace',stateKey:'trace',eventsBinding:'events'}}}};
+ const trace={...suppliedTrace,spans:suppliedTrace.spans.map(span=>span.id==='parse'?{...span,correlationId:'import-12'}:span)};
+ const events={events:[
+  {id:'parser-limit',message:'Parser reached page limit',level:'error',correlationId:'import-12',timestamp:'2026-10-30T16:42:02Z',detail:'Page 51 is outside the supplied limit.'},
+  {id:'other',message:'Checkout assertion failed',level:'error',correlationId:'checkout-17',timestamp:'2026-10-30T16:42:02Z'},
+ ]};
+ const host=await serveTaskFixture(page,taskFixture(spec,{trace,events}));await page.goto('/');
+ const evidence=page.getByRole('region',{name:'Selected span evidence',exact:true});
+ await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();
+ await expect(evidence).toContainText('170 ms');
+ await evidence.getByText('Parser reached page limit',{exact:true}).click();
+ await expect(evidence).toContainText('Page 51 is outside');
+ await expect(evidence).toContainText('import-12');
+ await expect(evidence.getByText('Checkout assertion failed',{exact:true})).not.toBeVisible();
+ const span=page.getByRole('treeitem',{name:'Legacy adapter',exact:true});
+ await span.click();
+ await expect(evidence).toContainText('Timing unavailable');
+ await expect(evidence).toContainText('No event correlation was supplied for this span.');
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
 const navigationTrace={revision:'navigation-1',spans:[{id:'parent',name:'Parent',status:'ok'},{id:'branch',parentId:'parent',name:'Branch',status:'ok'},{id:'leaf',parentId:'branch',name:'Leaf',status:'error'},{id:'other',name:'Other root',status:'unknown'}]};
 async function traceState(page:Page,names:string[],entry:string,expanded:Record<string,boolean>,focused=entry){
  const tree=page.getByRole('tree',{name:'Supplied spans',exact:true});

@@ -1,5 +1,5 @@
 import {SentenceReveal} from './SentenceReveal';
-import {WindowDocument} from './DocumentWindow';
+import {documentDraftForSubmission, WindowDocument} from './DocumentWindow';
 import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
@@ -27,11 +27,13 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { mapActionPayload, statePath, useTaskAction } from './task-context';
+import { inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
 import { TaskHistory } from './TaskHistory';
+import { QuestionNavigation } from './QuestionNavigation';
+import type { SurfaceSpec } from '../../../packages/contracts';
 import { tabStateData } from '../../../packages/ui-catalog/workflow';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
@@ -52,7 +54,7 @@ function useData(props: Record<string, unknown>) {
   const name = props.rowsBinding ?? props.dataBinding;
   return typeof name === 'string' ? store.get(`/inputs/${name.replace(/~/g, '~0').replace(/\//g, '~1')}`) : undefined;
 }
-export const ArtifactElements = createContext<Record<string, { type: string }>>({});
+export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
 function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
   return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
@@ -63,6 +65,7 @@ function childTypes(element: ComponentRenderProps['element'], elements: Record<s
 }
 function Layout({ element, children }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
+  if (element.type === "Stack" && props.presentation === "question-navigation") return <QuestionNavigation element={element} elements={elements}>{children}</QuestionNavigation>;
   const gaps: Record<string, number> = { none: 0, xs: 4, sm: 8, md: 16, lg: 24 };
   const gap = gaps[string(props.gap)] ?? 14;
   let content = children;
@@ -156,7 +159,7 @@ function TreeNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
 function Tree({ element: { props } }: ComponentRenderProps) { const data = useData(props) ?? props.items; return <ul className="tree">{list(data).map((node, i) => <TreeNode key={i} value={node} />)}</ul>; }
 function Code({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <figure className="code-block">{props.title ? <figcaption>{string(props.title)}</figcaption> : null}<pre><code>{typeof data === 'string' ? data : string(props.code, string(props.content, data ? display(data) : ''))}</code></pre></figure>; }
 function Diff({ element: { props } }: ComponentRenderProps) { const data = useData(props); const pair = data && typeof data === 'object' ? obj(data) : props; const code = typeof data === 'string' ? data : typeof pair.before === 'string' || typeof pair.after === 'string' ? [...string(pair.before).split('\n').map(line => `- ${line}`), ...string(pair.after).split('\n').map(line => `+ ${line}`)].join('\n') : string(props.diff, string(props.content)); return <pre className="diff">{code.split('\n').map((line, i) => <div key={i} className={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''}>{line || ' '}</div>)}</pre>; }
-function Document({ element: { props }, children }: ComponentRenderProps) { const data = useData(props); const text=typeof props.text==='string'?props.text:typeof data==='string'?data:undefined;const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';if(props.presentation==='window')return <WindowDocument props={props} text={text}/>; return <section className={`document${props.download ? ' document-download' : ''}`}><div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>{props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>; }
+function Document({ element: { props }, children }: ComponentRenderProps) { const data = useData(props); const text=typeof props.text==='string'?props.text:typeof data==='string'?data:undefined;const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';if(props.presentation==='window'||props.presentation==='embedded')return <WindowDocument props={props} text={text}/>; return <section className={`document${props.download ? ' document-download' : ''}`}><div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>{props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>; }
 function Progress({ element: { props } }: ComponentRenderProps) { const source = useData(props); const value = Number(source ?? props.value); const max = Number(props.max) || 100; return <div className="surface-progress"><div>{string(props.label)}{Number.isFinite(value) && <span>{value} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={Number.isFinite(value) ? value : undefined} max={max} /></div>; }
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
 function Timeline({ element: { props } }: ComponentRenderProps) { const items = list(useData(props) ?? props.items); return <ol className="timeline">{items.map((entry, i) => { const item = obj(entry),status=string(item.status),tone=Object.hasOwn(timelineStatusKind,status)?timelineStatusKind[status]:'neutral'; return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{item.description ? <p>{string(item.description)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>; })}</ol>; }
@@ -212,6 +215,7 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
   const restoreFocus = useRef<HTMLElement | null>(null);
   const hintId = useId();
   const [unmet, setUnmet] = useState('');
+  const [draftError, setDraftError] = useState('');
   useLayoutEffect(() => {
     const node = form.current;
     if (!node) return;
@@ -222,7 +226,7 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
     const phrasing = invalid.getAttribute('type') === 'checkbox' ? `Check "${label}" to continue.` : `Complete "${label}" to continue.`;
     if (phrasing !== unmet) setUnmet(phrasing);
   });
-  useLayoutEffect(() => { if (action.error) errorRef.current?.focus(); }, [action.error]);
+  useLayoutEffect(() => { if (action.error || draftError) errorRef.current?.focus(); }, [action.error, draftError]);
   useLayoutEffect(() => {
     const node = form.current;
     if (!node || !action.busy) return;
@@ -241,10 +245,21 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
     const active = event.currentTarget.ownerDocument.activeElement;
     restoreFocus.current = active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
     const submitted = { ...obj(store.getSnapshot().values) };
-    void action.run(string(props.actionId), mapActionPayload(props, submitted)).then(accepted => {
+    setDraftError('');
+    const payload = mapActionPayload(props, submitted);
+    const document = obj(props.documentDraft);
+    if (typeof document.dataBinding === 'string' && typeof document.payloadKey === 'string') {
+      try {
+        payload[document.payloadKey] = documentDraftForSubmission(document.dataBinding, store.get(inputPath(document.dataBinding)), payload[document.payloadKey]);
+      } catch (error) {
+        setDraftError(error instanceof Error ? error.message : 'The handoff document is unavailable.');
+        return;
+      }
+    }
+    void action.run(string(props.actionId), payload).then(accepted => {
       if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}>{children}</FormBusy.Provider>{action.error && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}>{children}</FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }

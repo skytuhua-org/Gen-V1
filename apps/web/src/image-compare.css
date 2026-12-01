@@ -26,3 +26,36 @@
 .image-compare-size-note { margin:2px 0 0; color:var(--muted); font-size:11px; }
 .image-compare :is(button,input):focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:2px; }
 @media(max-width:520px) { .image-compare-modes { max-width:100%; } .image-compare-modes button { padding-inline:8px; font-size:11px; white-space:nowrap; } .image-compare-stage { min-height:200px; } .image-compare-label { top:8px; max-width:calc(50% - 17px); font-size:10px; } .image-compare-label-before { left:8px; } .image-compare-label-after { right:8px; } }
+
+.image-workbench{container:image-workbench / inline-size;min-width:0}
+.image-workbench-tools{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--border)}
+.image-workbench-tools button{min-height:29px;padding:4px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-size:12px}
+.image-workbench-tools button[aria-pressed=true]{background:var(--subtle);color:var(--text);border-color:var(--control-border)}
+.image-workbench-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(235px,1fr);align-items:start;gap:16px}
+.image-workbench-canvas,.image-workbench-inspector{min-width:0}
+.image-workbench-inspector .image-annotator{border-top:1px solid var(--border);margin-top:15px;padding-top:12px}
+.image-workbench-inspector .annotation-layout{display:block}
+.image-workbench-inspector .annotation-list{max-height:none;overflow:visible}
+.image-workbench-inspector .annotation-empty{padding:6px 0}
+.image-compare-modes[data-suspended=true]{visibility:hidden}
+.image-workbench-feedback-label{color:var(--muted);font-size:11px;padding-top:9px}
+.image-compare-stage[data-feedback=true][data-ready=true]{
+ position:relative;
+ container-type:size;
+ cursor:default;
+ touch-action:auto;
+}
+.image-compare-stage[data-feedback=true] .image-compare-after{left:0;width:100%}
+.image-compare-stage[data-feedback=true] .image-compare-before{visibility:hidden}
+.image-compare-feedback-target{
+ position:absolute;
+ top:50%;
+ left:50%;
+ width:min(100%,calc(100cqh * var(--image-feedback-ratio)));
+ aspect-ratio:var(--image-feedback-ratio);
+ transform:translate(-50%,-50%);
+}
+.image-compare-feedback-target .annotation-image,.image-compare-feedback-target .annotation-image-button{width:100%;height:100%;border-radius:4px}
+@container image-workbench (max-width:575px){
+ .image-workbench-layout{grid-template-columns:minmax(0,1fr)}
+}

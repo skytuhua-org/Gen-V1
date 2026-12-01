@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import { disclosureData } from '../../../packages/ui-catalog/workflow';
 import { inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { animateTask, IncomingAnswer, MotionRegion, reducedMotion, TASK_MOTION } from './task-motion';
 import {useSecureArtifact} from './secure-artifact-context';
+import {QuestionNavigationKeys} from './QuestionNavigation';
 
 function FollowupBranch({ pending, children }: { pending: boolean; children: ReactNode }) {
   const branch = useRef<HTMLDivElement>(null), placeholder = useRef<HTMLDivElement>(null);
@@ -40,6 +41,7 @@ function FollowupBranch({ pending, children }: { pending: boolean; children: Rea
 
 export function Disclosure({ element: { props }, children, bindings }: ComponentRenderProps) {
   const store = useStateStore(), action = useTaskAction(), active = useSecureArtifact()?.active !== false;
+  const navigated = useContext(QuestionNavigationKeys)?.has(String(props.stateKey));
   const [local, setLocal] = useState(props.defaultOpen === true);
   const field = bindings?.value ?? statePath(props.stateKey);
   const value = store.get(field);
@@ -63,7 +65,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
     if (!open && !requested.current && !error) request();
   };
   useEffect(() => { if (open && !requested.current && !error) request(); }, [open, ready, pending, props.onOpenActionId, active]);
-  return <div className="disclosure-node" data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
+  return <div className="disclosure-node" data-question-navigated={navigated || undefined} data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
     <div className="disclosure">
       <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={`${id}-answer ${id}-branches`} onClick={toggle}><span className="disclosure-question-mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12">{Array.from({ length: 9 }, (_, index) => <rect key={index} x={index % 3 * 4} y={Math.floor(index / 3) * 4} width="3" height="3" rx=".45" opacity={.35 + index % 3 * .3} />)}</svg></span><span className="disclosure-question-title">{String(props.title ?? props.label ?? '')}</span><ChevronDown size={14} className={open ? 'rotated' : ''} /></button>
       <MotionRegion open={open} id={`${id}-answer`}>

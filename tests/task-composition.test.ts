@@ -34,3 +34,28 @@ it('lets ordinary topics continue in the main conversation composer instead of a
  expect(guidance).not.toContain('durable new root question');
  expect(guidance).toContain('main conversation composer');
 });
+
+it('offers each approved task composition to capability discovery',async()=>{
+ const approved=[
+  ['time-offered','SchedulePicker'],['time-visits','SchedulePicker'],['review-copy','ReviewQueue'],['review-patch','ReviewQueue'],
+  ['investigation-failure','Diagnostics'],['investigation-latency','TraceWaterfall'],['software-release','Pipeline'],['image-export','ImageCompare'],
+  ['measurements','Comparison'],['private-entry','CredentialEntry'],['document-signing','DocumentPreview'],['questions','Disclosure'],
+  ['migration','RelationshipGraph'],['work-objects','WorkflowBoard'],['delivery','Document'],['records','EditableTable'],
+ ];
+ for(const [id,capability] of approved){
+  const detail=await discoverCapabilities({query:capability,details:true});
+  const examples=(detail as typeof detail & {compositionExamples?:typeof COMPOSITION_EXAMPLES}).compositionExamples;
+  expect((examples??[]).map(example=>example.id),capability).toContain(id);
+ }
+});
+
+it('keeps the working object outside the inspector tabs for release and workflow reviews',()=>{
+ for(const [id,anchor] of [['software-release','Pipeline'],['work-objects','WorkflowBoard']]){
+  const spec=COMPOSITION_EXAMPLES.find(example=>example.id===id)?.spec;
+  expect(spec,id).toBeDefined();
+  const root=spec!.elements[spec!.root];
+  expect(root.type).toBe('Stack');
+  expect(root.children?.map(child=>spec!.elements[child].type)).toContain(anchor);
+  expect(root.children?.map(child=>spec!.elements[child].type)).toContain('Tabs');
+ }
+});
