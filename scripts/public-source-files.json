@@ -3242,6 +3242,7 @@
     "packages/core/secret-references.ts",
     "packages/core/security.ts",
     "packages/core/service-context-results.ts",
+    "packages/core/windows-container-backend.ts",
     "packages/core/service.ts",
     "packages/core/session-branches.ts",
     "packages/core/shell-read-models.ts",
@@ -5490,7 +5491,10 @@
     "tsconfig.json",
     "vite.config.ts",
     "vitest.config.ts",
-    "vitest.linux.config.ts"
+    "vitest.linux.config.ts",
+    "scripts/prove-windows-container-backend.ts",
+    "docs/implementation/v3/m03-windows-container-packaged-proof.json",
+    "docs/implementation/v3/m03-windows-container-proof.json"
   ],
   "runtime": [
     "apps/server/account-auth.ts",
@@ -5678,6 +5682,7 @@
     "packages/core/secret-references.ts",
     "packages/core/security.ts",
     "packages/core/service-context-results.ts",
+    "packages/core/windows-container-backend.ts",
     "packages/core/service.ts",
     "packages/core/session-branches.ts",
     "packages/core/shell-read-models.ts",
