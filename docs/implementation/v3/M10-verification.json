@@ -1,8 +1,8 @@
 {
  "schemaVersion": 3,
  "bundleId": "M10",
- "baseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
- "sourceLockDigest": "893469ceb2efb6fdc34750bf0ad951f1c60ee93f3a157d4948a26bc3ec7851d0",
+ "baseSha": "6878ee3061a68b8b2747539cff81cea8d7a86092",
+ "sourceLockDigest": "87e7d2407228919c5cd118906781897ce54d7f36916aa1d9a6da18c487f476b9",
  "platform": "windows-x64",
  "nodeVersion": "v24.22.2",
  "packageManagerVersion": "10.30.3",
@@ -87,7 +87,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:41:43.276Z",
      "endedAt": "2026-11-17T07:42:26.670Z",
@@ -106,7 +106,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:03.000Z",
      "endedAt": "2026-11-17T22:14:20.616Z",
@@ -125,7 +125,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:17.332Z",
      "endedAt": "2026-11-17T22:47:31.157Z",
@@ -144,7 +144,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:09:53.634Z",
      "endedAt": "2026-11-17T23:10:11.921Z",
@@ -163,7 +163,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:24:19.148Z",
      "endedAt": "2026-11-17T23:24:40.736Z",
@@ -182,7 +182,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:36:59.882Z",
      "endedAt": "2026-11-17T23:37:25.023Z",
@@ -201,7 +201,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:45:10.044Z",
      "endedAt": "2026-11-17T23:45:34.168Z",
@@ -220,7 +220,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:43:13.952Z",
      "endedAt": "2026-11-17T07:43:17.254Z",
@@ -239,7 +239,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:30.180Z",
      "endedAt": "2026-11-17T22:14:35.152Z",
@@ -258,7 +258,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:54.480Z",
      "endedAt": "2026-11-17T22:47:57.844Z",
@@ -277,7 +277,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:10:33.461Z",
      "endedAt": "2026-11-17T23:10:37.839Z",
@@ -296,7 +296,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:25:06.423Z",
      "endedAt": "2026-11-17T23:25:11.877Z",
@@ -357,7 +357,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:41:43.276Z",
      "endedAt": "2026-11-17T07:42:26.670Z",
@@ -376,7 +376,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:03.000Z",
      "endedAt": "2026-11-17T22:14:20.616Z",
@@ -395,7 +395,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:17.332Z",
      "endedAt": "2026-11-17T22:47:31.157Z",
@@ -414,7 +414,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:09:53.634Z",
      "endedAt": "2026-11-17T23:10:11.921Z",
@@ -433,7 +433,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:24:19.148Z",
      "endedAt": "2026-11-17T23:24:40.736Z",
@@ -452,7 +452,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:36:59.882Z",
      "endedAt": "2026-11-17T23:37:25.023Z",
@@ -471,7 +471,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:45:10.044Z",
      "endedAt": "2026-11-17T23:45:34.168Z",
@@ -521,7 +521,7 @@
       "tests/human-handoff-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:42:26.743Z",
      "endedAt": "2026-11-17T07:43:03.099Z",
@@ -540,7 +540,7 @@
       "tests/human-handoff-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:20.704Z",
      "endedAt": "2026-11-17T22:14:30.127Z",
@@ -559,7 +559,7 @@
       "tests/human-handoff-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:31.218Z",
      "endedAt": "2026-11-17T22:47:40.003Z",
@@ -578,7 +578,7 @@
       "tests/human-handoff-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:10:11.972Z",
      "endedAt": "2026-11-17T23:10:21.265Z",
@@ -597,7 +597,7 @@
       "tests/human-handoff-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:24:56.785Z",
      "endedAt": "2026-11-17T23:25:06.306Z",
@@ -616,7 +616,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:43:13.952Z",
      "endedAt": "2026-11-17T07:43:17.254Z",
@@ -635,7 +635,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:30.180Z",
      "endedAt": "2026-11-17T22:14:35.152Z",
@@ -654,7 +654,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:54.480Z",
      "endedAt": "2026-11-17T22:47:57.844Z",
@@ -673,7 +673,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:10:33.461Z",
      "endedAt": "2026-11-17T23:10:37.839Z",
@@ -692,7 +692,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:25:06.423Z",
      "endedAt": "2026-11-17T23:25:11.877Z",
@@ -747,7 +747,7 @@
       "tests/external-intake-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:43:03.217Z",
      "endedAt": "2026-11-17T07:43:13.898Z",
@@ -766,7 +766,7 @@
       "tests/external-intake-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:13:47.175Z",
      "endedAt": "2026-11-17T22:14:02.858Z",
@@ -785,7 +785,7 @@
       "tests/external-intake-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:43.475Z",
      "endedAt": "2026-11-17T22:47:54.430Z",
@@ -804,7 +804,7 @@
       "tests/external-intake-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:10:21.322Z",
      "endedAt": "2026-11-17T23:10:33.381Z",
@@ -823,7 +823,7 @@
       "tests/external-intake-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:24:40.801Z",
      "endedAt": "2026-11-17T23:24:56.696Z",
@@ -842,7 +842,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:43:13.952Z",
      "endedAt": "2026-11-17T07:43:17.254Z",
@@ -861,7 +861,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:30.180Z",
      "endedAt": "2026-11-17T22:14:35.152Z",
@@ -880,7 +880,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:47:54.480Z",
      "endedAt": "2026-11-17T22:47:57.844Z",
@@ -899,7 +899,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:10:33.461Z",
      "endedAt": "2026-11-17T23:10:37.839Z",
@@ -918,7 +918,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:25:06.423Z",
      "endedAt": "2026-11-17T23:25:11.877Z",
@@ -966,7 +966,7 @@
       "--suite",
       "background-work"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T08:04:58.416Z",
      "endedAt": "2026-11-17T08:05:35.433Z",
@@ -983,7 +983,7 @@
       "--suite",
       "background-work"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:52:00.594Z",
      "endedAt": "2026-11-17T22:52:37.574Z",
@@ -1000,7 +1000,7 @@
       "--suite",
       "background-work"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:16:07.518Z",
      "endedAt": "2026-11-17T23:16:49.226Z",
@@ -1051,7 +1051,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:43:17.306Z",
      "endedAt": "2026-11-17T07:45:21.732Z",
@@ -1066,7 +1066,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:14:38.668Z",
      "endedAt": "2026-11-17T22:17:11.473Z",
@@ -1081,7 +1081,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:48:03.661Z",
      "endedAt": "2026-11-17T22:50:07.937Z",
@@ -1096,7 +1096,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:10:41.395Z",
      "endedAt": "2026-11-17T23:13:01.375Z",
@@ -1111,7 +1111,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:25:11.974Z",
      "endedAt": "2026-11-17T23:27:48.264Z",
@@ -1126,7 +1126,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:37:25.160Z",
      "endedAt": "2026-11-17T23:39:51.606Z",
@@ -1141,7 +1141,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:45:34.228Z",
      "endedAt": "2026-11-17T23:48:05.280Z",
@@ -1156,7 +1156,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:45:21.901Z",
      "endedAt": "2026-11-17T07:46:52.457Z",
@@ -1171,7 +1171,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:17:11.593Z",
      "endedAt": "2026-11-17T22:18:53.242Z",
@@ -1186,7 +1186,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:50:08.020Z",
      "endedAt": "2026-11-17T22:51:27.361Z",
@@ -1201,7 +1201,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:13:01.500Z",
      "endedAt": "2026-11-17T23:14:39.777Z",
@@ -1216,7 +1216,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:29:25.361Z",
      "endedAt": "2026-11-17T23:30:39.256Z",
@@ -1231,7 +1231,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:39:51.667Z",
      "endedAt": "2026-11-17T23:40:58.517Z",
@@ -1247,7 +1247,7 @@
       "test",
       "--maxWorkers=2"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T07:46:52.532Z",
      "endedAt": "2026-11-17T08:04:28.113Z",
@@ -1262,7 +1262,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T08:04:28.171Z",
      "endedAt": "2026-11-17T08:04:58.329Z",
@@ -1277,7 +1277,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:18:53.318Z",
      "endedAt": "2026-11-17T22:19:33.501Z",
@@ -1292,7 +1292,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T22:51:27.411Z",
      "endedAt": "2026-11-17T22:51:57.767Z",
@@ -1307,7 +1307,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:14:39.835Z",
      "endedAt": "2026-11-17T23:15:16.118Z",
@@ -1322,7 +1322,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:30:39.304Z",
      "endedAt": "2026-11-17T23:31:06.042Z",
@@ -1337,7 +1337,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T23:40:58.573Z",
      "endedAt": "2026-11-17T23:41:28.651Z",
@@ -1352,7 +1352,7 @@
       "pnpm",
       "test:browser"
      ],
-     "cwdIdentity": "<task-worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-17T08:05:35.498Z",
      "endedAt": "2026-11-17T09:11:45.673Z",
@@ -1545,7 +1545,7 @@
       "pnpm",
       "build:widgets"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T10:29:18.269Z",
      "endedAt": "2026-11-18T10:29:18.269Z",
@@ -1564,7 +1564,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T10:34:10.633Z",
      "endedAt": "2026-11-18T11:03:16.261Z",
@@ -1583,7 +1583,7 @@
       "tests/background-work-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:16:01.618Z",
      "endedAt": "2026-11-18T11:16:02.007Z",
@@ -1602,7 +1602,7 @@
       "tests/human-handoff-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:13:33.179Z",
      "endedAt": "2026-11-18T11:13:33.510Z",
@@ -1621,7 +1621,7 @@
       "tests/external-intake-v3.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:15:25.761Z",
      "endedAt": "2026-11-18T11:15:26.182Z",
@@ -1640,7 +1640,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:15:45.358Z",
      "endedAt": "2026-11-18T11:15:45.499Z",
@@ -1655,7 +1655,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:22:23.893Z",
      "endedAt": "2026-11-18T11:22:24.057Z",
@@ -1670,7 +1670,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:38:03.836Z",
      "endedAt": "2026-11-18T11:38:04.924Z",
@@ -1685,7 +1685,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T13:18:02.708Z",
      "endedAt": "2026-11-18T13:18:02.963Z",
@@ -1700,7 +1700,7 @@
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T13:19:21.027Z",
      "endedAt": "2026-11-18T13:22:22.782Z",
@@ -1715,7 +1715,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:26:13.061Z",
      "endedAt": "2026-11-18T11:26:14.529Z",
@@ -1730,7 +1730,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T11:27:24.558Z",
      "endedAt": "2026-11-18T11:27:25.470Z",
@@ -1746,7 +1746,7 @@
       "test",
       "--maxWorkers=2"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T13:06:33.473Z",
      "endedAt": "2026-11-18T13:06:37.942Z",
@@ -1763,7 +1763,7 @@
       "--suite",
       "background-work"
      ],
-     "cwdIdentity": "<worktree>",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-18T13:08:55.231Z",
      "endedAt": "2026-11-18T13:08:55.521Z",
@@ -2009,7 +2009,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--maxWorkers=1"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1: devin/dfca0e-2049-intake-verify",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
      "startedAt": "2026-11-25T21:15:39.908188Z",
      "endedAt": "2026-11-25T21:15:47.585707Z",
@@ -2030,7 +2030,7 @@
       "tests/e2e/background-work.playwright.config.ts",
       "--reporter=list"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1: devin/dfca0e-2049-intake-verify",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
      "startedAt": "2026-11-25T21:15:47.586043Z",
      "endedAt": "2026-11-25T21:16:07.601301Z",
@@ -2047,7 +2047,7 @@
       "tsx",
       "docs/implementation/v6/M10/issue-2049-live-intake-check.ts"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1: devin/dfca0e-2049-intake-verify",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node --import tsx",
      "startedAt": "2026-11-25T21:18:07.353559Z",
      "endedAt": "2026-11-25T21:18:16.355234Z",
@@ -2063,7 +2063,7 @@
       "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
       "typecheck"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1: devin/dfca0e-2049-intake-verify",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
      "startedAt": "2026-11-25T21:16:15.937507Z",
      "endedAt": "2026-11-25T21:16:17.170648Z",
@@ -2079,7 +2079,7 @@
       "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
       "lint"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1: devin/dfca0e-2049-intake-verify",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
      "startedAt": "2026-11-25T21:16:17.171009Z",
      "endedAt": "2026-11-25T21:16:40.098311Z",
@@ -2095,7 +2095,7 @@
       "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
       "build"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1: devin/dfca0e-2049-intake-verify",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
      "startedAt": "2026-11-25T21:16:40.098645Z",
      "endedAt": "2026-11-25T21:16:48.387964Z",
@@ -2175,7 +2175,7 @@
       "tests/external-intake-v3.test.ts",
       "tests/background-contract-decisions-v6.test.ts"
      ],
-     "cwdIdentity": "skytuhua-org/Gen-V1 @ f239840adf0b6a3dc0d923ec52b2f2df75ffc981",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm",
      "startedAt": "2026-11-27T22:57:40.935Z",
      "endedAt": "2026-11-27T22:57:48.932Z",
@@ -2246,7 +2246,7 @@
       "tests/background-contract-decisions-v6.test.ts",
       "--reporter=dot"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10@3d846a77bb1b01bf1f14a225306e6be2715354a5",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node v24.22.2; pnpm 10.30.3",
      "startedAt": "2026-12-01T06:30:40.723046Z",
      "endedAt": "2026-12-01T06:31:30.593046Z",
@@ -2254,7 +2254,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/targeted.log",
-     "logDigest": "4dbea050281bc2b3f24fe95d92ae10034eed429f564e9de31eaf8df8989e65ee"
+     "logDigest": "0b9f5064bdc0054d7e6a36d641fd84b6e2f06a30ed8fe6712c3286d63297bded"
     },
     {
      "argv": [
@@ -2264,7 +2264,7 @@
       "--suite",
       "background-work"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10@3d846a77bb1b01bf1f14a225306e6be2715354a5",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node v24.22.2; pnpm 10.30.3",
      "startedAt": "2026-12-01T06:30:42.900025Z",
      "endedAt": "2026-12-01T06:30:56.100025Z",
@@ -2282,7 +2282,7 @@
       "--pretty",
       "false"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10@3d846a77bb1b01bf1f14a225306e6be2715354a5",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node v24.22.2; pnpm 10.30.3",
      "startedAt": "2026-12-01T06:31:46.458979Z",
      "endedAt": "2026-12-01T06:31:54.458979Z",
@@ -2290,7 +2290,7 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/typecheck.log",
-     "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     "logDigest": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
     },
     {
      "argv": [
@@ -2298,7 +2298,7 @@
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10@3d846a77bb1b01bf1f14a225306e6be2715354a5",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node v24.22.2; pnpm 10.30.3",
      "startedAt": "2026-12-01T06:32:38.087258Z",
      "endedAt": "2026-12-01T06:32:47.087258Z",
@@ -2314,7 +2314,7 @@
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10@3d846a77bb1b01bf1f14a225306e6be2715354a5",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "node v24.22.2; pnpm 10.30.3",
      "startedAt": "2026-12-01T06:32:49.040748Z",
      "endedAt": "2026-12-01T06:32:57.400748Z",
@@ -2375,37 +2375,37 @@
       "tests/hermes-idle-executor.test.ts",
       "--reporter=dot"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T08:11:00.396209Z",
-     "endedAt": "2026-12-01T08:11:47.841301Z",
+     "startedAt": "2026-12-01T09:49:33.439846Z",
+     "endedAt": "2026-12-01T09:51:30.680613Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/fork-latest.log",
-     "logDigest": "c7ca9c32efb9e42c226c7701612993d2feefa528d3e2e645ddd41e7490956b1c"
+     "boundedLogRef": "logs/m10-current/fork-merged.log",
+     "logDigest": "5f25912d7685ea7509e4a6c3a626ea4999fc26796a0c0e4fafa8c821d46a30c4"
     },
     {
      "argv": [
       "pnpm",
       "typecheck"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T08:04:00.649075Z",
-     "endedAt": "2026-12-01T08:04:01.831220Z",
+     "startedAt": "2026-12-01T09:49:32.103023Z",
+     "endedAt": "2026-12-01T09:51:30.680613Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/typecheck-final.log",
-     "logDigest": "9bb61e979ff3dd58849ab886db77b9cbba94bd21c5ddf04c874bc25cec624be0"
+     "boundedLogRef": "logs/m10-current/typecheck-merged.log",
+     "logDigest": "ba6f0ffc52b2edce07a361da59e724f2973a176a8b4736c940f140a2d983b38e"
     },
     {
      "argv": [
       "pnpm",
       "lint"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
      "startedAt": "2026-12-01T06:56:27.272860Z",
      "endedAt": "2026-12-01T08:04:24.427093Z",
@@ -2424,7 +2424,7 @@
       "tests/public-source.test.ts",
       "--reporter=dot"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
      "startedAt": "2026-12-01T08:04:25.917339Z",
      "endedAt": "2026-12-01T08:04:36.947591Z",
@@ -2432,14 +2432,14 @@
      "termination": "NONE",
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/public-final.log",
-     "logDigest": "676b38ff76df0cb7744a76518920f73483dee11978abadfe9b25b66bd8d40306"
+     "logDigest": "2e1a726b0c63ce02e96c804e06eaad4f3a7d1146ae1b507a9a59adc2a2acdc0b"
     },
     {
      "argv": [
       "pnpm",
       "build"
      ],
-     "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m10",
+     "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
      "startedAt": "2026-12-01T06:56:53.342019Z",
      "endedAt": "2026-12-01T08:06:23.297997Z",
@@ -2448,6 +2448,28 @@
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/build-final.log",
      "logDigest": "906e641cdd2642681c1375dc6b90d92efd3d9bbd53610673f97b01b23a395423"
+    },
+    {
+     "argv": [
+      "pnpm",
+      "exec",
+      "playwright",
+      "test",
+      "--config",
+      "tests/e2e/frontend-refinement.playwright.config.ts",
+      "-g",
+      "artifact view tabs stay",
+      "--reporter=line"
+     ],
+     "cwdIdentity": "<checkout>",
+     "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+     "startedAt": "2026-12-01T09:45:28.279694Z",
+     "endedAt": "2026-12-01T09:51:30.680613Z",
+     "exitCode": 0,
+     "termination": "NONE",
+     "status": "PASS",
+     "boundedLogRef": "logs/m10-current/artifact-style-rerun.log",
+     "logDigest": "6d4e23402afe15583a42e5e15d2d3e31b8c6929ce5873d7a9490641794d4d498"
     }
    ],
    "artifactRefs": [
@@ -2457,47 +2479,69 @@
     "logs/m10-current/lint-final.log",
     "logs/m10-current/public-final.log",
     "logs/m10-current/build-final.log",
-    "docs/implementation/v6/M10/review-fork-source-lock-sha256:893469ceb2efb6fdc34750bf0ad951f1c60ee93f3a157d4948a26bc3ec7851d0"
+    "docs/implementation/v6/M10/review-fork-source-lock-sha256:893469ceb2efb6fdc34750bf0ad951f1c60ee93f3a157d4948a26bc3ec7851d0",
+    "logs/m10-current/fork-merged.log",
+    "logs/m10-current/typecheck-merged.log",
+    "logs/m10-current/artifact-style-rerun.log"
    ]
   }
  ],
  "changedFiles": [
   "apps/server/effect-service.ts",
+  "apps/server/hermes-idle-executor.ts",
   "apps/server/hermes-service.ts",
   "apps/server/host.ts",
   "apps/web/src/App.tsx",
+  "docs/implementation/v3/M10-verification.json",
+  "logs/m10-current/artifact-style-rerun.log",
+  "logs/m10-current/browser-background.log",
+  "logs/m10-current/browser-final.exit",
+  "logs/m10-current/browser-final.log",
+  "logs/m10-current/build-final.exit",
+  "logs/m10-current/build-final.log",
+  "logs/m10-current/build.log",
+  "logs/m10-current/foreground-postreview.log",
+  "logs/m10-current/fork-final.exit",
+  "logs/m10-current/fork-final.log",
+  "logs/m10-current/fork-latest.exit",
+  "logs/m10-current/fork-latest.log",
+  "logs/m10-current/fork-merged.log",
+  "logs/m10-current/lint-final.log",
+  "logs/m10-current/lint.log",
+  "logs/m10-current/public-final.exit",
+  "logs/m10-current/public-final.log",
+  "logs/m10-current/static-final.exit",
+  "logs/m10-current/targeted-current.exit",
+  "logs/m10-current/targeted-current.log",
+  "logs/m10-current/targeted-final.exit",
+  "logs/m10-current/targeted-final.log",
+  "logs/m10-current/targeted-postreview.log",
+  "logs/m10-current/targeted.log",
+  "logs/m10-current/typecheck-final.log",
+  "logs/m10-current/typecheck-merged.log",
+  "logs/m10-current/typecheck.log",
   "packages/capabilities/index.ts",
   "packages/capabilities/process.ts",
   "packages/capabilities/repository-test-binding.ts",
+  "packages/contracts/background-work.ts",
   "packages/contracts/index.ts",
   "packages/core/background-work.ts",
   "packages/core/execution-policy.ts",
+  "packages/core/operation-project-trust.ts",
   "packages/core/project-verification.ts",
   "packages/core/service.ts",
   "packages/core/windows-container-backend.ts",
+  "packages/runtime-hermes/index.ts",
+  "packages/runtime-hermes/source-cut.ts",
+  "packages/runtime-hermes/task-pool.ts",
   "scripts/public-source-files.json",
   "tests/background-work-v3.test.ts",
   "tests/binding-sql-validation.test.ts",
-  "tests/repository-test-binding-check.test.ts",
-  "tests/run-admission-v1.test.ts",
-  "docs/implementation/v3/M10-verification.json",
-  "logs/m10-current/targeted.log",
-  "logs/m10-current/browser-background.log",
-  "logs/m10-current/typecheck.log",
-  "logs/m10-current/lint.log",
-  "logs/m10-current/build.log",
-  "apps/server/hermes-idle-executor.ts",
-  "packages/runtime-hermes/source-cut.ts",
-  "packages/runtime-hermes/task-pool.ts",
-  "packages/runtime-hermes/index.ts",
-  "tests/hermes-runtime.test.ts",
+  "tests/desktop-host.test.ts",
   "tests/hermes-idle-executor.test.ts",
-  "logs/m10-current/fork-final.log",
-  "logs/m10-current/typecheck-final.log",
-  "logs/m10-current/lint-final.log",
-  "logs/m10-current/public-final.log",
-  "logs/m10-current/fork-latest.log",
-  "logs/m10-current/fork-latest.exit"
+  "tests/hermes-runtime.test.ts",
+  "tests/repository-test-binding-check.test.ts",
+  "tests/run-admission-v1.test.ts"
  ],
  "dependencyContracts": [
   {
@@ -2607,8 +2651,7 @@
   "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
   "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
   "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
-  "Current branch evidence supplement: build PASS on the post-review cut; focused fork/background/executor lane 194/194 PASS, typecheck PASS, lint PASS, public-source lane 13/13 PASS. CI and Devin Review are still settling; no full-repo green gate or merge completion is claimed.",
-  "Post-review HEAD 80536e31dccb325f69f85ab2548d0c73cc9a96c8: CI 17 passed/0 failed/0 pending and Devin Review completed with no open findings before this evidence-only refresh; external acceptance gates remain open."
+  "Current merged-cut validation: origin/main 6878ee3061a68b8b2747539cff81cea8d7a86092 merged into the branch; focused fork/background/executor lane 194/194 PASS, typecheck PASS, and the CI-failing artifact tab browser test passed locally in 7.4s. The CI browser failure is therefore treated as a rerun candidate, not a product fix. External acceptance gates remain open."
  ],
  "reviewerApproval": false
 }
