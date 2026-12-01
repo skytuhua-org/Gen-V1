@@ -14,6 +14,7 @@ test('supported code intelligence surface separates problems previews navigation
  await page.getByRole('button',{name:'Navigate using the file and position above'}).click();await expect(page.getByRole('region',{name:'Semantic navigation'}).getByText('/project/a.ts')).toBeVisible();
  await page.getByRole('button',{name:'Inspect journal'}).click();await expect(page.getByRole('list',{name:'Rename journal result'})).toContainText('Unchanged');
  await page.getByRole('button',{name:'Run recovery'}).click();await expect(page.getByRole('list',{name:'Rename journal result'})).toContainText('Conflict');
+ await page.getByLabel('Rename plan ID',{exact:true}).fill('00000000-0000-4000-8000-000000000000');await expect(page.getByRole('list',{name:'Rename journal result'})).toBeHidden();
  const debug=page.getByRole('region',{name:'Debugger'});await expect(debug).toContainText('Inspect');await expect(debug).toContainText('Run / Continue / Step');
  await expect(debug.getByRole('button',{name:'Run'})).toBeDisabled();await expect(debug.getByRole('button',{name:'Threads'})).toBeDisabled();
 });

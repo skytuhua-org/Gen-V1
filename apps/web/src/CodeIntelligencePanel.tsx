@@ -123,7 +123,7 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
     </section>}
    </>}
    <p className="panel-note">Journal inspection is read-only and remains available when rename admission is disabled. Recovery is effectful: it restores only files whose current bytes exactly match the recorded postimage and preserves external edits as conflicts.</p>
-   <div className="code-intelligence-recovery"><label>Rename plan ID <input value={recoveryId} onChange={event=>setRecoveryId(event.target.value)} placeholder="Inspect or recover a reviewed plan ID"/></label><button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void inspectJournal()}>Inspect journal</button>{capability.rename&&<button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void recover()}>Run recovery</button>}</div>
+   <div className="code-intelligence-recovery"><label>Rename plan ID <input value={recoveryId} onChange={event=>{setRecoveryId(event.target.value);setRecovery(null);}} placeholder="Inspect or recover a reviewed plan ID"/></label><button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void inspectJournal()}>Inspect journal</button>{capability.rename&&<button type="button" disabled={busy||!recoveryId.trim()} onClick={()=>void recover()}>Run recovery</button>}</div>
    {recovery&&<ul aria-label="Rename journal result">{recovery.entries.map(entry=><li key={entry.path} data-disposition={entry.disposition}><span>{entry.path}</span><strong>{entry.disposition}</strong>{entry.detail&&<small>{entry.detail}</small>}</li>)}</ul>}
   </section>
   <section aria-label="Semantic navigation"><h4>Semantic navigation</h4>
