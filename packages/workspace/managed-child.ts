@@ -88,6 +88,14 @@ function allocationFor(store:Store,work:AgentWorkV1):ManagedChildWorkspaceBindin
  if(!thread||thread.workspaceId!==allocation.workspaceId)throw new HarnessError('STALE_AGENT_AUTHORITY','The managed child thread no longer binds its allocated worktree.');
  return allocation;
 }
+/** Exact executable profile identity a host approval UI must commit to before
+ * managed-child allocation. Returns null when the current host cannot prove the
+ * backend; callers must keep CODE_WORKTREE unavailable rather than substituting
+ * a synthetic proof. */
+export async function managedChildExecutionProfile(options:ManagedChildWorkspaceHooksOptions){
+ const proven=await loadProvenBackend(options);
+ return proven?{profileDigest:proven.profileDigest,backendProofRef:proven.backendProofRef}:null;
+}
 /** Production M08 managed-child seam. The proof hook allocates/validates the
  * distinct worktree only through ProjectTools and exact M02 approval; the role
  * handler mediates each file effect through the proven Windows container
