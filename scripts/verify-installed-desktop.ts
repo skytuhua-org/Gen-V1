@@ -336,7 +336,7 @@ Report-Phase 'result-complete'
 Write-Output $result
 `;
 async function installPreflight(directory:string,stage:PreflightStage,observations:PreflightObservation[]):Promise<InstallPreflight>{
- const systemRoot=process.env.SystemRoot??process.env.SYSTEMROOT;
+ const systemRoot=win32.parse(process.env.SystemDrive??'C'+String.fromCharCode(92)).root;
  if(!systemRoot||!win32.isAbsolute(systemRoot))throw Error('Windows system directory is unavailable.');
  if(observations.length>=256)throw Error('Installation preflight observations exceeded their bound.');
  const started=Date.now(),observation:PreflightObservation={stage,startedAt:new Date(started).toISOString(),timeoutMs:PREFLIGHT_TIMEOUT_MS,elapsedMs:0,status:'running',subphases:[]};observations.push(observation);
@@ -558,7 +558,15 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
  if(part==='..'||part.startsWith('..\\')||isAbsolute(part))throw Error('Verification output was redirected outside the workspace.');
  // A nested evidence UUID path exceeds the conservative Windows path budget for Gemini assets.
  // Keep the exclusive application sibling short; evidence remains in its own directory.
- const installDirectory=join(workspace,'.harness-app-'+randomUUID().replaceAll('-','').slice(0,12)),version=(JSON.parse(await readFile(join(expectedUnpacked,'resources/host/package.json'),'utf8')) as {version:string}).version;
+ // Deep local checkouts may still exceed the Windows budget, so fall back to a
+ // fresh root-owned exclusive directory rather than weakening the path limit.
+ const version=(JSON.parse(await readFile(join(expectedUnpacked,'resources/host/package.json'),'utf8')) as {version:string}).version,expected=await packageContentManifest(expectedUnpacked),suffix=randomUUID().replaceAll('-','').slice(0,12);
+ const systemRoot=win32.parse(process.env.SystemDrive??'C'+String.fromCharCode(92)).root;
+ let installDirectory='',maxInstalledPathLength=0,destinationError:unknown;
+ for(const candidate of [join(workspace,'.harness-app-'+suffix),join(systemRoot,'ha-'+suffix)])try{
+  maxInstalledPathLength=assertWindowsDestinationFits(candidate,expected.files.map(file=>file.path));installDirectory=candidate;break;
+ }catch(error){destinationError=error;}
+ if(!installDirectory)throw destinationError;
  const receipt:Record<string,unknown>={createdAt:new Date().toISOString(),setup,setupSha256:setupIdentity.sha256,expectedUnpacked,installDirectory,nsisGuid:nsisApplicationGuid(APP_ID),version,scope:'Owned temporary per-user installation, exact payload/provider custody, two personal installed executable launches per requested phase with local recovery, and identity-bound uninstall. No sign-in, credentials, inference or user-profile adoption.',inference:false,auth:false,memoryRetentionRequested:options.memoryRetention===true,memoryEnabledRequested:options.memoryEnabled===true,launches:[],passed:false};
  const preflightObservations:PreflightObservation[]=[];receipt.preflightObservations=preflightObservations;
  const preflight=(stage:PreflightStage)=>installPreflight(ownedDirectory,stage,preflightObservations);
@@ -566,7 +574,7 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
  try{
   const before=await preflight('before-install');assertClearInstallPreflight(before);receipt.preflight=before;
   try{await lstat(installDirectory);throw Error('Exclusive install destination already exists.');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-  const expected=await packageContentManifest(expectedUnpacked);receipt.expectedPayload={files:expected.files.length,bytes:expected.bytes,sha256:expected.sha256,maxInstalledPathLength:assertWindowsDestinationFits(installDirectory,expected.files.map(file=>file.path))};
+  receipt.expectedPayload={files:expected.files.length,bytes:expected.bytes,sha256:expected.sha256,maxInstalledPathLength};
   // Repeat the read-only preflight immediately before installation; never upgrade an existing user installation.
   assertClearInstallPreflight(await preflight('pre-install-recheck'));
   if(!sameIdentity(await identity(setup),setupIdentity))throw Error('Installer changed since verification began.');
