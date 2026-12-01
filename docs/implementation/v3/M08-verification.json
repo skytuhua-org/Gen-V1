@@ -387,31 +387,75 @@
     },
     {
       "id": "m08.managed-child-workspaces",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "distinct-native-child-worktrees",
-          "status": "NOT_RUN",
-          "evidence": "No approved Windows-native confinement backend/profile is available on this host; the Linux Docker daemon cannot supply the required Windows native proof."
+          "status": "PASS",
+          "evidence": "Two independent exact approvals allocate distinct child worktree IDs, paths and branches; bytes written in one child are absent from the sibling child."
         },
         {
           "id": "exact-m02-m03-proof-before-write-allocation",
-          "status": "NOT_RUN",
-          "evidence": "Production correctly keeps CODE_WORKTREE unavailable because exact trusted host proof is not registered."
+          "status": "PASS",
+          "evidence": "Native GEN_MANAGED_CHILD_NATIVE=1 prepare\u2192approve\u2192admit regression consumes the exact M02 approval, binds the real M03 Windows-container profile, creates the distinct allocation and preserves receipt idempotency."
         },
         {
           "id": "dirty-child-retention-and-confirmed-delete",
-          "status": "NOT_RUN",
-          "evidence": "No qualified child allocation exists to exercise cancellation retention."
+          "status": "PASS",
+          "evidence": "Cancelled dirty child becomes RETAINED_DIRTY; Open/Review expose state and exact DELETE plus teardown/current revision confirmation is required before release."
         },
         {
           "id": "sibling-write-and-secret-provisioning-denial",
-          "status": "NOT_RUN",
-          "evidence": "Helper-level provisioning and repository-selection denials are covered in checkpoint-restore tests; native child enforcement remains blocked."
+          "status": "PASS",
+          "evidence": "Secret provisioning entries and sibling/mismatched repository bindings are denied with zero allocation and unconsumed approval; exact non-secret manifest entries, including an observed tracked target preimage, copy into the child."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/managed-child-workspace-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-01T10:43:00Z",
+          "endedAt": "2026-12-01T10:46:00Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-managed-child-final.log",
+          "logDigest": "284dd743963e232976b531fa0b4d7661faa0b827113ca95c56ea3ef9bc4efc77"
+        },
+        {
+          "argv": [
+            "env",
+            "GEN_MANAGED_CHILD_NATIVE=1",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/managed-child-approval-flow-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M08 worktree C:/Users/Administrator/repos/Gen-V1-m08",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-01T10:43:00Z",
+          "endedAt": "2026-12-01T10:46:00Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m08-2026-12-01-managed-child-native-flow.log",
+          "logDigest": "70f2aa4349b21bb92c51f528a62d7de8f2b5dd81892e61a9ed2a4f0cefab1151"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/logs/m08-2026-12-01-managed-child-final.log",
+        "docs/implementation/v3/logs/m08-2026-12-01-managed-child-native-flow.log"
+      ]
     }
   ],
   "changedFiles": [
@@ -437,7 +481,17 @@
     "tests/pull-requests-body.test.ts",
     "tests/selective-commit-staged-v3.test.ts",
     "tests/selective-commit-v3.test.ts",
-    "tests/workspace-m08-routes.test.ts"
+    "tests/workspace-m08-routes.test.ts",
+    "packages/contracts/managed-child-workspace.ts",
+    "packages/contracts/agent-work.ts",
+    "packages/core/agent-work.ts",
+    "packages/core/service.ts",
+    "packages/workspace/managed-child.ts",
+    "packages/workspace/tools.ts",
+    "tests/managed-child-workspace-v3.test.ts",
+    "tests/managed-child-approval-flow-v3.test.ts",
+    "docs/implementation/v3/logs/m08-2026-12-01-managed-child-final.log",
+    "docs/implementation/v3/logs/m08-2026-12-01-managed-child-native-flow.log"
   ],
   "dependencyContracts": [
     {
@@ -490,7 +544,7 @@
     }
   ],
   "remainingGates": [
-    "Managed write-capable child workspaces remain BLOCKED: this host has only a Linux Docker daemon, not the approved Windows-native confinement backend/profile required by #2038; production keeps CODE_WORKTREE unavailable rather than fabricating native proof.",
+    "Full integrated validation on final HEAD 5409df2831d20d7f019ed0dc3dc54ca9a1fdfd94 is pending in CI/Devin Review; local evidence here does not yet prove a clean repository-wide final-head run.",
     "Repository-wide pnpm test:no-lease did not pass on this Windows worktree; Linux CI on current main independently fails git-history/git-sync/manual-edit/database-inspection/m05 Linux-path-guard families, while this branch adds no failure in those baseline families.",
     "Full local pnpm test:browser completion was not captured; the root suite passed 175/175 with one skip, and remaining browser acceptance awaits the PR browser check.",
     "Reviewer approval remains false by schema; merge/main verification and issue closure are separate gates."
