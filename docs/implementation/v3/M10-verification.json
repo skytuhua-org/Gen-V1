@@ -1032,7 +1032,7 @@
         {
           "id": "pnpm test",
           "status": "FAIL",
-          "evidence": "m10-test-full-final.log"
+          "evidence": "m10-full-test.log (2026-12-01 clean candidate rerun: 52 failed / 9027 passed / 102 skipped; no M10-scoped file among failing files)"
         },
         {
           "id": "pnpm build",
@@ -1361,12 +1361,30 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-full-final.log",
           "logDigest": "39cbfd50cd73ee34662d9660acbfd0978f7cf4bb64f8e348cd98aa5872d76fd1"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T20:05:26.635Z",
+          "endedAt": "2026-12-01T20:25:23.649Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "logs/m10-current/m10-full-test.log",
+          "logDigest": "4cf7b8704f0241e76f43e1fcee078c2f2fb9d1d70c06a4504cd8a93bc905fcb3"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v6/M10/logs/m10-test-full-final.log",
         "docs/implementation/v6/M10/logs/m10-test-browser-full-final.log",
-        "docs/implementation/v6/M10/logs/outcome-comparison.json"
+        "docs/implementation/v6/M10/logs/outcome-comparison.json",
+        "logs/m10-current/m10-full-test.exit",
+        "logs/m10-current/m10-full-test.log",
+        "logs/m10-current/m10-full-test.times"
       ]
     },
     {
