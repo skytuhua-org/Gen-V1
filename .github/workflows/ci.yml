@@ -398,6 +398,12 @@ jobs:
       - name: Install toolchain
         uses: ./.github/actions/setup
 
+      # Some platform-independent Vitest coverage launches Chromium. The shared
+      # setup action's browser cache path is Windows-specific, so install the
+      # browser directly in this Linux lane.
+      - name: Install test browser
+        run: pnpm exec playwright install chromium
+
       - name: Check the repository type program
         run: pnpm typecheck
 
