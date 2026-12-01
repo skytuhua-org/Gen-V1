@@ -2874,13 +2874,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:54:43.736Z",
-          "endedAt": "2026-12-01T17:54:45.120Z",
+          "startedAt": "2026-12-01T17:57:42.405Z",
+          "endedAt": "2026-12-01T17:57:43.740Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-typecheck.log",
-          "logDigest": "d1a40238d9db842907567c6266e77bd91aadb2514d25317eff0d3be8d6517ed2"
+          "logDigest": "5de5edc5def367b60d532cce4928a391f9efd1df59b589225426c968826e4f16"
         },
         {
           "argv": [
@@ -2896,13 +2896,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:54:45.135Z",
-          "endedAt": "2026-12-01T17:55:06.370Z",
+          "startedAt": "2026-12-01T18:00:02.554Z",
+          "endedAt": "2026-12-01T18:00:23.961Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-browser.log",
-          "logDigest": "b20b762d32e550db9248a7dca1a938775db0fc116037b3aa1958e7497ee9e409"
+          "logDigest": "0303a2295c526455cdcc7a35a148016245d73b2b96e4884d81b07806aa3facf6"
         },
         {
           "argv": [
@@ -2915,13 +2915,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T17:55:06.384Z",
-          "endedAt": "2026-12-01T17:55:10.999Z",
+          "startedAt": "2026-12-01T18:00:56.703Z",
+          "endedAt": "2026-12-01T18:01:01.264Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-public-source.log",
-          "logDigest": "fd4ebd99915f746f83461a53d671ab1fc673fe74c127bba4f1eb440f53fca2c8"
+          "logDigest": "6c1113340f4d33bc271ad59b262631c09496e6a430869923b538f1ba06719e2e"
         }
       ],
       "artifactRefs": [

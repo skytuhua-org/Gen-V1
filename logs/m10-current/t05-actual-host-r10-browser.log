@@ -1,16 +1,16 @@
 
 Running 11 tests using 1 worker
 
-  ok  1 tests\e2e\background-work-host.spec.ts:67:1 › actual App binds one human response to the exact background request (1.6s)
+  ok  1 tests\e2e\background-work-host.spec.ts:67:1 › actual App binds one human response to the exact background request (1.7s)
   ok  2 tests\e2e\background-work-host.spec.ts:95:1 › actual App decline records cancellation without approval or follow-up (1.4s)
   ok  3 tests\e2e\background-work-host.spec.ts:110:1 › actual App IME composition cannot submit before composition end (1.4s)
   ok  4 tests\e2e\background-work-host.spec.ts:136:1 › actual App supersedes a dirty old revision instead of transferring its draft (1.5s)
-  ok  5 tests\e2e\background-work-host.spec.ts:165:1 › actual App exposes empty and unavailable-intake states before work exists (1.4s)
+  ok  5 tests\e2e\background-work-host.spec.ts:165:1 › actual App exposes empty and unavailable-intake states before work exists (1.3s)
   ok  6 tests\e2e\background-work-host.spec.ts:177:1 › actual App keeps offline failure distinct and retries to success (1.4s)
-  ok  7 tests\e2e\background-work-host.spec.ts:208:1 › actual App cancel settles live human work without approval or follow-up (1.6s)
-  ok  8 tests\e2e\background-work-host.spec.ts:228:1 › actual App keeps a same-owner same-revision draft across refresh (1.4s)
-  ok  9 tests\e2e\background-work-host.spec.ts:244:1 › actual App exposes a stale response error and recovery without completing work (1.5s)
-  ok 10 tests\e2e\background-work-host.spec.ts:285:1 › actual App credential steps use the secure surface rather than plaintext entry (1.4s)
-  ok 11 tests\e2e\background-work-host.spec.ts:299:1 › actual App loading state is distinct before real host data arrives (1.4s)
+  ok  7 tests\e2e\background-work-host.spec.ts:209:1 › actual App cancel settles live human work without approval or follow-up (1.4s)
+  ok  8 tests\e2e\background-work-host.spec.ts:229:1 › actual App keeps a same-owner same-revision draft across refresh (1.5s)
+  ok  9 tests\e2e\background-work-host.spec.ts:245:1 › actual App exposes a stale response error and recovery without completing work (1.6s)
+  ok 10 tests\e2e\background-work-host.spec.ts:298:1 › actual App credential steps use the secure surface rather than plaintext entry (1.4s)
+  ok 11 tests\e2e\background-work-host.spec.ts:312:1 › actual App loading state is distinct before real host data arrives (1.4s)
 
-  11 passed (20.1s)
+  11 passed (20.3s)

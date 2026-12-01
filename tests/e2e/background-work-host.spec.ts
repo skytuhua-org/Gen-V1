@@ -125,7 +125,8 @@ test('actual App keeps offline failure distinct and retries to success', async (
   await expect(alert).toBeVisible();
   failing = false;
   await expect(page.locator('.background-empty')).toHaveCount(0);
-  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await alert.getByRole('button', { name: 'Retry', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await expect(card(page, seeded.work.workId)).toBeVisible();
 });
 
@@ -156,26 +157,35 @@ test('actual App keeps a same-owner same-revision draft across refresh', async (
 
 test('actual App exposes a stale response error and recovery without completing work', async ({ page, host }) => {
   const seeded = await seedHumanStep(host);
-  let rejecting = true;
-  await page.route('**/api/commands', async route => {
-    const body = route.request().postDataJSON() as { type?: string };
-    if (rejecting && body.type === 'background.human.respond') {
-      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'STALE_REQUEST', message: 'This question revision is no longer pending.' } }) });
-      return;
-    }
+  let blockRefresh = false;
+  await page.route(/\/api\/background(\?.*)?$/, async route => {
+    if (blockRefresh) { await route.fulfill({ status: 503, body: 'refresh blocked' }); return; }
     await route.continue();
   });
   await openBackgroundWork(page);
   const owned = card(page, seeded.work.workId);
   await owned.getByLabel('Answer').fill('late answer');
+  blockRefresh = true;
+  await host.service.command(command('background.human.request', {
+    requestId: seeded.requestId, questionRevision: 2, responseSchema: SCHEMA, requiredAction: 'answer', workId: seeded.work.workId,
+  }, seeded.thread.id));
   await owned.getByRole('button', { name: 'Respond', exact: true }).click();
   await expect(owned.locator('.error-text')).toContainText('no longer pending');
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
   expect(host.store.all('outbox')).toHaveLength(0);
-  rejecting = false;
+  expect(humanCommands(host, 'background.human.respond')).toHaveLength(1);
+
+  blockRefresh = false;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(owned.locator('.background-human')).toContainText('revision 2');
+  const answer = owned.getByLabel('Answer');
+  await expect(answer).toHaveValue('');
+  await answer.fill('current revision answer');
   await owned.getByRole('button', { name: 'Respond', exact: true }).click();
-  await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(1);
+  await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(2);
   expect(host.store.all('outbox')).toHaveLength(1);
+  expect(host.store.all<{ content: string }>('outbox')[0]!.content).toContain('current revision answer');
+  expect(host.store.all<{ content: string }>('outbox')[0]!.content).not.toContain('late answer');
 });
 
 test('actual App credential steps use the secure surface rather than plaintext entry', async ({ page, host }) => {
