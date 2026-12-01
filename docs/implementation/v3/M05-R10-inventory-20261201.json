@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-01T11:20:00Z",
+  "worker": "devin-a-cloud-m05-7f31a2",
+  "claimId": "753b76",
+  "source": "issue #1026 T03-R10 plus direct source/test inspection at agent/m05-v3 head e0429760d",
+  "status": "INVENTORY_ONLY_NO_CASE_CLOSED",
+  "rows": [
+    {
+      "case": "R10-M05-01 loading",
+      "appStatus": "MISSING",
+      "installedStatus": "MISSING",
+      "existing": "Loading/Refreshing status, busy blocking and generation/abort guards exist",
+      "missing": "held response, disabled controls, keyboard during load, refresh invalidation, installed receipt"
+    },
+    {
+      "case": "R10-M05-02 empty",
+      "appStatus": "PARTIAL",
+      "installedStatus": "PARTIAL",
+      "existing": "per-tab empty copy, roving tabs, installed empty source-consent guard",
+      "missing": "all four empty tabs, empty source matrix, keyboard/focus assertions, installed receipt"
+    },
+    {
+      "case": "R10-M05-03 denied",
+      "appStatus": "EXECUTED_PARTIAL",
+      "installedStatus": "MISSING",
+      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text",
+      "missing": "foreign scope, dirty source-selection retention, stale retry negative, installed receipt"
+    },
+    {
+      "case": "R10-M05-04 stale",
+      "appStatus": "EXECUTED_PARTIAL",
+      "installedStatus": "MISSING",
+      "existing": "concurrent correction covers stale revision, owner refresh, conflict and draft retention",
+      "missing": "pending list/detail/mutation/export late-response matrix and owner-change draft non-transfer"
+    },
+    {
+      "case": "R10-M05-05 unavailable",
+      "appStatus": "PARTIAL",
+      "installedStatus": "EXECUTED_PARTIAL",
+      "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence",
+      "missing": "browser unavailable receipt, missing pinned source, keyboard/focus receipt"
+    },
+    {
+      "case": "R10-M05-06 cancelled",
+      "appStatus": "MISSING",
+      "installedStatus": "PARTIAL",
+      "existing": "component has cancel edit/source/forget and export-cancelled notice; installed proves saved export only",
+      "missing": "cancel detail/forget/edit/export, late detail negative, draft/focus restore, installed cancelled export"
+    },
+    {
+      "case": "R10-M05-07 offline/retry",
+      "appStatus": "MISSING",
+      "installedStatus": "MISSING",
+      "existing": "mutation API reuses exact command envelope on transport retry",
+      "missing": "owned transport failure/retry actual App, draft preservation, idempotency proof, installed receipt"
+    },
+    {
+      "case": "R10-M05-08 IME/drafts",
+      "appStatus": "MISSING",
+      "installedStatus": "MISSING",
+      "existing": "tab keyboard ignores composition; editor draft is React state",
+      "missing": "non-Latin composition negatives in editor/composer, draft survival, UTF-8 bound, installed receipt"
+    },
+    {
+      "case": "R10-M05-09 focus/identity",
+      "appStatus": "PARTIAL",
+      "installedStatus": "MISSING",
+      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist",
+      "missing": "keyboard-only journey, fallback focus, logical identity, read-only, ContextInspector reopen proof, installed receipt"
+    }
+  ],
+  "notes": [
+    "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App."
+  ]
+}

@@ -17930,12 +17930,13 @@
         {
           "id": "T03-R10-complete-review-state-matrix",
           "status": "NOT_RUN",
-          "evidence": "T03-R10 complete loading/empty/denied/stale/unavailable/cancelled/offline/IME/focus matrix remains NOT_RUN as a complete matrix."
+          "evidence": "T03-R10 complete matrix remains NOT_RUN. Exact source/test inventory docs/implementation/v3/M05-R10-inventory-20261201.json now separates existing partial assertions from missing App and installed rows; no inventory row closes an unexecuted case."
         }
       ],
       "commands": [],
       "artifactRefs": [
-        "docs/implementation/v3/M05-elapsed-retention-start-20261201.json"
+        "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
+        "docs/implementation/v3/M05-R10-inventory-20261201.json"
       ]
     }
   ],
@@ -19028,6 +19029,7 @@
     "docs/implementation/v3/M05-138-integration-review-20261116.json",
     "docs/implementation/v3/M05-138-keyboard-readiness-review-20261116.json",
     "docs/implementation/v3/M05-85d8-affected-browser-repair-review-20261115.json",
+    "docs/implementation/v3/M05-R10-inventory-20261201.json",
     "docs/implementation/v3/M05-accepted-base-review-02a50eca.json",
     "docs/implementation/v3/M05-accepted-base-review-138b1356.json",
     "docs/implementation/v3/M05-accepted-base-review-4941b744.json",
