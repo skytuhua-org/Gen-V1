@@ -138,7 +138,15 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
   const driver: OfficialDriver = {
     models: discovered,
     async submit(wire) { assert(); queue.push(wire); void drain(); },
-    async compact() { throw new HarnessError('OFFICIAL_COMPACTION_UNSUPPORTED', 'The local OpenAI-compatible endpoint has no native compaction channel.'); },
+    async compact() {
+      assert();
+      // The loopback transport is stateless: every request is already bounded and no
+      // native conversation replay exists to discard. Report the adapter-local
+      // compaction boundary truthfully without inventing model inference.
+      context.event('compaction.start', { reason: 'manual' });
+      context.event('compaction.end', { reason: 'manual', aborted: false });
+      context.event('settled', { aborted: false });
+    },
     async close() { if (closed) return; closed = true; queue.length = 0; controller?.abort(); },
   };
   context.ready(driver);

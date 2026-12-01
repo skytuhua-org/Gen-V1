@@ -3,6 +3,11 @@ import {createServer,type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {localOpenAiBaseUrl,discoverLocalOpenAiModels,openLocalOpenAi} from '../packages/runtime-official/local-openai.ts';
 import type {DriverContext} from '../packages/runtime-official/internal.ts';
+import {createRuntime} from '../packages/runtime/index.ts';
+import {openManifest} from '../packages/runtime-official/manifest.ts';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 const servers:Server[]=[];
 afterEach(async()=>{await Promise.all(servers.splice(0).map(server=>new Promise<void>(resolve=>server.close(()=>resolve()))));});
@@ -45,4 +50,31 @@ it('discovers loopback models and completes with wire memory and zero monetary c
  expect(events.find(([type])=>type==='assistant.message')?.[1]).toMatchObject({content:'{"ok":true}',inputIds:['input-a']});
  expect(events.find(([type])=>type==='usage')?.[1]).toMatchObject({usage:{inputTokens:11,outputTokens:3,contextTokens:14,cost:0,activity:'idle'}});
  await driver.close();
+});
+
+
+it('persists the required host checkpoint before the stateless local compaction boundary',async()=>{
+ const base=await endpoint(()=>[200,{data:[{id:'model.gguf'}]}]),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
+ const dataDir=await mkdtemp(join(tmpdir(),'official-local-checkpoint-')),events:[string,unknown][]=[],requests:unknown[]=[];
+ const runtime=createRuntime({dataDir});
+ runtime.configure({onEvent:event=>events.push([event.type,event]),onTool:async()=>null,onMemoryCheckpoint:async request=>{requests.push(request);return {apiVersion:2,requestId:request.requestId,checkpointId:'checkpoint',digest:'a'.repeat(64),persisted:true};}});
+ const requirement={apiVersion:2 as const,required:true as const},input={threadId:'thread',runId:'run',epoch:1,modelId:'local-openai/model.gguf',inputId:'',prompt:'',resources:[],sessionPath:null,memoryCheckpoint:requirement},sessionPath=(await openManifest(dataDir,'local-openai','thread',null)).path;
+ try{
+  await runtime.compact(input,sessionPath,input.modelId,null,requirement);
+  expect(requests).toEqual([expect.objectContaining({apiVersion:2,adapterId:'local-openai',ctx:{threadId:'thread',runId:'run',epoch:1},sessionPath:expect.stringContaining('session.json'),modelId:input.modelId,accountId:null,reason:'manual'})]);
+  expect(events.map(([type])=>type)).toEqual(expect.arrayContaining(['compaction.start','compaction.end']));
+  expect(events.find(([type])=>type==='compaction.start')?.[1]).toMatchObject({runId:'run'});
+ }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
+});
+
+it('does not enter the local compaction boundary when checkpoint persistence rejects',async()=>{
+ const base=await endpoint(()=>[200,{data:[{id:'model.gguf'}]}]),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
+ const dataDir=await mkdtemp(join(tmpdir(),'official-local-checkpoint-failure-')),events:string[]=[];
+ const runtime=createRuntime({dataDir});
+ runtime.configure({onEvent:event=>events.push(event.type),onTool:async()=>null,onMemoryCheckpoint:async()=>{throw Error('Synthetic persistence rejection');}});
+ const requirement={apiVersion:2 as const,required:true as const},input={threadId:'thread',runId:'run',epoch:1,modelId:'local-openai/model.gguf',inputId:'',prompt:'',resources:[],sessionPath:null,memoryCheckpoint:requirement};
+ try{
+  await expect(runtime.compact(input,(await openManifest(dataDir,'local-openai','thread',null)).path,input.modelId,null,requirement)).rejects.toThrow('Synthetic persistence rejection');
+  expect(events).not.toContain('compaction.start');expect(events).not.toContain('compaction.end');
+ }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
 });

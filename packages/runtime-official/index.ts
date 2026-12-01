@@ -1,4 +1,4 @@
-import {requiresMemoryCheckpoint} from '../runtime/memory-checkpoint.ts';
+import {requiresMemoryCheckpoint,routeMemoryCheckpoint} from '../runtime/memory-checkpoint.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
@@ -197,7 +197,13 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         const ctx = await context(authority, snapshot.sessionPath, snapshot.memory,snapshot.thinkingLevel); assert(authority);
         await open(authority, ctx, model.modelId,compact); assert(authority);
         callbacks?.onEvent({ ...authority.ctx, type: 'session', sessionPath: ctx.manifest.path });
-        if (compact) await authority.driver!.compact(); else await deliver(authority, snapshot);
+        if (compact) {
+          if (authority.provider === 'local-openai' && requiresMemoryCheckpoint(snapshot.memoryCheckpoint)) {
+            const binding = {adapterId: 'local-openai' as const, ctx: authority.ctx, sessionPath: ctx.manifest.path, modelId: snapshot.modelId, accountId: snapshot.accountId ?? null};
+            await routeMemoryCheckpoint({...binding, apiVersion: 2, requestId: randomUUID(), reason: 'manual'}, binding, callbacks?.onMemoryCheckpoint, () => assert(authority));
+          }
+          await authority.driver!.compact();
+        } else await deliver(authority, snapshot);
       } catch (error) { await stop(authority); throw error; }
     });
   }
