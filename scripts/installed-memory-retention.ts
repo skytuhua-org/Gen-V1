@@ -1,8 +1,8 @@
 import {expect, type Page} from '@playwright/test';
 import {createHash, randomUUID} from 'node:crypto';
-import {lstat, mkdir, readFile, realpath} from 'node:fs/promises';
+import {lstat, mkdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
+import {digest, Store} from '../packages/storage/store.ts';
 import {ProjectMemory} from '../packages/core/project-memory.ts';
 
 // Matches verify-installed-desktop.ts: shared Windows merge-group runners need a wider
@@ -12,7 +12,7 @@ import {registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import type {MemoryAuxiliaryRecord} from '../packages/core/memory-consolidation.ts';
 import {memoryExportSchema, memoryPreparedRequestSchema, projectMemoryViewSchema, type MemoryAction, type MemoryPreparedRequest, type MemorySourceRefV1} from '../packages/contracts/project-memory.ts';
 import type {Message, Thread} from '../packages/contracts/index.ts';
-import {prepareInstalledNativeSave, readInstalledNativeSave, saveInstalledMemoryThroughNativeDialog, type InstalledNativeOwner, type InstalledNativeSaveObservation} from './installed-native-save.ts';
+import {cancelInstalledMemoryThroughNativeDialog, prepareInstalledNativeSave, readInstalledNativeSave, saveInstalledMemoryThroughNativeDialog, type InstalledNativeOwner, type InstalledNativeSaveObservation} from './installed-native-save.ts';
 
 export const INSTALLED_MEMORY_LIVE_PROMPT = 'Use ISO 8601 UTC dates for installed retention reports. Keep the installed retention checklist with the project. Remember this durable project constraint for future work: the evidence ledger uses paired UTC dates. This is durable project knowledge, not a one-time instruction. Reply only OK.';
 
@@ -27,13 +27,17 @@ export const INSTALLED_MEMORY_CASE = Object.freeze({
   rejectText: 'Proposed: publish the disposable retention checklist globally.',
   sensitiveText: 'Private disposable retention note: keep the amber launch schedule local.',
   staleText: 'Stale fixture: preserve the conflict rather than overwriting installed memory.',
+  missingText: 'Missing-source fixture: review remains available but mutation is denied.',
+  emptyProjectId: 'installed-empty-memory-project', emptyThreadId: 'installed-empty-memory-thread',
+  emptyProjectName: 'Installed empty memory proof', emptyThreadTitle: 'Installed empty memory review',
 });
 type DirectoryIdentity = {path: string; dev: string; ino: string};
 type SeedItem = {id: string; revision: number; source: MemorySourceRefV1};
 export interface InstalledMemorySeed {
   evidenceRoot: DirectoryIdentity; profile: DirectoryIdentity; project: DirectoryIdentity;
   profileId: string; projectIdentity: string; projectId: string; threadId: string;
-  items: Record<'edit' | 'accept' | 'reject' | 'forget' | 'stale', SeedItem>;
+  items: Record<'edit' | 'accept' | 'reject' | 'forget' | 'stale' | 'missing', SeedItem>;
+  empty: {projectId: string; projectIdentity: string; threadId: string; projectName: string; threadTitle: string; project: DirectoryIdentity};
 }
 export type InstalledMemoryObservation = Record<string, unknown>;
 export type InstalledMemoryMode = 'default-off' | 'enabled';
@@ -56,36 +60,46 @@ function defaultFlags() {
 /** Only a new disposable profile is seeded. Host activation is a separate installed-launch option. */
 export async function seedInstalledMemoryProfile(directory: string): Promise<InstalledMemorySeed> {
   defaultFlags();
-  const evidenceRoot = await directoryIdentity(directory), profilePath = join(directory, 'host'), projectPath = join(directory, 'memory-project');
-  await requireAbsent(profilePath); await requireAbsent(projectPath);
-  await mkdir(profilePath); await mkdir(projectPath);
-  const profile = await directoryIdentity(profilePath), project = await directoryIdentity(projectPath);
+  const evidenceRoot = await directoryIdentity(directory), profilePath = join(directory, 'host'), projectPath = join(directory, 'memory-project'), emptyProjectPath = join(directory, 'empty-memory-project');
+  await requireAbsent(profilePath); await requireAbsent(projectPath); await requireAbsent(emptyProjectPath);
+  await mkdir(profilePath); await mkdir(projectPath); await mkdir(emptyProjectPath);
+  const profile = await directoryIdentity(profilePath), project = await directoryIdentity(projectPath), emptyProject = await directoryIdentity(emptyProjectPath);
   const store = new Store(profile.path), stamp = new Date().toISOString();
   try {
     const fixture = INSTALLED_MEMORY_CASE;
     const thread: Thread = {id: fixture.threadId, title: fixture.threadTitle, projectId: fixture.projectId, projectName: fixture.projectName, createdAt: stamp, updatedAt: stamp, status: 'completed', epoch: 1, runId: null, modelId: null, accountId: null, sessionPath: null, kind: 'main'};
-    const sources = {edit: fixture.sourceText, accept: fixture.acceptText, reject: fixture.rejectText, forget: fixture.sensitiveText, stale: fixture.staleText};
+    const sources = {edit: fixture.sourceText, accept: fixture.acceptText, reject: fixture.rejectText, forget: fixture.sensitiveText, stale: fixture.staleText, missing: fixture.missingText};
     store.internal('installed.memory.fixture', null, () => {
       store.put('workspaceProject', fixture.projectId, null, {id: fixture.projectId, name: fixture.projectName, authority: {kind: 'local'}, rootPath: project.path, createdAt: stamp});
       store.put('workspaceProjectRoot', fixture.projectId, null, {path: project.path, identity: {dev: project.dev, ino: project.ino}});
       store.put('thread', thread.id, thread.id, thread);
+      store.put('workspaceProject', fixture.emptyProjectId, null, {id: fixture.emptyProjectId, name: fixture.emptyProjectName, authority: {kind: 'local'}, rootPath: emptyProject.path, createdAt: stamp});
+      store.put('workspaceProjectRoot', fixture.emptyProjectId, null, {path: emptyProject.path, identity: {dev: emptyProject.dev, ino: emptyProject.ino}});
+      store.put('thread', fixture.emptyThreadId, fixture.emptyThreadId, {id: fixture.emptyThreadId, title: fixture.emptyThreadTitle, projectId: fixture.emptyProjectId, projectName: fixture.emptyProjectName, createdAt: stamp, updatedAt: stamp, status: 'completed', epoch: 1, runId: null, modelId: null, accountId: null, sessionPath: null, kind: 'main'} satisfies Thread);
       for (const [kind, content] of Object.entries(sources)) {
         const id = 'installed-memory-source-' + kind;
         store.put('message', id, thread.id, {id, threadId: thread.id, role: 'user', content, createdAt: stamp, runId: null} satisfies Message);
       }
-      return {fixture: 'installed-memory-retention', sourceCount: 5};
+      return {fixture: 'installed-memory-retention', sourceCount: 6};
     });
     // This constructor-local predicate never changes the process capability registry.
-    const memory = new ProjectMemory(store, {enabled: () => true}), access = await memory.access(fixture.projectId, fixture.threadId);
+    const memory = new ProjectMemory(store, {enabled: () => true}), access = await memory.access(fixture.projectId, fixture.threadId), emptyAccess = await memory.access(fixture.emptyProjectId, fixture.emptyThreadId);
     const review = (operation: MemoryAction) => memory.review(access, {id: randomUUID(), type: 'project.memory.review', threadId: thread.id, payload: {operation}}, 'installed-retention-fixture');
     review({action: 'configure', baseRevision: 0, enabled: true, sourceThreadIds: [thread.id]});
     const items = {} as InstalledMemorySeed['items'];
-    for (const kind of ['edit', 'accept', 'reject', 'forget', 'stale'] as const) {
+    for (const kind of ['edit', 'accept', 'reject', 'forget', 'stale', 'missing'] as const) {
       const source = memory.captureMessage(access, 'installed-memory-source-' + kind);
       const item = memory.propose(access, {kind: 'CONSTRAINT', text: kind === 'edit' ? fixture.initialText : sources[kind], sourceRefs: [source], sensitivity: kind === 'forget' ? 'SENSITIVE' : 'NORMAL'}, {kind: 'USER', id: 'installed-retention-fixture'});
-      if (kind === 'edit' || kind === 'forget' || kind === 'stale') review({action: 'accept', itemId: item.id, baseRevision: item.revision});
-      items[kind] = {id: item.id, revision: kind === 'edit' || kind === 'forget' || kind === 'stale' ? 2 : 1, source};
+      if (kind === 'edit' || kind === 'forget' || kind === 'stale' || kind === 'missing') review({action: 'accept', itemId: item.id, baseRevision: item.revision});
+      items[kind] = {id: item.id, revision: kind === 'edit' || kind === 'forget' || kind === 'stale' || kind === 'missing' ? 2 : 1, source};
     }
+    // Fixture-level source loss is seeded before any installed process opens the
+    // profile, preserving the sole-writer invariant while making the exact
+    // pinned revision genuinely unavailable.
+    store.internal('installed.memory.source.missing', thread.id, () => {
+      store.remove('projectMemorySource', digest(items.missing.source));
+      return {digest: items.missing.source.digest};
+    });
     // The installed source view must resolve the captured bytes, not today's message body.
     store.internal('installed.memory.source.changed', thread.id, () => {
       const message = store.get<Message>('message', items.edit.source.sourceId)!;
@@ -94,7 +108,8 @@ export async function seedInstalledMemoryProfile(directory: string): Promise<Ins
     });
     review({action: 'configure', baseRevision: 1, enabled: false, sourceThreadIds: [thread.id]});
     defaultFlags();
-    return {evidenceRoot, profile, project, profileId: access.profileId, projectIdentity: access.projectIdentity, projectId: fixture.projectId, threadId: fixture.threadId, items};
+    return {evidenceRoot, profile, project, profileId: access.profileId, projectIdentity: access.projectIdentity, projectId: fixture.projectId, threadId: fixture.threadId, items,
+      empty: {projectId: fixture.emptyProjectId, projectIdentity: emptyAccess.projectIdentity, threadId: fixture.emptyThreadId, projectName: fixture.emptyProjectName, threadTitle: fixture.emptyThreadTitle, project: emptyProject}};
   } finally {store.close();}
 }
 
@@ -116,20 +131,20 @@ export async function bindInstalledMemoryModel(seed: InstalledMemorySeed): Promi
 }
 
 export async function assertInstalledMemoryProfile(seed: InstalledMemorySeed) {
-  for (const expected of [seed.evidenceRoot, seed.profile, seed.project]) {
+  for (const expected of [seed.evidenceRoot, seed.profile, seed.project, seed.empty.project]) {
     const actual = await directoryIdentity(expected.path);
     if (actual.dev !== expected.dev || actual.ino !== expected.ino) throw Error('The installed memory profile or project identity changed.');
   }
 }
-async function readView(page: Page, seed: InstalledMemorySeed, expected = {available: false, enabled: false}) {
+async function readView(page: Page, seed: InstalledMemorySeed, expected = {available: false, enabled: false}, owner = {projectId: seed.projectId, projectIdentity: seed.projectIdentity, threadId: seed.threadId, sourceThreadIds: [seed.threadId]}) {
   const result = await page.evaluate(async ({projectId, threadId}) => {
     const response = await fetch('/api/projects/' + encodeURIComponent(projectId) + '/memory?' + new URLSearchParams({threadId}), {credentials: 'same-origin', cache: 'no-store', redirect: 'error'});
     if (!response.ok || response.headers.get('cache-control') !== 'no-store') throw Error('Installed memory read failed or was cacheable.');
     return response.json();
-  }, {projectId: seed.projectId, threadId: seed.threadId});
+  }, {projectId: owner.projectId, threadId: owner.threadId});
   const view = projectMemoryViewSchema.parse(result);
-  expect(view.scope).toMatchObject({projectId: seed.projectId, projectIdentity: seed.projectIdentity, threadId: seed.threadId, accountId: null});
-  expect(view).toMatchObject({...expected, sourceThreadIds: [seed.threadId]});
+  expect(view.scope).toMatchObject({projectId: owner.projectId, projectIdentity: owner.projectIdentity, threadId: owner.threadId, accountId: null});
+  expect(view).toMatchObject({...expected, sourceThreadIds: owner.sourceThreadIds});
   return view;
 }
 async function hostCommand(page: Page, type: string, payload: Record<string, unknown>, threadId?: string) {
@@ -289,6 +304,55 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
   };
   page.on('request', observeCommand);
   try {
+    if (mode === 'enabled' && iteration === 1) {
+      await page.getByRole('button', {name: fixture.emptyThreadTitle + ' Completed', exact: true}).or(page.getByRole('button', {name: fixture.emptyThreadTitle + ' Ready', exact: true})).first().click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+      const emptyTrigger = page.locator('.workspace-overview-trigger');
+      if (await emptyTrigger.getAttribute('aria-expanded') !== 'true') await emptyTrigger.click();
+      await expect(emptyTrigger).toHaveAttribute('aria-expanded', 'true');
+      const emptyOverview = page.getByRole('region', {name: 'Project overview window', exact: true});
+      await emptyOverview.getByRole('button', {name: 'Project memory', exact: true}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+      const emptyPanel = page.getByRole('dialog', {name: 'Project memory', exact: true});
+      const emptyOwner = {projectId: fixture.emptyProjectId, projectIdentity: seed.empty.projectIdentity, threadId: fixture.emptyThreadId, sourceThreadIds: [] as string[]};
+      const emptyBefore = await readView(page, seed, {available: true, enabled: false}, emptyOwner);
+      expect(emptyBefore.items).toHaveLength(0);
+      expect(emptyBefore.tombstones).toHaveLength(0);
+      expect(emptyBefore.eligibleThreads).toEqual([{id: fixture.emptyThreadId, title: fixture.emptyThreadTitle}]);
+      const emptySource = emptyPanel.getByRole('checkbox', {name: fixture.emptyThreadTitle, exact: true});
+      await expect(emptySource).not.toBeChecked();
+      await expect(emptyPanel.getByRole('button', {name: 'Enable for this project', exact: true})).toBeDisabled();
+      await emptySource.check();
+      await emptyPanel.getByRole('button', {name: 'Enable for this project', exact: true}).click();
+      await expect(emptyPanel).toContainText('Enabled for this project');
+      const emptyView = await readView(page, seed, {available: true, enabled: true}, {...emptyOwner, sourceThreadIds: [fixture.emptyThreadId]});
+      expect(emptyView.items).toHaveLength(0);
+      expect(emptyView.tombstones).toHaveLength(0);
+      const emptyTab = async (name: 'Accepted' | 'Proposals' | 'Conflicts' | 'Deleted history', text: string) => {
+        await emptyPanel.getByRole('tab', {name, exact: true}).click();
+        await expect(emptyPanel.getByRole('tab', {name, exact: true})).toHaveAttribute('aria-selected', 'true');
+        await expect(emptyPanel.getByRole('tabpanel')).toContainText(text);
+        await expect(emptyPanel.locator('.project-memory-row')).toHaveCount(0);
+      };
+      await emptyTab('Accepted', 'No accepted memories.');
+      await emptyTab('Proposals', 'No proposals memories.');
+      await emptyTab('Conflicts', 'No conflicts memories.');
+      await emptyTab('Deleted history', 'No deleted memories.');
+      await emptyPanel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(emptyPanel.getByRole('tab', {name: 'Proposals', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Proposals', exact: true})).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('End');
+      await expect(emptyPanel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Deleted history', exact: true})).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('ArrowLeft');
+      await expect(emptyPanel.getByRole('tab', {name: 'Conflicts', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Conflicts', exact: true})).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Home');
+      await expect(emptyPanel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
+      observations.push({iteration, step: 'r10-installed-empty-dataset', emptySourceThreadIdsInitially: true, enabledThroughExplicitOptIn: true, accepted: true, proposals: true, conflicts: true, deletedHistory: true, fabricatedRowCount: 0, keyboardLogicalTabs: true});
+      await emptyPanel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+      if (await emptyTrigger.getAttribute('aria-expanded') === 'true') await emptyTrigger.click();
+      await expect(emptyTrigger).toHaveAttribute('aria-expanded', 'false');
+    }
     await page.getByRole('button', {name: fixture.threadTitle + ' Completed', exact: true}).or(page.getByRole('button', {name: fixture.threadTitle + ' Ready', exact: true})).first().click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const overviewTrigger = page.locator('.workspace-overview-trigger');
     if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
@@ -297,7 +361,13 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
     await expect(overview).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const memoryButton = overview.getByRole('button', {name: 'Project memory', exact: true});
     await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
-    await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    const installedComposerDraft = 'インストール記憶下書き';
+    if (iteration === 1) await page.getByRole('textbox', {name: 'Message', exact: true}).fill(installedComposerDraft);
+    if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
+    await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    await memoryButton.focus();
+    await page.keyboard.press('Enter');
     const panel = page.getByRole('dialog', {name: 'Project memory', exact: true});
     const enabledHost = mode === 'enabled', expected = {available: enabledHost, enabled: enabledHost};
     const before = await readView(page, seed, {available: enabledHost, enabled: enabledHost && iteration > 1});
@@ -316,6 +386,36 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         const optedIn = await readView(page, seed, expected);
         expect(optedIn.configRevision).toBe(before.configRevision + 1);
         observations.push({iteration, step: 'explicit-source-opt-in', configRevision: optedIn.configRevision, sourceThreadIds: optedIn.sourceThreadIds});
+        const memoryRead = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory' && url.searchParams.get('threadId') === seed.threadId;
+        let releaseLoading!: () => void, loadingReadCount = 0;
+        const loadingHold = new Promise<void>(resolve => {releaseLoading = resolve;}), loadingContinuations: Promise<void>[] = [];
+        await page.route(memoryRead, async route => {
+          if (++loadingReadCount <= 2) await loadingHold;
+          const continuation = route.continue(); loadingContinuations.push(continuation);
+          return continuation;
+        });
+        try {
+          await expect(panel.getByRole('button', {name: 'Refresh', exact: true})).toBeEnabled();
+          await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+          await expect(panel).toContainText('Refreshing project memory…');
+          await expect(panel.getByRole('button', {name: 'Refresh', exact: true})).toBeEnabled();
+          await expect(panel.getByRole('button', {name: 'Export redacted JSON', exact: true})).toBeDisabled();
+          await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+          await expect.poll(() => loadingReadCount).toBe(2);
+          await page.keyboard.press('Tab');
+          expect(await page.evaluate(() => {
+            const dialog = document.querySelector('dialog.ui-modal');
+            return !!dialog && document.activeElement instanceof HTMLElement && dialog.contains(document.activeElement);
+          })).toBe(true);
+        } finally {
+          releaseLoading();
+          await expect.poll(() => loadingContinuations.length).toBe(loadingReadCount);
+          await Promise.allSettled(loadingContinuations);
+          await page.unroute(memoryRead);
+        }
+        await expect(panel).not.toContainText('Refreshing project memory…');
+        await expect(panel.getByRole('button', {name: 'Refresh', exact: true})).toBeEnabled();
+        observations.push({iteration, step: 'r10-installed-loading-held-refresh', transport: 'actual installed responses continued after owned route timing hold', loadingStatus: true, mutationExportControlsDisabled: true, secondRefreshInvalidatedFirst: true, focusRemainedInDialog: true});
       }
       await expect(panel.getByRole('button', {name: 'Disable for this project', exact: true})).toBeEnabled();
     } else {
@@ -335,6 +435,48 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await source.scrollIntoViewIfNeeded(); await expect(source.locator('pre')).toBeVisible();
       observations.push({iteration, step: 'exact-pinned-source', itemId: seed.items.edit.id, source: seed.items.edit.source, capturedTextMatched: true, changedMessageNotSubstituted: true, inertText: true, screenshot: await screenshot(page, directory, 'installed-memory-source.png')});
       await source.getByRole('button', {name: 'Close source', exact: true}).click();
+      if (mode === 'enabled') {
+        await row(seed.items.missing.id).getByRole('button', {name: 'View source ' + seed.items.missing.id + ' 1', exact: true}).click();
+        await expect(panel).toContainText('The exact supporting source revision is unavailable.');
+        await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
+        await row(seed.items.missing.id).getByRole('button', {name: 'Edit ' + seed.items.missing.id, exact: true}).click();
+        const missingEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), missingDraft = 'Unavailable installed source correction draft.';
+        await missingEditor.fill(missingDraft);
+        await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
+        await expect(panel).toContainText('The supporting source is unavailable.');
+        await expect(missingEditor).toHaveValue(missingDraft);
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.missing.id)?.item).toMatchObject({revision: 2, text: fixture.missingText});
+        await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
+        observations.push({iteration, step: 'r10-installed-missing-pinned-source', itemId: seed.items.missing.id, unavailableEvidence: true, mutation: false, revision: 2, deletionFencePreserved: true});
+      }
+      if (mode === 'enabled') {
+        const sourceRead = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory/source';
+        let releaseDetail!: () => void, detailReadCount = 0;
+        const detailHold = new Promise<void>(resolve => {releaseDetail = resolve;}), detailContinuations: Promise<void>[] = [];
+        await page.route(sourceRead, async route => {
+          if (++detailReadCount === 1) await detailHold;
+          const continuation = route.continue(); detailContinuations.push(continuation);
+          return continuation;
+        });
+        try {
+          await row(seed.items.edit.id).getByRole('button', {name: 'View source ' + seed.items.edit.id + ' 1', exact: true}).click();
+          await expect(panel).toContainText('Loading the pinned revision…');
+          await expect.poll(() => detailReadCount).toBe(1);
+          await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
+          await expect(panel).toHaveCount(0);
+        } finally {
+          releaseDetail();
+          await expect.poll(() => detailContinuations.length).toBe(detailReadCount);
+          await Promise.allSettled(detailContinuations);
+          await page.unroute(sourceRead);
+        }
+        await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
+        await expect(page.getByRole('textbox', {name: 'Message', exact: true})).toHaveValue(installedComposerDraft);
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item.revision).toBe(2);
+        observations.push({iteration, step: 'r10-installed-close-held-source-detail', transport: 'actual installed source response continued after owned route timing hold', lateDetailPublished: false, composerDraftPreserved: true, mutation: false, itemId: seed.items.edit.id});
+      }
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
       await page.keyboard.press('End');
       await expect(panel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
@@ -350,6 +492,18 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         expect(deniedStatus).toBe(403);
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(seed.items.accept.revision);
         observations.push({iteration, step: 'r10-installed-denied-csrf', status: deniedStatus, mutation: false, itemId: seed.items.accept.id});
+
+        const foreignScope = (await readView(page, seed, {available: true, enabled: true}, {projectId: fixture.emptyProjectId, projectIdentity: seed.empty.projectIdentity, threadId: fixture.emptyThreadId, sourceThreadIds: [fixture.emptyThreadId]})).scope;
+        const foreignDenied = await page.evaluate(async ({projectId, scope, itemId, revision}) => {
+          const launch = new URLSearchParams(location.hash.slice(1)).get('launch');
+          const bootstrapResponse = await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launch ? {'x-harness-launch': launch} : {}});
+          const bootstrap = await bootstrapResponse.json() as {csrfToken: string};
+          const response = await fetch(`/api/projects/${projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'accept', itemId, baseRevision: revision}})});
+          return response.status;
+        }, {projectId: fixture.emptyProjectId, scope: foreignScope, itemId: seed.items.accept.id, revision: seed.items.accept.revision});
+        expect(foreignDenied).not.toBe(200);
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(seed.items.accept.revision);
+        observations.push({iteration, step: 'r10-installed-denied-foreign-scope', status: foreignDenied, mutation: false, itemId: seed.items.accept.id});
 
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
         const imeEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), imeText = 'プロジェクト記憶ドラフト';
@@ -377,6 +531,39 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await expect(cancelledForget).toHaveCount(0);
         expect((await readView(page, seed, expected)).tombstones).toHaveLength(0);
         observations.push({iteration, step: 'r10-installed-cancel-forget', mutation: false, tombstoneCount: 0, itemId: seed.items.edit.id});
+
+        await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
+        await panel.getByRole('tab', {name: 'Proposals', exact: true}).focus();
+        let keyboardAcceptFocused = false;
+        for (let step = 0; step < 100 && !keyboardAcceptFocused; step++) {
+          await page.keyboard.press('Tab');
+          keyboardAcceptFocused = await page.evaluate(itemId => document.activeElement instanceof HTMLElement && document.activeElement.getAttribute('aria-label') === 'Accept ' + itemId, seed.items.accept.id);
+        }
+        expect(keyboardAcceptFocused).toBe(true);
+        await page.keyboard.press('Enter');
+        await expect.poll(async () => (await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(2);
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item).toMatchObject({state: 'ACCEPTED', revision: 2});
+        await expect.poll(() => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.getAttribute('role') === 'tab' && document.activeElement.getAttribute('aria-selected') === 'true')).toBe(true);
+        observations.push({iteration, step: 'r10-installed-keyboard-mutation', itemId: seed.items.accept.id, keyboardFocusReached: true, mutation: 'accept', revision: 2, focusFallback: 'selected-owned-tab', focusRemainedInDialog: true});
+
+        await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        const offlineEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), offlineDraft = 'Installed correction retained while the owned transport is offline.';
+        await offlineEditor.fill(offlineDraft);
+        const memoryTransport = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory' || url.pathname.startsWith('/api/projects/' + seed.projectId + '/memory/');
+        await page.route(memoryTransport, route => route.abort());
+        try {
+          await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+          await expect(panel.locator('[role="alert"]').first()).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await expect(offlineEditor).toHaveValue(offlineDraft);
+        } finally {
+          await page.unroute(memoryTransport);
+        }
+        await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+        await expect(row(seed.items.edit.id)).toContainText(fixture.initialText);
+        await expect(offlineEditor).toHaveValue(offlineDraft);
+        await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
+        observations.push({iteration, step: 'r10-installed-offline-retry-draft', transport: 'owned installed memory transport aborted then restored', errorShown: true, retryRecovered: true, draftPreserved: true, mutation: false, itemId: seed.items.edit.id});
       }
       await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
       await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill(fixture.editedText);
@@ -384,8 +571,10 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await expect(row(seed.items.edit.id)).toContainText(fixture.editedText);
       await expect(row(seed.items.edit.id)).toContainText('Accepted · revision 3');
       await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
-      await row(seed.items.accept.id).getByRole('button', {name: 'Accept ' + seed.items.accept.id, exact: true}).click();
-      await expect(row(seed.items.accept.id)).toHaveCount(0);
+      if (!(mode === 'enabled' && iteration === 1)) {
+        await row(seed.items.accept.id).getByRole('button', {name: 'Accept ' + seed.items.accept.id, exact: true}).click();
+        await expect(row(seed.items.accept.id)).toHaveCount(0);
+      }
       await row(seed.items.reject.id).getByRole('button', {name: 'Reject ' + seed.items.reject.id, exact: true}).click();
       await expect(row(seed.items.reject.id)).toContainText('Rejected · revision 2');
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
@@ -460,6 +649,23 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         nativeSave: {downloadBehavior: 'default', downloadBehaviorResetAcknowledged: nativeDownloadBehaviorRestored, owner: {pid: nativeOwner.pid, executable: nativeOwner.executable},
           destination: {file: exportName, evidenceRoot: seed.evidenceRoot, absentBeforeDispatch: true, regularFileReadBack: true, identityLeaseHeldThroughReadback: true}, dialog: nativeDialog,
           completion: {status: 'saved', admitted: true, filename: 'project-memory-' + seed.projectId + '.json', bytes: exportBytes.length, sha256: exportDigest}}});
+      const cancelDirectory = join(directory, 'cancelled-export-' + iteration); await mkdir(cancelDirectory, {recursive: true});
+      await writeFile(join(cancelDirectory, 'owner.json'), JSON.stringify({purpose: 'installed cancelled native export evidence lease'}));
+      const cancelTarget = await prepareInstalledNativeSave(cancelDirectory);
+      let cancelledDialog: InstalledNativeSaveObservation | undefined;
+      const cancelled = await cancelInstalledMemoryThroughNativeDialog(nativeOwner, cancelTarget,
+        () => panel.getByRole('button', {name: 'Export redacted JSON', exact: true}).click(), async () => {
+          const cancellation = panel.locator('[data-memory-export-status="cancelled"]');
+          await expect(cancellation).toHaveText('Export cancelled.', {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await expect(cancellation).toHaveAttribute('data-memory-export-admitted', 'true');
+          await expect(panel.locator('[data-memory-export-status="saved"]')).toHaveCount(0);
+          await expect(panel).not.toContainText('Redacted export downloaded.');
+          try {await lstat(cancelTarget.path); throw Error('cancelled export created output');}
+          catch (error) {if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;}
+          return {absent: true};
+        }, value => {cancelledDialog = value;});
+      observations.push({iteration, step: 'r10-installed-cancelled-native-export', outputAbsent: cancelled.value.absent, noDownloadSuccessClaim: true, dialog: cancelledDialog,
+        completion: {status: 'cancelled', admitted: true, filename: 'project-memory-' + seed.projectId + '.json'}});
       if (mode === 'enabled') {
         await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
         if (await overviewTrigger.getAttribute('aria-expanded') === 'true') await overviewTrigger.click();
@@ -526,9 +732,12 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
     const liveMemory = mode === 'enabled' && Boolean(process.env.GEN_LOCAL_OPENAI_BASE_URL);
     expect(snapshot.accounts).toEqual([]);
     if (!liveMemory) { expect(snapshot.usage).toEqual({}); expect(snapshot.modelRequests).toEqual({}); }
-    expect(snapshot.threads).toHaveLength(1);
-    if (liveMemory) expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, accountId: null, modelId: expect.stringContaining('local-openai/')});
-    else expect(snapshot.threads[0]).toMatchObject({id: seed.threadId, runId: null, modelId: null, accountId: null});
+    expect(snapshot.threads).toHaveLength(2);
+    const seededThread = snapshot.threads.find(thread => thread.id === seed.threadId);
+    expect(seededThread).toBeTruthy();
+    if (liveMemory) expect(seededThread).toMatchObject({runId: null, accountId: null, modelId: expect.stringContaining('local-openai/')});
+    else expect(seededThread).toMatchObject({runId: null, modelId: null, accountId: null});
+    expect(snapshot.threads.find(thread => thread.id === seed.empty.threadId)).toMatchObject({projectId: seed.empty.projectId, runId: null, modelId: null, accountId: null});
     const recordCounts = Object.fromEntries(['outbox', 'modelRequest', 'projectMemoryAuxiliaryUsage', 'projectMemoryRequestUsage', 'projectMemoryExtraction', 'projectMemoryDerived'].map(kind => [kind, store.all(kind).length]));
     if (!liveMemory) {
       for (const [kind, count] of Object.entries(recordCounts)) if (!['projectMemoryAuxiliaryUsage', 'projectMemoryDerived'].includes(kind)) expect(count).toBe(0);
@@ -559,7 +768,9 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
     }
     if (mode === 'enabled') {
       expect(recordCounts.projectMemoryAuxiliaryUsage).toBeGreaterThan(0);
-      for (const row of rows.filter(row => row.phase === 'CONSOLIDATION')) expect(row).toMatchObject({profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: null, settled: true, usage: {modelCalls: 0}});
+      const ownedConsolidation = rows.filter(row => row.phase === 'CONSOLIDATION' && row.projectId === seed.projectId);
+      expect(ownedConsolidation.length).toBeGreaterThan(0);
+      for (const row of ownedConsolidation) expect(row).toMatchObject({profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: null, settled: true, usage: {modelCalls: 0}});
     }
     const checkpoints = store.all<{id: string; checkpoint?: {digest?: unknown; threadId?: string}}>('projectMemoryDerived').filter(row => row.id.startsWith('memory-checkpoint:') && row.checkpoint);
     if (liveMemory) {

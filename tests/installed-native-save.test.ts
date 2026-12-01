@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {gunzipSync} from 'node:zlib';
 import {prepareInstalledNativeSave, readInstalledNativeSave, parseInstalledNativeSaveTranscript, installedNativeSaveCommand} from '../scripts/installed-native-save.ts';
 
 const pid = 4821, ticks = '638988400000000000';
@@ -17,9 +18,15 @@ describe('installed native Save proof custody', () => {
     expect(complete.length).toBeLessThan(32767);
     expect(installedNativeSaveCommand('C:\\' + 'x'.repeat(257)).commandLineCharacters).toBeLessThan(32767);
     expect(command.args).not.toContain('-ExecutionPolicy');
-    const script = Buffer.from(command.args.at(-1)!, 'base64').toString('utf16le');
+    const bootstrap = Buffer.from(command.args.at(-1)!, 'base64').toString('utf16le');
+    const compressed = /^Add-Type -AssemblyName System\.IO\.Compression;\$s='([^']+)'/.exec(bootstrap)?.[1];
+    expect(compressed).toBeTruthy();
+    const script = gunzipSync(Buffer.from(compressed!, 'base64')).toString('utf8');
     expect(script).toContain('[Console]::In.ReadLine()');
+    expect(script).toContain("@('save','cancel')");
+    expect(script).toContain('cancelInvoke.Invoke()');
     expect(script).not.toContain('C:\\Windows');
+    expect(bootstrap).not.toContain('C:\\Windows');
     for (const path of ['relative', 'C:\\Windows\n', 'C:\\"Windows', 'C:\\' + 'x'.repeat(300)]) expect(() => installedNativeSaveCommand(path)).toThrow();
   });
 

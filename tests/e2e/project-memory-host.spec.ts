@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { mkdir, lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { memoryPreparedRequestSchema, type MemoryPreparedRequest, type MemoryTombstoneV1 } from '../../packages/contracts/project-memory.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../packages/contracts/model-request.ts';
@@ -186,7 +187,6 @@ test('R10-M05 loading refresh keeps controls honest and invalidates the earlier 
   const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
   await expect(row).toContainText('Proposed · revision 1');
   const release = memoryHost.holdMemoryReads();
-  const readsBefore = memoryHost.requests.filter(request => request.method === 'GET' && /\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url)).length;
   try {
     await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
     await expect(review(page)).toContainText('Refreshing project memory…');
@@ -208,10 +208,9 @@ test('R10-M05 loading refresh keeps controls honest and invalidates the earlier 
   await expect(row).toContainText('Proposed · revision 1');
   await expect(review(page)).not.toContainText('Refreshing project memory…');
   await expect(review(page)).not.toContainText('Project memory changed owner');
-  const readsAfter = memoryHost.requests.filter(request => request.method === 'GET' && /\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url)).length;
-  expect(readsAfter).toBe(readsBefore + 1);
+  expect(memoryHost.memoryReadHoldEntered).toBe(2);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(1);
-  await info.attach('memory-r10-loading-refresh-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial'],observed:['held actual current-owner refresh response','loading status visible','mutation/export/source controls disabled','keyboard tab traversal remained available','disabled refresh control prevented a double submit; the superseding read used the generation/abort guard','only admitted same-owner rows rendered after release'],unexecuted:['foreign-owner/binding-change late response','installed Windows row'],scope:'Actual browser App with memory GET responses held inside the owned host fixture. Scripted runtime; no installed claim.'},null,2)),contentType:'application/json'});
+  await info.attach('memory-r10-loading-refresh-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial'],observed:['held actual current-owner refresh response','loading status visible','mutation/export/source controls disabled','keyboard tab traversal remained available','the second explicit refresh was admitted while mutation/export controls stayed disabled; the superseding read used the generation/abort guard','only admitted same-owner rows rendered after release'],unexecuted:['foreign-owner/binding-change late response','installed Windows row'],scope:'Actual browser App with memory GET responses held inside the owned host fixture. Scripted runtime; no installed claim.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 closing during a held source detail cannot publish the late response', async ({page, memoryHost}, info) => {
@@ -1175,6 +1174,55 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 2, text: MEMORY_CLAIM});
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && (request.body as {operation?: {action?: string}})?.operation?.action === 'edit')).toHaveLength(0);
   await info.attach('memory-r10-owner-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-04 partial'],itemId:proposed.id,ownerThreadIds:[thread.id,second.id],observed:['same-project owner/thread change did not transfer the unsent correction draft','the second owner editor opened from committed memory text','returning to the first owner restored only that owner draft','explicit cancel produced zero edit mutation'],unexecuted:['late owner-crossing list/detail/export response matrix','installed Windows row'],scope:'Actual browser App and real memory host. Owner change means a different same-project thread/account owner key; no foreign project access was admitted.'},null,2)),contentType:'application/json'});
+});
+
+
+test('R10-M05 a late owner response cannot populate a foreign owner review', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  const foreignPath = `${memoryHost.projectPath}-foreign`;
+  await mkdir(foreignPath);
+  const canonicalForeignPath = await realpath(foreignPath);
+  const physical = await lstat(canonicalForeignPath, {bigint: true});
+  const project = structuredClone(memoryHost.store.get('workspaceProject', thread.projectId!)) as {id: string; name: string; [key: string]: unknown};
+  const root = structuredClone(memoryHost.store.get('workspaceProjectRoot', thread.projectId!)) as {projectId: string; path: string; identity: {dev: string; ino: string}; [key: string]: unknown};
+  const foreignThread = structuredClone(memoryHost.store.get('thread', thread.id)) as {id: string; projectId: string; projectName: string; title: string; [key: string]: unknown};
+  expect(project).toBeTruthy(); expect(root).toBeTruthy(); expect(foreignThread).toBeTruthy();
+  project.id = 'foreign-memory-project'; project.name = 'Foreign memory project';
+  root.projectId = project.id; root.path = canonicalForeignPath; root.identity = {dev: String(physical.dev), ino: String(physical.ino)};
+  foreignThread.id = 'foreign-memory-thread'; foreignThread.projectId = project.id; foreignThread.projectName = project.name; foreignThread.title = 'Foreign memory thread';
+  memoryHost.store.internal('memory-r10.foreign-owner', null, () => {
+    memoryHost.store.put('workspaceProject', project.id, null, project);
+    memoryHost.store.put('workspaceProjectRoot', project.id, null, root);
+    memoryHost.store.put('thread', foreignThread.id, null, foreignThread);
+    return {};
+  });
+  await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(2);
+
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  await expect(row).toContainText(MEMORY_CLAIM);
+  const ownerResponsesBefore = memoryHost.requests.filter(request => request.method === 'GET' && request.url.includes(`threadId=${encodeURIComponent(thread.id)}`)).length;
+  const actionsBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
+  const release = memoryHost.holdMemoryResponses(thread.id);
+  try {
+    await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+    await expect.poll(() => memoryHost.memoryResponseHoldEntered).toBe(1);
+    await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+
+    await page.locator(`[data-thread-id="${foreignThread.id}"] .thread-item`).click();
+    await openReview(page);
+    await expect(review(page)).toContainText('Foreign memory project');
+    await expect(review(page)).toContainText('Not enabled for this project');
+  } finally {
+    release();
+  }
+  await expect.poll(() => memoryHost.requests.filter(request => request.method === 'GET' && request.url.includes(`threadId=${encodeURIComponent(thread.id)}`)).length).toBeGreaterThan(ownerResponsesBefore);
+  await expect(review(page)).toContainText('Foreign memory project');
+  await expect(review(page)).not.toContainText(MEMORY_CLAIM);
+  await expect(review(page).locator('.project-memory-row')).toHaveCount(0);
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions'))).toHaveLength(actionsBefore);
+  await info.attach('memory-r10-foreign-owner-late-response-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-01 partial','R10-M05-04 partial'],ownerThreadId:thread.id,foreignThreadId:foreignThread.id,observed:['actual owner memory response was held after host serialization','the owner review closed while its response was pending','a foreign project/thread review opened independently','after release the late owner response did not populate foreign rows or mutate memory'],unexecuted:['late same-owner detail/export replacement matrix','installed Windows row'],scope:'Actual browser App and real memory host. The foreign project/thread is fixture seed data; the crossing response is the real serialized host response, not a fabricated payload.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 a host-owned binding change during a held refresh cannot admit a stale mutation', async ({page, memoryHost}, info) => {

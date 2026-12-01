@@ -337,10 +337,15 @@ describe('installed project memory retention fixture',()=>{
     expect(view).toMatchObject({available:false,enabled:false,sourceThreadIds:[seed.threadId]});
     expect(access).toMatchObject({profileId:seed.profileId,projectIdentity:seed.projectIdentity,accountId:null});
     expect(store.get('thread',seed.threadId)).toMatchObject({modelId:null,accountId:null,runId:null,status:'completed'});
-    expect(view.items).toHaveLength(4);
+    expect(view.items).toHaveLength(6);
     expect(view.items.find(row=>row.item.id===seed.items.edit.id)?.item).toMatchObject({state:'ACCEPTED',revision:2,text:INSTALLED_MEMORY_CASE.initialText});
     expect(view.items.find(row=>row.item.id===seed.items.reject.id)?.item.state).toBe('PROPOSED');
     expect(view.items.find(row=>row.item.id===seed.items.accept.id)?.item.state).toBe('PROPOSED');
+    expect(view.items.find(row=>row.item.id===seed.items.stale.id)?.item).toMatchObject({state:'ACCEPTED',revision:2});
+    expect(view.items.find(row=>row.item.id===seed.items.missing.id)?.item).toMatchObject({state:'ACCEPTED',revision:2});
+    const emptyAccess=await memory.access(seed.empty.projectId,seed.empty.threadId),emptyView=memory.read(emptyAccess);
+    expect(emptyAccess.projectIdentity).toBe(seed.empty.projectIdentity);
+    expect(emptyView).toMatchObject({available:false,enabled:false,sourceThreadIds:[],items:[],tombstones:[]});
     expect(memory.source(access,seed.items.edit.id,2,seed.items.edit.source.digest,seed.items.edit.source).content).toBe(INSTALLED_MEMORY_CASE.sourceText);
     expect(store.get<{content:string}>('message',seed.items.edit.source.sourceId)?.content).toBe(INSTALLED_MEMORY_CASE.changedSourceText);
     expect(memory.accepted(access)).toEqual([]);

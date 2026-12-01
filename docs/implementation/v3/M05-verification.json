@@ -17930,7 +17930,7 @@
         {
           "id": "T03-R10-complete-review-state-matrix",
           "status": "NOT_RUN",
-          "evidence": "T03-R10 complete matrix remains NOT_RUN. Actual browser validation passes 23/23 and installed Windows validation passes with live local-model memory evidence plus actual stale-conflict proof: external edit revision 3 during an unsent same-owner correction, draft preservation across refresh, conflict revision 4, and no overwrite. App rows R02/R03/R05/R07/R08/R09 are executed; R01/R04/R06 remain partial, and other installed rows remain partial/missing in docs/implementation/v3/M05-R10-inventory-20261201.json. No unexecuted row is closed."
+          "evidence": "T03-R10 complete matrix remains NOT_RUN/PARTIAL. Browser validation passes 25/25. Installed matrix9 executed empty, held refresh/detail, missing pinned source, CSRF/foreign denial, IME, cancel Forget, keyboard mutation/focus fallback, offline retry draft, stale conflict, native cancelled export, and all four live-memory observations. The raw verifier top-level flag is false solely because its first post-exit consolidation assertion had wrong project scope; the corrected exact-profile post-exit audit passes. Rows with owner-crossing export/detail, dirty source-choice, uncertain installed idempotency, composer focus restoration, read-only/inspector installed proof remain unexecuted and are not closed."
         }
       ],
       "commands": [],
@@ -17956,7 +17956,11 @@
         "docs/implementation/v3/m05-logs/m05-r10-final-focused-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-cancel-final-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-binding-change-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-installed-stale-verification-20261201.json"
+        "docs/implementation/v3/m05-logs/m05-r10-installed-stale-verification-20261201.json",
+        "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix-verification-20261201.json",
+        "docs/implementation/v3/m05-logs/m05-r10-installed-postexit-corrected-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-focused-validation-20261201.log"
       ]
     }
   ],
@@ -19741,8 +19745,12 @@
     "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-final-focused-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-focus-identity-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-focused-validation-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-foreign-owner-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-full-browser-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-inspector-focus-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-matrix-verification-20261201.json",
+    "docs/implementation/v3/m05-logs/m05-r10-installed-postexit-corrected-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-installed-receipt-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-installed-stale-verification-20261201.json",
     "docs/implementation/v3/m05-logs/m05-r10-missing-source-20261201.log",

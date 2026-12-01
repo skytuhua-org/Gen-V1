@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {lstat, open, realpath} from 'node:fs/promises';
 import {isAbsolute, join, resolve, win32} from 'node:path';
 import {z} from 'zod';
+import {gzipSync} from 'node:zlib';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 
 const FILE_NAME = 'installed-memory-redacted-export.json';
@@ -91,9 +92,9 @@ function Emit([string]$ph) {
 try {
   $it=[Console]::In.ReadLine();if($it.Length -gt 8192){Fail 'startup-failed'}
   $r=$it|ConvertFrom-Json
-  if(@($r.psobject.Properties).Count -ne 6){Fail 'startup-failed'}
-  $o=[int]$r.pid; $i0=[string]$r.executable; $rp=[string]$r.directory; $t=[string]$r.target
-  if($o -le 0 -or -not [IO.Path]::IsPathRooted($i0) -or -not [IO.Path]::IsPathRooted($rp) -or $t -cne [IO.Path]::Combine($rp,'installed-memory-redacted-export.json')){Fail 'startup-failed'}
+  if(@($r.psobject.Properties).Count -ne 7){Fail 'startup-failed'}
+  $o=[int]$r.pid; $i0=[string]$r.executable; $rp=[string]$r.directory; $t=[string]$r.target; $action=[string]$r.action
+  if($o -le 0 -or -not [IO.Path]::IsPathRooted($i0) -or -not [IO.Path]::IsPathRooted($rp) -or $t -cne [IO.Path]::Combine($rp,'installed-memory-redacted-export.json') -or $action -cnotin @('save','cancel')){Fail 'startup-failed'}
   Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
   $u=[AutomationElement].Assembly
   $p=[Reflection.AssemblyName]::new($u.FullName);$p.Name='UIAutomationClientsideProviders'
@@ -239,13 +240,17 @@ public sealed class L : IDisposable {
       [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Button),
       [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'1'),
       [PropertyCondition]::new([AutomationElement]::NameProperty,'Save')))
-    $fe=$d.FindAll([TreeScope]::Descendants,$ft); $sa=$d.FindAll([TreeScope]::Descendants,$st)
-    if($fe.Count -ne 1 -or $sa.Count -ne 1){X $d;Fail 'unknown-controls'}
-    $ed=$fe.Item(0); $b=$sa.Item(0)
-    if($ed.Current.ProcessId -ne $o -or $b.Current.ProcessId -ne $o -or -not $ed.Current.IsEnabled -or -not $b.Current.IsEnabled){X $d;Fail 'unknown-controls'}
-    $v=$null; $iv=$null
-    if(-not $ed.TryGetCurrentPattern([ValuePattern]::Pattern,[ref]$v) -or $v.Current.IsReadOnly -or -not $b.TryGetCurrentPattern([InvokePattern]::Pattern,[ref]$iv)){X $d;Fail 'unknown-controls'}
-    return @{value=$v;invoke=$iv;edit=$ed;button=$b}
+    $ct=[AndCondition]::new([Condition[]]@(
+      [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Button),
+      [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'2'),
+      [PropertyCondition]::new([AutomationElement]::NameProperty,'Cancel')))
+    $fe=$d.FindAll([TreeScope]::Descendants,$ft); $sa=$d.FindAll([TreeScope]::Descendants,$st); $ca=$d.FindAll([TreeScope]::Descendants,$ct)
+    if($fe.Count -ne 1 -or $sa.Count -ne 1 -or $ca.Count -ne 1){X $d;Fail 'unknown-controls'}
+    $ed=$fe.Item(0); $b=$sa.Item(0); $cb=$ca.Item(0)
+    if($ed.Current.ProcessId -ne $o -or $b.Current.ProcessId -ne $o -or $cb.Current.ProcessId -ne $o -or -not $ed.Current.IsEnabled -or -not $b.Current.IsEnabled -or -not $cb.Current.IsEnabled){X $d;Fail 'unknown-controls'}
+    $v=$null; $iv=$null; $cv=$null
+    if(-not $ed.TryGetCurrentPattern([ValuePattern]::Pattern,[ref]$v) -or $v.Current.IsReadOnly -or -not $b.TryGetCurrentPattern([InvokePattern]::Pattern,[ref]$iv) -or -not $cb.TryGetCurrentPattern([InvokePattern]::Pattern,[ref]$cv)){X $d;Fail 'unknown-controls'}
+    return @{value=$v;invoke=$iv;cancelInvoke=$cv;edit=$ed;button=$b;cancelButton=$cb}
   }
   function F($e) {
     D $d;$e.SetFocus();$f=([AutomationElement]::FocusedElement).Current;$c=$e.Current
@@ -278,7 +283,7 @@ public sealed class L : IDisposable {
   $ds=Ds;if($ds.Count -ne 1){Fail 'ambiguous-dialog'}
   $x=C ($ds.Item(0));T
   if($x.value.Current.Value -cne $t){Fail 'action-failed'}
-  Emit 'save-invoked';$x.invoke.Invoke()
+  Emit 'save-invoked';if($action -ceq 'cancel'){$x.cancelInvoke.Invoke()}else{$x.invoke.Invoke()}
   while($sw.ElapsedMilliseconds -lt 60000) {
     O;$ds=Ds
     if($ds.Count -eq 0){
@@ -297,7 +302,12 @@ export function installedNativeSaveCommand(systemRoot: string) {
   if (!win32.isAbsolute(systemRoot) || systemRoot.length > 260 || /["\r\n\0]/.test(systemRoot)) throw Error('The native Save worker requires the declared Windows runtime.');
   const file = win32.join(systemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
   // Remove code indentation only. The fixed script has no indented multiline string data.
-  const encoded = Buffer.from(NATIVE_SAVE_SCRIPT.replace(/^ +/gm, ''), 'utf16le').toString('base64');
+  // Compress the fixed script inside a fixed bootstrap so the complete worker remains below
+  // Windows' immutable CreateProcess command-line limit; no script text or path is input-controlled.
+  const fixed = NATIVE_SAVE_SCRIPT.replace(/^ +/gm, '');
+  const compressed = gzipSync(Buffer.from(fixed, 'utf8'), {level: 9}).toString('base64');
+  const bootstrap = "Add-Type -AssemblyName System.IO.Compression;$s='" + compressed + "';$b=[Convert]::FromBase64String($s);$m=[IO.MemoryStream]::new($b);$g=[IO.Compression.GzipStream]::new($m,[IO.Compression.CompressionMode]::Decompress);$r=[IO.StreamReader]::new($g);Invoke-Expression $r.ReadToEnd()";
+  const encoded = Buffer.from(bootstrap, 'utf16le').toString('base64');
   const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-MTA', '-EncodedCommand', encoded];
   const commandLineCharacters = file.length + 2 + args.reduce((sum, value) => sum + value.length + 1, 0) + 1;
   if (commandLineCharacters >= 32767) throw Error('The fixed native Save worker exceeds the Windows command-line bound.');
@@ -305,7 +315,7 @@ export function installedNativeSaveCommand(systemRoot: string) {
 }
 
 /** Uses bounded character input and native Invoke only for exact admitted owned dialog controls. */
-export async function saveInstalledMemoryThroughNativeDialog<T>(owner: InstalledNativeOwner, target: InstalledNativeSaveTarget, trigger: () => Promise<void>, complete: () => Promise<T>, observe: (value: InstalledNativeSaveObservation) => void) {
+async function nativeDialogAction<T>(action: 'save' | 'cancel', owner: InstalledNativeOwner, target: InstalledNativeSaveTarget, trigger: () => Promise<void>, complete: () => Promise<T>, observe: (value: InstalledNativeSaveObservation) => void) {
   if (process.platform !== 'win32' || !Number.isSafeInteger(owner.pid) || owner.pid < 1 || owner.pid > 2147483647 || !win32.isAbsolute(owner.executable) || !owner.isAlive()) throw Error('The native Save worker requires the live owned Windows process.');
   await assertTarget(target, true);
   const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
@@ -355,7 +365,17 @@ export async function saveInstalledMemoryThroughNativeDialog<T>(owner: Installed
         settled = true; clearTimeout(timer); clearInterval(liveness); accept(observation);
       } catch (error) {fail(error instanceof Error ? error : Error('The native Save worker failed.'));}
     });
-    worker.stdin.write(JSON.stringify({pid: owner.pid, executable: owner.executable, directory: target.directory.path, target: target.path, dev: target.directory.dev, ino: target.directory.ino}) + '\n');
+    worker.stdin.write(JSON.stringify({pid: owner.pid, executable: owner.executable, directory: target.directory.path, target: target.path, dev: target.directory.dev, ino: target.directory.ino, action}) + '\n');
   });
   await triggerResult; await assertTarget(target, false); return {dialog: result, value: completedValue!};
+}
+
+/** Saves through the exact owned native dialog. */
+export async function saveInstalledMemoryThroughNativeDialog<T>(owner: InstalledNativeOwner, target: InstalledNativeSaveTarget, trigger: () => Promise<void>, complete: () => Promise<T>, observe: (value: InstalledNativeSaveObservation) => void) {
+  return nativeDialogAction('save', owner, target, trigger, complete, observe);
+}
+
+/** Cancels the exact owned native dialog after it is fully admitted; completion must verify no save. */
+export async function cancelInstalledMemoryThroughNativeDialog<T>(owner: InstalledNativeOwner, target: InstalledNativeSaveTarget, trigger: () => Promise<void>, complete: () => Promise<T>, observe: (value: InstalledNativeSaveObservation) => void) {
+  return nativeDialogAction('cancel', owner, target, trigger, complete, observe);
 }

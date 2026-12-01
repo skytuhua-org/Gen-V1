@@ -180,8 +180,9 @@ export class MemoryHostFixture {
   dropNextMemoryActionResponse = false;
   droppedMemoryActionResponses = 0;
   private memoryReadHold?: { promise: Promise<void>; release: () => void };
-  private memoryResponseHold?: { promise: Promise<void>; release: () => void };
+  private memoryResponseHold?: { promise: Promise<void>; release: () => void; threadId?: string };
   memoryResponseHoldEntered = 0;
+  memoryReadHoldEntered = 0;
   holdMemoryReads() {
     if (this.memoryReadHold) throw new Error('Memory reads are already held.');
     let release!: () => void;
@@ -189,11 +190,11 @@ export class MemoryHostFixture {
     this.memoryReadHold = { promise, release };
     return () => { this.memoryReadHold = undefined; release(); };
   }
-  holdMemoryResponses() {
+  holdMemoryResponses(threadId?: string) {
     if (this.memoryResponseHold) throw new Error('Memory responses are already held.');
     let release!: () => void;
     const promise = new Promise<void>(resolve => { release = resolve; });
-    this.memoryResponseHold = { promise, release };
+    this.memoryResponseHold = { promise, release, threadId };
     return () => { this.memoryResponseHold = undefined; release(); };
   }
   readonly projectPath: string;
@@ -218,10 +219,10 @@ export class MemoryHostFixture {
         // Returning that same payload preserves the production response; CDP may
         // evict its own response-body cache before a later test assertion reads it.
         app.addHook('onRequest', async request => {
-          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) await this.memoryReadHold.promise;
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) { this.memoryReadHoldEntered++; await this.memoryReadHold.promise; }
         });
         app.addHook('onSend', async (request, reply, payload) => {
-          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold) {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold && (!this.memoryResponseHold.threadId || new URL(request.url, 'http://fixture').searchParams.get('threadId') === this.memoryResponseHold.threadId)) {
             this.memoryResponseHoldEntered++;
             await this.memoryResponseHold.promise;
           }
