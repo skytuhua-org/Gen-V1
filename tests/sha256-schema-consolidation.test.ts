@@ -40,4 +40,12 @@ describe('shared SHA-256 schemas',()=>{
   }
   expect(offenders).toEqual([]);
  });
+
+ it('keeps corrected workspace modules on the shared Node hash helper',()=>{
+  for(const path of ['packages/workspace/dependency-inventory.ts','packages/workspace/edit-journal.ts']){
+   const source=readFileSync(path,'utf8');
+   expect(source,path).not.toContain('createHash');
+   expect(source,path).toContain('../core/hash.ts');
+  }
+ });
 });
