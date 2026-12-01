@@ -55,12 +55,13 @@ it('requires independent host backend selection and exact proof custody',()=>{
  * GEN_MANAGED_CHILD_APPROVED_BACKEND_ID and GEN_MANAGED_CHILD_APPROVED_CONFIGURATION_SHA256. */
 it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')('prepares, approves and admits one exact managed child allocation without receipt or lifecycle corruption',async()=>{
  const proofArtifact=JSON.parse(await readFile(new URL('../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url),'utf8')) as {overall:string;endedAt:string;backend:WindowsContainerApprovedBackendConfiguration&{configurationSha256:string}};
- const configuration=proofArtifact.backend;
+ const {backendId,dockerPath,dockerHost,dockerCliSha256,serverVersion,daemonId,imageReference,imageId,isolation,backendSourceBlobSha,proofScriptBlobSha,platformProofRef,configurationSha256}=proofArtifact.backend;
+ const configuration:WindowsContainerApprovedBackendConfiguration={backendId,dockerPath,dockerHost,dockerCliSha256,serverVersion,daemonId,imageReference,imageId,isolation,backendSourceBlobSha,proofScriptBlobSha,platformProofRef};
  expect(proofArtifact.overall).toBe('PASS');
  expect(process.env.GEN_MANAGED_CHILD_APPROVED_BACKEND_ID).toBe(configuration.backendId);
- expect(process.env.GEN_MANAGED_CHILD_APPROVED_CONFIGURATION_SHA256).toBe(configuration.configurationSha256);
+ expect(process.env.GEN_MANAGED_CHILD_APPROVED_CONFIGURATION_SHA256).toBe(configurationSha256);
  const root=await mkdtemp(join(tmpdir(),'gen-managed-child-flow-')),source=join(root,'source');await mkdir(source);
- const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:join(root,'backend-staging'),installed:true,approved:true,approvedConfiguration:configuration,proof:{platform:'win32',status:'PASS',recordedAt:proofArtifact.endedAt,platformProofRef:configuration.platformProofRef,backendId:configuration.backendId,backendConfigurationSha256:configuration.configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha}});
+ const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:join(root,'backend-staging'),installed:true,approved:true,approvedConfiguration:configuration,proof:{platform:'win32',status:'PASS',recordedAt:proofArtifact.endedAt,platformProofRef:configuration.platformProofRef,backendId:configuration.backendId,backendConfigurationSha256:configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha}});
  const git=(...args:string[])=>execFileSync('git',['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
  git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
  await writeFile(join(source,'one.txt'),'one\n');git('add','.');git('commit','-m','Initial');
