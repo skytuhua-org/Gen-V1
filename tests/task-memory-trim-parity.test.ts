@@ -39,7 +39,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); if (server) await new Promise<void>(resolve => server.close(() => resolve())); });
 
-const saveButton = (page: import('@playwright/test').Page) => page.getByRole('button', {name: /save note|saved/i});
+const saveButton = (page: import('@playwright/test').Page) => page.getByRole('button', {name: /^(save note|saved)$/i});
 const editor = (page: import('@playwright/test').Page) => page.locator('.memory-note textarea');
 
 it('keeps Save disabled for a whitespace-only diff against the trimmed server content', async () => {
