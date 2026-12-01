@@ -382,6 +382,35 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci-browser-paths.mjs
 
+  test-linux:
+    name: Linux tests
+    needs: [proof, changes]
+    runs-on: ubuntu-latest
+    # Same skip policy as Windows checks: only proven plan-only PRs skip.
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain
+        uses: ./.github/actions/setup
+
+      - name: Check the repository type program
+        run: pnpm typecheck
+
+      # The trusted widget receiver is a build artifact; server-importing
+      # tests fail without it, so mirror the Windows lane and build first.
+      - name: Build web application
+        run: pnpm build
+
+      # vitest.linux.config.ts excludes tests measured to fail off Windows
+      # (see issue #1318); every exclusion carries a reason in that file.
+      - name: Run platform-independent tests
+        run: pnpm exec vitest run --config vitest.linux.config.ts
+
   browser:
     name: Browser tests
     needs: [proof, browser-paths]
