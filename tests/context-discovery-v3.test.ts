@@ -164,6 +164,19 @@ it('rejects malformed object schemas and duplicate catalog identities at registr
   expect(() => createContextToolDiscovery([row, row], () => true)).toThrow(/duplicate/i);
 });
 
+it('bounds discovery summaries while preserving the full description for admission and snapshots', async () => {
+  const { createProgressiveToolSession } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
+  const description = 'Use the existing host fixture. '.repeat(12) + 'Keep the original protected action limits.';
+  const row = { name: 'fixture', description, schema: { type: 'object' }, exposure: 'DEFERRED' as const };
+  const session = createProgressiveToolSession([row], () => true);
+  expect(session.discover('fixture')).toEqual([{ name: row.name, description: description.slice(0, 240) }]);
+  expect(session.describe(row.name)).toEqual({ name: row.name, description, schema: row.schema });
+  expect(session.capture()).toMatchObject({
+    tools: [{ name: row.name, description, schema: row.schema }],
+    schemaBytes: Buffer.byteLength(JSON.stringify([{ name: row.name, description, schema: row.schema }])),
+  });
+});
+
 it.each([100, 500])('compares canonical schema bytes and discovery overhead for a synthetic %i-tool catalog', async count => {
   const { createProgressiveToolSession } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
   const sourceOwned = new Set(['skills_list', 'skill_view', 'skill_manage']);

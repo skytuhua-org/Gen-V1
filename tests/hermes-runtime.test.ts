@@ -1,10 +1,10 @@
 import {createHermesTaskPool} from '../packages/runtime-hermes/task-pool.ts';
 import {expect,it,vi} from 'vitest';
-import {mkdtemp,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
-import type {RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun} from '../packages/contracts/index.ts';
+import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
 import {createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
@@ -16,6 +16,9 @@ import {projectContextGrantDigest} from '../packages/core/approved-project-conte
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {hermesRequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import {hermesSourceCutDigest} from '../packages/runtime-hermes/source-cut.ts';
+import {Service} from '../packages/core/service.ts';
+import {Store} from '../packages/storage/store.ts';
+import {loadDomainTools} from '../packages/runtime-pi/tool-definitions.ts';
 
 it('passes owned project instruction bytes only through the native system prefix and rejects changed active-turn instructions',async()=>{
  const f=await fixture({systemPrompt:'Host policy'}),input=run(),text='\nApproved project instructions: preserve the API.';
@@ -623,6 +626,52 @@ it('defers rare candidate schemas without changing the default or native approva
   __setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);
   await Promise.all([control.runtime.dispose(),candidate.runtime.dispose()]);
  }
+});
+
+it.each([false,true])('keeps cold disabled and typed child tool admission on the original path (flags=%s)',async enabled=>{
+ const hostTools=[...(enabled?['agent_result']:[]),'pdf_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({hostTools,progressiveSchemaCandidate:true});
+ __setCapabilityFlagForTests('context.compilerV1',enabled);__setCapabilityFlagForTests('tools.deferredV1',enabled);
+ try{
+  await f.runtime.start(run());
+  const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  if(enabled){
+   expect(await call('$context.tools.snapshot',{sequence:1})).toMatchObject({names:expect.arrayContaining(['agent_result','pdf_prepare'])});
+   await expect(call('context_describe_tool',{name:'database_prepare'})).resolves.toBeNull();
+  }else{
+   expect(f.start()).not.toHaveProperty('progressiveTools');
+   await expect(call('$context.tools.snapshot',{sequence:1})).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  }
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
+});
+
+it('preserves actual Service grant revocation for a described and visible PDF prepare tool',async()=>{
+ const pdf=(await loadDomainTools()).find(tool=>tool.name==='pdf_prepare')!;
+ const f=await fixture({hostTools:[pdf],progressiveSchemaCandidate:true});
+ const store=new Store(join(f.dataDir,'state')), service=new Service(store,f.runtime);
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
+  const command=(type:string,payload:Record<string,unknown>)=>service.command({id:crypto.randomUUID(),type,threadId:thread.id,payload});
+  const file=join(f.dataDir,'source.pdf'), output=join(f.dataDir,'export');
+  await writeFile(file,'Synthetic source never reached after revocation.');await mkdir(output);
+  const grant=(await command('resource.grant',{path:file,kind:'file'})).result as ResourceGrant;
+  const exportGrant=(await command('resource.grant',{path:output,kind:'export',writable:true})).result as ResourceGrant;
+  const input=run({threadId:thread.id,resources:[grant,exportGrant]});
+  store.internal('fixture.owner',thread.id,()=>store.put('thread',thread.id,thread.id,{...thread,status:'working',runId:input.runId,epoch:input.epoch,modelId:input.modelId}));
+  await f.runtime.start(input);
+  const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  const args={resourceId:grant.id,exportResourceId:exportGrant.id,outputPath:'output.pdf'};
+  expect((await call('$context.tools.snapshot',{sequence:1}) as {names:string[]}).names).not.toContain(pdf.name);
+  await expect(call('context_describe_tool',{name:pdf.name})).resolves.toMatchObject({name:pdf.name,schema:pdf.parameters});
+  await expect(call(pdf.name,args)).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  expect((await call('$context.tools.snapshot',{sequence:2}) as {names:string[]}).names).toContain(pdf.name);
+  expect((await command('resource.revoke',{resourceId:grant.id})).result).toEqual({removed:grant.id});
+  await expect(call(pdf.name,args)).rejects.toMatchObject({code:'CAPABILITY_DENIED',message:'Resource is not granted to this thread'});
+  expect(store.all('operation',thread.id)).toEqual([]);expect(await readdir(output)).toEqual([]);
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);try{await service.dispose();}finally{store.close();}}
 });
 
 const protectedMaintenance={threadId:'thread',runId:'protected-maintenance',epoch:2};

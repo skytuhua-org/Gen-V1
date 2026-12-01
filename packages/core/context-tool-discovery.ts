@@ -20,10 +20,11 @@ export function createContextToolDiscovery(registrations: readonly Registration[
       throw new Error('Invalid or duplicate tool identity');
     const serialized = JSON.stringify(input.schema);
     if (typeof serialized !== 'string') throw new TypeError('Tool metadata requires an object schema');
-    if (Buffer.byteLength(serialized) > MAX_SCHEMA_BYTES) throw new RangeError('Tool schema exceeds the request byte limit');
+    if (Buffer.byteLength(serialized) > MAX_SCHEMA_BYTES || Buffer.byteLength(input.description) > MAX_SCHEMA_BYTES)
+      throw new RangeError('Tool schema exceeds the request byte limit');
     const schema: unknown = JSON.parse(serialized);
     if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new TypeError('Tool metadata requires an object schema');
-    catalog.set(input.name, frozen({ name: input.name, description: input.description.slice(0, 240),
+    catalog.set(input.name, frozen({ name: input.name, description: input.description,
       schema, exposure: input.exposure }));
   }
   const accessible = (entry: Registration) =>
@@ -35,8 +36,9 @@ export function createContextToolDiscovery(registrations: readonly Registration[
       const result: { name: string; description: string }[] = [];
       for (const entry of catalog.values()) {
         if (result.length >= 30) break;
-        if ((entry.name.toLowerCase().includes(search) || entry.description.toLowerCase().includes(search)) && accessible(entry))
-          result.push({ name: entry.name, description: entry.description });
+        const description = entry.description.slice(0, 240);
+        if ((entry.name.toLowerCase().includes(search) || description.toLowerCase().includes(search)) && accessible(entry))
+          result.push({ name: entry.name, description });
       }
       return result;
     },
