@@ -62,8 +62,22 @@ it('persists the required host checkpoint before the stateless local compaction 
  try{
   await runtime.compact(input,sessionPath,input.modelId,null,requirement);
   expect(requests).toEqual([expect.objectContaining({apiVersion:2,adapterId:'local-openai',ctx:{threadId:'thread',runId:'run',epoch:1},sessionPath:expect.stringContaining('session.json'),modelId:input.modelId,accountId:null,reason:'manual'})]);
-  expect(events.map(([type])=>type)).toEqual(expect.arrayContaining(['compaction.start','compaction.end']));
+  await vi.waitFor(()=>expect(events.map(([type])=>type)).toEqual(expect.arrayContaining(['compaction.start','compaction.end','settled'])),{timeout:5000,interval:10});
   expect(events.find(([type])=>type==='compaction.start')?.[1]).toMatchObject({runId:'run'});
+ }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
+});
+
+it('settles stateless local compaction after a prior settled foreground run',async()=>{
+ const base=await endpoint((_body,path)=>path==='/v1/models'?[200,{data:[{id:'model.gguf'}]}]:[200,{choices:[{message:{content:'OK'}}],usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}}]),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
+ const dataDir=await mkdtemp(join(tmpdir(),'official-local-followup-')),events:[string,unknown][]=[];
+ const runtime=createRuntime({dataDir});runtime.configure({onEvent:event=>events.push([event.type,event]),onTool:async()=>null});
+ const input={threadId:'thread',runId:'run-1',epoch:1,modelId:'local-openai/model.gguf',inputId:'input-1',prompt:'Say OK',resources:[],sessionPath:null,accountId:null};
+ try{
+  await runtime.start(input);
+  await vi.waitFor(()=>expect(events.some(([type,event])=>type==='settled'&&(event as {runId?:string}).runId==='run-1')).toBe(true),{timeout:5000,interval:10});
+  const sessionPath=(events.find(([type])=>type==='session')?.[1] as {sessionPath?:string}).sessionPath!;
+  await runtime.compact({threadId:'thread',runId:'run-2',epoch:2},sessionPath,input.modelId,null);
+  await vi.waitFor(()=>expect(events.some(([type,event])=>type==='settled'&&(event as {runId?:string}).runId==='run-2')).toBe(true),{timeout:5000,interval:10});
  }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
 });
 
