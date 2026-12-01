@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BackgroundWorkView, type BackgroundViewData, type OutputPage } from '../../../apps/web/src/BackgroundWork';
 import '../../../apps/web/src/styles.css';
@@ -47,7 +47,10 @@ function Fixture() {
   const [data, setData] = useState<BackgroundViewData | null>(initial);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  window.backgroundWork.setData = updater => setData(current => updater(current));
+  useEffect(() => {
+    window.backgroundWork.setData = updater => setData(current => updater(current));
+    return () => { delete window.backgroundWork.setData; };
+  }, []);
   const result = (mode: Mode, message: string) => {
     if (mode === 'reject') return Promise.reject(new Error(message));
     if (mode === 'stale') return Promise.reject(new Error('This question revision is no longer pending.'));
