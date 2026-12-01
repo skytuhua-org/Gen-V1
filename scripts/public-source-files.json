@@ -4381,6 +4381,7 @@
     "tests/saved-drafts.test.ts",
     "tests/schema-admission.test.ts",
     "tests/scoped-conversation-fixture.ts",
+    "tests/scoped-project-retrieval.test.ts",
     "tests/scripts-helpers-1009.test.ts",
     "tests/secret-codec.test.ts",
     "tests/secret-custody-v3.test.ts",
