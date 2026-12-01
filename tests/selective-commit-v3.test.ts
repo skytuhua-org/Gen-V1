@@ -81,17 +81,23 @@ async function fixture() {
 const select = (preview: { candidates: { path: string; index: number; digest: string }[] }, paths: string[]) =>
   preview.candidates.filter((candidate) => paths.includes(candidate.path)).map(({ path, index, digest }) => ({ path, index, digest }));
 
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+type CommitInput = Parameters<SelectiveCommitService["commit"]>[2];
+const approveAndCommit = async (f: Fixture, input: Omit<CommitInput, "approvalId">) => {
+  const approval = await f.service.approve(f.projectId, f.threadId, input);
+  return f.service.commit(f.projectId, f.threadId, { ...input, approvalId: approval.approvalId });
+};
+
 it("commits only the selected hunks and leaves the rest uncommitted", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
   await writeFile(join(f.workspace.path, "two.txt"), "two-1\n");
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   expect(preview.candidates.map((candidate) => candidate.path).sort()).toEqual(["one.txt", "two.txt"]);
-  const result = await f.service.commit(f.projectId, f.threadId, {
+  const result = await approveAndCommit(f, {
     expectedHead: preview.expectedHead,
     selectedHunks: select(preview, ["one.txt"]),
     message: "commit one only",
-    approvalId: "approval-1",
     scope: f.scope,
   });
   expect(result.applied).toBe(true);
@@ -113,11 +119,10 @@ it("commits one hunk of a file and leaves the sibling hunk behind", async () => 
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   const hunks = preview.candidates.filter((candidate) => candidate.path === "many.txt");
   expect(hunks.length).toBe(2);
-  await f.service.commit(f.projectId, f.threadId, {
+  await approveAndCommit(f, {
     expectedHead: preview.expectedHead,
     selectedHunks: [{ path: "many.txt", index: hunks[0]!.index, digest: hunks[0]!.digest }],
     message: "top only",
-    approvalId: "approval-2",
     scope: f.scope,
   });
   const show = git(f.workspace.path, "show", "HEAD", "--", "many.txt");
@@ -154,11 +159,10 @@ it("commits a brand-new untracked file as a single proven hunk", async () => {
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   const candidate = preview.candidates.find((entry) => entry.path === "added.txt");
   expect(candidate).toBeTruthy();
-  await f.service.commit(f.projectId, f.threadId, {
+  await approveAndCommit(f, {
     expectedHead: preview.expectedHead,
     selectedHunks: [candidate!].map(({ path, index, digest }) => ({ path, index, digest })),
     message: "add file",
-    approvalId: "approval-4",
     scope: f.scope,
   });
   expect(git(f.workspace.path, "show", "HEAD:added.txt").trim()).toBe("brand new");
@@ -224,11 +228,10 @@ it("commits an untracked UTF-8 file without dropping its BOM", async () => {
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   const candidate = preview.candidates.find((entry) => entry.path === "bom.txt");
   expect(candidate).toBeTruthy();
-  await f.service.commit(f.projectId, f.threadId, {
+  await approveAndCommit(f, {
     expectedHead: preview.expectedHead,
     selectedHunks: [candidate!].map(({ path, index, digest }) => ({ path, index, digest })),
     message: "add bom file",
-    approvalId: "approval-6",
     scope: f.scope,
   });
   expect(git(f.workspace.path, "show", "HEAD:bom.txt")).toBe("\uFEFFcaf\u00e9\n");
@@ -239,9 +242,10 @@ it("rejects a hunk whose digest no longer matches the live postimage", async () 
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   const stale = select(preview, ["one.txt"]);
+  const approved = await f.service.approve(f.projectId, f.threadId, { expectedHead: preview.expectedHead, selectedHunks: stale, message: "changed under us", scope: f.scope });
   await writeFile(join(f.workspace.path, "one.txt"), "one-2\n");
   await expect(
-    f.service.commit(f.projectId, f.threadId, { expectedHead: preview.expectedHead, selectedHunks: stale, message: "changed under us", approvalId: "approval-5", scope: f.scope }),
+    f.service.commit(f.projectId, f.threadId, { expectedHead: preview.expectedHead, selectedHunks: stale, message: "changed under us", approvalId: approved.approvalId, scope: f.scope }),
   ).rejects.toMatchObject({ code: "REVISION_CHANGED" });
 });
 
@@ -250,11 +254,10 @@ it("never uses blanket staging: an unselected file is absent from the commit", a
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
   await writeFile(join(f.workspace.path, "secret-dirty.txt"), "unrelated\n");
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
-  await f.service.commit(f.projectId, f.threadId, {
+  await approveAndCommit(f, {
     expectedHead: preview.expectedHead,
     selectedHunks: select(preview, ["one.txt"]),
     message: "narrow",
-    approvalId: "approval-6",
     scope: f.scope,
   });
   expect(git(f.workspace.path, "show", "--name-only", "--format=", "HEAD")).not.toContain("secret-dirty.txt");
@@ -276,6 +279,12 @@ it("records the commit and observed head when the branch update is uncertain", a
   const headTree = git(f.workspace.path, "rev-parse", "HEAD^{tree}").trim();
   const concurrent = git(f.workspace.path, "commit-tree", headTree, "-p", preview.expectedHead, "-m", "concurrent").trim();
   const branch = git(f.workspace.path, "branch", "--show-current").trim();
+  const approved = await f.service.approve(f.projectId, f.threadId, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, ["one.txt"]),
+    message: "uncertain",
+    scope: f.scope,
+  });
   const original = f.projects.managedWorktree.bind(f.projects);
   let moved = false;
   f.projects.managedWorktree = <T>(projectId: string, threadId: string, action: Parameters<ProjectTools["managedWorktree"]>[2]): Promise<T> =>
@@ -296,7 +305,7 @@ it("records the commit and observed head when the branch update is uncertain", a
       expectedHead: preview.expectedHead,
       selectedHunks: select(preview, ["one.txt"]),
       message: "uncertain",
-      approvalId: "approval-7",
+      approvalId: approved.approvalId,
       scope: f.scope,
     })
     .then(() => undefined, (failure: { code: string; message: string }) => failure);

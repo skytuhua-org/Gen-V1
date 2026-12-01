@@ -191,6 +191,18 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
   return selectiveCommits.preview(projectId,threadId,owner);
  });
+ app.post('/api/projects/:projectId/selective/approve',{bodyLimit:1024*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({
+   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),message:z.string().trim().min(1).max(4000),
+   selectedHunks:z.array(z.strictObject({path:z.string().min(1).max(1024),index:z.number().int().nonnegative(),digest:Sha256Hex})).min(1).max(2000),
+  }).parse(request.body);
+  const threadId=input.threadId??input.owner.threadId??undefined;
+  if(!threadId)throw new HarnessError('INVALID_INPUT','Choose the owning conversation before approving a selective commit.');
+  const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
+  return selectiveCommits.approve(projectId,threadId,{expectedHead:input.expectedHead,selectedHunks:input.selectedHunks,message:input.message,scope:owner});
+ });
  app.post('/api/projects/:projectId/selective/commit',{bodyLimit:1024*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');

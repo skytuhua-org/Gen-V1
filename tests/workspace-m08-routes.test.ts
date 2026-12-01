@@ -62,7 +62,14 @@ it('selective preview and commit routes connect exact hunk selection to the mana
  expect(preview).toMatchObject({managedWorktreeId:f.owner.workingCopyId,branch:expect.any(String),expectedHead:expect.stringMatching(/^[a-f0-9]{40}$/)});
  expect(preview.candidates).toHaveLength(1);
  expect(preview.candidates[0]).toMatchObject({path:'one.txt',index:0,attribution:'unattributed',requiresExplicitSelection:true});
- const commit=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/commit',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:[{path:preview.candidates[0].path,index:0,digest:preview.candidates[0].digest}],message:'Select one hunk',approvalId:randomUUID()}});
+ const selection=[{path:preview.candidates[0].path,index:0,digest:preview.candidates[0].digest}];
+ const unapproved=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/commit',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Select one hunk',approvalId:randomUUID()}});
+ expect(unapproved.statusCode).not.toBe(200);
+ const approval=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/approve',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Select one hunk'}});
+ expect(approval.statusCode).toBe(200);
+ const wrongMessage=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/commit',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Changed after approval',approvalId:approval.json().approvalId}});
+ expect(wrongMessage.statusCode).not.toBe(200);
+ const commit=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/selective/commit',payload:{owner:f.owner,threadId:f.threadId,expectedHead:preview.expectedHead,selectedHunks:selection,message:'Select one hunk',approvalId:approval.json().approvalId}});
  expect(commit.statusCode).toBe(200);
  expect(commit.json()).toMatchObject({applied:true,head:expect.stringMatching(/^[a-f0-9]{40}$/)});
  expect(commit.json().head).not.toBe(preview.expectedHead);
