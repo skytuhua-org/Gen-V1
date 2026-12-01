@@ -186,7 +186,7 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     const modelName = modelId.split('/').slice(1).join('/');
     await page.getByRole('combobox', {name: 'Model'}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await page.getByRole('searchbox', {name: 'Search models'}).fill(modelName);
-    await page.getByRole('option', {name: 'Local ' + modelName}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    await page.getByRole('option', {name: 'Local ' + modelName, exact: true}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', {name: 'Model and reasoning', exact: true})).toHaveCount(0);
     const prompt = INSTALLED_MEMORY_LIVE_PROMPT;

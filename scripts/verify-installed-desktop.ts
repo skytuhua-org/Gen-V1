@@ -562,11 +562,11 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('This verification requires Windows x64.');
  if(!isAbsolute(setupPath)||!isAbsolute(expectedUnpackedPath))throw Error('Pass absolute installer and expected unpacked-directory paths.');
  const setup=await realpath(setupPath),expectedUnpacked=await realpath(expectedUnpackedPath),setupIdentity=await identity(setup);
- const directory=resolve('.harness-desktop-installed','run-'+Date.now()+'-'+randomUUID());await mkdir(directory,{recursive:true});
+ const directory=resolve('.harness-e-'+randomUUID().replaceAll('-','').slice(0,12));await mkdir(directory,{recursive:true});
  const ownedDirectory=await realpath(directory),workspace=await realpath(resolve('.')),part=relative(workspace,ownedDirectory);
  if(part==='..'||part.startsWith('..\\')||isAbsolute(part))throw Error('Verification output was redirected outside the workspace.');
- // A nested evidence UUID path exceeds the conservative Windows path budget for Gemini assets.
- // Keep the exclusive application sibling short; evidence remains in its own directory.
+ // Keep both the evidence root and exclusive application sibling short because deep
+ // local checkouts otherwise exceed conservative native-save and asset path budgets.
  // Deep local checkouts may still exceed the Windows budget, so fall back to a
  // fresh root-owned exclusive directory rather than weakening the path limit.
  const version=(JSON.parse(await readFile(join(expectedUnpacked,'resources/host/package.json'),'utf8')) as {version:string}).version,expected=await packageContentManifest(expectedUnpacked),suffix=randomUUID().replaceAll('-','').slice(0,12);
