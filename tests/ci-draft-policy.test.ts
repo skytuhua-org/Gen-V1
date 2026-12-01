@@ -106,7 +106,7 @@ it.each([undefined,'false'] as const)('runs every job for a push to main when th
   expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof})).toEqual(['proof',linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
 });
 it('skips the repeat suite on main only for a commit the merge queue already passed, and still refreshes the caches',()=>{
-  expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof:'true'})).toEqual(['proof','caches',linuxCleanupJob]);
+  expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof:'true'})).toEqual(['proof','caches',linuxCleanupJob,'test-linux']);
 });
 it('looks for proof only on pushes to main, read-only, and never lets the lookup hide or replace a job',()=>{
   const proof=jobSource.split(/^  proof:\n/m)[1]?.split(/^  \S/m)[0]??'';
