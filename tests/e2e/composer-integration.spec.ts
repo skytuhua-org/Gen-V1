@@ -22,7 +22,7 @@ test('a RESUME_REQUIRED send failure offers Resume in the error banner and recov
  await expect.poll(()=>host.commands.some(command=>command.type==='run.resume')).toBe(true);
  await expect(banner).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Resume',exact:true})).toHaveCount(0);
- await expect(page.getByText('Working…',{exact:true})).toBeVisible();
+ await expect(page.locator('.working-status.run-strip')).toContainText('Working…');
 });
 test('the resume strip stays reachable above the composer while reading earlier messages',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads[0].status='stopped';
@@ -51,4 +51,237 @@ test('fresh assistant messages reveal, while restored history and unchanged snap
  await page.addInitScript(()=>{const animate=Element.prototype.animate;Object.assign(window,{sentenceStarts:0});Element.prototype.animate=function(...args){if((this as HTMLElement).dataset.revealStart!==undefined)(window as unknown as {sentenceStarts:number}).sentenceStarts++;return animate.apply(this,args);};});
  const snapshot=taskFixture(spec),host=await serveTaskFixture(page,snapshot);await page.goto('/');await expect(page.getByText(snapshot.messages[0].content,{exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBe(0);
  snapshot.messages.push({id:'new-answer',threadId:'task-thread',runId:null,role:'assistant',content:'The checkout failure comes from the quantity calculation. The public API can stay unchanged.',createdAt:new Date().toISOString()});await host.publish();await expect(page.getByText(snapshot.messages[1].content,{exact:true})).toBeVisible();await expect.poll(()=>page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBeGreaterThan(0);const count=await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts);await host.publish();expect(await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBe(count);await page.reload();await expect(page.getByText(snapshot.messages[1].content,{exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as unknown as {sentenceStarts:number}).sentenceStarts)).toBe(0);
+});
+
+test('the composer textarea is focused on a new conversation and on an empty thread',async({page})=>{
+ const empty=taskFixture(spec);empty.threads=[];empty.activeThreadId=null;empty.messages=[];empty.artifacts=[];empty.userStates=[];
+ await serveTaskFixture(page,empty);
+ await page.goto('/');
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeFocused({timeout:15000});
+ const blank=taskFixture(spec);blank.messages=[];blank.artifacts=[];blank.userStates=[];
+ await serveTaskFixture(page,blank);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeFocused({timeout:15000});
+ await draft.pressSequentially('hello');
+ await expect(draft).toHaveValue('hello');
+});
+test('the composer does not steal focus on a conversation with history',async({page})=>{
+ const snapshot=taskFixture(spec);
+ await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeVisible();
+ await page.waitForTimeout(300);
+ expect(await page.evaluate(()=>document.activeElement instanceof HTMLElement?document.activeElement.getAttribute('aria-label'):null)).not.toBe('Message');
+});
+
+test('an open dialog at mount suppresses composer autofocus',async({page})=>{
+ const empty=taskFixture(spec);empty.messages=[];
+ await serveTaskFixture(page,empty);
+ await page.route(url=>url.pathname==='/'||url.pathname==='/index.html',async route=>{
+  const response=await route.fetch();const html=await response.text();
+  await route.fulfill({response,body:html.replace('</body>','<div role="dialog" aria-modal="true" id="fixture-modal"></div></body>')});
+ });
+ await page.goto('/');
+ const textarea=page.getByRole('textbox',{name:'Message',exact:true});await textarea.waitFor();
+ await expect(textarea).toBeEnabled();
+ expect(await page.evaluate(()=>document.activeElement?.tagName)).not.toBe('TEXTAREA');
+});
+
+test('enter send restores focus to the migrated thread composer',async({page})=>{
+ const empty=taskFixture(spec);empty.threads=[];empty.activeThreadId=null;empty.messages=[];empty.artifacts=[];empty.userStates=[];
+ const host=await serveTaskFixture(page,empty);
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string;id:string;payload:Record<string,unknown>};
+  if(command.type==='thread.create'){
+   empty.threads.push({id:'created-thread',title:'New task',projectName:'Fixture project',status:'ready',epoch:0,runId:null,modelId:'test/model',sessionPath:'fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
+   empty.activeThreadId='created-thread';empty.seq++;
+   return route.fulfill({json:{commandId:command.id,seq:empty.seq,result:{id:'created-thread'}}});
+  }
+  if(command.type==='message.send'){
+   const created=empty.threads.find(thread=>thread.id==='created-thread');
+   if(created){created.status='working';created.runId='created-run';empty.messages.push({id:'created-reply',threadId:'created-thread',role:'assistant',content:'Fixture reply',runId:'created-run',createdAt:new Date().toISOString()});}
+  }
+  return route.fallback();
+ });
+ await page.goto('/');
+ await page.setViewportSize({width:430,height:760});
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeFocused({timeout:15000});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(draft).toBeFocused();
+ expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([0,0]);
+});
+
+test('pointer send restores focus and failed send restores the original caret',async({page})=>{
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await page.getByRole('button',{name:'Send message',exact:true}).click();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(draft).toBeFocused();
+ expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([0,0]);
+
+ await draft.fill('retained draft');
+ await draft.evaluate(node=>(node as HTMLTextAreaElement).setSelectionRange(3,3));
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send')return route.fulfill({status:500,json:{error:{code:'SEND_FAILED',message:'Send failed'}}});
+  return route.fallback();
+ });
+ await page.getByRole('button',{name:'Send message',exact:true}).click();
+ await expect(page.locator('.composer-error')).toBeVisible();
+ await expect(draft).toHaveValue('retained draft');
+ await expect(draft).toBeFocused();
+ expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([3,3]);
+});
+
+test('composer focus restoration does not steal outside focus chosen during send',async({page})=>{
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send')await new Promise(resolve=>setTimeout(resolve,250));
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ const search=page.getByRole('textbox',{name:'Search threads',exact:true});
+ await search.click();
+ await expect(draft).toHaveValue('');
+ await expect(search).toBeFocused();
+});
+
+test('composer focus restoration preserves a dialog opened during send',async({page})=>{
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ let sendSeen=false,releaseSend=()=>{};
+ const sendGate=new Promise<void>(resolve=>{releaseSend=resolve;});
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send'){sendSeen=true;await sendGate;}
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>sendSeen).toBe(true);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ const settings=page.getByRole('dialog',{name:'Settings',exact:true});
+ await expect(settings).toBeVisible();
+ releaseSend();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(settings).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.closest('dialog,[role="dialog"]')!==null)).toBe(true);
+});
+
+test('reduced motion does not change composer focus restoration or add animation',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(draft).toBeFocused();
+ expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([0,0]);
+ expect(await draft.evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
+});
+
+test('composition started during a pending send keeps the composition owner',async({page})=>{
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ let sendSeen=false,releaseSend=()=>{};
+ const sendGate=new Promise<void>(resolve=>{releaseSend=resolve;});
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send'){sendSeen=true;await sendGate;}
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>sendSeen).toBe(true);
+ const search=page.getByRole('textbox',{name:'Search threads',exact:true});
+ await search.click();
+ await search.dispatchEvent('compositionstart');
+ releaseSend();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(draft).toHaveValue('');
+ await expect(search).toBeFocused();
+ await search.dispatchEvent('compositionend');
+});
+
+test('composer focus restoration does not target an inactive split pane',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ const snapshot=taskFixture(spec);
+ const host=await serveTaskFixture(page,snapshot);
+ let sendSeen=false,releaseSend=()=>{};
+ const sendGate=new Promise<void>(resolve=>{releaseSend=resolve;});
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON() as {type:string};
+  if(command.type==='message.send'){sendSeen=true;await sendGate;}
+  return route.fallback();
+ });
+ await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeEnabled({timeout:15000});
+ await draft.fill('focus probe');
+ await draft.press('Enter');
+ await expect.poll(()=>sendSeen).toBe(true);
+ await page.getByRole('button',{name:'Area actions',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+ await expect(page.getByText('Empty area',{exact:true})).toBeVisible();
+ await page.setViewportSize({width:620,height:800});
+ await expect(draft).toBeHidden();
+ releaseSend();
+ await expect.poll(()=>host.commands.some(command=>command.type==='message.send')).toBe(true);
+ await expect(page.locator('textarea[aria-label="Message"]')).toHaveValue('');
+ expect(await page.evaluate(()=>document.activeElement instanceof HTMLTextAreaElement&&document.activeElement.getAttribute('aria-label')==='Message')).toBe(false);
+});
+
+test('disabled composer controls expose their reasons through aria-describedby',async({page})=>{
+ const snapshot=taskFixture(spec);
+ await serveTaskFixture(page,snapshot);
+ await page.route('**/api/models*',route=>route.fulfill({json:{models:[]}}));
+ await page.goto('/');
+ // Unavailable bound-model state: the picker keeps a recovery path while the send button exposes its disabled reason.
+ const model=page.getByRole('combobox',{name:'Model, test/model, unavailable',exact:true});
+ await expect(model).toBeEnabled({timeout:15000});
+ await expect(model).toHaveAttribute('data-unavailable','true');
+ await model.click();
+ await expect(page.getByRole('heading',{name:'No models available',exact:true})).toBeVisible();
+ await expect(page.getByText('Connect the original account to use this conversation.',{exact:true})).toBeVisible();
+ await page.getByRole('searchbox',{name:'Search models',exact:true}).press('Escape');
+ const send=page.getByRole('button',{name:'Send message',exact:true});
+ await expect(send).toBeDisabled();
+ const sendDesc=await send.getAttribute('aria-describedby');
+ expect(sendDesc).toBeTruthy();
+ await expect(page.locator('[id="'+sendDesc+'"]')).toHaveText('Connect an available model in Settings to send.');
+});
+test('the disabled new-conversation saved-drafts trigger exposes its reason through aria-describedby',async({page})=>{
+ const snapshot=taskFixture(spec);snapshot.threads=[];snapshot.activeThreadId=null;snapshot.messages=[];
+ await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const drafts=page.getByRole('button',{name:'Saved drafts',exact:true});
+ await expect(drafts).toBeDisabled({timeout:15000});
+ expect(await drafts.getAttribute('title')).toBe('Start a conversation to save named drafts.');
+ const draftsDesc=await drafts.getAttribute('aria-describedby');
+ expect(draftsDesc).toBeTruthy();
+ await expect(page.locator('[id="'+draftsDesc+'"]')).toHaveText('Start a conversation to save named drafts.');
 });

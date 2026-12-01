@@ -217,9 +217,23 @@ describe("model refresh API", () => {
   });
   it('includes the exact legacy auth target in the existing abortable browser model request',async()=>{
     const urls:string[]=[],controller=new AbortController();
-    vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBe(controller.signal);return Response.json({models:catalog});});
+    vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBeUndefined();return Response.json({models:catalog});});
     await getModels(true,undefined,controller.signal,{providerId:'openai',accountId:null});
     expect(urls).toEqual(['/api/models?refresh=1&providerId=openai&accountId=']);
+  });
+  it('rejects an aborted caller without cancelling the shared in-flight catalog read',async()=>{
+    const controller=new AbortController();
+    let resolveFetch!:(value:Response)=>void;
+    vi.stubGlobal('fetch',(url:string)=>{
+      if(url==='/api/bootstrap')return Promise.resolve(Response.json({csrfToken:'test-session'}));
+      return new Promise<Response>(resolve=>{resolveFetch=resolve;});
+    });
+    const first=getModels(false,undefined,controller.signal);
+    const second=getModels();
+    controller.abort();
+    await expect(first).rejects.toMatchObject({name:'AbortError'});
+    resolveFetch(Response.json({models:catalog}));
+    await expect(second).resolves.toEqual({models:catalog});
   });
   it.each(["1", "true"])("accepts refresh=%s and forwards explicit refresh", async value => {
     const { app, models, headers } = await modelServer();

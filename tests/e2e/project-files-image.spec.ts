@@ -34,6 +34,7 @@ async function fixture(page: Page, query = "") {
 	await page.route("**/api/projects/*/files?*", (route) =>
 		route.fulfill({
 			json: {
+				bindingId: "image-fixture-binding",
 				entries: new URL(route.request().url()).searchParams.has("path")
 					? []
 					: entries,
@@ -44,10 +45,10 @@ async function fixture(page: Page, query = "") {
 		const path = new URL(route.request().url()).searchParams.get("path");
 		if (path === "icon.svg")
 			return route.fulfill({
-				json: { text: SVG, binary: false, sha256: svgSha },
+				json: { text: SVG, binary: false, sha256: svgSha, bindingId: "image-fixture-binding" },
 			});
 		return route.fulfill({
-			json: { text: null, binary: true, sha256: sha },
+			json: { text: null, binary: true, sha256: sha, bindingId: "image-fixture-binding" },
 		});
 	});
 	await page.route("**/files-image-check*", (route) =>
@@ -58,7 +59,7 @@ async function fixture(page: Page, query = "") {
 	);
 	return () => page.goto("/files-image-check" + query);
 }
-async function images(page: Page, held: Map<string, Route> = new Map()) {
+async function images(page: Page, held = new Map<string, Route>()) {
 	await page.route("**/api/projects/*/file/image?*", (route) => {
 		const path = new URL(route.request().url()).searchParams.get("path") ?? "";
 		if (held.has(path)) return;

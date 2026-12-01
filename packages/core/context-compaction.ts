@@ -108,7 +108,7 @@ export async function applyCompactionCandidate(input: {
  * enables it. Summarization is injected; this module never calls a model or mutates active context. */
 export function createPrecomputeExperiment(options: {
   enabled: () => boolean; maxRetainedTailBytes: number;
-  summarize: (input: { binding: CompactionBindingV1; prefixDigest: string }) => Promise<{ summaryRef: string; costBytes: number }>;
+  summarize: (input: { binding: CompactionBindingV1; prefixDigest: string; sourceText?: string }) => Promise<{ summaryRef: string; costBytes: number }>;
 }) {
   let slot: { binding: CompactionBindingV1; prefixDigest: string; token: number; summaryRef: string | null } | null = null;
   // Cancellation invalidates a candidate; it cannot stop the injected call or
@@ -118,7 +118,7 @@ export function createPrecomputeExperiment(options: {
   const accounting = { attempts: 0, failed: 0, discarded: 0, costBytes: 0 };
   const discard = () => { if (slot) { slot = null; accounting.discarded++; } };
   return {
-    prepare(input: { binding: CompactionBindingV1; prefixDigest: string }): { status: 'STARTED' | 'ALREADY_RUNNING' | 'DISABLED' } {
+    prepare(input: { binding: CompactionBindingV1; prefixDigest: string; sourceText?: string }): { status: 'STARTED' | 'ALREADY_RUNNING' | 'DISABLED' } {
       if (!options.enabled()) { discard(); return { status: 'DISABLED' }; }
       if (slot || inFlight) return { status: 'ALREADY_RUNNING' };
       if (!input.prefixDigest || !Number.isSafeInteger(input.binding.generation) || input.binding.generation < 0) throw new Error('Invalid precompute prefix or binding');
@@ -134,10 +134,11 @@ export function createPrecomputeExperiment(options: {
         if (slot?.token === token) slot = null;
       };
       try {
-        void options.summarize({ binding: { ...input.binding }, prefixDigest: input.prefixDigest }).then(result => {
+        void options.summarize({ binding: { ...input.binding }, prefixDigest: input.prefixDigest, ...(input.sourceText !== undefined ? { sourceText: input.sourceText } : {}) }).then(result => {
           inFlight = false;
           if (typeof result.costBytes === 'number' && Number.isSafeInteger(result.costBytes) && result.costBytes >= 0) accounting.costBytes += result.costBytes;
           if (slot?.token !== token) return;
+          if (!options.enabled()) { discard(); return; }
           if (result.summaryRef) slot.summaryRef = result.summaryRef; else discard();
         }, failed);
       } catch (cause) { failed(cause); }

@@ -23,8 +23,9 @@ export default defineConfig({
 		],
 	],
 	use: {
-		baseURL: "http://127.0.0.1:5818",
-		channel: "chrome",
+		baseURL: "http://127.0.0.1:5850",
+		browserName: "chromium",
+		channel: process.platform === "win32" ? "msedge" : undefined,
 		headless: true,
 		serviceWorkers: "block",
 		viewport: { width: 1440, height: 1000 },
@@ -33,9 +34,9 @@ export default defineConfig({
 	},
 	webServer: {
 		command:
-			"pnpm exec vite --config tests/e2e/project-files-image.vite.config.ts --host 127.0.0.1 --port 5818 --strictPort",
+			"pnpm exec vite --config tests/e2e/project-files-image.vite.config.ts --host 127.0.0.1 --port 5850 --strictPort",
 		cwd: resolve(import.meta.dirname, "../.."),
-		url: "http://127.0.0.1:5818",
+		url: "http://127.0.0.1:5850",
 		reuseExistingServer: false,
 	},
 });
