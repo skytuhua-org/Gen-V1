@@ -199,6 +199,7 @@ export class Service {
   private readonly completedWriteHooks=new Set<(operation:Operation,evidence:{path:string;sha256:string;bytes:number})=>void|Promise<void>>();
   private readonly preparedOperationHooks=new Set<(operation:Operation)=>void>();
   private readonly terminalOperationHooks=new Set<(operation:Operation)=>void>();
+  private readonly operationApprovalGuards=new Set<(operation:Operation)=>void|Promise<void>>();
 
   /** Subscribes to a thread run ending cancelled, failed or interrupted — the
    * surfaces owner-scoped registries (edit previews) use to discard run-bound
@@ -242,6 +243,17 @@ export class Service {
   private publishTerminalOperation(operation:Operation):void{
     const copy={...operation,args:structuredClone(operation.args)};
     for(const hook of this.terminalOperationHooks)try{hook(copy);}catch{/* terminal observers never change operation outcomes */}
+  }
+  /** Trusted host guard run before an operation approval becomes durable.
+   * Unlike observers, a guard may reject approval; it runs outside the ledger
+   * transaction and receives an immutable argument copy. */
+  onOperationApprovalGuard(guard:(operation:Operation)=>void|Promise<void>):()=>void{
+    this.operationApprovalGuards.add(guard);
+    return ()=>{this.operationApprovalGuards.delete(guard);};
+  }
+  private async assertOperationApprovalGuards(operation:Operation):Promise<void>{
+    const copy={...operation,args:structuredClone(operation.args)};
+    for(const guard of this.operationApprovalGuards)await guard(copy);
   }
   /** Trusted server-side preparation for a code-intelligence operation whose
    * executor is implemented by the host. Preparation is inert; the normal
@@ -1499,6 +1511,13 @@ export class Service {
       const path = join(folder, command.id + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readFile(path)).equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
       const grant: ResourceGrant = { id: command.id, threadId: thread.id, path, label: name, kind: "attachment", writable: false, createdAt: now() };
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+    }
+    if (command.type === 'operation.approve') {
+      const op = this.store.get<Operation>('operation', text(p, 'operationId', 200));
+      if (op && op.threadId === thread.id && op.revision === p.revision && op.status === 'prepared') {
+        this.projectTrust.assertApproval(op, thread);
+        await this.assertOperationApprovalGuards(op);
+      }
     }
     const receipt = this.store.command(command, () => this.applyCommand(command, this.thread(thread.id)));
     if (["request.respond","request.detail","action.submit","operation.reject"].includes(command.type)) this.background(this.deliverOutbox(thread.id));

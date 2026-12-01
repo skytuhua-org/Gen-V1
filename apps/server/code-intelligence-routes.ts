@@ -322,6 +322,40 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     ? service.onOperationTerminal(discardPreviewForTerminalOperation)
     : () => {};
 
+  /** Approval is available only after the host-created preview has complete
+   * validated arguments and every target still carries the exact preimage the
+   * preview showed. Retrying after a mutation requires a fresh prepared
+   * operation/preview; this guard never writes and never approves by itself. */
+  const guardPreviewApproval = async (operation: Operation) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
+    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (!link || link.threadId !== operation.threadId)
+      throw new HarnessError('APPROVAL_REQUIRED', 'Wait for the exact edit preview before approving this write.');
+    const owner = sha(`${link.projectId}:${link.threadId}`);
+    const preview = previews.get(link.previewId, owner);
+    if (!preview || preview.state !== 'READY_UNAPPLIED' || !preview.finalArgumentsDigest)
+      throw new HarnessError('APPROVAL_REQUIRED', 'The exact edit preview is not ready; rebuild it before approval.');
+    const args = operation.args as { content?: unknown; expectedSha256?: unknown };
+    if (typeof args.content !== 'string' || sha(args.content) !== link.proposedDigest || typeof args.expectedSha256 !== 'string')
+      throw new HarnessError('PRECONDITION_FAILED', 'The approved write no longer matches its preview; prepare it again.');
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    if (!thread?.projectId) throw new HarnessError('CAPABILITY_DENIED', 'The edit preview workspace is unavailable.');
+    const bound = await binding(thread.projectId, thread.id);
+    const canonicalRoot = await canonical(bound.root).catch(() => null);
+    if (!canonicalRoot) throw new HarnessError('CAPABILITY_DENIED', 'The edit preview workspace is unavailable.');
+    for (const target of preview.targetFiles) {
+      const targetPath = await canonical(target.path).catch(() => null);
+      if (!targetPath || !inside(canonicalRoot, targetPath))
+        throw new HarnessError('CAPABILITY_DENIED', 'The edit preview target no longer resolves inside the project.');
+      const current = await readBoundFile(targetPath, 32 * 1024 * 1024).catch(() => null);
+      if (!current || sha(current) !== target.beforeDigest || sha(current) !== args.expectedSha256)
+        throw new HarnessError('PRECONDITION_FAILED', 'The file changed after preview; prepare a fresh exact edit preview.');
+    }
+  };
+  const approvalGuardUnsubscribe = typeof service.onOperationApprovalGuard === 'function'
+    ? service.onOperationApprovalGuard(guardPreviewApproval)
+    : () => {};
+
   const settlePreviewForCompletedWrite = (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
     const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
     if (!link || link.threadId !== operation.threadId) return;
@@ -746,5 +780,5 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     });
   });
 
-  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
+  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); approvalGuardUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
 }
