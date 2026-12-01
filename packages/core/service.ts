@@ -1736,7 +1736,6 @@ export class Service {
           // user choice. A different active run or epoch does revoke it.
           if (thread.runId !== null && (work.owner.runId !== thread.runId || work.owner.epoch !== thread.epoch)) throw new HarnessError("CAPABILITY_DENIED", "The foreground transfer authority changed");
           this.projectTrust.assertLaunch(op, op.args.executionBinding as import('../capabilities/repository-test-binding.ts').RepositoryTestBinding);
-          this.backgroundWork.readOutput(transfer.workId, thread.id, 0);
         }
         const nextTransfer = { ...transfer, state: decision, revision: transfer.revision + 1, decidedAt: now() };
         const next: Operation = { ...op, foregroundTransfer: nextTransfer };

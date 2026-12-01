@@ -62,7 +62,8 @@ export class OperationProjectTrustHost {
     const operation = this.store.get<Operation>('operation', target.operationId), thread = this.store.get<Thread>('thread', target.threadId);
     if (!operation || !thread || thread.id !== target.threadId || operation.threadId !== target.threadId || this.store.get('archivedThread', thread.id)) throw new HarnessError('NOT_FOUND', 'Prepared operation is unavailable');
     if (operation.kind !== 'repository.test') throw new HarnessError('PROJECT_TRUST_UNSUPPORTED', 'This trust review supports prepared repository tests only');
-    if (operation.revision !== target.operationRevision || operation.status !== (running ? 'running' : 'prepared') || !running && !allowApproved && operation.approved) throw stale();
+    const transferred = running && operation.status === 'succeeded' && !!operation.foregroundTransfer;
+    if (operation.revision !== target.operationRevision || operation.status !== (running ? 'running' : 'prepared') && !transferred || !running && !allowApproved && operation.approved) throw stale();
     if (thread.mode === 'plan' || thread.kind === 'delegate' || thread.sideParentId || ['stopped', 'interrupted', 'failed'].includes(thread.status)) throw stale();
     return { operation, thread };
   }

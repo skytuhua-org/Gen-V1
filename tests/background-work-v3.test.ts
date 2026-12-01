@@ -1938,6 +1938,8 @@ describe("foreground process transfer runner foundation", () => {
     const service = new Service(store, runtime, {});
     cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
     const thread = (await service.command(command("thread.create", { title: "transfer" }))).result as Thread;
+    const runningThread: Thread = { ...thread, runId: "run-transfer-owner", epoch: 3, status: "working" };
+    store.internal("fixture.thread.running", thread.id, () => store.put("thread", thread.id, thread.id, runningThread));
     const argv = ["-e", "setTimeout(()=>process.stdout.write('service-transfer-done'),100)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-continue", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
     store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
@@ -1952,6 +1954,9 @@ describe("foreground process transfer runner foundation", () => {
     expect(offered).toMatchObject({ state: "PENDING", revision: 1, workId: `foreground-transfer:${operation.id}` });
     expect(service.backgroundWork.work(offered!.workId)).toMatchObject({ state: "RUNNING", processIdentity: { pid: result.pid } });
     expect(service.backgroundWork.work(offered!.workId).deadlineMs).toBe(originalStartedAtMs + 600_000);
+    store.internal("fixture.thread.other-run", thread.id, () => store.put("thread", thread.id, thread.id, { ...runningThread, runId: "run-other", epoch: 9 }));
+    await expect(service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "continue" }, thread.id))).rejects.toThrowError(expect.objectContaining({ code: "CAPABILITY_DENIED" }));
+    store.internal("fixture.thread.completed-run", thread.id, () => store.put("thread", thread.id, thread.id, { ...runningThread, runId: null, status: "ready" }));
     const decision = (await service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "continue" }, thread.id))).result as { state: string; revision: number };
     expect(decision).toMatchObject({ state: "CONTINUED", revision: 2 });
     await expect(service.command(command("operation.foregroundTransfer", { operationId: operation.id, revision: 1, transferRevision: 1, decision: "terminate" }, thread.id))).rejects.toThrowError(expect.objectContaining({ code: "STALE_REVISION" }));
