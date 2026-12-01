@@ -1,8 +1,8 @@
 {
  "schemaVersion": 3,
  "bundleId": "M10",
- "baseSha": "6878ee3061a68b8b2747539cff81cea8d7a86092",
- "sourceLockDigest": "87e7d2407228919c5cd118906781897ce54d7f36916aa1d9a6da18c487f476b9",
+ "baseSha": "00a1dafee873c37dbfc1702f8b3afb7674ebd6dd",
+ "sourceLockDigest": "02f47c5f8adba8466871d2ec8a9ebc9e6e1c26f93410907783f2c5f053747d4c",
  "platform": "windows-x64",
  "nodeVersion": "v24.22.2",
  "packageManagerVersion": "10.30.3",
@@ -2392,13 +2392,13 @@
      ],
      "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T09:49:32.103023Z",
-     "endedAt": "2026-12-01T09:51:30.680613Z",
+     "startedAt": "2026-12-01T10:01:38.818091Z",
+     "endedAt": "2026-12-01T10:06:14.671506Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/typecheck-merged.log",
-     "logDigest": "ba6f0ffc52b2edce07a361da59e724f2973a176a8b4736c940f140a2d983b38e"
+     "boundedLogRef": "logs/m10-current/typecheck-idle-tools.log",
+     "logDigest": "197f5a1091135e17d5ff1efdd289746a1a89705e445c09a882a2d0ed751c044a"
     },
     {
      "argv": [
@@ -2407,12 +2407,12 @@
      ],
      "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T06:56:27.272860Z",
-     "endedAt": "2026-12-01T08:04:24.427093Z",
+     "startedAt": "2026-12-01T10:05:11.782621Z",
+     "endedAt": "2026-12-01T10:06:14.671506Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/lint-final.log",
+     "boundedLogRef": "logs/m10-current/lint-idle-tools.log",
      "logDigest": "5bd6c93929f53e884f899ad516ec57d107448e96adaede5378549e68b261ea69"
     },
     {
@@ -2426,13 +2426,13 @@
      ],
      "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T08:04:25.917339Z",
-     "endedAt": "2026-12-01T08:04:36.947591Z",
+     "startedAt": "2026-12-01T10:02:03.957508Z",
+     "endedAt": "2026-12-01T10:06:14.671506Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/public-final.log",
-     "logDigest": "2e1a726b0c63ce02e96c804e06eaad4f3a7d1146ae1b507a9a59adc2a2acdc0b"
+     "boundedLogRef": "logs/m10-current/public-idle-tools.log",
+     "logDigest": "a401e14bbb21341509b535f322c61c7d9bbdec5f9e2d2f66d0532f56cfaf1622"
     },
     {
      "argv": [
@@ -2441,13 +2441,13 @@
      ],
      "cwdIdentity": "<checkout>",
      "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-     "startedAt": "2026-12-01T06:56:53.342019Z",
-     "endedAt": "2026-12-01T08:06:23.297997Z",
+     "startedAt": "2026-12-01T10:05:40.485799Z",
+     "endedAt": "2026-12-01T10:06:14.671506Z",
      "exitCode": 0,
      "termination": "NONE",
      "status": "PASS",
-     "boundedLogRef": "logs/m10-current/build-final.log",
-     "logDigest": "906e641cdd2642681c1375dc6b90d92efd3d9bbd53610673f97b01b23a395423"
+     "boundedLogRef": "logs/m10-current/build-idle-tools.log",
+     "logDigest": "fdb08b76f303e1ef921b1f4efcf9c39de169c44badb7f4d406e6ad3ae2d99d5a"
     },
     {
      "argv": [
@@ -2470,6 +2470,30 @@
      "status": "PASS",
      "boundedLogRef": "logs/m10-current/artifact-style-rerun.log",
      "logDigest": "6d4e23402afe15583a42e5e15d2d3e31b8c6929ce5873d7a9490641794d4d498"
+    },
+    {
+     "argv": [
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "tests/hermes-runtime.test.ts",
+      "tests/background-work-v3.test.ts",
+      "tests/hermes-idle-executor.test.ts",
+      "tests/hermes-idle-tools.test.ts",
+      "tests/tool-authority-v3.test.ts",
+      "tests/effect-recovery-v3.test.ts",
+      "--reporter=dot"
+     ],
+     "cwdIdentity": "<checkout>",
+     "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+     "startedAt": "2026-12-01T10:00:51.905658Z",
+     "endedAt": "2026-12-01T10:06:14.671506Z",
+     "exitCode": 0,
+     "termination": "NONE",
+     "status": "PASS",
+     "boundedLogRef": "logs/m10-current/idle-tools.log",
+     "logDigest": "aab337922c912c9a786c1697dd18a575a9d9a51973b466010ce1aa235830613a"
     }
    ],
    "artifactRefs": [
@@ -2482,7 +2506,12 @@
     "docs/implementation/v6/M10/review-fork-source-lock-sha256:893469ceb2efb6fdc34750bf0ad951f1c60ee93f3a157d4948a26bc3ec7851d0",
     "logs/m10-current/fork-merged.log",
     "logs/m10-current/typecheck-merged.log",
-    "logs/m10-current/artifact-style-rerun.log"
+    "logs/m10-current/artifact-style-rerun.log",
+    "logs/m10-current/idle-tools.log",
+    "logs/m10-current/typecheck-idle-tools.log",
+    "logs/m10-current/public-idle-tools.log",
+    "logs/m10-current/lint-idle-tools.log",
+    "logs/m10-current/build-idle-tools.log"
    ]
   }
  ],
@@ -2499,6 +2528,7 @@
   "logs/m10-current/browser-final.log",
   "logs/m10-current/build-final.exit",
   "logs/m10-current/build-final.log",
+  "logs/m10-current/build-idle-tools.log",
   "logs/m10-current/build.log",
   "logs/m10-current/foreground-postreview.log",
   "logs/m10-current/fork-final.exit",
@@ -2506,10 +2536,13 @@
   "logs/m10-current/fork-latest.exit",
   "logs/m10-current/fork-latest.log",
   "logs/m10-current/fork-merged.log",
+  "logs/m10-current/idle-tools.log",
   "logs/m10-current/lint-final.log",
+  "logs/m10-current/lint-idle-tools.log",
   "logs/m10-current/lint.log",
   "logs/m10-current/public-final.exit",
   "logs/m10-current/public-final.log",
+  "logs/m10-current/public-idle-tools.log",
   "logs/m10-current/static-final.exit",
   "logs/m10-current/targeted-current.exit",
   "logs/m10-current/targeted-current.log",
@@ -2518,6 +2551,7 @@
   "logs/m10-current/targeted-postreview.log",
   "logs/m10-current/targeted.log",
   "logs/m10-current/typecheck-final.log",
+  "logs/m10-current/typecheck-idle-tools.log",
   "logs/m10-current/typecheck-merged.log",
   "logs/m10-current/typecheck.log",
   "packages/capabilities/index.ts",
@@ -2525,11 +2559,13 @@
   "packages/capabilities/repository-test-binding.ts",
   "packages/contracts/background-work.ts",
   "packages/contracts/index.ts",
+  "packages/contracts/tool-effects.ts",
   "packages/core/background-work.ts",
   "packages/core/execution-policy.ts",
   "packages/core/operation-project-trust.ts",
   "packages/core/project-verification.ts",
   "packages/core/service.ts",
+  "packages/core/tool-authority.ts",
   "packages/core/windows-container-backend.ts",
   "packages/runtime-hermes/index.ts",
   "packages/runtime-hermes/source-cut.ts",
@@ -2539,6 +2575,7 @@
   "tests/binding-sql-validation.test.ts",
   "tests/desktop-host.test.ts",
   "tests/hermes-idle-executor.test.ts",
+  "tests/hermes-idle-tools.test.ts",
   "tests/hermes-runtime.test.ts",
   "tests/repository-test-binding-check.test.ts",
   "tests/run-admission-v1.test.ts"
@@ -2546,10 +2583,10 @@
  "dependencyContracts": [
   {
    "name": "packages/contracts/tool-effects.ts",
-   "version": "2aba580e763c9ee8551ac0dbd233b6d39d876de0",
+   "version": "8b5fd86a7cd512342650c360f4299b43033b2eac",
    "testIds": [
-    "tests/background-work-v3.test.ts",
-    "tests/run-admission-v1.test.ts"
+    "tests/hermes-idle-tools.test.ts",
+    "tests/tool-authority-v3.test.ts"
    ]
   },
   {
@@ -2613,6 +2650,28 @@
    "testIds": [
     "tests/hermes-runtime.test.ts"
    ]
+  },
+  {
+   "name": "packages/core/tool-authority.ts",
+   "version": "39557541a82bf109d1b93748102e36997e69084d",
+   "testIds": [
+    "tests/hermes-idle-tools.test.ts",
+    "tests/tool-authority-v3.test.ts"
+   ]
+  },
+  {
+   "name": "packages/core/service.ts",
+   "version": "5b0f09cdd0c56641479b64673f83c2c5f531d5e6",
+   "testIds": [
+    "tests/hermes-idle-tools.test.ts"
+   ]
+  },
+  {
+   "name": "apps/server/hermes-idle-executor.ts",
+   "version": "aa4a708258e2770750b882fb539c00880aaf879b",
+   "testIds": [
+    "tests/hermes-idle-executor.test.ts"
+   ]
   }
  ],
  "flags": [
@@ -2651,7 +2710,7 @@
   "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
   "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
   "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
-  "Current merged-cut validation: origin/main 6878ee3061a68b8b2747539cff81cea8d7a86092 merged into the branch; focused fork/background/executor lane 194/194 PASS, typecheck PASS, and the CI-failing artifact tab browser test passed locally in 7.4s. The CI browser failure is therefore treated as a rerun candidate, not a product fix. External acceptance gates remain open."
+  "Current merged-cut validation: origin/main 00a1dafee873c37dbfc1702f8b3afb7674ebd6dd merged into the branch; production idle forks now admit only registered read-only repository/import tools under exact owner/run/epoch/account/project/workspace revalidation. Focused lane 241/241 PASS, typecheck/lint/public-source/build PASS. Live auxiliary-model, operator-approved supervisor/backend/profile, installed-native App and live intake gates remain open."
  ],
  "reviewerApproval": false
 }
