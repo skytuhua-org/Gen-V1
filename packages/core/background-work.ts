@@ -202,6 +202,7 @@ export class BackgroundWorkCoordinator {
     if (input.owner.runId !== null && (thread.runId !== input.owner.runId || thread.epoch !== input.owner.epoch))
       throw new HarnessError("CANCELLED_RUN", "This run no longer has authority.");
     if (input.owner.projectId !== (thread.projectId ?? null)) throw new HarnessError("CAPABILITY_DENIED", "Background work must stay with its admitted project.");
+    if (input.parentThreadId && input.parentThreadId !== input.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "Review source custody must stay with its owning task.");
     if (input.command) {
       const spec = input.command;
       if (typeof spec.executable !== "string" || !spec.executable.trim() || !Array.isArray(spec.argv) || spec.argv.some(arg => typeof arg !== "string") || typeof spec.cwd !== "string" || !spec.cwd.trim() || typeof spec.profileId !== "string" || !spec.profileId.trim())

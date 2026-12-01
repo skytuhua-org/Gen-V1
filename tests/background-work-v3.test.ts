@@ -1484,6 +1484,11 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  it("rejects review source custody outside the owning task", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "foreign", parentThreadId: "other-thread", advisory: true })).toThrowError(expect.objectContaining({ code: "CAPABILITY_DENIED" }));
+  });
   it("S07: a new parent turn invalidates actionable fork output while history remains", () => {
     const f = fixture();
     enable("jobs.backgroundV1");
