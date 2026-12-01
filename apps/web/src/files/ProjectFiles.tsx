@@ -14,6 +14,17 @@ import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import { matchesShortcut } from "../shell-layout";
 import { chordFor } from "../keyboard-bindings";
 import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
+import {
+	FilesModeToggle,
+	imageModeOptions,
+	ProjectImagePreview,
+	type FilesMode,
+} from "./ImagePreview";
+import {
+	imageKindFor,
+	readProjectImage,
+	type ProjectImage,
+} from "./project-image";
 import { ProjectSearch } from "./ProjectSearch";
 import {
 	unavailableProjectSearch,
@@ -47,6 +58,9 @@ interface ProjectFile {
 		lineSeparator: "lf" | "crlf" | "mixed";
 	};
 }
+type ProjectPreview =
+	| { kind: "text"; file: ProjectFile }
+	| { kind: "image"; image: ProjectImage };
 interface ProjectFolder {
 	entries: FilesEntry[];
 	bindingId?: string;
@@ -83,6 +97,7 @@ function ProjectFilesReader({
 		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
 			null,
 		),
+		[imageMode, setImageMode] = useState<FilesMode>("fit"),
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
 		[searchRefresh, setSearchRefresh] = useState(0),
@@ -100,6 +115,8 @@ function ProjectFilesReader({
 			? slots.transient
 			: (slots.pins.find((entry) => entry.path === slots.activePath) ?? null);
 	const selected = activeEntry;
+	const imageKind = selected ? imageKindFor(selected.name) : null,
+		useImage = imageKind !== null && imageMode !== "source";
 	const bindingRef = useRef(bindingId);
 	const adoptBinding = useCallback(
 		(observed: string | undefined, folderResponse: boolean) => {
@@ -161,11 +178,18 @@ function ProjectFilesReader({
 				}),
 			)
 				.then(read<ProjectFile>)
-				.then((data) => {
+				.then((data): ProjectPreview => {
 					adoptBinding(data.bindingId, false);
-					return data;
+					return { kind: "text", file: data };
 				});
 		},
+		[base, query, selected?.path],
+	);
+	const readImage = useCallback(
+		(signal: AbortSignal): Promise<ProjectPreview> =>
+			readProjectImage(base, query, selected!.path, signal).then(
+				(image) => ({ kind: "image", image }),
+			),
 		[base, query, selected?.path],
 	);
 	const readCapability = useCallback(
@@ -177,10 +201,13 @@ function ProjectFilesReader({
 			active,
 			readFolder,
 		),
-		preview = useFilesRead(
-			(bindingId ?? "") + "|" + (selected?.path ?? ""),
+		preview = useFilesRead<ProjectPreview>(
+			(bindingId ?? "") +
+				"|" +
+				(selected?.path ?? "") +
+				(useImage ? "#image" : "#text"),
 			active && !!selected,
-			readFile,
+			useImage ? readImage : readFile,
 		),
 		capability = useFilesRead(
 			"edit-capability",
@@ -210,7 +237,8 @@ function ProjectFilesReader({
 		},
 		[apply],
 	);
-	const file = preview.value;
+	const previewValue = preview.value,
+		file = previewValue?.kind === "text" ? previewValue.file : null;
 	const canEdit = capability.value?.available === true;
 	const stale = !!(
 		selectedMatch &&
@@ -373,7 +401,21 @@ function ProjectFilesReader({
 			setEditing(true);
 		}
 	};
-	const previewBody = file ? (
+	const previewBody =
+		previewValue?.kind === "image" ? (
+			<>
+				<ProjectImagePreview
+					name={selected!.name}
+					image={previewValue.image}
+					svg={imageKind === "svg"}
+					mode={imageMode}
+					onMode={setImageMode}
+				/>
+				<small className="files-checksum">
+					SHA-256 {previewValue.image.sha256}
+				</small>
+			</>
+		) : file ? (
 		editing ? (
 			<ProjectFileEditor
 				base={base}
@@ -391,6 +433,15 @@ function ProjectFilesReader({
 			/>
 		) : (
 			<>
+				{imageKind === "svg" && imageMode === "source" && (
+					<div className="files-image-bar">
+						<FilesModeToggle
+							options={imageModeOptions(true)}
+							value="source"
+							onChange={setImageMode}
+						/>
+					</div>
+				)}
 				{stale && (
 					<p className="files-message" role="status">
 						This file changed since the search. Showing current content;
@@ -431,6 +482,11 @@ function ProjectFilesReader({
 	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
 		const open = () => {
 			setSelectedMatch(match);
+			setImageMode(
+				match?.kind === "text" && imageKindFor(entry.name) === "svg"
+					? "source"
+					: "fit",
+			);
 			if (selected?.path !== entry.path) setEditing(false);
 			apply({ kind: "open", entry });
 		};
@@ -502,6 +558,7 @@ function ProjectFilesReader({
 				onDirectory={(next) => {
 					guarded(() => {
 						setSelectedMatch(null);
+						setImageMode("fit");
 						setEditing(false);
 						setPath(next);
 						apply({ kind: "directory" });

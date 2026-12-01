@@ -191,6 +191,7 @@ export function ShellSidebar({
   const [menuId, setMenuId] = useState<string | null>(null);
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
   useEffect(() => {
@@ -211,7 +212,7 @@ export function ShellSidebar({
   );
 
   useEffect(() => {
-    if ((mobile && !open) || (!mobile && layout.sidebarCollapsed)) setMenuId(null);
+    if ((mobile && !open) || (!mobile && layout.sidebarCollapsed)) { setMenuId(null); setFilterMenuOpen(false); }
   }, [mobile, open, layout.sidebarCollapsed]);
 
   useEffect(() => {
@@ -232,6 +233,10 @@ export function ShellSidebar({
   const settledFolded = layout.folded['settled'] ?? false;
   const visibleSettled = showAllSettled ? settled : settled.slice(0, 6);
   const locked = search.trim().length > 0 || filter !== 'all';
+  const searchStatus = loaded && !visibleMatching.length
+    ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
+    : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
+    : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`;
   const reorderPauseId = useId();
   const rowShortcuts = ariaKeyShortcuts([
     ...(onPlaceThread ? ['thread-place' as const] : []),
@@ -510,15 +515,29 @@ export function ShellSidebar({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          className={`icon-button sidebar-action-btn sidebar-filter ${filter !== 'all' ? 'selected' : ''}`}
-          aria-label={`Thread filter: ${filter}`}
+        <ActionMenu
+          label="Filter threads"
           title={`Filter threads: currently ${filter}`}
-          onClick={() => setFilter(value => (value === 'all' ? 'working' : value === 'working' ? 'waiting' : 'all'))}
-        >
-          <ListFilter size={15} />
-        </button>
+          icon={<ListFilter size={15} aria-hidden="true" />}
+          iconOnly
+          open={filterMenuOpen}
+          onOpenChange={setFilterMenuOpen}
+          triggerClassName={`icon-button sidebar-action-btn sidebar-filter ${filter !== 'all' ? 'selected' : ''}`}
+          menuClassName="sidebar-filter-menu"
+          menuWidth={160}
+          items={([
+            ['all', 'All threads'],
+            ['working', 'Working'],
+            ['waiting', 'Waiting for input'],
+          ] as const).map(([id, label]) => ({
+            id,
+            label,
+            radio: true,
+            checkStart: true,
+            checked: filter === id,
+            onSelect: () => setFilter(id),
+          }))}
+        />
         {onConnectProject && (
           <button
             type="button"
@@ -546,13 +565,9 @@ export function ShellSidebar({
       {/* Persistent live region: announcements must update an existing
           element — mounting a status region is missed by some screen readers. */}
       <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? <>
-        {loaded && !visibleMatching.length
-          ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
-          : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
-          : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`}
-        </>}
+        {reorderNotice ?? searchStatus}
       </div>
+      <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
       {filter !== 'all' && (
         <div className="sidebar-filter-chip">
           <span>Showing {filter} threads</span>
@@ -604,7 +619,15 @@ export function ShellSidebar({
           </section>
         )}
         {loaded && !visibleMatching.length && (
-          <div className="sidebar-empty">{search ? 'No matching threads.' : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.'}</div>
+          <div className="sidebar-empty">
+            <span>{search ? 'No matching threads.' : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.'}</span>
+            {(search.trim().length > 0 || filter !== 'all') && (
+              <span className="sidebar-empty-actions">
+                {search.trim().length > 0 && <button type="button" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button>}
+                {filter !== 'all' && <button type="button" onClick={() => { setFilter('all'); searchRef.current?.focus(); }}>Clear filter</button>}
+              </span>
+            )}
+          </div>
         )}
         {pageControls}
       </nav>

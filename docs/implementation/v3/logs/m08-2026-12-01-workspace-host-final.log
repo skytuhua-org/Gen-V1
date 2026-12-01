@@ -1,0 +1,138 @@
+
+Running 62 tests using 1 worker
+
+  ok  1 tests\e2e\workspace-host.spec.ts:512:1 › cold restored monitor resolves its owner before any global conversation read (3.5s)
+  ok  2 tests\e2e\workspace-host.spec.ts:542:1 › a passively restored canvas composer does not steal focus (1.2s)
+  ok  3 tests\e2e\workspace-host.spec.ts:568:1 › a user-activated restored canvas composer can autofocus (1.2s)
+  ok  4 tests\e2e\workspace-host.spec.ts:588:1 › native progress never installs the legacy snapshot refresh subscription in the monitor (1.1s)
+  ok  5 tests\e2e\workspace-host.spec.ts:603:1 › explicit conversation navigation preserves its draft and returns to the project-row monitor (1.9s)
+  ok  6 tests\e2e\workspace-host.spec.ts:635:1 › a monitor model intent is scoped to its conversation and consumed once before another Composer mounts (2.5s)
+  ok  7 tests\e2e\workspace-host.spec.ts:678:1 › workspace resolution failure stays retryable without falling back to a global snapshot (1.3s)
+  ok  8 tests\e2e\workspace-host.spec.ts:697:1 › compact Settings reserves sections while metadata loads and retains its search on refresh (2.8s)
+  ok  9 tests\e2e\workspace-host.spec.ts:759:1 › compact Settings metadata timeout moves focus to the dialog heading (10.2s)
+  ok 10 tests\e2e\workspace-host.spec.ts:794:1 › Settings opens over the monitor with compact metadata and preserves the owner (1.9s)
+  ok 11 tests\e2e\workspace-host.spec.ts:830:1 › invalid restored owner reports recovery instead of an endless opening state (1.3s)
+  ok 12 tests\e2e\workspace-host.spec.ts:848:1 › one pending send owner survives opening the ordinary conversation and retains later text (2.3s)
+  ok 13 tests\e2e\workspace-host.spec.ts:915:1 › a native attention destination opens its exact conversation from the monitor (1.6s)
+  ok 14 tests\e2e\workspace-host.spec.ts:933:1 › compact Settings Add resource opens the existing resource grant flow (2.1s)
+  ok 15 tests\e2e\workspace-host.spec.ts:958:111 › resource kind file uses the modal-owned shared selector and preserves exact grant (3.4s)
+  ok 16 tests\e2e\workspace-host.spec.ts:958:111 › resource kind database uses the modal-owned shared selector and preserves exact grant (3.4s)
+  ok 17 tests\e2e\workspace-host.spec.ts:958:111 › resource kind export uses the modal-owned shared selector and preserves exact grant (3.1s)
+  ok 18 tests\e2e\workspace-host.spec.ts:1031:1 › a finished resource grant does not close a reopened picker (4.6s)
+  ok 19 tests\e2e\workspace-host.spec.ts:1131:1 › monitor preserves unpin confirmation with a shared dialog and cancellation (2.1s)
+  ok 20 tests\e2e\workspace-host.spec.ts:1164:1 › monitor honors disabled archive confirmation without creating an extra dialog (1.6s)
+  ok 21 tests\e2e\workspace-host.spec.ts:1191:51 › All Agents offers Undo only after accepting an archive (3.6s)
+  ok 22 tests\e2e\workspace-host.spec.ts:1191:51 › Workspace offers Undo only after accepting an archive (3.6s)
+  ok 23 tests\e2e\workspace-host.spec.ts:1266:1 › same-title conversations retain separate Archive Undo targets (2.8s)
+  ok 24 tests\e2e\workspace-host.spec.ts:1308:1 › a rejected archive stays silent and a rejected Undo gives the archive recovery path (2.1s)
+  ok 25 tests\e2e\workspace-host.spec.ts:1367:1 › a consumed New thread intent is not replayed after returning through the monitor (1.8s)
+  ok 26 tests\e2e\workspace-host.spec.ts:1400:1 › the Settings keyboard shortcut opens compact Settings in the monitor (935ms)
+  ok 27 tests\e2e\workspace-host.spec.ts:1415:1 › a rejected overlapping handoff preserves the accepted New thread intent (1.8s)
+  ok 28 tests\e2e\workspace-host.spec.ts:1447:1 › Settings close waits for an accepted preference save before applying monitor confirmation (2.3s)
+  ok 29 tests\e2e\workspace-host.spec.ts:1510:1 › keyboard and status Stop share the ordinary composer pending owner (2.1s)
+  ok 30 tests\e2e\workspace-host.spec.ts:1544:1 › monitor Stop shortcut stops the focused working agent exactly once (AUD-06) (1.0s)
+  ok 31 tests\e2e\workspace-host.spec.ts:1561:1 › review: returning through All Agents retains the latest conversation selection (2.2s)
+  ok 32 tests\e2e\workspace-host.spec.ts:1607:1 › the workspace switcher offers only supported presets (T05/R12) (1.1s)
+  ok 33 tests\e2e\workspace-host.spec.ts:1626:49 › a saved code-review canvas resolves to Workspace without rewriting the retired record (T05/R12) (1.3s)
+  ok 34 tests\e2e\workspace-host.spec.ts:1626:49 › a saved custom canvas resolves to Workspace without rewriting the retired record (T05/R12) (1.3s)
+  ok 35 tests\e2e\workspace-host.spec.ts:1646:1 › Retry workspace reattempts a failed retired canvas transition at the same revision (1.6s)
+  ok 36 tests\e2e\workspace-host.spec.ts:1669:1 › explicit retained-canvas restoration still renders a saved retired canvas record (T05/R12) (990ms)
+  ok 37 tests\e2e\workspace-host.spec.ts:1684:1 › PR hover opens the shared linked-pull-requests surface in Workspace, not a retired review canvas (T05/R12) (2.7s)
+  ok 38 tests\e2e\workspace-host.spec.ts:1822:1 › review: restored archived conversation becomes available in monitor navigation (2.7s)
+  ok 39 tests\e2e\workspace-host.spec.ts:1958:1 › review: restored native thread owner keeps the monitor composer inert (1.2s)
+  ok 40 tests\e2e\workspace-host.spec.ts:2006:1 › desktop ownership updates hold monitor send and Stop then preserve the draft on return (1.3s)
+  ok 41 tests\e2e\workspace-host.spec.ts:2079:1 › desktop ownership change prevents a slash mode retry after authentication renewal (1.2s)
+  ok 42 tests\e2e\workspace-host.spec.ts:2167:1 › a native owner roundtrip before auth retry still rejects the stale mode (1.3s)
+{"scenario":"unmount-then-native-takeover","attempts":1,"sent":[{"id":"e5af9cff-27ff-416d-a797-c08a32f2401f","type":"thread.mode","payload":{"mode":"plan"},"threadId":"parent-a"}]}
+  ok 43 tests\e2e\workspace-host.spec.ts:2226:1 › unmounting the monitor before native takeover rejects a stale mode retry (1.6s)
+  x  44 tests\e2e\workspace-host.spec.ts:2295:1 › synchronous native owner roundtrip fences the pending mode retry and permits a later explicit attempt (16.6s)
+  ok 45 tests\e2e\workspace-host.spec.ts:2375:1 › native takeover immediately before the mode callback prevents its initial dispatch (1.4s)
+  ok 46 tests\e2e\workspace-host.spec.ts:2410:1 › unrelated native owner roundtrip preserves a pending mode retry and its command identity (1.3s)
+  ok 47 tests\e2e\workspace-host.spec.ts:2466:50 › synchronous native owner roundtrip fences the pending message.send auth retry (1.5s)
+  ok 48 tests\e2e\workspace-host.spec.ts:2466:50 › synchronous native owner roundtrip fences the pending run.stop auth retry (1.4s)
+  ok 49 tests\e2e\workspace-host.spec.ts:2562:1 › Workspace artifact uses the shared chooser and retains the anchored chat draft (2.5s)
+  ok 50 tests\e2e\workspace-host.spec.ts:2610:1 › monitor Settings code loads only on open and remains reusable after closing during loading (2.9s)
+  ok 51 tests\e2e\workspace-host.spec.ts:2681:1 › monitor Settings chunk failure remains manual without reloading the app (2.0s)
+  ok 52 tests\e2e\workspace-host.spec.ts:2741:1 › plugin workspace tabs stay reachable from All Agents and open through the conversation owner (1.3s)
+  ok 53 tests\e2e\workspace-host.spec.ts:2765:1 › a failed plug-in catalog keeps a dismissible toast and a persistent inline retry in All Agents (1.7s)
+  ok 54 tests\e2e\workspace-host.spec.ts:2816:1 › a plug-in catalog error shares one notification stack across workspace presets (2.1s)
+  x  55 tests\e2e\workspace-host.spec.ts:2862:1 › All Agents empty copy reconciles with existing conversations and shows a live status dot (15.9s)
+  ok 56 tests\e2e\workspace-host.spec.ts:2878:1 › an unavailable main layout gives the user a retry without reloading the page (1.8s)
+  ok 57 tests\e2e\workspace-host.spec.ts:2925:1 › pressing ? opens Settings at the keyboard reference (1.3s)
+  ok 58 tests\e2e\workspace-host.spec.ts:2936:1 › rebinding a global shortcut rejects reserved keys and updates the control tooltip (2.1s)
+  ok 59 tests\e2e\workspace-host.spec.ts:2971:1 › closing Settings returns focus to the invoker (1.2s)
+  ok 60 tests\e2e\workspace-host.spec.ts:2989:1 › closing Settings with a gone invoker falls back to the sidebar Settings button (1.5s)
+  ok 61 tests\e2e\workspace-host.spec.ts:3014:1 › Workspace artifact picker is disabled with an explanatory empty state when no artifacts exist (1.9s)
+  ok 62 tests\e2e\workspace-host.spec.ts:3042:1 › paged and unanchored artifacts stay single when earlier messages load (1.8s)
+
+
+  1) tests\e2e\workspace-host.spec.ts:2295:1 › synchronous native owner roundtrip fences the pending mode retry and permits a later explicit attempt 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoBeVisible[2m([22m[2m)[22m failed
+
+    Locator: getByRole('option', { name: '/default Switch to Build' })
+    Expected: visible
+    Timeout: 15000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toBeVisible" with timeout 15000ms[22m
+    [2m  - waiting for getByRole('option', { name: '/default Switch to Build' })[22m
+
+
+      766 |  expect(sent).toHaveLength(1);expect(sent[0]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'plan'}});
+      767 |  await expect(input).toBeEnabled();await input.fill('/default');
+    > 768 |  await expect(page.getByRole('option',{name:'/default Switch to Build'})).toBeVisible();await input.press('Enter');
+          |                                                                           ^
+      769 |  await expect.poll(()=>sent.length).toBe(2);
+      770 |  expect(sent[1]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'build'}});
+      771 |  expect(sent[1].id).not.toBe(sent[0].id);
+        at C:\Users\Administrator\repos\Gen-V1-m08\tests\e2e\workspace-host.spec.ts:768:75
+
+    Error Context: .harness-ui-shell\workspace-host\workspace-host-synchronous-411f0-ts-a-later-explicit-attempt\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    .harness-ui-shell\workspace-host\workspace-host-synchronous-411f0-ts-a-later-explicit-attempt\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace .harness-ui-shell\workspace-host\workspace-host-synchronous-411f0-ts-a-later-explicit-attempt\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) tests\e2e\workspace-host.spec.ts:2862:1 › All Agents empty copy reconciles with existing conversations and shows a live status dot 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoContainText[2m([22m[32mexpected[39m[2m)[22m failed
+
+    Locator: locator('.agents-empty')
+    Expected substring: [32m"No active agents."[39m
+    Timeout: 15000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toContainText" with timeout 15000ms[22m
+    [2m  - waiting for locator('.agents-empty')[22m
+
+
+      960 |  await fixture(page,{working:false,emptyAgents:true});
+      961 |  const empty=page.locator('.agents-empty');
+    > 962 |  await expect(empty).toContainText('No active agents.');
+          |                      ^
+      963 |  await expect(empty).not.toContainText('Open a conversation to begin.');
+      964 |  const connectivity=page.locator('.agents-connectivity');
+      965 |  await expect(connectivity).toHaveAttribute('role','status');
+        at C:\Users\Administrator\repos\Gen-V1-m08\tests\e2e\workspace-host.spec.ts:962:22
+
+    Error Context: .harness-ui-shell\workspace-host\workspace-host-All-Agents--29ab5-and-shows-a-live-status-dot\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    .harness-ui-shell\workspace-host\workspace-host-All-Agents--29ab5-and-shows-a-live-status-dot\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace .harness-ui-shell\workspace-host\workspace-host-All-Agents--29ab5-and-shows-a-live-status-dot\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2 failed
+    tests\e2e\workspace-host.spec.ts:2295:1 › synchronous native owner roundtrip fences the pending mode retry and permits a later explicit attempt 
+    tests\e2e\workspace-host.spec.ts:2862:1 › All Agents empty copy reconciles with existing conversations and shows a live status dot 
+  60 passed (2.7m)

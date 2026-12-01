@@ -162,6 +162,31 @@ test('filter keyboard owns its listbox without selecting or reading Inbox rows',
   expect(await calls(page)).toEqual([]); expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
+for (const width of [296, 1100]) test(`filter menu shows complete option labels at ${width} pixels`, async ({page}) => {
+  await page.setViewportSize({width, height: 720});
+  await fixture(page);
+  await filter(page).click();
+  const list = page.getByRole('listbox', {name: 'Inbox filter', exact: true});
+  await expect(list).toBeVisible();
+  const menuBox = await list.boundingBox();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.width).toBeGreaterThanOrEqual(96);
+  expect(menuBox!.width).toBeLessThanOrEqual(200);
+  if (width === 296) {
+    const inboxBox = await page.getByRole('region', {name: 'Agent inbox', exact: true}).boundingBox();
+    expect(inboxBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(inboxBox!.x);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(inboxBox!.x + inboxBox!.width + 1);
+  }
+  for (const label of ['All', 'Needs you', 'Unread', 'Completed']) {
+    const metrics = await list.getByRole('option', {name: label, exact: true}).evaluate(node => {
+      const span = node.querySelector('span')!;
+      return {scroll: span.scrollWidth, client: span.clientWidth};
+    });
+    expect(metrics.scroll, label).toBeLessThanOrEqual(metrics.client);
+  }
+});
+
 test('arrow keys on a row read-toggle continue list navigation instead of trapping focus', async ({page}) => {
   await fixture(page);
   await rows(page).first().click();

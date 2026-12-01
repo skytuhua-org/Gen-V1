@@ -19,7 +19,8 @@ import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.
 import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
-import {workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
+import {EditJournal,workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
+import {SelectiveCommitService} from '../../packages/workspace/selective-commit.ts';
 import {CheckpointService} from '../../packages/workspace/checkpoints.ts';
 import type {CheckpointScope} from '../../packages/contracts/workspace-checkpoints.ts';
 
@@ -114,6 +115,11 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  });
  app.get('/api/projects/:projectId/files',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query);return projects.files(projectId,threadId,path);});
  app.get('/api/projects/:projectId/file',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query);return projects.file(projectId,threadId,z.string().min(1).parse(path));});
+ app.get('/api/projects/:projectId/file/image',async(request,reply)=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query),image=await projects.fileImage(projectId,threadId,z.string().min(1).parse(path));
+  reply.header('Content-Type',image.mime).header('Content-Security-Policy',"sandbox; default-src 'none'").header('X-Content-Type-Options','nosniff').header('Cache-Control','no-store').header('X-File-Sha256',image.sha256);
+  return image.bytes;
+ });
  app.get('/api/projects/:projectId/file/edit-capability',async(request,reply)=>{
   reply.header('Cache-Control','no-store');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional()}).parse(request.query);
@@ -145,7 +151,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const saved=service.store.all<LinkedPullRequest>('linkedPullRequest').filter(value=>value.projectId===projectId&&(value.threadId??null)===(threadId??null)&&value.repo===repo).sort((a,b)=>(a.linkedAt??'').localeCompare(b.linkedAt??''));
   return{repo,items:[...new Map(saved.map(value=>[value.item.number,value.item])).values()]};
  });
- app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=querySchema.parse(request.query);return github.details(projectId,threadId,number);});
+ app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional(),refresh:z.literal('1').optional()}).parse(request.query);return github.details(projectId,threadId,number,false);});
  // M18 CI failure evidence. The capability flag is enforced inside failedChecks.
  app.get('/api/projects/:projectId/pull-requests/:number/failures',async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -164,10 +170,56 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/projects/:projectId/checkpoints/capability',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);
   if(!capabilityEnabled('workspace.checkpointsV1'))return{available:false,restore:capabilityEnabled('workspace.restoreV1')};
-  try{const{owner}=await checkpointOwner(projectId,threadId);return{available:true,restore:capabilityEnabled('workspace.restoreV1'),owner};}
-  catch{return{available:false,restore:capabilityEnabled('workspace.restoreV1')};}
+  try{const{owner}=await checkpointOwner(projectId,threadId);return{available:true,restore:capabilityEnabled('workspace.restoreV1'),selective:capabilityEnabled('workspace.provenanceV1'),owner};}
+  catch{return{available:false,restore:capabilityEnabled('workspace.restoreV1'),selective:capabilityEnabled('workspace.provenanceV1')};}
  });
  const checkpoints=new CheckpointService(service.store);
+ app.post('/api/projects/:projectId/checkpoints/save',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({label:z.string().trim().min(1).max(100).optional()}).parse(request.body);
+  const threadId=input.threadId??input.owner.threadId??undefined;
+  const{owner,root}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
+  const status=await projects.gitStatus(projectId,threadId);
+  const paths=status.files.map(file=>file.path).filter(path=>path.split('/').at(-1)!=='.harness-directory-guard');
+  if(!paths.length)throw new HarnessError('INVALID_INPUT','There are no changed files to save.');
+  if(paths.length>100)throw new HarnessError('RESOURCE_LIMIT','Save points capture at most 100 changed files.');
+  return checkpoints.create({owner,root,paths,label:input.label??'Manual save point',provenance:{kind:'user_savepoint',operationId:'save-'+randomUUID()}});
+ });
+ const selectiveCommits=new SelectiveCommitService(projects,new EditJournal(service.store));
+ app.post('/api/projects/:projectId/selective/preview',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.parse(request.body);
+  const threadId=input.threadId??input.owner.threadId??undefined;
+  if(!threadId)throw new HarnessError('INVALID_INPUT','Choose the owning conversation before reviewing a selective commit.');
+  const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
+  return selectiveCommits.preview(projectId,threadId,owner);
+ });
+ app.post('/api/projects/:projectId/selective/approve',{bodyLimit:1024*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({
+   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),branch:z.string().trim().min(1).max(200),message:z.string().trim().min(1).max(4000),
+   selectedHunks:z.array(z.strictObject({path:z.string().min(1).max(1024),index:z.number().int().nonnegative(),digest:Sha256Hex})).min(1).max(2000),
+  }).parse(request.body);
+  const threadId=input.threadId??input.owner.threadId??undefined;
+  if(!threadId)throw new HarnessError('INVALID_INPUT','Choose the owning conversation before approving a selective commit.');
+  const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
+  return selectiveCommits.approve(projectId,threadId,{expectedHead:input.expectedHead,branch:input.branch,selectedHunks:input.selectedHunks,message:input.message,scope:owner});
+ });
+ app.post('/api/projects/:projectId/selective/commit',{bodyLimit:1024*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({
+   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),approvalId:identifier,message:z.string().trim().min(1).max(4000),
+   selectedHunks:z.array(z.strictObject({path:z.string().min(1).max(1024),index:z.number().int().nonnegative(),digest:Sha256Hex})).min(1).max(2000),
+  }).parse(request.body);
+  const threadId=input.threadId??input.owner.threadId??undefined;
+  if(!threadId)throw new HarnessError('INVALID_INPUT','Choose the owning conversation before committing.');
+  const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
+  return selectiveCommits.commit(projectId,threadId,{expectedHead:input.expectedHead,selectedHunks:input.selectedHunks,message:input.message,approvalId:input.approvalId,scope:owner});
+ });
  app.post('/api/projects/:projectId/checkpoints/list',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');

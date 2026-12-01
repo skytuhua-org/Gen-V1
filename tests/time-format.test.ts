@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatLocalClock, formatLocalDateTime, formatTurnDuration, isoDuration, localTimeOptions } from '../apps/web/src/time-format';
+import { formatDayFull, formatDayLabel, formatLocalClock, formatLocalDateTime, formatTurnDuration, isoDuration, localDayKey, localTimeOptions } from '../apps/web/src/time-format';
 
 // T07/R10: one absolute-time rule for the named consumers; 13:05 fixture, fixed locale.
 // Schedules, explicitly labelled UTC logs, source timestamps and relative "ago" values
@@ -51,5 +51,32 @@ describe('isoDuration', () => {
     [-5000, 'PT0S'], [Number.NaN, 'PT0S'],
   ])('renders %d ms as %s', (ms, expected) => {
     expect(isoDuration(ms)).toBe(expected);
+  });
+});
+
+// #1282: day-header local calendar helpers.
+describe('message day labels', () => {
+  it('keys local calendar days in the runtime zone and rejects invalid input', () => {
+    expect(localDayKey('2026-11-20T15:42:00')).toBe('2026-11-20');
+    expect(localDayKey(new Date(2026, 10, 20, 15, 42))).toBe('2026-11-20');
+    expect(localDayKey('')).toBeNull();
+    expect(localDayKey('not-a-date')).toBeNull();
+  });
+  it('labels Today, Yesterday, weekday, same-year and other-year days', () => {
+    const now = new Date(2026, 10, 21, 12, 0);
+    expect(formatDayLabel('2026-11-21', now, 'en-US')).toBe('Today');
+    expect(formatDayLabel('2026-11-20', now, 'en-US')).toBe('Yesterday');
+    expect(formatDayLabel('2026-11-19', now, 'en-US')).toBe('Thursday');
+    expect(formatDayLabel('2026-11-16', now, 'en-US')).toBe('Monday');
+    expect(formatDayLabel('2026-11-03', now, 'en-US')).toBe('November 3');
+    expect(formatDayLabel('2025-12-30', now, 'en-US')).toBe('December 30, 2025');
+  });
+  it('counts calendar days across DST boundaries instead of raw elapsed hours', () => {
+    expect(formatDayLabel('2026-11-01', new Date(2026, 10, 2, 12, 0), 'en-US')).toBe('Yesterday');
+    expect(formatDayLabel('2026-03-08', new Date(2026, 2, 9, 12, 0), 'en-US')).toBe('Yesterday');
+  });
+  it('renders full day names for separator accessible labels', () => {
+    expect(formatDayFull('2026-11-20', 'en-US')).toBe('Friday, November 20, 2026');
+    expect(formatDayFull('bad-key', 'en-US')).toBe('');
   });
 });

@@ -5,7 +5,7 @@ import {Select} from '../../../../packages/ui-shell/Select';
 import {Modal} from '../../../../packages/ui-shell/Modal';
 import {
   getAgentWork, getAgentWorkInputs, getAgentWorkMessages, getAgentWorkOutput, getAgentWorkPlan,
-  createAgentWork, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage,
+  createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage, openManagedChildWorkspace, reviewManagedChildWorkspace, deleteManagedChildWorkspace,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 
@@ -27,10 +27,12 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [posting, setPosting] = useState(false);
   const [open, setOpen] = useState(false);
   const [create, setCreate] = useState({role: 'PLAN_READ' as AgentWorkRow['role'], prompt: '', tokens: '', minutes: ''});
-  const [createIds, setCreateIds] = useState<{payloadKey: string; commandId: string; workId: string; childThreadId: string} | null>(null);
+  const [createIds, setCreateIds] = useState<{payloadKey: string; commandId: string; workId: string; childThreadId: string; allocationOperationId?: string} | null>(null);
   const [selectedGrants, setSelectedGrants] = useState<ReadonlySet<string>>(() => new Set());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [childAction, setChildAction] = useState<Record<string, string>>({});
+  const [confirmingChildDelete, setConfirmingChildDelete] = useState<string | null>(null);
   const busy = useRef(false);
   const evidenceRequest = useRef(0);
   const lifecycle = useDisposal();
@@ -121,9 +123,20 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     const ids = createIds?.payloadKey === payloadKey ? createIds : {payloadKey, commandId: crypto.randomUUID(), workId: crypto.randomUUID(), childThreadId: crypto.randomUUID()};
     setCreateIds(ids);
     setCreating(true);
+    if (create.role === 'CODE_WORKTREE' && !ids.allocationOperationId) {
+      void prepareAgentChildAllocation(threadId, {workId: ids.workId, childThreadId: ids.childThreadId})
+        .then(result => {
+          setCreateIds(current => current?.payloadKey === payloadKey ? {...current, allocationOperationId: (result.result as {operationId: string}).operationId} : current);
+          setCreateError('Review and approve the exact managed worktree allocation operation, then admit this work again.');
+        })
+        .catch(e => setCreateError(e instanceof Error ? e.message : 'Allocation approval preparation failed'))
+        .finally(() => setCreating(false));
+      return;
+    }
     void createAgentWork(threadId, {
       role: create.role, prompt, grantSubset,
       budget: {tokens, ms}, workId: ids.workId, childThreadId: ids.childThreadId,
+      ...(ids.allocationOperationId ? {allocationOperationId: ids.allocationOperationId} : {}),
     }, ids.commandId)
       .then(() => {
         setCreate(current => current.prompt === prompt ? {...current, prompt: ''} : current);
@@ -151,13 +164,33 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     if (work.verification === 'VERIFIED') return 'verified: host evidence accepted';
     if (work.verification === 'REPORTED_BLOCKED') return 'reported blocked (not verified)';
     if (work.verification === 'REPORTED_INCOMPLETE') return 'reported incomplete (not verified)';
-    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete (not verified)' : 'reported outcome unavailable (not verified)';
+    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete (not verified)' : 'reported outcome unavailable — not verified';
     return work.state.replaceAll('_', ' ');
   };
   const evidenceLabel = (work: AgentWorkRow) => {
     if (work.outputStatus === 'missing') return 'reported output missing';
     if (work.outputStatus === 'changed') return 'reported output changed';
     return work.evidence.refs ? `${work.evidence.stale}/${work.evidence.refs} refs stale` : 'no evidence yet';
+  };
+  const runChildAction = (work: AgentWorkRow, action: 'open' | 'review' | 'delete') => {
+    const write = (text: string) => setChildAction(current => ({...current, [work.workId]: text}));
+    const fail = (error: unknown) => write(error instanceof Error ? error.message : 'Managed worktree action failed');
+    if (action === 'open') void openManagedChildWorkspace(threadId, work.workId).then(result => { const value = result.result as {path?: string; branch?: string}; write(`Open: ${value.path ?? 'unknown path'} · ${value.branch ?? 'unknown branch'}`); }).catch(fail);
+    if (action === 'review') void reviewManagedChildWorkspace(threadId, work.workId).then(result => { const value = result.result as {dirty?: boolean; changeCount?: number; allocation?: {state?: string; revision?: number}}; write(`Review: ${value.dirty ? 'dirty' : 'clean'} · ${value.changeCount ?? 0} changes · ${value.allocation?.state ?? 'unknown'} · revision ${value.allocation?.revision ?? 'unknown'}`); void refresh(); }).catch(fail);
+    if (action === 'delete') {
+      if (confirmingChildDelete !== work.workId) { setConfirmingChildDelete(work.workId); write('Confirm deletion explicitly. This removes the retained worktree and branch.'); return; }
+      const revision = work.workspace.allocationRevision;
+      if (revision === null || revision === undefined) { write('Review the retained worktree before deletion.'); return; }
+      void deleteManagedChildWorkspace(threadId, work.workId, revision).then(() => { setConfirmingChildDelete(null); write('Retained worktree deleted.'); void refresh(); }).catch(fail);
+    }
+  };
+  const workspaceLabel = (work: AgentWorkRow) => {
+    const workspace = work.workspace;
+    if (!workspace) return `${work.worktree ?? 'unbound repository'} · unbound branch · unbound worktree · owner ${work.owner.threadId}`;
+    const branch = workspace.branch ?? 'unbound branch';
+    const worktree = workspace.worktreeId ?? 'unbound worktree';
+    const retention = workspace.retained ? ' · retained worktree' : '';
+    return `${workspace.repository} · ${branch} · ${worktree} · owner ${workspace.ownerThreadId}${retention}`;
   };
   const amount = (value: number | null, unit: string) => value === null ? null : `${value}${unit}`;
   const budgetLabel = (work: AgentWorkRow) => {
@@ -212,14 +245,19 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       {list?.works.map(work => <article key={work.workId} className="agents-work-row" data-state={work.state}>
         <header>
           <strong>{work.role}</strong>
-          <span className="agents-work-meta" title={work.owner.threadId}>owner {work.owner.threadId.slice(0, 8)}</span>
-          {work.worktree && <span className="agents-work-meta" title={work.worktree}>{work.worktree.split(/[\\/]/).pop()}</span>}
+          <span className="agents-work-meta" title={`${workspaceLabel(work)}${work.workspace?.path ? ` · ${work.workspace.path}` : ''}`}>{workspaceLabel(work)}</span>
           <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? `: ${work.blockedReason}` : ''}</span>
           <span className="agents-work-meta">{budgetLabel(work)} · {evidenceLabel(work)}</span>
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
           {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
           {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
+          {work.workspace?.retained && work.workspace.allocationState !== 'RELEASED' && <span className="agents-work-lifecycle">
+            <button type="button" onClick={() => runChildAction(work, 'open')}>Open</button>
+            <button type="button" onClick={() => runChildAction(work, 'review')}>Review</button>
+            <button type="button" className={confirmingChildDelete === work.workId ? 'danger' : ''} onClick={() => runChildAction(work, 'delete')}>{confirmingChildDelete === work.workId ? 'Confirm delete' : 'Delete'}</button>
+          </span>}
         </header>
+        {childAction[work.workId] && <p className="agents-work-meta" role="status">{childAction[work.workId]}</p>}
         <div className="agents-work-send">
           <input aria-label={`Message work ${work.workId}`} placeholder="Steer or queue a follow-up…" value={drafts[work.workId]?.text ?? ''} onChange={e => {const text = e.target.value; setDrafts(d => ({...d, [work.workId]: {text}}));}} disabled={work.state !== 'RUNNING' && work.state !== 'QUEUED'}/>
           <button type="button" disabled={pendingInputs.has(work.workId) || work.state !== 'RUNNING' || !work.steerSupported} title={work.steerSupported ? 'Delivered to the running child immediately' : 'This work does not support live steering'} onClick={() => send(work, 'STEER')}>Steer now</button>
@@ -249,9 +287,9 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           {output.outputStatus === 'missing' || output.outputStatus === 'changed' ?
             output.verification === 'VERIFIED' ? `Verified: reported output ${output.outputStatus} after acceptance.` : `Reported output ${output.outputStatus} (not verified).` :
             output.verification === 'VERIFIED' ? 'Verified: host evidence accepted.' :
-            output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked (not verified).' :
-            output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete (not verified).' :
-            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete (not verified).' : 'Reported outcome unavailable (not verified).' : 'No completed output reported.'}
+            output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked — not verified.' :
+            output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete — not verified.' :
+            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete (not verified).' : 'Reported outcome unavailable — not verified.' : 'No completed output reported.'}
         </p>
         {output.outputStatus !== 'current' && output.outputStatus !== 'none' && <p className="agents-error" role="alert">The durable reported output is {output.outputStatus}; raw output and evidence are unavailable rather than verified.</p>}
         {output.evidence.length > 0 ? <ul aria-label="Evidence references" className="agents-work-evidence-list">

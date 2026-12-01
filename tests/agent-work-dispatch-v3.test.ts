@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {mkdtempSync, realpathSync, lstatSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, realpathSync, lstatSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -60,9 +60,14 @@ function fixture(withRuntime: boolean) {
   });
   const parentThread: Thread = {id: 'parent-1', title: 'Parent', projectName: 'proj', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: 'working', epoch: 1, runId: 'run-1', modelId: 'test/model', sessionPath: null, accountId: 'acct-1', projectId: 'proj-1', workspaceId: 'ws-1'};
   const grant: ResourceGrant = {id: 'grant-0', threadId: parentThread.id, kind: 'project', path: 'C:/work/wt-0', label: 'g0', writable: true, createdAt: new Date().toISOString()};
+  const projectRoot = join(directory, 'project'); mkdirSync(projectRoot);
+  const projectInfo = lstatSync(projectRoot, {bigint: true}), projectIdentity = {dev: String(projectInfo.dev), ino: String(projectInfo.ino)};
   store.internal('fixture', parentThread.id, () => {
     store.put('thread', parentThread.id, parentThread.id, parentThread);
     store.put('resource', grant.id, parentThread.id, grant);
+    store.put('workspaceProject', 'proj-1', null, {id: 'proj-1', name: 'proj', authority: {kind: 'local'}});
+    store.put('workspaceProjectRoot', 'proj-1', null, {path: projectRoot, identity: projectIdentity});
+    store.put('workspaceBinding', 'ws-1', parentThread.id, {id: 'ws-1', threadId: parentThread.id, projectId: 'proj-1', path: projectRoot, identity: projectIdentity});
   });
   cleanups.push(async () => {await coordinator.dispose(); store.close(); if (realpathSync(directory) !== resolve(directory) || !directory.startsWith(base + sep) || lstatSync(directory).isSymbolicLink()) throw Error('Unsafe fixture cleanup'); rmSync(directory, {recursive: true, force: true});});
   const ctx: RunContext = {threadId: parentThread.id, runId: 'run-1', epoch: 1};

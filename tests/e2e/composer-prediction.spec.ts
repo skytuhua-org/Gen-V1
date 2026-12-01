@@ -99,7 +99,12 @@ test('the Chat setting defaults off and exposes the selected-model quota control
 
 test('custom send shortcuts and IME confirmation preserve an accepted real draft', async ({ page }) => {
   const host = await fixture(page);
+  const sendButton = page.getByRole('button', { name: 'Send message', exact: true });
+  await expect(sendButton).toHaveAttribute('title', 'Send message (Enter)');
+  await expect(sendButton).toHaveAttribute('aria-keyshortcuts', 'Enter');
   host.snapshot.settings.preferences = { composerPredictions: true, sendShortcut: 'mod-enter' }; await host.publish();
+  await expect(sendButton).toHaveAttribute('title', 'Send message (Ctrl+↩)');
+  await expect(sendButton).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
   await host.settle(); await expect(page.locator('.composer-prediction-text')).toBeVisible(); await host.draft.press('Tab');
   await host.draft.dispatchEvent('compositionend'); await host.draft.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: false });
   await expect(host.draft).toHaveValue(text); expect(host.commands.some(c => c.type === 'message.send')).toBe(false);
