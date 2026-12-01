@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
-import {Pin,Plus,X} from 'lucide-react';
+import {ChevronLeft,ChevronRight,Pin,Plus,X} from 'lucide-react';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ActionMenu} from '../../../packages/ui-shell/ActionMenu';
 import type {Snapshot} from '../../../packages/contracts';
@@ -59,6 +59,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const [handoffError,setHandoffError]=useState('');
   useEffect(()=>setHandoffError(''),[threadId,workspace.activeTab]);
   const tabStrip=useRef<HTMLDivElement>(null);
+  const [overflowStart,setOverflowStart]=useState(false),[overflowEnd,setOverflowEnd]=useState(false);
   const tabLabels: Record<WorkspaceTab, string> = {artifact:'Artifact',plan:'Plan',diff:'Diff',files:'Files',terminal:'Terminal','pull-request':'Pull request','linked-pull-requests':'Linked pull requests',notes:'Memory',output:'Executor output',usage:'Usage'};
   const openTabs = workspace.openTabs ?? layout.openTabs;
   const closeSurfaceTab=(id:WorkspaceTab)=>{
@@ -71,10 +72,21 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   };
   useLayoutEffect(()=>{
     const strip=tabStrip.current;if(!strip)return;
-    const mark=()=>{strip.dataset.overflowEnd=String(strip.scrollLeft+strip.clientWidth<strip.scrollWidth-1);strip.dataset.overflowStart=String(strip.scrollLeft>1);};
-    mark();strip.addEventListener('scroll',mark);const observer=new ResizeObserver(mark);observer.observe(strip);
-    return()=>{strip.removeEventListener('scroll',mark);observer.disconnect();};
-  },[]);
+    const mark=()=>{
+      const end=strip.scrollLeft+strip.clientWidth<strip.scrollWidth-1,start=strip.scrollLeft>1;
+      strip.dataset.overflowEnd=String(end);strip.dataset.overflowStart=String(start);
+      setOverflowEnd(value=>value===end?value:end);setOverflowStart(value=>value===start?value:start);
+    };
+    const wheel=(event:WheelEvent)=>{
+      if(strip.scrollWidth>strip.clientWidth&&Math.abs(event.deltaY)>Math.abs(event.deltaX))strip.scrollLeft+=event.deltaY;
+    };
+    mark();strip.addEventListener('scroll',mark);strip.addEventListener('wheel',wheel);const observer=new ResizeObserver(mark);observer.observe(strip);
+    return()=>{strip.removeEventListener('scroll',mark);strip.removeEventListener('wheel',wheel);observer.disconnect();};
+  },[openTabs.length]);
+  const scrollStrip=(direction:number)=>{
+    const strip=tabStrip.current;if(!strip)return;
+    strip.scrollBy({left:direction*160,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  };
   // T01 (#1741): reveal the active tab whenever selection or tab count changes.
   useLayoutEffect(()=>{
     const strip=tabStrip.current;if(!strip)return;
@@ -101,23 +113,40 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const activeArtifact = artifacts.find(item => item.id === workspace.activeArtifactId);
   const [addOpen,setAddOpen]=useState(false);
   const addable: WorkspaceTab[] = (Object.keys(tabLabels) as WorkspaceTab[]).filter(tab => tab !== 'artifact');
-  const addItems = addable.map(tab => {
-    const usageDialog = tab === 'usage' && !standalone;
-    const checked = tab === 'usage' ? undefined : openTabs.includes(tab);
-    return {
-      id: 'add-' + tab,
-      label: usageDialog ? 'Usage (dialog)' : tabLabels[tab],
-      title: usageDialog ? 'Opens the Usage dialog' : checked ? 'Already open. Switches to its tab' : undefined,
-      checked,
-      onSelect: () => {
-        workspace.openTab?.(tab);
-        if(!usageDialog)requestAnimationFrame(()=>document.getElementById(`workspace-tab-${tab}`)?.focus());
-      },
-    };
-  });
+  const addItems = [
+    {id:'open-views-heading',label:'Open views',disabled:true,onSelect:()=>{}},
+    ...openTabs.map(tab=>({
+      id:'open-'+tab,
+      label:tabLabels[tab],
+      title:workspace.activeTab===tab?'Current view':'Switch to this view',
+      checked:workspace.activeTab===tab,
+      onSelect:()=>workspace.setActiveTab(tab),
+    })),
+    {id:'add-surfaces-heading',label:'Add surfaces',disabled:true,onSelect:()=>{}},
+    ...addable.map(tab => {
+      const usageDialog = tab === 'usage' && !standalone;
+      const checked = tab === 'usage' ? undefined : openTabs.includes(tab);
+      return {
+        id: 'add-' + tab,
+        label: usageDialog ? 'Usage (dialog)' : tabLabels[tab],
+        title: usageDialog ? 'Opens the Usage dialog' : checked ? 'Already open. Switches to its tab' : undefined,
+        checked,
+        onSelect: () => {
+          workspace.openTab?.(tab);
+          if(!usageDialog)requestAnimationFrame(()=>document.getElementById(`workspace-tab-${tab}`)?.focus());
+        },
+      };
+    }),
+  ];
   return <aside ref={regionRef} className="workspace-right" role={regionRef?'region':undefined} tabIndex={-1} inert={regionRef?leaving||undefined:undefined} aria-label="Workspace panel" data-state={leaving?"closed":undefined} onAnimationEnd={event=>{if(leaving&&event.target===event.currentTarget&&event.animationName==="panel-exit")onLeave?.();}}>
     {!standalone && !resizeBounds?.stacked && <ResizeHandle label="Resize workspace panel" value={resizeBounds?.width ?? layout.rightPanelWidth} minimum={resizeBounds?.minimum ?? 280} maximum={resizeBounds?.maximum ?? 720} side="right" change={setWidth} />}
-    <header className="workspace-right-header"><div ref={tabStrip} role="tablist" aria-label="Workspace views" onKeyDown={onStripKeyDown}>{openTabs.map(id => <div role="presentation" className="workspace-tab-item" key={id}><button role="tab" id={`workspace-tab-${id}`} tabIndex={workspace.activeTab === id ? 0 : -1} aria-selected={workspace.activeTab === id} aria-controls={workspace.activeTab===id?`workspace-view-${id}`:undefined} onClick={() => workspace.setActiveTab(id)} onMouseDown={event=>{if(event.button===1&&id!=='artifact'){event.preventDefault();closeSurfaceTab(id);}}} onKeyDown={event=>{if(event.key==='Delete'&&id!=='artifact'&&event.target===event.currentTarget){event.preventDefault();closeSurfaceTab(id);}}} title={id!=='artifact'?tabLabels[id]:undefined} aria-description={id==='artifact'?'Pinned workspace tab':`${tabLabels[id]} tab — press Delete to close`}>{tabLabels[id]}{id==='artifact'&&<Pin size={14} className="workspace-tab-pin" aria-hidden="true"/>}</button>{id!=='artifact'&&<button type="button" className="workspace-tab-close" tabIndex={workspace.activeTab === id ? 0 : -1} title={`Close ${tabLabels[id]} tab`} aria-label={`Close ${tabLabels[id]} tab`} onClick={event=>{event.stopPropagation();closeSurfaceTab(id);}}><X size={14} aria-hidden="true"/></button>}</div>)}</div><ActionMenu label="Add surface" icon={<Plus size={14} aria-hidden="true"/>} iconOnly open={addOpen} onOpenChange={setAddOpen} items={addItems}/>{standalone&&close&&<button className="icon-button" aria-label="Close workspace panel" onClick={close}><X size={15} /></button>}</header>
+    <header className="workspace-right-header">
+      {overflowStart&&<button type="button" className="workspace-tab-scroll" tabIndex={-1} aria-label="Scroll workspace views backward" onMouseDown={event=>event.preventDefault()} onClick={()=>scrollStrip(-1)}><ChevronLeft size={14} aria-hidden="true"/></button>}
+      <div ref={tabStrip} role="tablist" aria-label="Workspace views" onKeyDown={onStripKeyDown}>{openTabs.map(id => <div role="presentation" className="workspace-tab-item" key={id}><button role="tab" id={`workspace-tab-${id}`} tabIndex={workspace.activeTab === id ? 0 : -1} aria-selected={workspace.activeTab === id} aria-controls={workspace.activeTab===id?`workspace-view-${id}`:undefined} onClick={() => workspace.setActiveTab(id)} onMouseDown={event=>{if(event.button===1&&id!=='artifact'){event.preventDefault();closeSurfaceTab(id);}}} onKeyDown={event=>{if(event.key==='Delete'&&id!=='artifact'&&event.target===event.currentTarget){event.preventDefault();closeSurfaceTab(id);}}} title={id!=='artifact'?tabLabels[id]:undefined} aria-description={id==='artifact'?'Pinned workspace tab':`${tabLabels[id]} tab — press Delete to close`}>{tabLabels[id]}{id==='artifact'&&<Pin size={14} className="workspace-tab-pin" aria-hidden="true"/>}</button>{id!=='artifact'&&<button type="button" className="workspace-tab-close" tabIndex={workspace.activeTab === id ? 0 : -1} title={`Close ${tabLabels[id]} tab`} aria-label={`Close ${tabLabels[id]} tab`} onClick={event=>{event.stopPropagation();closeSurfaceTab(id);}}><X size={14} aria-hidden="true"/></button>}</div>)}</div>
+      {overflowEnd&&<button type="button" className="workspace-tab-scroll" tabIndex={-1} aria-label="Scroll workspace views forward" onMouseDown={event=>event.preventDefault()} onClick={()=>scrollStrip(1)}><ChevronRight size={14} aria-hidden="true"/></button>}
+      <ActionMenu label="Add surface" icon={<Plus size={14} aria-hidden="true"/>} iconOnly menuClassName="workspace-add-menu" open={addOpen} onOpenChange={setAddOpen} items={addItems}/>
+      {standalone&&close&&<button className="icon-button" aria-label="Close workspace panel" onClick={close}><X size={15} /></button>}
+    </header>
     {handoffError&&<p role="status" className="error-text">{handoffError}</p>}
     <div ref={content} className="workspace-panel-content" role="tabpanel" id={`workspace-view-${workspace.activeTab}`} aria-labelledby={`workspace-tab-${workspace.activeTab}`}>
       {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div>{!activeArtifact && <WorkspaceLauncher />}</>}
