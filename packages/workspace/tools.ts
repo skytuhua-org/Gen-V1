@@ -1,18 +1,23 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {hostname} from 'node:os';
 import {lstat,mkdir,readFile,realpath,open,rm} from 'node:fs/promises';
-import {dirname,join,relative,resolve} from 'node:path';
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {Store} from '../storage/store.ts';
 import {HarnessError,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
-import type {ProjectContext,ProjectSummary} from '../contracts/workspace.ts';
+import type {ProjectContext,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
 import {gitExecutable} from '../capabilities/process.ts';
-import {readBoundFile,withPathGuard} from '../core/file-access.ts';
-import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {readBoundFile,removeOwnedFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
+import {secretPathName} from './checkpoints.ts';
+import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
+import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily,type PrivateGitFamily} from './git-storage.ts';
+import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
+import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
 
@@ -27,14 +32,45 @@ const equal=(a:Identity,b:Identity)=>a.dev===b.dev&&a.ino===b.ino;
 const pathName=z.string().min(1).max(1024).refine(path=>!path.includes('\0')&&!path.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),'Choose a file inside the project.');
 // Git metadata is never project content, whatever its case or nesting depth.
 const gitSegment=(value:string)=>value.split(/[\\/]/).some(part=>part.toLowerCase()==='.git');
-async function untrackedDigest(path:string,signal:AbortSignal){
- return withPathGuard([{path,leaf:true,readOnly:true}],signal,async()=>{
-  const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
-   const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
-   while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
-   return{hash:digest.digest('hex'),binary};
-  }finally{await file.close();}
- });
+// R04: Gen sentinels, .git segments and secret-named files are view-only for manual editing.
+const protectedPath=(value:string)=>value.split(/[\\/]/).some(part=>part==='.harness-directory-guard')||gitSegment(value)||secretPathName(value);
+const manualEditState=(relativePath:string,data:Buffer,binary:boolean):ManualEditFileStateV1=>{
+ const bom=data.length>=3&&data[0]===0xef&&data[1]===0xbb&&data[2]===0xbf;
+ let crlf=0,lf=0;for(let index=0;index<data.length;index++){if(data[index]===0x0a){if(index>0&&data[index-1]===0x0d)crlf++;else lf++;}}
+ const lineSeparator=crlf>0?lf>0?'mixed':'crlf':'lf';
+ if(binary)return{editable:false,reason:'binary',bom,lineSeparator};
+ try{new TextDecoder('utf-8',{fatal:true}).decode(data);}catch{return{editable:false,reason:'not_utf8',bom,lineSeparator};}
+ if(protectedPath(relativePath))return{editable:false,reason:'protected',bom,lineSeparator};
+ return{editable:true,bom,lineSeparator};
+};
+async function untrackedDigestBytes(path:string,signal:AbortSignal){
+ const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
+  const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
+  while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
+  return{hash:digest.digest('hex'),binary};
+ }finally{await file.close();}
+}
+// Digest each untracked path under as few guard acquisitions as the broker
+// allows: at most 256 paths and ~48 KiB of JSON per acquire — a request over
+// the broker's 64 KiB line limit makes it exit mid-session. Order and error
+// propagation match the previous per-file loop.
+async function untrackedDigests(paths:string[],signal:AbortSignal){
+ const results:{hash:string,binary:boolean}[]=[];
+ let i=0;
+ while(i<paths.length){
+  let bytes=0,j=i;
+  while(j<paths.length&&j-i<256){
+   const next=paths[j].length+64;
+   if(j>i&&bytes+next>48*1024)break;
+   bytes+=next;j++;
+  }
+  const batch=paths.slice(i,j);
+  await withPathGuard(batch.map(path=>({path,leaf:true,readOnly:true})),signal,async()=>{
+   for(const path of batch)results.push(await untrackedDigestBytes(path,signal));
+  });
+  i=j;
+ }
+ return results;
 }
 
 /** Remove a working copy that preparation did not bind. The branch is deleted only when this call created it. */
@@ -60,13 +96,13 @@ export class ProjectTools{
   return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment));
  }
  /** Serialized, attested access to a managed working copy for M08 workspace services. */
- async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
+ async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv,input?:string)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
   const bound=await this.binding(projectId,threadId);
   if(!bound.workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   const workspace=bound.workspace;
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    if(!managed)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
-   return action({git:(args,environment)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{}),worktree:path,binding:workspace,signal});
+   return action({git:(args,environment,input)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{},input),worktree:path,binding:workspace,signal});
   }));
  }
  private project(projectId:string){const project=this.store.get<ProjectSummary>('workspaceProject',id.parse(projectId));if(!project)throw new HarnessError('NOT_FOUND','Project is unavailable.');if(project.authority.kind!=='local')throw new HarnessError('CAPABILITY_DENIED','Company authority cannot use personal project tools.');return project;}
@@ -88,7 +124,8 @@ export class ProjectTools{
    let project=state.projects.find(item=>item.authority.kind==='local'&&item.rootPath===path);project??={id:randomUUID(),name:p.name,rootPath:path,authority:{kind:'local'},createdAt:new Date().toISOString()};
    this.store.put('workspaceProject',project.id,null,project);this.store.put('workspaceProjectRoot',project.id,null,{path,identity:captured});
    if(p.threadId){const thread=this.store.get<Thread>('thread',p.threadId);if(!thread||thread.runId||thread.sessionPath||thread.workspaceId)throw new HarnessError('PROJECT_BUSY','Connect a project before starting this thread.');this.store.put('thread',thread.id,thread.id,{...thread,projectId:project.id,projectName:project.name});}
-   this.store.put('workspaceState','personal',null,{...state.state,revision:state.state.revision+1});return this.workspace.read();
+   this.store.put('workspaceState','personal',null,{...state.state,revision:state.state.revision+1});
+   return {...this.workspace.read(),connectedProjectId:project.id} satisfies WorkspaceCommandResult;
   });
  }
  async validateRepository(path:string,workspace?:WorkspaceBinding){
@@ -143,19 +180,109 @@ export class ProjectTools{
  }
  private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean):Promise<GitStatus>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-  const head=(await git(['rev-parse','HEAD'])).trim(),branch=(await git(['branch','--show-current'])).trim(),raw=await git(['status','--porcelain=v1','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
-  const entries=raw.split('\0');for(let i=0;i<entries.length;i++){
-   const entry=entries[i];if(!entry)continue;const index=entry[0]!,worktree=entry[1]!,name=entry.slice(3),oldPath=/[RC]/.test(index+worktree)?entries[++i]:undefined;
+  const head=(await git(['rev-parse','HEAD'])).trim(),raw=await git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
+  const entries=raw.split('\0'),header=entries[0]??'';entries.shift();
+  const branch=statusBranch(header);
+  const pending:{name:string,item:GitFile}[]=[];for(let i=0;i<entries.length;i++){
+   const entry=entries[i]!;if(!entry)continue;const index=entry[0]!,worktree=entry[1]!,name=entry.slice(3),oldPath=/[RC]/.test(index+worktree)?entries[++i]:undefined;
    if(!pathName.safeParse(name).success)throw new HarnessError('UNSUPPORTED_PATH',`The Git entry ${JSON.stringify(name.slice(0,80))} is not a supported project path.`);
    if(name.split('/').at(-1)==='.harness-directory-guard')continue;
    const item:GitFile={path:name,...(oldPath?{oldPath}:{}),index,worktree,staged:index!==' '&&index!=='?',untracked:index==='?',binary:false,added:null,removed:null};files.push(item);
-   if(item.untracked){const data=await untrackedDigest(join(path,name),signal);item.binary=data.binary;untracked.push(name+':'+data.hash);}
+   if(item.untracked)pending.push({name,item});
   }
+  const digests=await untrackedDigests(pending.map(({name})=>join(path,name)),signal);
+  pending.forEach(({name,item},i)=>{const data=digests[i]!;item.binary=data.binary;untracked.push(name+':'+data.hash);});
   const stats=(await git(['diff','--numstat','-z','--no-ext-diff','--no-textconv','HEAD'])).split('\0');
   for(let i=0;i<stats.length;i++){const row=stats[i];if(!row)continue;const[added,removed,...parts]=row.split('\t');let name=parts.join('\t');if(!name){i++;name=stats[++i]??'';}const item=files.find(item=>item.path===name);if(item){item.binary=added==='-';item.added=item.binary?null:Number(added);item.removed=item.binary?null:Number(removed);}}
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed};
  }
  async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.status(metadata,path,signal,managed)));}
+ private readonly lastFetched=new Map<string,string>();
+ /** Local-only remote sync read (plan #1626 R1/R2/R5): never runs fetch or touches the network. */
+ private async sync(projectId:string,metadata:string,path:string,signal:AbortSignal,managed:boolean,bound:{workspace?:WorkspaceBinding},threadId?:string):Promise<GitSyncResult>{
+  const current=await this.status(metadata,path,signal,managed),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
+  const family=bound.workspace?privateFamilyForBinding(this.store,bound.workspace)?.privateFamily:this.store.get<PrivateGitFamily>('workspaceGitFamily',projectId),origin=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(family?.origin??'')?.[1];
+  const remote=origin?{name:'origin' as const,repo:origin}:null;
+  let upstream:GitSyncResult['upstream']=null;
+  if(current.branch){
+   const pairs=(await git(['config','--get-regexp','^branch\\.'+current.branch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\.(remote|merge)$']).catch(()=>'')).trim().split('\n').filter(Boolean),config=Object.fromEntries(pairs.map(line=>{const[key,...rest]=line.split(/\s+/);return[key,rest.join(' ')];}));
+   const candidates:string[]=[];
+   if(config['branch.'+current.branch+'.remote']==='origin'&&config['branch.'+current.branch+'.merge']?.startsWith('refs/heads/'))candidates.push('refs/remotes/origin/'+config['branch.'+current.branch+'.merge'].slice('refs/heads/'.length));
+   candidates.push('refs/remotes/origin/'+current.branch);
+   const remoteRefs=(await git(['for-each-ref','--format=%(refname) %(objectname)','refs/remotes/origin']).catch(()=>'')).split('\n').filter(Boolean),oids=Object.fromEntries(remoteRefs.map(line=>{const[ref,oid]=line.split(' ');return[ref,oid];}));
+   for(const ref of candidates){const oid=oids[ref];if(oid&&/^[a-f0-9]{40}$/.test(oid)){upstream={ref,short:ref.slice('refs/remotes/'.length),oid};break;}}
+  }
+  let ahead:number|null=null,behind:number|null=null;
+  if(upstream){const[left,right]=(await git(['rev-list','--left-right','--count',upstream.oid+'...'+current.head])).trim().split(/\s+/);behind=Number(left);ahead=Number(right);}
+  const state:GitSyncResult['state']=!current.branch?'detached':!remote?'no-remote':!upstream?'no-upstream':ahead===0&&behind===0?'up-to-date':behind===0?'ahead':ahead===0?'behind':'diverged';
+  const blockers:GitSyncBlocker[]=[];
+  if(threadId){const thread=this.store.get<Thread>('thread',threadId);if(thread&&(thread.runId||thread.status==='working'||thread.status==='awaiting_input'))blockers.push('RUN_ACTIVE');}
+  if(!managed)blockers.push('READ_ONLY');
+  if(!remote)blockers.push('NO_REMOTE');
+  if(state==='detached')blockers.push('DETACHED');
+  if(state==='no-upstream')blockers.push('NO_UPSTREAM');
+  if(state==='up-to-date')blockers.push('UP_TO_DATE');
+  if(state==='ahead')blockers.push('AHEAD_ONLY');
+  if(state==='diverged')blockers.push('DIVERGED');
+  if(state==='behind'&&upstream){
+   const changed=(await git(['-c','diff.renames=false','diff','--name-only','-z',current.head,upstream.oid])).split('\0').filter(Boolean),fold=(p:string)=>process.platform==='win32'?p.toLowerCase():p,remoteChanged=new Set(changed.map(fold)),dirty=new Set(current.files.flatMap(file=>[file.path,...(file.oldPath?[file.oldPath]:[])].map(fold)));
+   // Ignored untracked files are absent from status files but a fast-forward still overwrites them.
+   for(const ignored of (await git(['ls-files','-z','--others','--ignored','--exclude-standard','--',...changed]).catch(()=>'')).split('\0').filter(Boolean))dirty.add(fold(ignored));
+   // Prefix match in both directions: upstream file vs local directory (and the reverse) still collides.
+   // Sorted prefix lookup keeps the overlap scan O((m+n) log n) instead of O(m*n), which would block the server event loop on large upstream diffs.
+   const dirtySorted=[...dirty].sort(),overlaps=(remotePath:string)=>{
+    if(dirty.has(remotePath))return true;
+    // Upstream path below a dirty file: any proper ancestor of remotePath that is itself dirty blocks the fast-forward.
+    for(let i=remotePath.indexOf('/');i>0;i=remotePath.indexOf('/',i+1))if(dirty.has(remotePath.slice(0,i)))return true;
+    // Dirty path below the upstream path: binary-search the first dirty entry at or after remotePath+'/'; siblings like 'a-b' sort before it and must not mask a hit.
+    const bound=remotePath+'/';let lo=0,hi=dirtySorted.length;while(lo<hi){const mid=(lo+hi)>>1;if(dirtySorted[mid]<bound)lo=mid+1;else hi=mid;}
+    const next=dirtySorted[lo];return next!==undefined&&next.startsWith(bound);
+   };
+   if([...remoteChanged].some(overlaps))blockers.push('DIRTY_OVERLAP');
+  }
+  return{branch:current.branch||null,head:current.head,revision:current.revision,remote,upstream,ahead,behind,state,lastFetchedAt:this.lastFetched.get(bound.workspace?.id??projectId)??null,blockers};
+ }
+ async gitSync(projectId:string,threadId?:string):Promise<GitSyncResult>{const bound=await this.binding(projectId,threadId);return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.sync(projectId,metadata,path,signal,managed,bound,threadId)));}
+ /** User-triggered fetch into the private family (R3): moves only refs/remotes/origin/*, never branches, index or tree. */
+ async gitFetch(projectId:string,threadId:string|undefined,remoteUrl:string,credentialConfig:string[],environment:NodeJS.ProcessEnv):Promise<GitSyncResult>{
+  const bound=await this.binding(projectId,threadId);
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
+   await nativeGit(this.gitExecutable(),metadata,path,[...credentialConfig,'fetch','--no-tags','--prune','--no-write-fetch-head','--no-recurse-submodules','--',remoteUrl,'+refs/heads/*:refs/remotes/origin/*'],signal,environment);
+   this.lastFetched.set(bound.workspace?.id??projectId,new Date().toISOString());
+   return this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+  }));
+ }
+ /** Pull (R4): re-resolve after the fetch, refuse unless strictly behind, then fast-forward. */
+ async gitFastForward(projectId:string,threadId:string|undefined,expected:{revision:string;head:string}):Promise<GitSyncResult>{
+  const bound=await this.binding(projectId,threadId);
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
+   const current=await this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+   if(current.revision!==expected.revision||current.head!==expected.head)throw new HarnessError('REVISION_CHANGED','The working copy changed. Refresh, then pull again.');
+   if(current.blockers.length)throw new HarnessError('PULL_BLOCKED','Pull is not available for this working copy.',{blockers:current.blockers});
+   await nativeGit(this.gitExecutable(),metadata,path,['merge','--ff-only','--no-edit','--no-verify',current.upstream!.oid],signal);
+   return this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+  }));
+ }
+ /** Read-only undo eligibility shared by the context preview and the write-time recheck. */
+ private async undoEligibility(git:(args:string[])=>Promise<string>,managed:boolean,busy:boolean):Promise<{eligible:boolean;reason?:string;head?:string;branch?:string;subject?:string}>{
+  if(!managed)return{eligible:false,reason:'Undo needs a managed working copy.'};
+  let head='';try{head=(await git(['rev-parse','--verify','HEAD'])).trim();}catch{return{eligible:false,reason:'Refresh project details to check the last commit.'};}
+  const branch=(await git(['branch','--show-current'])).trim();
+  if(!branch)return{eligible:false,reason:'Detached HEAD cannot be undone here.'};
+  const parents=(await git(['rev-list','--parents','-n','1','HEAD'])).trim().split(/\s+/);
+  if(parents.length===1)return{eligible:false,reason:"The first commit can't be undone."};
+  if(parents.length>2)return{eligible:false,reason:"Merge commits can't be undone."};
+  // Local-only: any remote-tracking ref containing HEAD blocks undo, whatever its name.
+  if((await git(['for-each-ref','--format=%(refname)','--contains',head,'refs/remotes'])).trim())return{eligible:false,reason:'This commit is on a remote-tracking branch.'};
+  if(busy)return{eligible:false,reason:'Wait for the run to finish.'};
+  const subject=(await git(['log','-1','--format=%s',head])).trim().slice(0,500);
+  return{eligible:true,head,branch,subject};
+ }
+ private workspaceBusy(binding:{workspace?:WorkspaceBinding}):boolean{
+  const workspace=binding.workspace;if(!workspace)return false;
+  const owner=this.store.get<Thread>('thread',workspace.threadId);
+  return Boolean(owner&&(owner.runId||owner.status==='working'));
+ }
  /** Read-only origin through the same attested managed/legacy Git boundary. */
  async gitReviewOrigin(projectId:string,threadId?:string){return this.exclusive(projectId,async()=>{
   const binding=await this.binding(projectId,threadId),signal=new AbortController().signal;
@@ -203,13 +330,30 @@ export class ProjectTools{
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
   }));
  }
- async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string}){
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string},beforeWrite?:()=>void){
+  const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    const current=await this.status(metadata,path,signal,managed);if(input.revision!==current.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh the review before applying this action.');const paths=z.array(pathName).min(1).max(1000).optional().parse(input.paths),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-   if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');await git(['add','--',...paths]);}
-   else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');await git(['restore','--staged','--',...paths]);}
-   else if(input.type==='commit')await git(['-c','commit.gpgsign=false','commit','-m',z.string().trim().min(1).max(4000).parse(input.message)]);
-   else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);await git(['switch','-c',branch]);}
+   if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');beforeWrite?.();await git(['add','--',...paths]);}
+   else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
+   else if(input.type==='commit'){const message=z.string().trim().min(1).max(4000).parse(input.message);beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);}
+   else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);beforeWrite?.();await git(['switch','-c',branch]);}
+   else if(input.type==='undo'){
+    const eligibility=await this.undoEligibility(git,managed,this.workspaceBusy(binding));
+    if(!eligibility.eligible)throw new HarnessError('CAPABILITY_DENIED',eligibility.reason??'The last commit cannot be undone.');
+    const message=(await git(['log','-1','--format=%B',eligibility.head!])).trim();
+    if(!undoneCommitResultSchema.shape.message.safeParse(message).success)throw new HarnessError('INVALID_INPUT','The commit message is too large to restore here.');
+    // Runs are admitted without this lock, so re-fence right before and right
+    // after the reset; a run that landed in between rolls the pointer back.
+    if(this.workspaceBusy(binding))throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+    beforeWrite?.();
+    await git(['reset','--soft','HEAD^']);
+    if(this.workspaceBusy(binding)){await git(['reset','--soft',eligibility.head!]).catch(()=>{});throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');}
+    // A patch larger than the read cap would fail status after the write;
+    // keep the confirmed receipt with the fresh head instead.
+    let after:GitStatus;try{after=await this.status(metadata,path,signal,managed);}catch{after={...current,head:(await git(['rev-parse','--verify','HEAD'])).trim()};}
+    return{...after,undo:{undoneHead:eligibility.head!,head:after.head,message}};
+   }
    else throw new HarnessError('INVALID_INPUT','Unknown Git action.');return this.status(metadata,path,signal,managed);
   }));
  }
@@ -217,14 +361,47 @@ export class ProjectTools{
   const admitted=await this.binding(projectId,threadId),project=admitted.project,captured=threadId?this.store.get<Thread>('thread',threadId):undefined,threadRevision=captured?threadNavigationRevision(captured):undefined;
   const lineage=this.store.all<Thread>('thread').filter(item=>item.projectId===project.id).map(item=>({id:item.id,title:item.title,status:item.status,parentThreadId:item.parentThreadId,kind:item.kind})),scripts=this.store.all<{id:string;name:string;command:string;projectId:string}>('projectScript').filter(item=>item.projectId===project.id);
   let status:GitStatus|undefined,error:string|undefined;try{status=await this.gitStatus(projectId,threadId);}catch(reason){error=reason instanceof Error?reason.message:'Project status is unavailable.';}
+  let undo:ProjectContext['undo'];if(status?.gitWrite){try{undo=await this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed)=>this.undoEligibility(args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),managed,this.workspaceBusy(admitted))));}catch{undo={eligible:false,reason:'Refresh project details to check the last commit.'};}}
   const current=await this.binding(projectId,threadId),latest=threadId?this.store.get<Thread>('thread',threadId):undefined;
   if(current.path!==admitted.path||current.workspace?.id!==admitted.workspace?.id||threadId&&(!captured||!latest||threadNavigationRevision(latest)!==threadRevision))throw new HarnessError('REVISION_CHANGED','Conversation metadata changed. Retry the current thread.');
-  return{project,...(threadId?{threadId,threadRevision}:{}),...(admitted.workspace?{workingCopy:{id:admitted.workspace.id,path:admitted.path}}:{}),machineName:hostname(),editor:{available:true,label:'Default editor'},branch:status?.branch??null,head:status?.head??null,...(status?{revision:status.revision}:{}),changes:{added:status?status.files.reduce((sum,file)=>sum+(file.added??0),0):null,removed:status?status.files.reduce((sum,file)=>sum+(file.removed??0),0):null,files:status?.files.length??null},lineage,scripts,capabilities:{git:!!status,gitWrite:status?.gitWrite??false,untrackedIncluded:status?.untrackedIncluded??false,terminal:!!project.rootPath,pullRequests:!!status?.gitWrite},...(error?{error}:{})};
+  return{project,...(threadId?{threadId,threadRevision}:{}),...(admitted.workspace?{workingCopy:{id:admitted.workspace.id,path:admitted.path}}:{}),machineName:hostname(),editor:{available:true,label:'Default editor'},branch:status?.branch??null,head:status?.head??null,...(status?{revision:status.revision}:{}),changes:{added:status?status.files.reduce((sum,file)=>sum+(file.added??0),0):null,removed:status?status.files.reduce((sum,file)=>sum+(file.removed??0),0):null,files:status?.files.length??null},lineage,scripts,...(undo?{undo}:{}) ,capabilities:{git:!!status,gitWrite:status?.gitWrite??false,untrackedIncluded:status?.untrackedIncluded??false,terminal:!!project.rootPath,pullRequests:!!status?.gitWrite},...(error?{error}:{})};
  }
  async files(projectId:string,threadId:string|undefined,relativePath=''){
-  const{path}=await this.binding(projectId,threadId),target=relativePath?join(path,pathName.parse(relativePath)):path,resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');
-  return withPathGuard([{path:target,leaf:false}],new AbortController().signal,async()=>{const{readdir}=await import('node:fs/promises'),entries=[];for(const item of(await readdir(target,{withFileTypes:true})).slice(0,500)){if(item.name.toLowerCase()==='.git'||item.name==='.harness-directory-guard'||item.isSymbolicLink())continue;entries.push({name:item.name,path:relativePath?relativePath+'/'+item.name:item.name,kind:item.isDirectory()?'directory':'file'});}return{path:relativePath,entries};});
+  const admitted=await this.binding(projectId,threadId),path=admitted.path,target=relativePath?join(path,pathName.parse(relativePath)):path,resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');
+  const bindingId=this.filesBindingId(admitted);
+  return withPathGuard([{path:target,leaf:false}],new AbortController().signal,async()=>{const{readdir}=await import('node:fs/promises'),entries=[];for(const item of(await readdir(target,{withFileTypes:true})).slice(0,500)){if(item.name.toLowerCase()==='.git'||item.name==='.harness-directory-guard'||item.isSymbolicLink())continue;entries.push({name:item.name,path:relativePath?relativePath+'/'+item.name:item.name,kind:item.isDirectory()?'directory':'file'});}return{path:relativePath,bindingId,entries};});
  }
- async file(projectId:string,threadId:string|undefined,relativePath:string){const{path}=await this.binding(projectId,threadId),target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024);return{text:data.includes(0)?null:data.toString('utf8'),binary:data.includes(0),sha256:hash(data)};});}
+ /** Opaque digest of the admitted checkout binding: managed worktree identity or the enrolled root identity. Excludes HEAD, content and browsed directory so ordinary edits and browsing do not change it. */
+ private filesBindingId(admitted:{project:ProjectSummary;workspace?:WorkspaceBinding}):string{
+  const root=this.store.get<{identity:Identity}>('workspaceProjectRoot',admitted.project.id);
+  return hash('gen-files-binding:v1\0'+JSON.stringify(admitted.workspace?['managed',admitted.project.id,admitted.workspace.id,admitted.workspace.identity.dev,admitted.workspace.identity.ino]:['legacy',admitted.project.id,root?.identity.dev??'',root?.identity.ino??'']));
+ }
+ async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
+ // Manual edit save (issue #1344): SHA-256 precondition + guarded atomic replace.
+ // Mirrors the file.replace write sequence in packages/capabilities/index.ts.
+ async saveFile(projectId:string,threadId:string|undefined,relativePath:string,text:string,expectedSha256:string,preWrite?:(preimage:Buffer,identity:Identity)=>Promise<void>){
+  const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const resolved=await realpath(target),offset=relative(root,resolved);
+  if(offset==='..'||offset.startsWith('..'+sep)||isAbsolute(offset)||gitSegment(offset)||gitSegment(relativePath)||protectedPath(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const data=Buffer.from(text,'utf8');
+  if(data.length>1024*1024)throw new HarnessError('RESOURCE_LIMIT','Manual edits are capped at 1 MiB.');
+  if(data.includes(0))throw new HarnessError('CAPABILITY_DENIED','Text cannot contain NUL characters.');
+  const signal=new AbortController().signal;
+  // Guard the parent for child writes; pinning the destination leaf blocks atomic rename.
+  return withPathGuard([{path:dirname(target),leaf:false,allowChildWrites:true}],signal,async()=>{
+   const current=await readBoundFile(target,1024*1024),diskSha=hash(current);
+   if(diskSha!==expectedSha256)throw new HarnessError('PRECONDITION_FAILED','File changed on disk.',{sha256:diskSha});
+   const info=await lstat(target,{bigint:true});if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Manual edits require an ordinary file.');
+   const temp=join(dirname(target),'.'+basename(target)+'.gen-'+randomUUID().replaceAll('-','').slice(0,8)+'.tmp'),handle=await open(temp,'wx',Number(info.mode)&0o777),tempId=await handle.stat({bigint:true});
+   let moved=false;
+   try{
+    await handle.writeFile(data);await handle.sync();await handle.close();
+    await preWrite?.(current,{dev:String(info.dev),ino:String(info.ino)});
+    await replaceOwnedFile(temp,target,tempId,hash(data),signal,expectedSha256);moved=true;
+   }finally{await handle.close().catch(()=>{});if(!moved)await removeOwnedFile(temp,tempId,new AbortController().signal).catch(()=>{});}
+   return{sha256:hash(data),bytes:data.length};
+  });
+ }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }

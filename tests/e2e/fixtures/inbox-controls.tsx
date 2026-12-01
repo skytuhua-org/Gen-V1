@@ -17,7 +17,12 @@ const initial: AttentionItem[] = [
 ].map(item => ({...item, createdAt: '2026-11-06T12:00:00Z', updatedAt: '2026-11-06T12:00:00Z', popupDismissed: false, notificationKey: item.id + ':' + item.state, destination: {threadId: item.threadId}} as AttentionItem));
 
 function Fixture() {
-  const [items, setItems] = useState(initial), [error, setError] = useState('');
+  const [items, setItems] = useState(() => {
+    const params=new URLSearchParams(location.search);
+    if(params.has('empty'))return [];
+    if(params.get('long')==='1000')return [...initial,...Array.from({length:995},(_,index)=>({...initial[1],id:'seed-'+index,title:'Result '+index,read:index!==994}))];
+    return initial;
+  }), [error, setError] = useState('');
   window.inboxControls.items = items;
   const result = (mode: Mode, message: string, succeed: () => void) => {
     if (mode === 'throw') throw Error(message);

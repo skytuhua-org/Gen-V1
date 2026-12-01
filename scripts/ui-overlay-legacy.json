@@ -82,13 +82,13 @@
     },
     {
       "file": "apps/web/src/DocumentWindow.tsx",
-      "line": 76,
-      "column": 385,
+      "line": 92,
+      "column": 397,
       "rule": "ad-hoc-overlay",
       "message": "React portal: use packages/ui-shell primitives; legacy occurrences require an individually reviewed migration entry.",
-      "fingerprint": "7933b79e35a474d3f164f8c09e104f98289c57172ba09aa8e003982efea1688f",
+      "fingerprint": "17bd2d6a0ad4adbe734bd72632fa796dc8309290ca36ebafa596f592fd1f394c",
       "reason": "TOOLS: migrate document portal ownership with shared primitives after document recovery acceptance; portal content migrated to shared ErrorState.",
-      "evidence": "createPortal(<section ref={windowRef} role=\"region\" aria-label={`${title} document window`} className=\"document-text-window\" data-escape-scope data-placement={placement} data-native-owner={nativeOwner} style={style} onSc",
+      "evidence": "createPortal(<section ref={windowRef} role=\"region\" aria-label={`${title} document window`} className=\"document-text-window\" data-escape-scope data-pl",
       "disposition": "staged-migration"
     },
     {
@@ -180,17 +180,6 @@
       "disposition": "staged-migration"
     },
     {
-      "file": "apps/web/src/shell.css",
-      "line": 274,
-      "column": 1,
-      "rule": "ad-hoc-overlay",
-      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "dee2450e1b1a0ea3f8e969342788755803615791f88167ed116f719431d58d7c",
-      "reason": "ShellNotice toast predates the shared Toaster primitive; migrate the plugin-catalog notice to toast() and retire this rule.",
-      "evidence": ".shell-notice { position:fixed; bottom:64px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:14px; max-width:calc(100vw - 28px); border:1px solid var(--border); background:var(--surface); box-shadow:var(--elevati",
-      "disposition": "staged-migration"
-    },
-    {
       "file": "apps/web/src/software-development.css",
       "line": 115,
       "column": 1,
@@ -214,13 +203,13 @@
     },
     {
       "file": "apps/web/src/styles.css",
-      "line": 255,
+      "line": 288,
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "c7689ef6ef754181a502d2b9dd2f4a20d2f0052f23aa5fe7b593e24691dcdcb9",
-      "reason": "Retained geometry: conversation jump-to-latest action, not a popup.",
-      "evidence": ".jump-latest { position:absolute; bottom:165px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
+      "fingerprint": "0baeb5858a39931044145ee43330144af287abbfcd53f7958f951c2a5b5230dc",
+      "reason": "Retained geometry: conversation jump-to-latest action, not a popup. Anchored to the scrollport frame 12px above the composer per #2937 so the gap no longer drifts with composer height.",
+      "evidence": ".jump-latest { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
       "disposition": "retained-geometry"
     },
     {
@@ -431,6 +420,26 @@
       "reason": "TOOLS: migrate expanded artifact to shared Modal, retaining artifact identity.",
       "evidence": "<section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'ar",
       "disposition": "staged-migration"
+    },
+    {
+      "file": "apps/web/src/ComposerCommands.tsx",
+      "line": 102,
+      "column": 5,
+      "rule": "ad-hoc-overlay",
+      "message": "imperative overlay attributes: use packages/ui-shell primitives; legacy occurrences require an individually reviewed migration entry.",
+      "fingerprint": "f8aedfd96612481af554629997d752cd5afde3707d24956f3b280d77d83d09be",
+      "reason": "Issue #1880 combobox semantics: the textarea is owned by the parent composer, so only this effect can annotate it; role/aria wiring applies only while the palette is open and is removed on close and unmount. Migrate once the composer input is expressed through a shared primitive.",
+      "evidence": "element.setAttribute('role', 'combobox');",
+      "disposition": "staged-migration"
+    },
+    {
+      "file": "apps/web/src/conversation-find.css",
+      "line": 2,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "d2b8464678142cf89f1dd925ca29670acfd515d1bb92caba3b27df13e4d94e74",
+      "reason": "Find-in-conversation dropdown must overlay pane chrome: in-flow expansion inside the fixed-height workspace header overflows upward and is clipped by .workspace overflow:hidden, making the close control unclickable in split surfaces. Anchored below the trigger until migration to the ui-shell Popover primitive."
     }
   ]
 }

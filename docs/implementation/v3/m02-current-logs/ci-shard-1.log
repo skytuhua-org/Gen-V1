@@ -1,0 +1,39 @@
+GitHub Actions job receipt
+job=Tests (shard 1/4)
+jobId=141763602908
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763602908
+status=completed
+conclusion=success
+startedAt=2026-11-30T09:49:04Z
+completedAt=2026-11-30T10:00:03Z
+--- bounded redacted log excerpts ---
+﻿2026-11-30T09:49:05.2708853Z Current runner version: '2.338.2'
+2026-11-30T09:49:05.2900700Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:05.2906199Z ##[group]Runner Image
+2026-11-30T09:49:19.4235753Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:19.8476285Z (node:6856) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:48.0999448Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:11.8837513Z (node:4340) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:15.5732293Z (node:7972) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:18.9850173Z ##[group]Run pnpm build
+2026-11-30T09:50:30.4173764Z ##[group]Run pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
+2026-11-30T09:50:30.4174352Z pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
+2026-11-30T09:50:50.0039831Z      ✓ returns useful subscription auth errors with the original run context, never API-key fallback 3919ms
+2026-11-30T09:51:34.8876910Z    ✓ discards precompute candidates on rewind, instruction change, cancellation and an oversized tail, keeping failed calls in cost accounting 380ms
+2026-11-30T09:52:09.1298710Z    ✓ retains the preparation trust requirement across disabled restart (failed publication) 402ms
+2026-11-30T09:52:12.0921551Z    ✓ preserves real sidecar error IPC and stderr while emitting a private fixed fallback on owned stdout 2080ms
+2026-11-30T09:53:27.6245743Z    ✓ returns explicit transport errors and never calls a local diff as fallback 1596ms
+2026-11-30T09:55:45.6163221Z    ✓ M17-S02 challenge lifecycle: consume once, rate-limit failed attempts, cap pending challenges 401ms
+2026-11-30T09:57:12.6813472Z      ✓ ends first-load skeletons on error without inventing a connected project 311ms
+2026-11-30T09:57:30.5693338Z    ✓ contains a native Claude stdin error during discovery without losing the host 325ms
+2026-11-30T09:57:30.5693879Z    ✓ contains a native Claude stdout error during discovery without losing the host 313ms
+2026-11-30T09:57:30.5694461Z    ✓ contains a native Claude stderr error during discovery without losing the host 314ms
+2026-11-30T09:57:30.5695008Z    ✓ contains a native Claude process error during discovery without losing the host 313ms
+2026-11-30T09:58:03.3433355Z stdout | tests/browser-runner.test.ts > browser suite entrypoint > treats an interrupted child or failed spawn as failure
+2026-11-30T09:58:03.3434634Z stderr | tests/browser-runner.test.ts > browser suite entrypoint > treats an interrupted child or failed spawn as failure
+2026-11-30T09:58:17.5764627Z      ✓ keeps empty and failed states visible instead of hiding the panel 5309ms
+receipts or typed public error envelopes.","Elapsed includes receipt serialization and saved-state rereads, with setup and final assertions outside the measured loop.","The scenario performs 16 extra rejected commands. This is conflict-recovery overhead, not an optimization, browser benchmark, or historical-build comparison."]},"observations":{"rounds":16,"baseline":{"accepted":32,"rejected":0,"durableSaves":32},"candidate":{"accepted":32,"rejected":16,"durableSaves":32},"final":{"revision":32,"schemaVersion":1,"values":{"left":"seed-42-left-15","right":"seed-42-right-15"}},"rejectedCode":"STALE_USER_STATE","rejectedCommandsPersisted":0,"runtimeCalls":0},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-11-30T09:59:09.6436808Z      ✓ prefers the error state over the empty state 509ms
+2026-11-30T09:59:58.0629712Z  Test Files  179 passed | 1 skipped (180)
+2026-11-30T09:59:58.0643494Z       Tests  2399 passed | 3 skipped (2402)
