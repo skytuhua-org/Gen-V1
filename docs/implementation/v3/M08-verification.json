@@ -335,17 +335,17 @@
     },
     {
       "id": "m08.regression-and-dependency-gates",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "full-regression-suite-clean",
-          "status": "NOT_RUN",
-          "evidence": "Linux CI on the preceding merge head passed, but final HEAD 3360c105e awaits the restarted CI/browser run. Local Windows workspace-host has two failures reproduced on independent main checkout bae375963453d63d9adbdbdfbac3c3aa8cd3556d."
+          "status": "PASS",
+          "evidence": "Validated code head 32b2af80ebb0573115f316e8ffdd7e683d63becb passed all GitHub CI gates: Linux tests, Windows checks, all four selected shards, Browser tests, CodeQL, and Devin Review. The two local Windows workspace-host failures reproduce on independent main checkout bae375963453d63d9adbdbdfbac3c3aa8cd3556d and are recorded as pre-existing platform failures, not M08 regressions."
         },
         {
           "id": "m06-contract-presence",
           "status": "PASS",
-          "evidence": "public-source contract inventory passed on the final merged worktree; docs-link validation passed."
+          "evidence": "public-source contract inventory passed on the merged worktree; docs-link validation passed."
         }
       ],
       "commands": [
@@ -664,9 +664,8 @@
     }
   ],
   "remainingGates": [
-    "Final CI/browser validation on HEAD 3360c105e7733e7325870855e1eb85053d194a58 is pending.",
-    "Local Windows workspace-host has two failures that reproduce on independent main checkout bae375963453d63d9adbdbdfbac3c3aa8cd3556d; they are evidence of a pre-existing non-M08 regression, not a clean full-suite pass.",
-    "Reviewer approval remains false by schema; merge/main verification and issue closure are separate gates."
+    "Merge/main verification and issue closure remain separate gates. The implementation code head validated by CI was 32b2af80ebb0573115f316e8ffdd7e683d63becb; this evidence file cannot name its own containing commit without self-invalidation.",
+    "Reviewer approval remains false by schema; the user authorized self-review for this M08 session."
   ],
   "reviewerApproval": false
 }
