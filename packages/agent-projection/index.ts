@@ -170,11 +170,12 @@ export class AgentProjection implements PersonalAgentInventory {
       const created = event.type === 'thread.create' ? (event.payload as { result?: { id?: unknown } } | null)?.result?.id : undefined;
       const threadId = typeof created === 'string' && created ? created : event.threadId;
       const global = (event.type === 'thread.create' && !threadId) || event.type === 'workspace.recovered' || event.type.startsWith('workspace.project.');
+      const affectsInventory = event.type !== 'ui_present';
       if (global) {
         // Project mutations may carry a thread address but still affect every member of that project.
         if (event.type === 'workspace.recovered') { this.generation++; this.actions.clear(); }
         before.push(...this.items.values()); this.rebuild(); after.push(...this.items.values());
-      } else if (threadId) {
+      } else if (threadId && affectsInventory) {
         if (transcriptType === 'activity' || transcriptType === 'error') this.actions.delete(threadId);
         const current = this.store.get<Thread>('thread', threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
         for (const id of owners) if (id) { const change = this.replaceGroup(id); before.push(...change.before); after.push(...change.after); }

@@ -144,8 +144,9 @@ export class ConversationReadModels {
     this.sequence = event.seq;
     this.changes.push({sequence: event.seq, threadId: event.threadId});
     if (this.changes.length > 512) this.floor = this.changes.shift()!.sequence;
+    // Artifact presentation cannot change thread/project ownership; transcript invalidation still uses the recorded change above.
     for (const scope of this.scopes.values()) {
-      if (scope.revoked || event.threadId && !scope.admission.dependencies.includes(event.threadId) && !event.type.startsWith('workspace.project.')) continue;
+      if (scope.revoked || event.type === 'ui_present' || event.threadId && !scope.admission.dependencies.includes(event.threadId) && !event.type.startsWith('workspace.project.')) continue;
       try {if (this.admission(scope.target).binding !== scope.admission.binding) scope.revoked = true;}
       catch {scope.revoked = true;}
     }
