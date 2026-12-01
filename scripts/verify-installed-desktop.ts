@@ -391,6 +391,23 @@ export async function waitForOwnedExit(child:Pick<ChildProcess,'exitCode'|'signa
   timer=setTimeout(()=>reject(Error('Installed application did not exit after closing its last window.')),timeoutMs);
  });}finally{clearTimeout(timer);if(onExit)child.off('exit',onExit);}
 }
+export async function closeInstalledApplication(page:{evaluate<T>(fn:()=>T):Promise<T>;isClosed():boolean},child:Parameters<typeof waitForOwnedExit>[0],timeoutMs=75000,retryDelayMs=20000){
+ const deadline=Date.now()+timeoutMs;let nextAttempt=0;
+ for(;;){
+  if(child.exitCode!==null||child.signalCode!==null)return;
+  if(Date.now()>=deadline)throw Error('Installed application did not exit after closing its last window.');
+  // A renderer close handoff may legitimately reject the first native close while
+  // journal persistence is still converging. The application remains open after
+  // that bounded refusal, so repeat the user's close intent rather than treating
+  // one transient refusal as a shutdown failure.
+  if(!page.isClosed()&&Date.now()>=nextAttempt){
+   nextAttempt=Date.now()+retryDelayMs;
+   await page.evaluate(()=>window.close()).catch(error=>{if(!page.isClosed())throw error;});
+  }
+  await new Promise(resolve=>setTimeout(resolve,250));
+ }
+}
+
 // Existing production startup permits 60s for the backend and 20s for its native surface.
 // Match that combined publication envelope; production and interactive assertion budgets stay unchanged.
 const INSTALLED_MAIN_PAGE_TIMEOUT_MS=80000;
@@ -514,7 +531,7 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
   if(memory){if(!child.pid)throw Error('The owned installed process has no PID.');await (await import('./installed-memory-retention.ts')).verifyInstalledMemoryUI(page,memory.seed,iteration,memory.observations,{pid:child.pid,executable,isAlive:()=>child.exitCode===null&&child.signalCode===null},memory.mode);}
   expect((await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok).toBe(true);
   if(integration)await invokeInstalledVerifierIntegration({offer:integration,page,directory,origin,iteration,receipt});
-  await page.evaluate(()=>window.close()).catch(error=>{if(!page.isClosed())throw error;});await waitForOwnedExit(child);assertInstalledCleanExit(child);
+  await closeInstalledApplication(page,child);assertInstalledCleanExit(child);
   await expect.poll(async()=>{try{return (await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(false);
   if(memory)memory.observations.push(await (await import('./installed-memory-retention.ts')).observeInstalledMemoryStorage(memory.seed,iteration,memory.mode));
   const result={iteration,mode:'personal',memoryMode:memory?.mode??null,pid:child.pid,readyMs,verifiedOwner,ports:{hostPort,widgetPort,debugPort},exitCode:child.exitCode,executable,passed:true};

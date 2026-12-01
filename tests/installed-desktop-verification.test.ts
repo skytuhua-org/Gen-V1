@@ -43,6 +43,13 @@ describe('installed app exit wait',()=>{
   expect(child.listenerCount('exit')).toBe(0);
   expect(child.listenerCount('close')).toBe(0);
  });
+ it('retries close after a transient renderer refusal without treating the first refusal as success',async()=>{
+  const child=Object.assign(new EventEmitter(),{exitCode:null as number|null,signalCode:null as NodeJS.Signals|null});
+  let calls=0,closed=false;
+  const page={isClosed:()=>closed,evaluate:async(fn:()=>void)=>{calls++;if(calls===2){closed=true;child.exitCode=0;}}};
+  await installedVerification.closeInstalledApplication(page,child,1000,1);
+  expect(calls).toBe(2);
+ });
 });
 describe('installed desktop verification custody',()=>{
  it('creates a separate ordinary ownership receipt for the enabled phase before its native Save lease',async()=>{
