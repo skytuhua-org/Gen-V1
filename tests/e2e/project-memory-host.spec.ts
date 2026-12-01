@@ -710,11 +710,17 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
   await expect(inspector(page)).toContainText('No memory was selected for this request.');
   const preparations = memoryHost.requests.filter(request => request.url.endsWith('/memory/requests/prepare')).length;
   await page.keyboard.press('Escape'); await expect(inspector(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Inspect context usage', exact: true }).click();
+  await expect(composer(page)).toHaveValue(draft);
+  const inspectAgain = page.getByRole('button', { name: 'Inspect context usage', exact: true });
+  await expect(inspectAgain).toBeFocused();
+  await inspectAgain.click();
   await expect(inspector(page)).toContainText(`Request ${prepared.requestId}`);
   await expect(inspector(page)).toContainText('No memory was selected for this request.');
+  await expect(composer(page)).toHaveValue(draft);
   expect(memoryHost.requests.filter(request => request.url.endsWith('/memory/requests/prepare'))).toHaveLength(preparations);
   await page.keyboard.press('Escape');
+  await expect(composer(page)).toHaveValue(draft);
+  await expect(inspectAgain).toBeFocused();
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect.poll(() => memoryHost.runtime.deliveries.length).toBe(2);
   expect(memoryHost.runtime.deliveries[1]!.requestContext?.requestId).toBe(prepared.requestId);
@@ -982,4 +988,44 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   await expect(acceptedTab).toBeFocused();
   expect((await memoryHost.memory(thread.id)).tombstones.map(value => value.itemId)).toEqual([proposed.id]);
   await info.attach('memory-r10-focus-identity-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-09 partial'],itemId:proposed.id,observed:['keyboard open remains covered by empty-state test','logical edit action retained through refresh and revision replacement','accepted mutation and deleted action use the selected owned tab as fallback','no index-based focus transfer'],unexecuted:['read-only source viewing surface','ContextInspector exclusion/reopen focus assertion','installed Windows row'],scope:'Actual browser App and real memory host. Focus was placed with keyboard before mutations; refresh activation was DOM-clicked after keyboard focus placement.'},null,2)),contentType:'application/json'});
+});
+
+test('R10-M05 stale revision refresh preserves the draft and admits a conflict without overwrite', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  await expect(row).toContainText('Accepted · revision 2');
+  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const unsent = 'Same-owner correction typed while another revision landed.';
+  const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
+  await editor.fill(unsent);
+
+  const view = await memoryHost.memory(thread.id), externalText = 'External same-owner host correction.';
+  const external = await page.evaluate(async ({scope, itemId, text}) => {
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const response = await fetch(`/api/projects/${scope.projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'edit', itemId, baseRevision: 2, text, expiresAt: null}})});
+    return {status: response.status, body: await response.json()};
+  }, {scope: view.scope, itemId: proposed.id, text: externalText});
+  expect(external.status).toBe(200);
+  expect(external.body).toMatchObject({result: {itemId: proposed.id, revision: 3}});
+
+  let current = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
+  expect(current).toMatchObject({revision: 3, text: externalText});
+
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(row).toContainText('Accepted · revision 3');
+  await expect(row).toContainText(externalText);
+  await expect(editor).toHaveValue(unsent);
+  await review(page).getByRole('button', {name: 'Save correction', exact: true}).click();
+  await expect(review(page).getByRole('tab', {name: 'Conflicts', exact: true})).toHaveAttribute('aria-selected', 'true');
+  await expect(row).toContainText('Conflict · revision 4');
+  await expect(row).toContainText(externalText);
+  await expect(row).toContainText(unsent);
+  current = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
+  expect(current).toMatchObject({revision: 4, state: 'CONFLICT', text: unsent});
+  expect(memoryHost.store.all<{item: {revision: number}}>('projectMemoryRevision', proposed.id).filter(value => value.item.revision > 4)).toEqual([]);
+  await info.attach('memory-r10-stale-revision-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-04 partial'],itemId:proposed.id,observed:['external same-owner revision advanced while editor was pending','pending editor was not submitted against the stale revision','unsent correction retained','same-owner refresh preserved the open captured-revision editor without losing text','retry admitted exactly one conflict revision 4 rather than overwriting revision 3'],unexecuted:['owner-change draft non-transfer','late list/detail/export response matrix','installed Windows row'],scope:'Actual browser App and real memory host boundary. External mutation used the same authorized owner and CSRF boundary.'},null,2)),contentType:'application/json'});
 });
