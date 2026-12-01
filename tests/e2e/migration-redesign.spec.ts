@@ -49,6 +49,34 @@ test('migration leads with workspace relationships, visible value changes and in
   await expect(page.getByText('CREATE TABLE workspaces (id INTEGER, name TEXT);', { exact: true })).toBeVisible();
 });
 
+test('desktop migration keeps selected workspace links beside the map and retains record navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await serveTaskFixture(page, taskFixture(migrationSpec(), inputs, { table: 'users' }));
+  await openApp(page);
+  const figure = page.getByRole('figure', { name: 'Workspace links', exact: true });
+  const map = figure.locator('.task-graph-viewport');
+  const table = page.getByRole('tabpanel', { name: 'users', exact: true }).getByRole('table');
+  await expect(table).toBeVisible();
+  await expect.poll(async () => (await map.boundingBox())!.width / (await table.boundingBox())!.width).toBeLessThan(.72);
+  const evidence = figure.getByRole('complementary', { name: 'Workspace links evidence', exact: true });
+  const mapping = evidence.getByRole('group', { name: 'Selected mapping', exact: true });
+  await expect(mapping).toContainText('users.workspace_id');
+  await expect(mapping).toContainText('workspaces.id');
+  expect((await evidence.boundingBox())!.x).toBeGreaterThan((await map.boundingBox())!.x + (await map.boundingBox())!.width);
+
+  const initial = (await map.boundingBox())!;
+  const mountedMap = await map.elementHandle();
+  const projects = figure.getByRole('button', { name: 'projects.workspace_id', exact: true });
+  await projects.press('Enter');
+  await expect(projects).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'projects', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(mapping).toContainText('projects.workspace_id');
+  await expect(mapping).toContainText('workspaces.id');
+  await expect(figure.locator('path[data-from="projects"][data-to="workspaces"]')).toHaveAttribute('data-selected', 'true');
+  expect(await map.boundingBox()).toMatchObject({ x: initial.x, width: initial.width, height: initial.height });
+  expect(await map.evaluate((element, original) => element === original, mountedMap)).toBe(true);
+});
+
 test('migration maps occupied rows at desktop and phone widths and retains selected source evidence', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const spec = migrationSpec();

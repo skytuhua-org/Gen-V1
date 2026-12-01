@@ -57,6 +57,7 @@ function useData(props: Record<string, unknown>) {
 }
 export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
+const SavedMigrationGraph = createContext<ReactNode>(null);
 function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
   return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
 }
@@ -72,7 +73,10 @@ function changedRecordsWithSource(element: SurfaceSpec['elements'][string] | und
   if (element?.type !== 'Split' || element.children?.length !== 2) return;
   const [primary, secondary] = element.children.map(id => elements[id]);
   if (isChangedRecordTabs(primary, elements) && secondary?.type === 'Disclosure' &&
-    secondary.props.onOpenActionId === undefined && secondary.children?.length === 1 && elements[secondary.children[0]]?.type === 'Code') return primary;
+    secondary.props.onOpenActionId === undefined && secondary.children?.length === 1) {
+    const code = elements[secondary.children[0]];
+    if (code?.type === 'Code') return { records: primary, code };
+  }
 }
 function Layout({ element, children }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
@@ -85,12 +89,19 @@ function Layout({ element, children }: ComponentRenderProps) {
     for (let index = 0; index < nodes.length; index++) {
       const pair = [types[index], types[index + 1]];
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
+      const recordsWithSource = changedRecordsWithSource(second, elements);
       // A saved migration review can put its schema before the records. The
       // linked record view leads, while the same graph and table keep their state.
-      const recordsFollowSchema = types.length === nodes.length && first?.type === 'RelationshipGraph' &&
+      const recordsFollowSchema = recordsWithSource && types.length === nodes.length && first?.type === 'RelationshipGraph' &&
         first.props.orientation === 'horizontal' && first.props.highlightSelection === true &&
-        typeof first.props.stateKey === 'string' && changedRecordsWithSource(second, elements)?.props.stateKey === first.props.stateKey;
-      if (recordsFollowSchema) { grouped.push(nodes[index + 1], nodes[index]); index++; continue; }
+        typeof first.props.stateKey === 'string' && recordsWithSource.records.props.stateKey === first.props.stateKey;
+      if (recordsFollowSchema) {
+        if (string(recordsWithSource.code.props.language).toLowerCase() === 'sql') {
+          grouped.push(<SavedMigrationGraph.Provider key={element.children?.[index + 1]} value={nodes[index]}>{nodes[index + 1]}</SavedMigrationGraph.Provider>);
+        } else grouped.push(nodes[index + 1], nodes[index]);
+        index++;
+        continue;
+      }
       // Only adjacent PDF/signature siblings form a pair; other authored content
       // keeps its place in the Stack, and explicit grids keep their columns.
       if (pair.includes('DocumentPreview') && pair.includes('SignaturePad')) {
@@ -104,9 +115,16 @@ function Layout({ element, children }: ComponentRenderProps) {
 }
 function Split({ element, children }: ComponentRenderProps) {
   const elements = useContext(ArtifactElements), types = childTypes(element, elements, children);
+  const migrationGraph = useContext(SavedMigrationGraph);
   // Older saved reviews paired their records with a read-only query in a
   // Split. Keep the evidence accessible without reserving an empty column.
   const recordsAndSource = types.length === 2 && Boolean(changedRecordsWithSource(element, elements));
+  if (recordsAndSource && migrationGraph) {
+    const [records, source] = Children.toArray(children);
+    // Keep the original renderer children in keyboard order. SQL can now
+    // expand below the linked graph without shifting it out of place.
+    return <SavedMigrationGraph.Provider value={null}>{records}{migrationGraph}{source}</SavedMigrationGraph.Provider>;
+  }
   const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5));
   const columns = recordsAndSource ? 'minmax(0, 1fr)' : `${ratio}fr ${1 - ratio}fr`;
   return types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1

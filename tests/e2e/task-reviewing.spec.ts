@@ -140,6 +140,69 @@ test('desktop patch review keeps its decision controls anchored on a note-only i
   expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
 });
 
+test('desktop copy review keeps labeled decisions compact with stable pager focus and motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    const cues: { frames: Keyframe[]; duration: number | CSSNumericValue | string | undefined }[] = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.matches('.review-decision-panel h4') && Array.isArray(frames)) {
+        cues.push({ frames, duration: typeof options === 'number' ? options : options?.duration });
+      }
+      return animate.call(this, frames, options);
+    };
+    Object.assign(window, { copyHeadingCues: cues });
+  });
+  const snapshot = taskFixture({ root: 'review', elements: {
+    review: { type: 'ReviewQueue', props: { dataBinding: 'review', stateKey: 'decisions', actionId: 'ask', presentation: 'passages' } },
+  } }, { review });
+  snapshot.settings.preferences = { ...DEFAULT_PREFERENCES, motion: 'system' };
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const inspector = page.getByRole('region', { name: 'Review decision', exact: true });
+  await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const choices = inspector.locator('.review-decision-choice');
+  await expect(choices).toHaveText(['Accept', 'Request changes', 'Defer']);
+  expect(await choices.evaluateAll(nodes => new Set(nodes.map(node => Math.round(node.getBoundingClientRect().y))).size)).toBe(1);
+
+  const comment = inspector.getByRole('textbox', { name: 'Review comment' });
+  await inspector.getByRole('radio', { name: 'Request changes' }).check();
+  await comment.fill('Name the compatible argument.');
+  const next = inspector.getByRole('button', { name: 'Next item' });
+  const previous = inspector.getByRole('button', { name: 'Previous item' });
+  await next.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Empty basket' })).toBeVisible();
+  await expect(next).toBeFocused();
+  await expect(next).toBeDisabled();
+  await inspector.getByRole('radio', { name: 'Accept' }).check();
+  await previous.press('Enter');
+  await expect(previous).toBeFocused();
+  await expect(previous).toBeDisabled();
+  await expect(comment).toHaveValue('Name the compatible argument.');
+
+  const cues = () => page.evaluate(() => (window as unknown as { copyHeadingCues: { frames: Keyframe[]; duration: number }[] }).copyHeadingCues);
+  expect((await cues()).map(cue => cue.frames)).toEqual(Array.from({ length: 2 }, () => [{ opacity: .9 }, { opacity: 1 }]));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await next.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Empty basket' })).toBeVisible();
+  await expect.poll(async () => (await cues()).length).toBe(3);
+  expect((await cues())[2].frames).toEqual([{ opacity: .9 }, { opacity: 1 }]);
+  expect((await cues())[2].duration).toBeLessThanOrEqual(80);
+
+  snapshot.settings.preferences = { ...DEFAULT_PREFERENCES, motion: 'off' };
+  await host.publish();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
+  await previous.press('Enter');
+  await expect(comment).toHaveValue('Name the compatible argument.');
+  expect(await cues()).toHaveLength(3);
+  await page.getByRole('button', { name: 'Send review', exact: true }).click();
+  await expect.poll(() => host.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({
+    reviews: [{ itemId: 'signature', decision: 'revise', comment: 'Name the compatible argument.' }, { itemId: 'empty', decision: 'approve', comment: '' }],
+  });
+});
+
 test('parameter adjustments expose a precise source to draft proposal and reset only the chosen change',async({page})=>{
   const host=await open(page,'ParameterControls');
   const quality=page.getByRole('slider',{name:'Quality',exact:true});await quality.focus();await page.keyboard.press('ArrowRight');

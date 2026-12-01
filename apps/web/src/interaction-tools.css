@@ -99,6 +99,10 @@
 .review-submit-action>span{grid-area:1 / 1;visibility:hidden}
 .review-submit-action>span[data-active]{visibility:visible}
 .review-submit-action[aria-disabled=true]{opacity:.55;cursor:default}
+@container interaction-tools (width > 560px){
+ .review-queue[data-presentation=passages] .review-decision-panel .review-decisions{gap:4px}
+ .review-queue[data-presentation=passages] .review-decision-panel .review-decision-choice{padding-inline:7px}
+}
 @container interaction-tools (max-width:560px){
  .review-task-layout{grid-template-columns:minmax(0,1fr)}
 }

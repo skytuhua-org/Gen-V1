@@ -77,19 +77,17 @@ function ReviewMark({ value }: { value: ReviewDecision }) {
   return <span className="review-item-marker" aria-hidden="true">{value === 'approve' ? <Check size={14}/> : value === 'revise' ? <MessageSquare size={13}/> : value === 'defer' ? <Pause size={13}/> : <Circle size={13}/>}</span>;
 }
 
-function ReviewDecisionPanel({ item, value, group, update, pagination, patchNotes }: {
-  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode; patchNotes: boolean;
+function ReviewDecisionPanel({ item, value, group, update, pagination }: {
+  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(item.id);
   useLayoutEffect(() => {
     if (previous.current === item.id) return;
     previous.current = item.id;
-    const frames = patchNotes ? [{ opacity: .9 }, { opacity: 1 }]
-      : [{ opacity: .5, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }];
-    const animation = animateTask(heading.current, frames, 160, { duration: '--ui-motion-status', easing: '--ui-ease-enter' });
+    const animation = animateTask(heading.current, [{ opacity: .9 }, { opacity: 1 }], 160, { duration: '--ui-motion-status', easing: '--ui-ease-enter' });
     return () => animation?.cancel();
-  }, [item.id, patchNotes]);
+  }, [item.id]);
   return <section className="review-decision-panel" aria-label="Review decision">
     <h4 ref={heading}>{item.label}</h4>
     <ReviewEditor value={value} group={group} update={update}/>
@@ -165,12 +163,13 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   }
  };
  const patchNotes = p.presentation === 'patch-notes';
+ const preservePagerFocus = Boolean(p.presentation);
  const previous = data.items[index - 1], next = data.items[index + 1];
  const pagination = <div className="review-item-pagination">
-   <button type="button" className="quiet" aria-label="Previous item" disabled={!patchNotes && !previous}
-     aria-disabled={patchNotes && !previous || undefined} onClick={() => { if (previous) select(previous.id); }}><ChevronLeft size={14}/>Previous</button>
-   <button type="button" className="quiet" aria-label="Next item" disabled={!patchNotes && !next}
-     aria-disabled={patchNotes && !next || undefined} onClick={() => { if (next) select(next.id); }}>Next<ChevronRight size={14}/></button>
+   <button type="button" className="quiet" aria-label="Previous item" disabled={!preservePagerFocus && !previous}
+     aria-disabled={preservePagerFocus && !previous || undefined} onClick={() => { if (previous) select(previous.id); }}><ChevronLeft size={14}/>Previous</button>
+   <button type="button" className="quiet" aria-label="Next item" disabled={!preservePagerFocus && !next}
+     aria-disabled={preservePagerFocus && !next || undefined} onClick={() => { if (next) select(next.id); }}>Next<ChevronRight size={14}/></button>
  </div>;
  return <section className="interaction-tools interaction-review review-queue" data-presentation={p.presentation} aria-label={data.title??'Review queue'}>
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
@@ -195,7 +194,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
           </article>;
         })}
       </div>
-      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination} patchNotes={patchNotes}/>
+      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination}/>
     </div>
   </> : <div className="review-queue-layout">
    <div className="review-item-detail"><ReviewMaterial item={selected} index={index} count={data.items.length}/>

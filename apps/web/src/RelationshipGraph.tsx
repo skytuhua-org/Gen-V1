@@ -270,6 +270,8 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
     return `${edge.from === node.id ? 'To' : 'From'} ${other?.label}${edge.label ? `: ${edge.label}` : ''}`;
   });
   const selectedNode = selected ? nodes.find(node => node.id === selected) : undefined;
+  const selectedLinks = endpointMap && selectedNode ? edges.filter(edge => edge.from === selectedNode.id || edge.to === selectedNode.id) : [];
+  const selectedLink = selectedLinks.length === 1 ? selectedLinks[0] : undefined;
   const positions = new Map(nodes.map(node => [node.id, geometry.positions.get(node.id) ?? targetPositions.get(node.id)!]));
   const nodeTone = (node: SourceNode): Tone => { const value = node.tone ?? branchLabels?.find(branch => branch.lane === (node.lane ?? 0))?.tone ?? 'neutral'; return tone === 'merged' && value === 'blue' ? 'purple' : value; };
   const width = geometry.width, height = geometry.height;
@@ -285,9 +287,7 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const sourceDetails = <details className="task-graph-relationships"><summary>Inspect source</summary>{(props.source || source) && <p>{String(props.source ?? source)}</p>}<ul>{edges.map((edge, index) => <li key={`${id}-${index}`}>{nodes.find(node => node.id === edge.from)?.label}<ArrowRight size={11} aria-label="to" />{nodes.find(node => node.id === edge.to)?.label}{edge.label && <small>{edge.label}</small>}{edge.status && <span className={`status-${edge.status}`}>{edge.status}</span>}</li>)}</ul></details>;
   const arrow = `${id}-mapping-arrow`;
   const graphClasses = `task-graph task-graph-${horizontal ? 'horizontal' : 'vertical'} ${schematic ? 'task-graph-schematic' : ''}${endpointMap ? ' task-graph-endpoint-map' : ''}`;
-  return <figure ref={surface} className={graphClasses} aria-label={label} data-orientation={horizontal ? 'horizontal' : 'vertical'} data-tone={tone ?? 'neutral'} style={{ '--graph-rail-width': `${horizontal ? rail : geometry.width}px`, ...(endpointWidth ? { '--graph-endpoint-width': `${endpointWidth}px` } : {}) } as CSSProperties}>
-    {label !== artifactTitle && props.label ? <figcaption>{label}</figcaption> : null}
-    <div ref={viewport} className="task-graph-viewport" tabIndex={inline ? undefined : 0} aria-label={`${label} graph area`}>
+  const graph = <div ref={viewport} className="task-graph-viewport" tabIndex={inline ? undefined : 0} aria-label={`${label} graph area`}>
       <div className="task-graph-body" style={{ ...(horizontal ? { width } : {}), height }}>
         <svg className="task-graph-lines" width={width} height={height} aria-hidden="true">
           {endpointMap && <defs><marker id={arrow} markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L6 3.5 L1 6" fill="none" stroke="context-stroke" strokeWidth="1.2" /></marker></defs>}
@@ -316,11 +316,18 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
           return <li key={node.id} data-node-id={node.id} data-kind={node.kind ?? 'commit'} className={compact ? 'task-point-position' : undefined} style={{ transform: horizontal ? `translate3d(${position.x}px,${position.y}px,0) translateX(-50%)` : `translate3d(0,${position.y - ROW_HEIGHT / 2}px,0)`, opacity: Math.min(1, Math.max(0, geometry.opacity?.get(node.id) ?? (geometry.positions.has(node.id) ? 1 : 0))) }}>{typeof props.stateKey === 'string' ? <button type="button" className={className} aria-label={node.label} aria-describedby={tip} aria-pressed={selected === node.id} onClick={() => store.set(statePath(props.stateKey), node.id)}>{content}</button> : <div className={className} tabIndex={0} aria-label={node.label} aria-describedby={tip}>{content}</div>}</li>;
         })}</ol>
       </div>
-    </div>
-    {endpointMap ? <div className="task-map-evidence">
-      {!!branchLabels?.length && <div className="task-map-annotations">{branchLabels.map((branch, index) => <span key={`${branch.label}-${index}`} className={`tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`}>{branch.label}</span>)}</div>}
-      <div className="task-map-inspection">{selectedDetails}{sourceDetails}</div>
-    </div> : selectedDetails}
+    </div>;
+  const evidence = endpointMap ? <aside className="task-map-evidence" aria-label={`${label} evidence`}>
+    {selectedNode && <div className="task-map-current" role="group" aria-label="Selected mapping">
+      {selectedLink ? <><code>{nodes.find(node => node.id === selectedLink.from)?.label}</code><ArrowRight size={12} aria-label="to" /><code>{nodes.find(node => node.id === selectedLink.to)?.label}</code></> :
+        <><code>{selectedNode.label}</code>{selectedLinks.length > 1 && <span>{selectedLinks.length} connections</span>}</>}
+    </div>}
+    {!!branchLabels?.length && <div className="task-map-annotations">{branchLabels.map((branch, index) => <span key={`${branch.label}-${index}`} className={`tone-${tone === 'merged' && branch.tone === 'blue' ? 'purple' : branch.tone ?? 'neutral'}`}>{branch.label}</span>)}</div>}
+    <div className="task-map-inspection">{selectedDetails}{sourceDetails}</div>
+  </aside> : selectedDetails;
+  return <figure ref={surface} className={graphClasses} aria-label={label} data-orientation={horizontal ? 'horizontal' : 'vertical'} data-tone={tone ?? 'neutral'} style={{ '--graph-rail-width': `${horizontal ? rail : geometry.width}px`, ...(endpointWidth ? { '--graph-endpoint-width': `${endpointWidth}px` } : {}) } as CSSProperties}>
+    {label !== artifactTitle && props.label ? <figcaption>{label}</figcaption> : null}
+    {endpointMap && inline ? <div className="task-map-layout">{graph}{evidence}</div> : <>{graph}{evidence}</>}
     <MotionRegion open={Boolean(checkView.items.length || summary || conflictCount || hasActions)} duration={TASK_MOTION.status} className="task-graph-footer">
       {checkView.items.length ? <div className={`task-graph-checks${checkView.leaving ? ' is-leaving' : ''}`} aria-label="Source check summaries" aria-hidden={checkView.leaving || undefined} inert={checkView.leaving}>{checkView.items.map((check, index) => <span key={check.label} className={`task-graph-check status-${check.status}`} tabIndex={0} style={{ animationDelay: `${index * TASK_MOTION.check}ms` }} aria-describedby={`${id}-check-${index}`}><StatusIcon status={check.status} /><span>{check.label}</span>{check.detail && <GraphTooltip id={`${id}-check-${index}`} compact>{check.detail}</GraphTooltip>}</span>)}</div> : null}
       <div className="task-graph-footer-row">

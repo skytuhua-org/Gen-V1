@@ -116,6 +116,15 @@
 .task-map-inspection:has(details[open]),.task-map-inspection details[open] { flex-basis:100%; }
 .task-map-inspection :is(.task-graph-relationships,.task-graph-selection-disclosure) { margin:0; padding:0; border:0; background:none; color:var(--muted); font-size:11px; }
 .task-map-inspection summary { width:max-content; max-width:100%; padding:3px 0; }
+.task-map-current { display:none; }
+.artifact[data-artifact-inline=true] .task-graph-endpoint-map { container:field-mapping / inline-size; }
+@container field-mapping (min-width:640px) {
+  .task-map-layout { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(0,1fr); align-items:start; gap:16px; }
+  .task-map-layout .task-map-evidence { flex-direction:column; align-items:stretch; gap:7px; margin:0; padding-inline-start:12px; border-inline-start:1px solid var(--border); }
+  .task-map-layout .task-map-current { display:flex; min-height:28px; flex-wrap:wrap; align-items:center; align-content:center; gap:3px 6px; font-size:11px; color:var(--muted); }
+  .task-map-current code { color:var(--text); overflow-wrap:anywhere; }
+  .task-map-layout .task-map-inspection { display:grid; gap:0; }
+}
 @media(max-width:500px) {
   .task-graph-endpoint-map .task-node-horizontal { padding-inline:6px; }
   .task-graph-endpoint-map .task-node-label { font-size:11px; }

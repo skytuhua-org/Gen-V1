@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { migrationSpec } from '../../scripts/review-fixtures';
+import { taskDesignScenes } from '../../scripts/task-design-scenes';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 for (const width of [320, 1440]) test(`task source opens in place and restores its ${width}px trigger`, async ({ page }) => {
@@ -198,6 +199,59 @@ test('saved migration shows every record tab and changed value on a phone before
     const bounds = range.getBoundingClientRect(), cell = node.closest('td')!.getBoundingClientRect();
     return bounds.right <= cell.right + 1 && bounds.bottom <= cell.bottom + 1;
   })).toBe(true);
+});
+
+test('saved migration SQL opens after the linked graph without moving the assignments', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const { spec, inputs } = taskDesignScenes().find(scene => scene.id === 'migration')!;
+  spec.elements.root.children = ['outcome', 'schema', 'recordsAndSql', 'summary'];
+  spec.elements.recordsAndSql = { type: 'Split', props: { ratio: .61 }, children: ['tables', 'sqlDetails'] };
+  const snapshot = taskFixture(spec, inputs, { table: 'users' });
+  snapshot.settings.preferences = { motion: 'system' };
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+
+  const chart = page.getByRole('figure', { name: 'Workspace links' });
+  const endpoint = chart.getByRole('button', { name: 'projects.workspace_id', exact: true });
+  await endpoint.press('Enter');
+  await expect(endpoint).toBeFocused();
+  const rows = page.getByRole('tabpanel', { name: 'projects' }).getByRole('table');
+  await expect(rows).toContainText('Design system');
+  const mountedRows = await rows.elementHandle();
+  await page.evaluate(() => document.fonts.ready);
+
+  const sql = page.getByRole('button', { name: 'Inspect SQL', exact: true });
+  await expect(sql).toHaveAttribute('aria-expanded', 'false');
+  const initial = await chart.evaluate(node => node.getBoundingClientRect().top);
+  const displacement = () => chart.evaluate(async (node, top) => {
+    let maximum = 0;
+    const end = performance.now() + 400;
+    do {
+      maximum = Math.max(maximum, Math.abs(node.getBoundingClientRect().top - top));
+      await new Promise(requestAnimationFrame);
+    } while (performance.now() < end);
+    return maximum;
+  }, initial);
+  await sql.press('Enter');
+  await expect(sql).toBeFocused();
+  await expect(sql).toHaveAttribute('aria-expanded', 'true');
+  expect(await displacement()).toBeLessThanOrEqual(1);
+  const code = page.locator('.disclosure-node code');
+  await expect(code).toBeVisible();
+  await expect(code).toContainText('UPDATE users SET workspace_id');
+  const graphBeforeSql = await sql.evaluate((node, graph) => Boolean(node.compareDocumentPosition(graph!) & Node.DOCUMENT_POSITION_PRECEDING), await chart.elementHandle());
+  expect(graphBeforeSql).toBe(true);
+  await expect(page.getByRole('tab', { name: 'projects', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(await rows.evaluate((node, original) => node === original, mountedRows)).toBe(true);
+
+  await sql.press('Enter');
+  await expect(sql).toBeFocused();
+  await expect(sql).toHaveAttribute('aria-expanded', 'false');
+  expect(await displacement()).toBeLessThanOrEqual(1);
+  await expect(rows).toContainText('Design system');
+  expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
 });
 
 for (const policy of ['system', 'reduced', 'off'] as const) {
