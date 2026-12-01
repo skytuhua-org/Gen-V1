@@ -1138,6 +1138,15 @@ export class Service {
     // Execute first, then record the receipt: a crash before the receipt
     // leaves the command retryable; the durable ids (inputId/dedupeKey,
     // workId, messageId) dedupe a retried op itself.
+    const ownedInput = (targetThreadId: string, inputId: string) => {
+      const target = this.thread(targetThreadId);
+      if (target.kind !== 'delegate' || target.parentThreadId !== ctx.threadId)
+        throw new HarnessError('CAPABILITY_DENIED', 'Agent input does not belong to this task');
+      const record = this.agentWork.inbox.inspect(inputId);
+      if (!record || record.taskId !== ctx.threadId || record.targetOwner.threadId !== targetThreadId)
+        throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
+      return record;
+    };
     const run = async (): Promise<unknown> => {
       switch (command.type) {
         case 'agentWork.admit':
@@ -1152,20 +1161,24 @@ export class Service {
         case 'agentWork.stop': return this.agentWork.stop(ctx, text(p, 'workId', 160));
         case 'agentWork.resume': return this.agentWork.resume(ctx, text(p, 'workId', 160));
         case 'agentWork.input.cancel': {
-          const inputId = text(p, 'inputId', 160);
-          this.agentWork.cancelInput(text(p, 'targetThreadId', 200), inputId);
+          const inputId = text(p, 'inputId', 160), targetThreadId = text(p, 'targetThreadId', 200);
+          ownedInput(targetThreadId, inputId);
+          this.agentWork.cancelInput(targetThreadId, inputId);
           return { cancelled: inputId };
         }
         case 'agentWork.input.edit': {
-          const inputId = text(p, 'inputId', 160), revision = p.expectedRevision;
+          const inputId = text(p, 'inputId', 160), revision = p.expectedRevision, targetThreadId = text(p, 'targetThreadId', 200);
           if (!Number.isSafeInteger(revision) || (revision as number) < 1) throw new HarnessError('INVALID_INPUT', 'expectedRevision must be a positive integer');
-          return this.agentWork.editInput(text(p, 'targetThreadId', 200), inputId, text(p, 'text', 8192), revision as number);
+          ownedInput(targetThreadId, inputId);
+          return this.agentWork.editInput(targetThreadId, inputId, text(p, 'text', 8192), revision as number);
         }
         case 'agentWork.input.reorder': {
           const orderedIds = p.orderedIds;
           if (!Array.isArray(orderedIds) || orderedIds.length > 8 || orderedIds.some(value => typeof value !== 'string' || !/^[\w:.-]+$/.test(value) || value.length > 160))
             throw new HarnessError('INVALID_INPUT', 'orderedIds must be the bounded ordered input-id list');
-          this.agentWork.reorderInputs(text(p, 'targetThreadId', 200), orderedIds as string[]);
+          const targetThreadId = text(p, 'targetThreadId', 200);
+          for (const inputId of orderedIds as string[]) ownedInput(targetThreadId, inputId);
+          this.agentWork.reorderInputs(targetThreadId, orderedIds as string[]);
           return { reordered: orderedIds.length };
         }
         case 'agentWork.message': {

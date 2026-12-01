@@ -172,16 +172,18 @@ export class AgentInbox {
 
   /** Reorder queued inputs; entries that already entered runtime keep order. */
   reorder(targetThreadId: string, orderedIds: string[]): void {
-    const queued = this.hooks.store.all<AgentInputV1>(INPUT_KIND)
-      .filter(record => record.targetOwner.threadId === targetThreadId && record.delivery === 'ACCEPTED');
-    const wanted = new Set(orderedIds);
-    if (orderedIds.length !== queued.length || !queued.every(record => wanted.has(record.inputId)))
-      throw new HarnessError('INVALID_AGENT_INPUT', 'Reorder must cover exactly the queued inputs in order');
-    const taskId = queued[0]?.taskId ?? null;
-    // Replaying the same order is a no-op so command retries do not advance
-    // revisions or falsify a user mutation after a crash-before-receipt.
-    if (queued.every((record, order) => record.inputId === orderedIds[order])) return;
+    const taskId = this.hooks.store.all<AgentInputV1>(INPUT_KIND).find(record => record.targetOwner.threadId === targetThreadId)?.taskId ?? null;
     this.hooks.store.internal('agentInput.reorder', taskId, () => {
+      // Re-verify inside the write transaction so a concurrent adapter receipt
+      // cannot make a pre-entry mutation land after entry.
+      const queued = this.hooks.store.all<AgentInputV1>(INPUT_KIND)
+        .filter(record => record.targetOwner.threadId === targetThreadId && record.delivery === 'ACCEPTED');
+      const wanted = new Set(orderedIds);
+      if (orderedIds.length !== queued.length || !queued.every(record => wanted.has(record.inputId)))
+        throw new HarnessError('INVALID_AGENT_INPUT', 'Reorder must cover exactly the queued inputs in order');
+      // Replaying the same order is a no-op so command retries do not advance
+      // revisions or falsify a user mutation after a crash-before-receipt.
+      if (queued.every((record, order) => record.inputId === orderedIds[order])) return;
       orderedIds.forEach((inputId, order) => {
         const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId)!;
         if (record.order !== order) this.hooks.store.put(INPUT_KIND, inputId, record.taskId, {...record, order, revision: record.revision + 1, updatedAt: new Date().toISOString()});
