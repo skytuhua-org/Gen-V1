@@ -105,6 +105,9 @@
 .software-parameter-details { margin:0 0 18px; }
 .software-parameter-details>summary { cursor:pointer; color:var(--muted); width:fit-content; font-size:11px; }
 .software-parameter-details>summary span { margin-left:5px; font-variant-numeric:tabular-nums; }
+.software-contract-meta { display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 14px; margin-bottom:10px; color:var(--muted); font-size:11px; }
+.software-contract-meta .software-parameter-details { margin:0; }
+.software-contract-meta .software-parameter-details[open] { flex-basis:100%; }
 .software-table-scroll { max-width:100%; }
 .software-parameters { width:100%; margin-top:9px; border-collapse:collapse; table-layout:fixed; overflow-wrap:anywhere; text-align:left; font-size:11px; }
 .software-parameters th { color:var(--muted); font-size:10px; font-weight:400; }
@@ -118,6 +121,11 @@
 .software-api-flow header>span { color:var(--muted); font-size:10px; }
 .software-api-flow .software-code { margin-top:9px; }
 .software-api-flow .software-code pre { min-height:96px; font-size:11px; }
+.software-api-flow[data-compact-contract] { padding-top:11px; }
+.software-api-flow[data-compact-contract] .software-code pre { min-height:0; font-size:12px; }
+.software-api-flow[data-single-example] { grid-template-columns:minmax(0,1fr); }
+.software-api-flow[data-single-example] .software-response header { justify-content:flex-start; gap:8px 12px; }
+.software-example-empty { margin:7px 0 0; color:var(--muted); font-size:12px; }
 .software-flow-arrow { color:var(--muted); align-self:center; }
 .software-response-tabs { display:flex; flex-wrap:wrap; gap:4px; margin:0; }
 .software-response-tabs button { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; min-height:28px; padding:4px 8px; border:1px solid transparent; font:11px/1.5 var(--code-font,ui-monospace,Consolas,monospace); color:var(--muted); border-radius:5px; }

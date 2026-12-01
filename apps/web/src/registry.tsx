@@ -470,8 +470,10 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
     {Children.toArray(children).map((child, i) => {
       const label = labels[i];
       if (active !== label && !visited.has(label)) return null;
+      const directContract = elements[element.children?.[i] ?? '']?.type === 'ApiExplorer';
       const panel = release?.view === 'tabs' ? <ReleaseInspectionContext.Provider value={release.tabIndex === i ?
-        { ...release, view: 'detail', focus: active === label ? release.focus : null } : null}>{child}</ReleaseInspectionContext.Provider> :
+        { ...release, view: 'detail', focus: active === label ? release.focus : null } :
+        directContract ? { ...release, view: 'contract', focus: null } : null}>{child}</ReleaseInspectionContext.Provider> :
         workflowTraceTab === i ? <LinkedWorkflowTrace.Provider value>{child}</LinkedWorkflowTrace.Provider> : child;
       return <div ref={active === label ? currentPanel : undefined} role="tabpanel" id={`${tabId}-view-${i}`} aria-labelledby={`${tabId}-tab-${i}`} className="task-tab-panel" key={i} hidden={active !== label}>{panel}</div>;
     })}

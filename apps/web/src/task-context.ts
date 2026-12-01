@@ -6,7 +6,7 @@ export const LinkedWorkflowTrace = createContext(false);
 export const SharedTraceLogs = createContext<'trend' | 'trace' | 'inventory' | null>(null);
 export type ReleaseFocus = { stageId: string };
 export const ReleaseInspectionContext = createContext<{
-  view: 'overview' | 'tabs' | 'detail';
+  view: 'overview' | 'tabs' | 'detail' | 'contract';
   tabIndex: number;
   focus: ReleaseFocus | null;
   requestFocus: (stageId: string) => void;

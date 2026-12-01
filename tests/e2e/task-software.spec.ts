@@ -38,9 +38,20 @@ test('the selected assertion stays beside the check inventory as supplied result
 test.describe('native release blocker',()=>{
   test.use({viewport:{width:1920,height:1080},deviceScaleFactor:1});
 
-  async function openRelease(page:Page,pipeline?:PipelineData,stage='types'){
+  type ReleaseFixture = {
+    pipeline?:PipelineData;
+    stage?:string;
+    api?:ReturnType<typeof SOFTWARE_DATA_SCHEMAS.ApiExplorer.parse>;
+    reviewEndpoint?:boolean;
+  };
+
+  async function openRelease(page:Page,{pipeline,stage='types',api,reviewEndpoint=false}:ReleaseFixture={}){
     const scene=taskDesignScenes().find(candidate=>candidate.id==='software-release')!;
-    const snapshot=taskFixture(scene.spec,{...scene.inputs,...(pipeline?{pipeline}:{})},{releaseView:'Changes',stage});
+    if(reviewEndpoint)scene.spec.elements.api.props.actionId='reviewEndpoint';
+    const snapshot=taskFixture(scene.spec,{
+      ...scene.inputs,...(pipeline?{pipeline}:{}),...(api?{api}:{}),
+    },{releaseView:'Changes',stage});
+    if(reviewEndpoint)snapshot.artifacts[0].actions.reviewEndpoint={kind:'agent'};
     snapshot.artifacts[0].title=scene.title;
     snapshot.messages[0].role='user';
     snapshot.messages[0].content=scene.request;
@@ -162,11 +173,175 @@ test.describe('native release blocker',()=>{
     expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
   });
 
+  test('linked release API gives the actual GET response the full evidence width',async({page})=>{
+    const requests:string[]=[];
+    page.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/orders'))requests.push(request.url());});
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.addInitScript(()=>{
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        if(this.matches('.software-response-content')){
+          document.documentElement.dataset.releaseApiCue=JSON.stringify({
+            duration:typeof options==='number'?options:options?.duration,
+            moved:Array.isArray(frames)&&frames.some(frame=>frame.transform!==undefined),
+          });
+        }
+        return animate.call(this,frames,options);
+      };
+    });
+    const host=await openRelease(page);
+    expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+    const gate=stageGraph(page),gateNode=await gate.elementHandle();
+    const gateOffsets=()=>gate.evaluate(node=>{
+      const graph=node.getBoundingClientRect(),artifact=node.closest('.artifact')!.getBoundingClientRect();
+      return {x:graph.x-artifact.x,y:graph.y-artifact.y,width:graph.width,height:graph.height};
+    });
+    const origin=await gateOffsets();
+    const api=page.getByRole('tab',{name:'API contract',exact:true});
+    const changes=page.getByRole('tab',{name:'Changes',exact:true});
+    const contract=page.locator('.software-api');
+    const get=contract.getByRole('tab',{name:'GET /orders/{id}',exact:true});
+    const post=contract.getByRole('tab',{name:'POST /orders',exact:true});
+    const request=contract.getByRole('region',{name:'Request example',exact:true});
+    const response=contract.getByRole('region',{name:'Response example',exact:true});
+    const body=response.locator('pre code');
+    const status200=contract.getByRole('tab',{name:'Response 200',exact:true});
+    const status404=contract.getByRole('tab',{name:'Response 404',exact:true});
+    const parameters=contract.locator('.software-parameter-details > summary');
+    const parameterDetails=contract.locator('.software-parameter-details');
+    const cue=()=>page.locator('html').evaluate(node=>JSON.parse((node as HTMLElement).dataset.releaseApiCue??'null') as {duration:number;moved:boolean}|null);
+
+    await api.click();
+    await get.click();
+    await expect(get).toBeFocused();
+    await expect(status200).toHaveAttribute('aria-selected','true');
+    await expect.poll(()=>body.textContent()).toBe('{"id":"ord_123","status":"created"}');
+    const [surfaceBounds,responseBounds,codeBounds]=await Promise.all([contract.boundingBox(),response.boundingBox(),response.locator('pre').boundingBox()]);
+    expect(responseBounds!.width/surfaceBounds!.width).toBeGreaterThan(.9);
+    expect(codeBounds!.height).toBeLessThan(80);
+    await expect(contract.getByText('No request example supplied',{exact:true})).toHaveCount(1);
+    await expect(request).toHaveCount(0);
+    await expect(contract.locator('.software-flow-arrow,.software-actions')).toHaveCount(0);
+    await parameters.click();
+    const pathParameter=contract.getByRole('row').filter({has:page.getByRole('cell',{name:'path',exact:true})});
+    await expect(pathParameter.getByRole('cell',{name:/^id/})).toBeVisible();
+    await expect(pathParameter.getByRole('cell',{name:'string',exact:true})).toBeVisible();
+    const originalParameters=await parameterDetails.elementHandle();
+
+    const responsePanel=response.getByRole('tabpanel'),panel=await responsePanel.elementHandle();
+    await status200.press('ArrowRight');
+    await expect(status404).toBeFocused();
+    await expect(status404).toHaveAttribute('aria-selected','true');
+    await expect.poll(()=>body.textContent()).toBe('{"error":"not_found"}');
+    await expect.poll(cue).toMatchObject({moved:true});
+    expect((await cue())!.duration).toBeGreaterThan(80);
+    expect(await responsePanel.evaluate((node,old)=>node===old,panel)).toBe(true);
+    await expect(parameterDetails).toHaveAttribute('open','');
+    expect(await parameterDetails.evaluate((node,old)=>node===old,originalParameters)).toBe(true);
+    await parameters.click();
+
+    await post.click();
+    await expect(post).toBeFocused();
+    await expect.poll(()=>request.locator('pre code').textContent()).toBe(SOFTWARE_FIXTURE_DATA.ApiExplorer.endpoints[0].request);
+    await expect(contract.locator('.software-flow-arrow')).toHaveCount(1);
+    await expect.poll(()=>body.textContent()).toBe(SOFTWARE_FIXTURE_DATA.ApiExplorer.endpoints[0].responses[0].body);
+    await contract.getByRole('tab',{name:'Response 409',exact:true}).click();
+    await expect.poll(()=>body.textContent()).toBe('{"error":"idempotency_conflict"}');
+    await get.click();
+    await expect(get).toBeFocused();
+    await expect(status404).toHaveAttribute('aria-selected','true');
+    await expect.poll(()=>body.textContent()).toBe('{"error":"not_found"}');
+    expect(await responsePanel.evaluate((node,old)=>node===old,panel)).toBe(true);
+    await changes.click();
+    await api.click();
+    await expect(api).toBeFocused();
+    await expect(status404).toHaveAttribute('aria-selected','true');
+    expect(await responsePanel.evaluate((node,old)=>node===old,panel)).toBe(true);
+
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await status404.press('ArrowLeft');
+    await expect(status200).toBeFocused();
+    await expect.poll(cue).toMatchObject({moved:false});
+    expect((await cue())!.duration).toBeGreaterThan(0);
+    expect((await cue())!.duration).toBeLessThanOrEqual(80);
+    await expect.poll(()=>body.textContent()).toBe('{"id":"ord_123","status":"created"}');
+    expect(await responsePanel.evaluate((node,old)=>node===old,panel)).toBe(true);
+    await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({endpoint:'read',releaseView:'API contract'});
+    await expect(prerequisite(page)).toHaveCount(1);
+    expect(await gate.evaluate((node,old)=>node===old,gateNode)).toBe(true);
+    expect(await gateOffsets()).toEqual(origin);
+    await contract.getByText('Source',{exact:true}).click();
+    await expect(contract.getByText('Supplied OpenAPI document; requests are not sent',{exact:true})).toBeVisible();
+    expect(requests).toEqual([]);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('linked release API distinguishes empty examples from absence independently of the method',async({page})=>{
+    const api={
+      title:'Supplied example combinations',
+      endpoints:[
+        {id:'getWithBoth',method:'GET',path:'/orders/search',request:' { "limit": 1 }\n',
+          responses:[{status:200,body:'[{"id":"ord_123"}]'}]},
+        {id:'postWithoutRequest',method:'POST',path:'/orders/placeholder',responses:[{status:204,body:''}]},
+        {id:'emptyRequest',method:'POST',path:'/orders/empty-request',request:''},
+        {id:'whitespacePair',method:'OPTIONS',path:'/orders/whitespace',request:' \n\t',
+          responses:[{status:200,body:'\n\t  '}]},
+        {id:'unknownExamples',method:'HEAD',path:'/orders/missing',responses:[]},
+      ],
+    };
+    const source=SOFTWARE_DATA_SCHEMAS.ApiExplorer.parse(api);
+    const host=await openRelease(page,{api:source});
+    await page.getByRole('tab',{name:'API contract',exact:true}).click();
+    const contract=page.locator('.software-api');
+    const request=contract.getByRole('region',{name:'Request example',exact:true});
+    const response=contract.getByRole('region',{name:'Response example',exact:true});
+    const arrow=contract.locator('.software-flow-arrow');
+
+    await expect.poll(()=>request.locator('code').textContent()).toBe(' { "limit": 1 }\n');
+    await expect.poll(()=>response.locator('code').textContent()).toBe('[{"id":"ord_123"}]');
+    await expect(arrow).toHaveCount(1);
+    await contract.getByRole('tab',{name:'POST /orders/placeholder',exact:true}).click();
+    await expect(contract.getByText('No request example supplied',{exact:true})).toHaveCount(1);
+    await expect(request).toHaveCount(0);
+    await expect(contract.getByRole('tab',{name:'Response 204',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(response.getByText('Empty response example',{exact:true})).toBeVisible();
+    await expect(arrow).toHaveCount(0);
+    await contract.getByRole('tab',{name:'POST /orders/empty-request',exact:true}).click();
+    await expect(request.getByText('Empty request example',{exact:true})).toBeVisible();
+    await expect(contract.getByText('No response example supplied',{exact:true})).toHaveCount(1);
+    await expect(response).toHaveCount(0);
+    await expect(arrow).toHaveCount(0);
+    await contract.getByRole('tab',{name:'OPTIONS /orders/whitespace',exact:true}).click();
+    await expect.poll(()=>request.locator('code').textContent()).toBe(' \n\t');
+    await expect.poll(()=>response.locator('code').textContent()).toBe('\n\t  ');
+    await expect(arrow).toHaveCount(1);
+    await contract.getByRole('tab',{name:'HEAD /orders/missing',exact:true}).click();
+    await expect(contract.getByText('No request or response examples supplied',{exact:true})).toHaveCount(1);
+    await expect(contract.locator('.software-api-flow,.software-actions')).toHaveCount(0);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('linked release API keeps the declared exact endpoint review action',async({page})=>{
+    const requests:string[]=[];
+    page.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/orders'))requests.push(request.url());});
+    const host=await openRelease(page,{reviewEndpoint:true});
+    await page.getByRole('tab',{name:'API contract',exact:true}).click();
+    const contract=page.locator('.software-api');
+    await contract.getByRole('tab',{name:'GET /orders/{id}',exact:true}).click();
+    await expect(contract.getByRole('region',{name:'Request example',exact:true})).toContainText('No request body');
+    await contract.getByRole('button',{name:'Review endpoint',exact:true}).click();
+    await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>{
+      const {actionId,payload}=command.payload;
+      return {actionId,payload};
+    })).toEqual([{actionId:'reviewEndpoint',payload:{endpointId:'read',method:'GET',path:'/orders/{id}'}}]);
+    expect(requests).toEqual([]);
+  });
+
   test('release blocker retains multiple direct prerequisites in the existing inspector',async({page})=>{
     const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
     pipeline.stages.find(stage=>stage.id==='test')!.status='failed';
     pipeline.stages.find(stage=>stage.id==='build')!.dependsOn=['types','test'];
-    const host=await openRelease(page,pipeline,'build');
+    const host=await openRelease(page,{pipeline,stage:'build'});
     const gate=stageGraph(page);
     await expect(page.getByRole('status').filter({hasText:'Build is blocked by Typecheck, Tests'})).toBeVisible();
     await expect(prerequisite(page)).toHaveCount(0);
@@ -184,7 +359,7 @@ test.describe('native release blocker',()=>{
   test('release blocker opens known prerequisites without supplied output',async({page})=>{
     const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
     delete pipeline.stages.find(stage=>stage.id==='types')!.log;
-    const host=await openRelease(page,pipeline);
+    const host=await openRelease(page,{pipeline});
     const inspect=prerequisite(page);
     await expect(inspect).toHaveText('Inspect Typecheck');
     await inspect.press('Enter');
@@ -199,7 +374,7 @@ test.describe('native release blocker',()=>{
     const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
     const name='Typecheck generated checkout declarations and downstream public interfaces against supplied workspace constraints';
     pipeline.stages.find(stage=>stage.id==='types')!.name=name;
-    await openRelease(page,pipeline);
+    await openRelease(page,{pipeline});
     const gate=stageGraph(page),stage=gate.getByRole('button',{name,exact:true});
     await expect(stage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
     await expect(stage).toBeInViewport({ratio:1});
@@ -220,7 +395,7 @@ test.describe('native release blocker',()=>{
     const dependency=pipeline.stages.find(stage=>stage.id==='types')!;
     dependency.status='unknown';
     delete dependency.log;
-    const host=await openRelease(page,pipeline,'build');
+    const host=await openRelease(page,{pipeline,stage:'build'});
     const gate=stageGraph(page);
     await expect(page.getByRole('status').filter({hasText:'Build is blocked. Reason unavailable.'})).toBeVisible();
     await expect(prerequisite(page)).toHaveCount(0);
@@ -250,7 +425,11 @@ test('file selection is a compact strip above a full-width, source-preserving pa
 
 test('the API exchange owns the surface below a route strip without sending any request',async({page})=>{
   const requests:string[]=[];page.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/orders'))requests.push(request.url());});
-  const host=await open(page,'ApiExplorer');
+  const host=await serveTaskFixture(page,taskFixture(softwareDevelopmentSpec('ApiExplorer'),{
+    software:SOFTWARE_FIXTURE_DATA.ApiExplorer,
+  }));
+  await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+  await page.goto('/');
   const routes=await page.getByRole('tablist',{name:'API endpoints',exact:true}).boundingBox();
   const flow=await page.locator('.software-api-flow').boundingBox();
   const surface=await page.locator('.software-api').boundingBox();
@@ -259,6 +438,8 @@ test('the API exchange owns the surface below a route strip without sending any 
   await page.getByRole('tab',{name:'Response 409',exact:true}).click();
   await expect(page.getByRole('region',{name:'Response example',exact:true})).toContainText('idempotency_conflict');
   await page.getByRole('tab',{name:'GET /orders/{id}',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Request example',exact:true})).toContainText('No request body');
+  await expect(page.getByRole('button',{name:'Review endpoint',exact:true})).toBeDisabled();
   await expect.poll(()=>host.snapshot.userStates[0].values.selection).toBe('read');
   expect(requests).toEqual([]);expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });

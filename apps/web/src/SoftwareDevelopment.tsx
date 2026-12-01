@@ -131,6 +131,7 @@ export function ChangeSet({element:{props}}:ComponentRenderProps){
 
 export function ApiExplorer({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.ApiExplorer.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
+  const compact=useContext(ReleaseInspectionContext)?.view==='contract'&&!p.actionId;
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {endpoints?:unknown}).endpoints)&&(raw as {endpoints:unknown[]}).endpoints.length<=80?SOFTWARE_DATA_SCHEMAS.ApiExplorer.safeParse(raw):null,[raw]);
   const endpoints=parsed?.success?parsed.data.endpoints:[],{selected,select}=useSelected(endpoints,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId(),responseId=useId();
   const [responseSelections,setResponseSelections]=useState<Record<string,string>>({});
@@ -138,6 +139,10 @@ export function ApiExplorer({element:{props}}:ComponentRenderProps){
   const responseMotion=useDetailMotion(String(responseIndex),true,selected?.id);
   if(!parsed?.success)return <Unavailable name="API contract"/>;
   const selectResponse=(index:number)=>{if(selected&&responses[index])setResponseSelections(current=>({...current,[selected.id]:`${responses[index].status}:${index}`}));};
+  const requestExample=selected?.request,hasRequest=requestExample!==undefined,hasResponse=responses.length>0;
+  const missingExample=hasRequest?(hasResponse?'':'No response example supplied'):
+    hasResponse?'No request example supplied':'No request or response examples supplied';
+  const parameters=selected?.parameters?.length?<details className="software-parameter-details"><summary>Parameters <span>{selected.parameters.length}</span></summary><div className="software-table-scroll"><table className="software-parameters"><thead><tr><th>Name</th><th>Type</th><th>Location</th></tr></thead><tbody>{selected.parameters.map((parameter,index)=><tr key={parameter.location+parameter.name+index}><td><code>{parameter.name}</code>{parameter.required&&<small>required</small>}{parameter.description&&<p>{parameter.description}</p>}</td><td><code>{parameter.type}</code></td><td>{parameter.location}</td></tr>)}</tbody></table></div></details>:null;
   return <section className="software-surface software-api" aria-label={parsed.data.title??'API contract'}>
     <Title title={parsed.data.title}><span className="software-counts">{endpoints.length} {endpoints.length===1?'endpoint':'endpoints'}</span></Title>
     {selected?<div className="software-inspector software-contract">
@@ -145,13 +150,22 @@ export function ApiExplorer({element:{props}}:ComponentRenderProps){
       <div ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={`${selected.method} ${selected.path}`}>
         <div className="software-detail-heading software-endpoint-heading"><h4><span className={`software-method method-${selected.method.toLowerCase()}`}>{selected.method}</span><code>{selected.path}</code></h4><Braces size={16} aria-hidden="true"/></div>
         {selected.summary&&<p className="software-endpoint-summary">{selected.summary}</p>}
-        {selected.parameters?.length?<details className="software-parameter-details"><summary>Parameters <span>{selected.parameters.length}</span></summary><div className="software-table-scroll"><table className="software-parameters"><thead><tr><th>Name</th><th>Type</th><th>Location</th></tr></thead><tbody>{selected.parameters.map((parameter,index)=><tr key={parameter.location+parameter.name+index}><td><code>{parameter.name}</code>{parameter.required&&<small>required</small>}{parameter.description&&<p>{parameter.description}</p>}</td><td><code>{parameter.type}</code></td><td>{parameter.location}</td></tr>)}</tbody></table></div></details>:null}
-        <div className="software-api-flow">
-          <section className="software-request" aria-label="Request example"><header><h5>Request example</h5></header>{selected.request?<CodeBlock text={selected.request}/>:<p className="software-no-body">No request body</p>}</section>
-          <ArrowRight className="software-flow-arrow" size={17} aria-hidden="true"/>
-          <section className="software-response" aria-label="Response example"><header><h5>Response example</h5>{responses.length>0&&<div className="software-response-tabs" role="tablist" aria-label="Response examples">{responses.map((item,index)=><button key={item.status+':'+index} id={`${responseId}-${index}`} role="tab" type="button" aria-selected={index===responseIndex} aria-controls={responseId} aria-label={`Response ${item.status}`} tabIndex={index===responseIndex?0:-1} onClick={()=>selectResponse(index)} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?responses.length-1:(index+(event.key==='ArrowRight'?1:-1)+responses.length)%responses.length;selectResponse(next);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();}}><span>{item.status}</span>{responseLabels[item.status]&&<span className="software-response-label">{responseLabels[item.status]}</span>}<span className="sr-only">Response {item.status}</span></button>)}</div>}</header>{responses.length?<><div ref={responseMotion} className="software-response-content" id={responseId} role="tabpanel" aria-labelledby={`${responseId}-${responseIndex}`}>{response?.description&&<p className="software-response-description">{response.description}</p>}{response&&<CodeBlock text={response.body}/>}</div></>:<p className="software-no-body">No response example supplied</p>}</section>
-        </div>
-        <Action props={p} payload={{endpointId:selected.id,method:selected.method,path:selected.path}} fallback="Review endpoint" unavailable="No API executor connected"/>
+        {compact?(parameters||missingExample)&&<div className="software-contract-meta">{parameters}{missingExample&&<span>{missingExample}</span>}</div>:parameters}
+        {(!compact||hasRequest||hasResponse)&&<div className="software-api-flow" data-compact-contract={compact||undefined} data-single-example={compact&&(!hasRequest||!hasResponse)||undefined}>
+          {(!compact||hasRequest)&&<section className="software-request" aria-label="Request example">
+            <header><h5>Request example</h5></header>
+            {requestExample?<CodeBlock text={requestExample}/>:compact?<p className="software-example-empty">Empty request example</p>:<p className="software-no-body">No request body</p>}
+          </section>}
+          {(!compact||(hasRequest&&hasResponse))&&<ArrowRight className="software-flow-arrow" size={17} aria-hidden="true"/>}
+          {(!compact||hasResponse)&&<section className="software-response" aria-label="Response example">
+            <header><h5>Response example</h5>{hasResponse&&<div className="software-response-tabs" role="tablist" aria-label="Response examples">{responses.map((item,index)=><button key={item.status+':'+index} id={`${responseId}-${index}`} role="tab" type="button" aria-selected={index===responseIndex} aria-controls={responseId} aria-label={`Response ${item.status}`} tabIndex={index===responseIndex?0:-1} onClick={()=>selectResponse(index)} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?responses.length-1:(index+(event.key==='ArrowRight'?1:-1)+responses.length)%responses.length;selectResponse(next);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();}}><span>{item.status}</span>{responseLabels[item.status]&&<span className="software-response-label">{responseLabels[item.status]}</span>}<span className="sr-only">Response {item.status}</span></button>)}</div>}</header>
+            {hasResponse?<div ref={responseMotion} className="software-response-content" id={responseId} role="tabpanel" aria-labelledby={`${responseId}-${responseIndex}`}>
+              {response?.description&&<p className="software-response-description">{response.description}</p>}
+              {response&&(compact&&response.body===''?<p className="software-example-empty">Empty response example</p>:<CodeBlock text={response.body}/>)}
+            </div>:<p className="software-no-body">No response example supplied</p>}
+          </section>}
+        </div>}
+        {!compact&&<Action props={p} payload={{endpointId:selected.id,method:selected.method,path:selected.path}} fallback="Review endpoint" unavailable="No API executor connected"/>}
       </div>
     </div>:<p className="software-empty">No endpoints in this contract.</p>}
     <Source text={parsed.data.source}/>
