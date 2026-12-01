@@ -17,7 +17,7 @@ test('default launcher opens the real tool tabs and keeps browser and device bou
   await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');
   if(label==='Terminal')await expect(tabpanel).toContainText('Connect a project to use terminal');
   else{
-   await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText('Connect this project to a local folder');
+   await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText("This thread can't connect a folder once it has started.");
    if(label==='Linked pull requests'){
     await expect(tabpanel.getByText('Connect GitHub',{exact:true})).toBeVisible();
     await expect(tabpanel).toContainText('Sign in to see pull requests linked to this project.');
@@ -259,22 +259,39 @@ test('a stale cancelled start response cannot replace or clear a newer sign-in',
  await page.route('**/api/github/auth/start',route=>route.fulfill({json:host.flow(2)}));await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('NEXT-CODE',{exact:true})).toBeVisible();await host.releaseStart();await expect.poll(()=>host.actions.some(item=>item.action==='cancel'&&item.payload.flowId===host.flow(1).id)).toBe(true);await expect(host.panel.getByText('NEXT-CODE',{exact:true})).toBeVisible();await expect(host.panel).toContainText('Waiting for GitHub');
 });
 test('a disconnected project can still sign in through the profile route',async({page})=>{
- const host=await profileAuthFixture(page);await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Project folder unavailable'}}}));await page.goto('/shared-panels-check?project=1');await openSurface(page,host.panel,'Pull request');await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toBeVisible();await expect(host.panel.locator('.error-text[role="status"]')).toHaveCount(0);await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();expect(host.actions.find(item=>item.action==='start')?.payload).toEqual({});
+ const host=await profileAuthFixture(page);await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Project folder unavailable'}}}));await page.goto('/shared-panels-check?project=1');await openSurface(page,host.panel,'Pull request');await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");await expect(host.panel.locator('.error-text[role="status"]')).toHaveCount(0);await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();expect(host.actions.find(item=>item.action==='start')?.payload).toEqual({});
 });
-test('the connect-folder notice replaces the dead-end prerequisite on gated surfaces',async({page})=>{
+test('a started thread shows an inert connect-folder note instead of the dead-end CTA on gated surfaces',async({page})=>{
  const host=await profileAuthFixture(page);
  await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
  await page.route('**/api/terminals**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
+ await page.evaluate(()=>localStorage.setItem('harness:shell-layout:v1',JSON.stringify({rightPanelWidth:320,activeTab:'artifact',openTabs:['artifact']})));
  await page.goto('/shared-panels-check?project=1');
  for(const label of ['Terminal','Files','Diff','Pull request']){
   await openSurface(page,host.panel,label);
-  await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toHaveCount(1);
+  await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");
+  await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toHaveCount(0);
   await expect(host.panel.locator('.error-text')).toHaveCount(0);
  }
  await openSurface(page,host.panel,'Files');await expect(host.panel.getByRole('combobox',{name:'Granted resource'})).toBeVisible();
+ await openSurface(page,host.panel,'Diff');
+ await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");
+ await host.panel.getByRole('tab',{name:'Git history',exact:true}).click();
+ await expect(host.panel.locator('.connect-folder-notice[role="note"]:visible')).toHaveText("This thread can't connect a folder once it has started.");
+ const notice=host.panel.locator('.connect-folder-notice[role="note"]:visible');
+ expect(await notice.evaluate(element=>{const style=getComputedStyle(element);return{padding:style.padding,gap:style.gap,fontSize:style.fontSize,cursor:style.cursor};})).toEqual({padding:'6px 10px',gap:'8px',fontSize:'12px',cursor:'default'});
+ await notice.hover();await expect.poll(()=>notice.evaluate(element=>getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+ expect(await notice.evaluate(element=>element.tabIndex)).toBe(-1);
+ expect(await notice.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+ expect(await page.getByRole('status',{name:'Connect requests'}).count()).toBe(0);
+});
+test('an unstarted thread keeps the working connect-folder action',async({page})=>{
+ const host=await profileAuthFixture(page);
+ await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
+ await page.goto('/shared-panels-check?project=1&unstarted=1');
+ await openSurface(page,host.panel,'Diff');
  const notice=host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true});
- expect(await notice.evaluate(element=>{const style=getComputedStyle(element);return{padding:style.padding,gap:style.gap,fontSize:style.fontSize};})).toEqual({padding:'6px 10px',gap:'8px',fontSize:'12px'});
- await notice.hover();await expect.poll(()=>notice.evaluate(element=>getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+ await expect(notice).toBeVisible();
  await notice.focus();await page.keyboard.press('Enter');await expect(page.getByRole('status',{name:'Connect requests'})).toContainText('1');
  await notice.click();await expect(page.getByRole('status',{name:'Connect requests'})).toContainText('2');
 });
