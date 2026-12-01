@@ -42,7 +42,7 @@ function costComparison(turns = 4) {
     binding: cut.binding, unresolvedRefs: fixture.compaction.keep, toolPairs: fixture.compaction.toolPairs,
   });
   const masked = {
-    cut, basis: tokenBasis, protectedProjectionRef: 'verified-mask-projection',
+    cut, basis: tokenBasis, inferenceHorizon: turns, protectedProjectionRef: 'verified-mask-projection',
     perInferenceUpperBound: 80, summaryCostUpperBound: 0, cacheLossUpperBound: 10, rereadAndRetryUpperBound: 20,
     paidSummary: null, summaryApproval: null,
   };
@@ -60,7 +60,7 @@ function costComparison(turns = 4) {
   };
   return {
     candidate, current: cut, nextInference: { cut, phase: 'foreground', remainingInferencesLowerBound: turns },
-    keep: { cut, basis: tokenBasis, perInferenceLowerBound: 100 },
+    keep: { cut, basis: tokenBasis, inferenceHorizon: turns, perInferenceLowerBound: 100 },
     alternatives: { [mask]: masked, [native]: nativeOffer, [hybrid]: hybridOffer },
     cancelled: false, retainedTailBytes: 256, maxRetainedTailBytes: 1024, nativeCasAvailable: true,
   } satisfies CompactionCostDecisionInput;
@@ -90,6 +90,18 @@ it('keeps the full cut when the proved remaining work does not repay any approac
       [mask]: { status: 'NO_POSITIVE_NET' }, [native]: { status: 'NO_POSITIVE_NET' }, [hybrid]: { status: 'NO_POSITIVE_NET' },
     },
   });
+});
+
+it('holds otherwise matching cost bounds estimated for a shorter inference horizon', () => {
+  const short = costComparison(1);
+  const long = costComparison(4);
+  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
+  expect(compaction.evaluateCompactionCosts({ ...long, keep: short.keep, alternatives: short.alternatives })).toMatchObject({
+    recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
+  });
+  expect(compaction.evaluateCompactionCosts({ ...long, alternatives: { ...long.alternatives, [hybrid]: short.alternatives[hybrid] } }))
+    .toMatchObject({ recommendation: native, alternatives: { [hybrid]: hold } });
+  expect(compaction.evaluateCompactionCosts(long)).toMatchObject({ recommendation: hybrid });
 });
 
 it('requires strictly positive savings after summary, cache loss and all likely reread or retry costs', () => {
@@ -180,11 +192,11 @@ it('keeps shadow mask and unsupported native apply outside the qualified alterna
   expect(compaction.evaluateCompactionCosts({ ...input, alternatives, nativeCasAvailable: false })).toMatchObject({
     recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
   });
-  expect(compaction.evaluateCompactionCosts({ ...input, nativeCasAvailable: false })).toMatchObject({
-    recommendation: mask, alternatives: { [mask]: { status: 'QUALIFIED', minimumSavings: 50 }, [native]: hold, [hybrid]: hold },
-  });
-  expect(compaction.evaluateCompactionCosts({ ...input, nativeCasAvailable: 'unknown' } as unknown as CompactionCostDecisionInput))
-    .toMatchObject({ recommendation: mask, alternatives: { [native]: hold, [hybrid]: hold } });
+  for (const nativeCasAvailable of [false, 'unknown']) {
+    expect(compaction.evaluateCompactionCosts({ ...input, nativeCasAvailable } as CompactionCostDecisionInput)).toMatchObject({
+      recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
+    });
+  }
 });
 
 it('requires every cost component, a qualified matching unit and the current cut for each offer', () => {
