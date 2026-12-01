@@ -77,7 +77,7 @@ it('binds a Messages stream to an observed input and amends its exclusive usage 
       outcome: 'unknown', source: 'sdk_per_request', format: 'anthropic-messages',
       raw: { input: 300, cacheRead: 700, cacheWrite: 100, output: null, reasoning: null, reportedCost: null },
     });
-    expect(final).toMatchObject({ attemptId: start!.attemptId, wireUuid, raw: { input: 300, cacheRead: 700, cacheWrite: 100, output: 200, reasoning: 80, reportedCost: null } });
+    expect(final).toMatchObject({ attemptId: start!.attemptId, wireUuid, outcome: 'completed', raw: { input: 300, cacheRead: 700, cacheWrite: 100, output: 200, reasoning: 80, reportedCost: null } });
     const { wireUuid: _wireUuid, ...receipt } = final!;
     expect(normalizeAttemptUsage({
       ...receipt, version: 1, taskKey: 'task', requestId: 'request', parentAttemptId: null,
@@ -188,5 +188,42 @@ it('does not attribute an unstamped response across a queued input boundary', as
     await fake.barrier();
     expect(fake.evidence).toHaveLength(1);
     expect(fake.evidence[0]?.raw.output).toBeNull();
+  } finally { await fake.clean(); }
+});
+
+it('marks a paired terminal response completed while leaving unreported output unknown', async () => {
+  const fake = await fixture();
+  try {
+    fake.start('missing-output', baseUsage, { user_message_uuid: wireUuid });
+    fake.stream({ type: 'message_stop' });
+    await fake.barrier();
+    expect(fake.evidence).toHaveLength(2);
+    expect(fake.evidence[1]).toMatchObject({ attemptId: fake.evidence[0]?.attemptId, outcome: 'completed', raw: { output: null, reasoning: null } });
+  } finally { await fake.clean(); }
+});
+
+it('does not attach another model fallback counters to the original response', async () => {
+  const fake = await fixture();
+  try {
+    fake.start('original', baseUsage, { user_message_uuid: wireUuid });
+    fake.stream({ type: 'content_block_start', content_block: { type: 'fallback', to: { model: 'fixture-fallback' } } });
+    fake.stream({ type: 'message_delta', usage: { output_tokens: 800 } });
+    fake.stream({ type: 'message_stop' });
+    await fake.barrier();
+    expect(fake.evidence).toHaveLength(1);
+    expect(fake.evidence[0]).toMatchObject({ outcome: 'unknown', raw: { output: null } });
+  } finally { await fake.clean(); }
+});
+
+it('preserves the partial receipt after an assistant error without attributing a late stop', async () => {
+  const fake = await fixture();
+  try {
+    fake.start('errored', baseUsage, { user_message_uuid: wireUuid });
+    fake.frame({ type: 'assistant', error: 'server_error' });
+    fake.stream({ type: 'message_delta', usage: { output_tokens: 800 } });
+    fake.stream({ type: 'message_stop' });
+    await fake.barrier();
+    expect(fake.evidence).toHaveLength(1);
+    expect(fake.evidence[0]).toMatchObject({ outcome: 'unknown', raw: { output: null } });
   } finally { await fake.clean(); }
 });
