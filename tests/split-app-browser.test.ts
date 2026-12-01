@@ -133,6 +133,32 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   }finally{await page.close();}
  },30000);
 
+ it('keeps backgrounded thread chat surfaces inert and restores focus to the activated tab',async()=>{
+  const host=await fixture({mainTabs:true}),{page}=host;try{
+   const first=page.locator('[data-split-view="thread:thread-a"]'),second=page.locator('[data-split-view="thread:thread-b"]'),firstChat=first.locator('main.chat-view-surface'),secondChat=second.locator('main.chat-view-surface');
+   await firstChat.waitFor({state:'visible'});await secondChat.waitFor({state:'attached'});
+   await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');expect(await page.locator('main[aria-label="Chat"]').count()).toBe(1);
+   const accessibility=await page.context().newCDPSession(page);
+   try{
+    const tree=await accessibility.send('Accessibility.getFullAXTree') as {nodes:{ignored?:boolean;role?:{value?:string};name?:{value?:string}}[]};
+    expect(tree.nodes.filter(node=>!node.ignored&&node.role?.value==='main'&&node.name?.value==='Chat')).toHaveLength(1);
+   }finally{await accessibility.detach();}
+   expect(await second.locator('textarea[aria-label="Message"]').evaluate(element=>{element.focus();return document.activeElement===element;})).toBe(false);
+   await page.evaluate(()=>(document.activeElement as HTMLElement|null)?.blur());
+   for(let step=0;step<60;step++){
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(()=>{const active=document.activeElement as HTMLElement|null;if(!active||active===document.body)return false;const chat=active.closest('main.chat-view-surface'),rect=chat?.getBoundingClientRect();return Boolean(active.closest('[data-split-view][inert]')||chat&&(rect!.width===0||rect!.height===0));})).toBe(false);
+   }
+   const composer=first.getByRole('textbox',{name:'Message',exact:true});await composer.fill('draft survives backgrounding');await composer.focus();
+   await host.issue('view.activate',{paneId:'pane-main',viewId:'thread:thread-b'});
+   await secondChat.waitFor({state:'visible'});await pw(secondChat).not.toHaveAttribute('inert','');await pw(secondChat).not.toHaveAttribute('aria-hidden','true');await pw(firstChat).toHaveAttribute('inert','');await pw(firstChat).toHaveAttribute('aria-hidden','true');
+   await pw(page.locator('[data-split-pane="pane-main"] [role="tab"][aria-selected="true"]')).toBeFocused();
+   await host.issue('view.activate',{paneId:'pane-main',viewId:'thread:thread-a'});
+   await firstChat.waitFor({state:'visible'});await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');await pw(composer).toHaveValue('draft survives backgrounding');
+   expect(host.errors).toEqual([]);
+  }finally{await page.close();}
+ },30000);
+
  it('archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
    await page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
@@ -315,7 +341,9 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the terminal drop draft');
    await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');
    await page.evaluate(()=>{(window as any).terminalDropInput=document.querySelector('[data-split-view="thread:thread-a"] textarea');window.addEventListener('pointerdown',event=>{(window as any).terminalDropPointer=event.pointerId;},{once:true,capture:true});});
-   const left=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,right=(await page.locator('[data-split-pane="right"]').boundingBox())!,edge={x:left.x+6,y:left.y+left.height/2},center={x:right.x+right.width/2,y:right.y+right.height/2},grip=surface.locator('.split-float-grip'),box=(await grip.boundingBox())!;
+   const left=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,right=(await page.locator('[data-split-pane="right"]').boundingBox())!,edge={x:left.x+6,y:left.y+left.height/2},center={x:right.x+right.width/2,y:right.y+right.height/2},grip=surface.locator('.split-float-grip');
+    await pw.poll(async()=>{const before=await grip.boundingBox();await page.waitForTimeout(50);const after=await grip.boundingBox();return !!before&&!!after&&Math.abs(before.x-after.x)<.5&&Math.abs(before.y-after.y)<.5&&Math.abs(before.width-after.width)<.5&&Math.abs(before.height-after.height)<.5;},{timeout:5000}).toBe(true);
+    const box=(await grip.boundingBox())!;
    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();const last=finalDock?center:edge,terminal=finalDock?edge:center;await page.mouse.move(last.x,last.y);
    await pw(page.locator('.split-drop-preview')).toHaveCount(finalDock?0:1);
    await grip.dispatchEvent('pointerup',{pointerId:await page.evaluate(()=>(window as any).terminalDropPointer as number),button:0,clientX:terminal.x,clientY:terminal.y});await page.mouse.up();

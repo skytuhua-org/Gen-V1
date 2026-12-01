@@ -47,7 +47,7 @@ test('Git history unavailable states are informational while real failures keep 
  await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
  const unavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
  await expect(unavailable).toBeVisible();
- await expect(unavailable).toContainText('Connect this project to a local folder.');
+ await expect(unavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  failure={code:'HTTP_ERROR',message:'The history service is unavailable.'};
@@ -60,7 +60,7 @@ test('Git history unavailable states are informational while real failures keep 
  await commit.click();
  const detailUnavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
  await expect(detailUnavailable).toBeVisible();
- await expect(detailUnavailable).toContainText('Reconnect this project to read its Git history.');
+ await expect(detailUnavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
 });
@@ -272,4 +272,49 @@ test('each Changes source owns a unique panel and only the selected panel is tab
   await page.keyboard.press('Tab');
   await expect(panel).toBeFocused();
  }
+});
+
+test('unavailable checkpoint History stays keyboard reachable and explains the reason without loading', async ({page}) => {
+ await page.goto('/file-checkpoints?support=unavailable');
+ const history=page.getByRole('tab',{name:'History',exact:true});
+ await expect(history).toHaveAttribute('aria-disabled','true');
+ expect(await history.evaluate(node=>node.hasAttribute('disabled'))).toBe(false);
+ await expect(history).toHaveAttribute('title','Checkpoint history is unavailable: no checkpoint service is connected');
+ const panel=page.getByRole('tabpanel',{name:'History',exact:true});
+ await expect(panel).toBeVisible();
+ await expect(panel).toContainText('Checkpoint history unavailable');
+ await expect(panel).toContainText("No checkpoint service is connected, so earlier versions can't be listed here.");
+ const emptyStyles=await panel.locator('.file-checkpoints-history-empty').evaluate(node=>{
+  const icon=node.querySelector('svg'),strong=node.querySelector('strong'),copy=node.querySelector('p');
+  return {icon:[icon?.getAttribute('width'),icon?.getAttribute('height')],strong:[getComputedStyle(strong!).fontSize,getComputedStyle(strong!).fontWeight],copy:[getComputedStyle(copy!).fontSize,getComputedStyle(copy!).lineHeight],maxWidth:parseFloat(getComputedStyle(copy!).maxWidth),focusable:node.querySelectorAll('a,button,input,select,textarea,[tabindex]').length};
+ });
+ expect(emptyStyles.icon).toEqual(['20','20']);
+ expect(emptyStyles.strong).toEqual(['14px','600']);
+ expect(emptyStyles.copy).toEqual(['13px','19.5px']);
+ expect(emptyStyles.focusable).toBe(0);
+ expect(emptyStyles.maxWidth).toBeGreaterThan(250);
+ expect(emptyStyles.maxWidth).toBeLessThan(310);
+ expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:unknown[]}).checkpointCalls.length)).toBe(0);
+ await history.focus();
+ await page.keyboard.press('ArrowRight');
+ await expect(page.getByRole('tab',{name:'Git history',exact:true})).toBeFocused();
+ await page.keyboard.press('ArrowLeft');
+ await expect(history).toBeFocused();
+ await page.keyboard.press('ArrowLeft');
+ await expect(page.getByRole('tab',{name:'Recorded',exact:true})).toBeFocused();
+ await page.keyboard.press('End');
+ await expect(page.getByRole('tab',{name:'Git history',exact:true})).toBeFocused();
+ await page.keyboard.press('Home');
+ await expect(page.getByRole('tab',{name:'Current',exact:true})).toBeFocused();
+ await history.click({force:true});
+ await expect(panel).toContainText('Checkpoint history unavailable');
+ expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:unknown[]}).checkpointCalls.length)).toBe(0);
+ await page.setViewportSize({width:320,height:1000});
+ await expect(history).toBeVisible();
+ const wrap=await page.getByRole('tablist',{name:'Changes source'}).evaluate(node=>{
+  const tabs=[...node.querySelectorAll('[role="tab"]')].map(tab=>Math.round(tab.getBoundingClientRect().top));
+  return {overflow:node.scrollWidth<=node.clientWidth+1,rows:new Set(tabs).size};
+ });
+ expect(wrap.rows).toBeGreaterThan(1);
+ expect(wrap.overflow).toBe(true);
 });
