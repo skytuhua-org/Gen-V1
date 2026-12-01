@@ -538,10 +538,11 @@ test('pending canonical PNG survives reload and replays its stable upload comman
     await page.goto('/'); await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
     await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Katherine Johnson');
     await page.getByRole('button', { name: 'Generate', exact: true }).click();
+    await expect(page.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
+    await page.getByRole('button', { name: 'Use this signature', exact: true }).click();
     await expect.poll(() => ids.length).toBe(1);
     const pending = await page.evaluate(async () => { const path = '/src/signature-assets.tsx'; const { hasPendingDocumentAssets } = await import(path); return hasPendingDocumentAssets('pdf-thread', 'pdf-state'); }); expect(pending).toBe(true);
     const staged = await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:pdf-thread:pdf-state')); expect(staged).toContain(ids[0]);
-    await expect(page.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
     await page.reload(); await expect.poll(() => ids.length).toBe(2); expect(ids[1]).toBe(ids[0]);
     await expect.poll(() => (state.snapshot.userStates[0].values.visualSignature as { kind?: string })?.kind).toBe('image');
     expect(await page.evaluate(async () => { const path = '/src/signature-assets.tsx'; return (await import(path)).hasPendingDocumentAssets('pdf-thread', 'pdf-state'); })).toBe(false);
