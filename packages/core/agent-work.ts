@@ -17,11 +17,25 @@ import {
 
 /** Live-dispatch surface over the native runtime adapter. The coordinator
  * owns ordering, dedupe and bookkeeping; the adapter owns model history. */
+export interface AgentWorkSend {
+  inputId: string;
+  kind: string;
+  text: string;
+  /** Exact child run authority under which the adapter is asked to accept the input. */
+  owner: RunContext;
+}
+export interface AgentWorkSendReceipt {
+  inputId: string;
+  owner: RunContext;
+  /** Stable adapter/native receipt identity; transport success alone is not delivery. */
+  receiptId: string;
+  entered: true;
+}
 export interface AgentWorkChild {
   /** True only when the adapter declares a demonstrated live-steer channel. */
   supportsLiveSteer: boolean;
-  /** Resolves with the adapter's dispatch acknowledgement (entry), rejects on ambiguity or failure. */
-  send(input: {inputId: string; kind: string; text: string}): Promise<void>;
+  /** Resolves with an explicit adapter input-entry receipt, rejects on ambiguity or failure. */
+  send(input: AgentWorkSend): Promise<AgentWorkSendReceipt>;
   cancel(): Promise<void>;
   /** Resolves once the adapter has released its native resources. */
   dispose(): Promise<void>;
@@ -109,6 +123,9 @@ export class AgentWorkCoordinator {
   private readonly live = new Map<string, LiveWork>();
   private readonly starting = new Map<string, Promise<AgentWorkChild>>();
   private readonly closing = new Map<string, ClosingWork>();
+  /** Inputs whose native adapter send is in flight. Cancellation/reorder/edit
+   * must not race an authority-bearing dispatch after it has begun. */
+  private readonly dispatchingInputs = new Map<string, string>();
   private closed = false;
   constructor(private readonly hooks: AgentWorkHooks) {
     this.inbox = new AgentInbox({store: hooks.store});
@@ -299,8 +316,13 @@ export class AgentWorkCoordinator {
         if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, runId, status: 'working'});
       });
       if (this.live.get(workId) !== live) return this.stored(workId) ?? running;
-      try { await child.send({inputId: `start:${work.workId}`, kind: 'START', text: spec.prompt}); }
+      const startInput = {inputId: `start:${work.workId}`, kind: 'START', text: spec.prompt, owner: {threadId: current.childOwner.threadId, runId, epoch: current.childOwner.epoch}};
+      try {
+        const receipt = await child.send(startInput);
+        if (!this.validReceipt(receipt, startInput)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact START receipt');
+      }
       catch (error) { throw new HarnessError('RUNTIME_FAILURE', 'Child dispatch failed', error); }
+      this.pumpInputs(work.workId);
       return this.stored(work.workId)!;
     } catch (error) {
       const ownsLive = live !== undefined && this.live.get(workId) === live;
@@ -384,7 +406,9 @@ export class AgentWorkCoordinator {
         const repairing: AgentWorkV1 = {...work, repairAttempts: 1, updatedAt: new Date().toISOString(), revision: work.revision + 1};
         this.hooks.store.internal('agentWork.repair', work.parentOwner.threadId, () => this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, repairing));
         this.artifact(workId, 'raw-output', raw);
-        await live.child.send({inputId: `repair:${workId}`, kind: 'REPAIR', text: `Your result was rejected by the declared output contract: ${verdict.issues}. Submit once more against the same schema.`});
+        const repairInput = {inputId: `repair:${workId}`, kind: 'REPAIR', text: `Your result was rejected by the declared output contract: ${verdict.issues}. Submit once more against the same schema.`, owner: {threadId: work.childOwner.threadId, runId: live.runId, epoch: work.childOwner.epoch}};
+        const receipt = await live.child.send(repairInput);
+        if (!this.validReceipt(receipt, repairInput)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact repair-input receipt');
         return this.stored(workId)!;
       }
       this.artifact(workId, 'raw-output', raw);
@@ -484,6 +508,23 @@ export class AgentWorkCoordinator {
       });
       return;
     }
+    if (event.type === 'input.processing') {
+      // The native inference boundary is the handling receipt. If a processing
+      // observation arrives while the host still considers delivery UNKNOWN,
+      // it is also the authoritative reconciliation for entry.
+      const ids = Array.isArray(event.inputIds) ? event.inputIds.filter((id): id is string => typeof id === 'string') : [];
+      for (const inputId of ids) {
+        const record = this.inbox.inspect(inputId);
+        if (!record || record.targetOwner.threadId !== work.childOwner.threadId || record.targetOwner.epoch !== work.childOwner.epoch
+          || (record.targetOwner.runId !== null && record.targetOwner.runId !== live.runId)) continue;
+        try {
+          if (record.delivery === 'UNKNOWN') this.inbox.reconcileUnknown(inputId, 'entered');
+          const current = this.inbox.inspect(inputId);
+          if (current && (current.delivery === 'ACCEPTED' || current.delivery === 'ENTERED_RUNTIME')) this.inbox.markHandled(inputId);
+        } catch { /* One stale receipt must not discard the rest of the batch. */ }
+      }
+      return;
+    }
     if (event.type === 'error') {
       this.releaseLive(workId, true);
       this.finish(workId, 'FAILED', {failureReason: 'RUNTIME_FAILURE'});
@@ -538,7 +579,9 @@ export class AgentWorkCoordinator {
     return this.hooks.roleHandlers.codeWorktree(call, work);
   }
 
-  /** Ordered, deduplicated input delivery to a live child. */
+  /** Ordered, deduplicated input delivery to a live child. Host acceptance
+   * is only a queue position: native adapter acceptance marks ENTERED_RUNTIME
+   * and a native input-processing observation marks HANDLED. */
   sendInput(ctx: RunContext, args: {inputId: string; workId: string; kind: 'STEER' | 'FOLLOW_UP' | 'MESSAGE'; text: string; dedupeKey: string; sourceRefs?: {id: string; revision: number}[]}) {
     this.hooks.assertRun(ctx);
     const work = this.stored(args.workId);
@@ -549,28 +592,83 @@ export class AgentWorkCoordinator {
       kind: args.kind, text: args.text, dedupeKey: args.dedupeKey, sourceRefs: args.sourceRefs,
     }, {liveSteer: live?.child.supportsLiveSteer === true && work.state === 'RUNNING'});
     if (record.delivery !== 'ACCEPTED') return record;
-    const target = record.targetOwner;
-    if (!live || AGENT_WORK_TERMINAL_STATES.has(work.state) || target.runId !== live.runId ||
-        target.epoch !== work.childOwner.epoch || target.threadId !== work.childOwner.threadId)
-      return this.inbox.markUnknown(record.inputId);
+    if (AGENT_WORK_TERMINAL_STATES.has(work.state)) return this.inbox.rejectQueued(record.inputId, `Work ${args.workId} is ${work.state}; input cannot be delivered`);
+    if (!live) return record; // QUEUED/starting work keeps a durable queue position.
+    this.dispatchInput(args.workId, record.inputId);
+    return record;
+  }
+
+  /** Queue mutation is revision/state checked and fenced against an adapter
+   * send already in flight. Direct inbox helpers remain lower-level test/API
+   * primitives; production commands go through these custody checks. */
+  cancelInput(targetThreadId: string, inputId: string): void {
+    if (this.dispatchingInputs.has(inputId)) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} already entered native dispatch`);
+    this.inbox.cancel(targetThreadId, inputId);
+  }
+
+  editInput(targetThreadId: string, inputId: string, text: string, expectedRevision: number) {
+    if (this.dispatchingInputs.has(inputId)) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} already entered native dispatch`);
+    // A command retry after a crash between effect and receipt replays the
+    // already-applied exact edit instead of failing on the advanced revision.
+    const current = this.inbox.inspect(inputId);
+    if (current?.targetOwner.threadId === targetThreadId && current.revision === expectedRevision + 1 && this.inbox.text(inputId) === text) return current;
+    return this.inbox.edit(targetThreadId, inputId, text, expectedRevision);
+  }
+
+  reorderInputs(targetThreadId: string, orderedIds: string[]): void {
+    const dispatching = orderedIds.find(inputId => this.dispatchingInputs.has(inputId));
+    if (dispatching) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${dispatching} already entered native dispatch`);
+    this.inbox.reorder(targetThreadId, orderedIds);
+  }
+
+  /** Attach every durable ACCEPTED input for this exact live owner to the
+   * serialized native delivery chain. Requeued/retried identities remain the
+   * same records; no prompt is duplicated. */
+  private pumpInputs(workId: string): void {
+    const work = this.stored(workId), live = this.live.get(workId);
+    if (!work || !live) return;
+    for (const record of this.inbox.queue(work.childOwner.threadId)) this.dispatchInput(workId, record.inputId);
+  }
+
+  private validReceipt(receipt: AgentWorkSendReceipt | void, input: AgentWorkSend): receipt is AgentWorkSendReceipt {
+    return !!receipt && receipt.entered === true && receipt.inputId === input.inputId && typeof receipt.receiptId === 'string' && receipt.receiptId.length > 0
+      && receipt.owner.threadId === input.owner.threadId && receipt.owner.runId === input.owner.runId && receipt.owner.epoch === input.owner.epoch;
+  }
+
+  private dispatchInput(workId: string, inputId: string): void {
+    const work = this.stored(workId), live = this.live.get(workId);
+    if (!work || !live) return;
     live.delivery = live.delivery.then(async () => {
-      const current = this.inbox.inspect(record.inputId);
+      const current = this.inbox.inspect(inputId);
       if (!current || current.delivery !== 'ACCEPTED') return;
-      if (this.live.get(work.workId) !== live) {
-        this.inbox.markUnknown(record.inputId);
+      // Inputs admitted while startup was pending carry runId=null for this
+      // same child epoch; the minted run completes that owner. A non-null or
+      // older-epoch owner remains fenced and can never ride a later epoch.
+      if (this.live.get(work.workId) !== live || current.targetOwner.threadId !== work.childOwner.threadId
+        || (current.targetOwner.runId !== null && current.targetOwner.runId !== live.runId) || current.targetOwner.epoch !== work.childOwner.epoch) {
+        this.inbox.markUnknown(inputId);
         return;
       }
       // Steering without a declared and demonstrated live-steer adapter stays
       // queued after current; it is never relabelled or forced through send().
       if (current.kind === 'STEER' && !live.child.supportsLiveSteer) return;
-      const text = this.inbox.text(record.inputId) ?? '';
+      const text = this.inbox.text(inputId) ?? '';
+      this.dispatchingInputs.set(inputId, workId);
       try {
-        await live.child.send({inputId: record.inputId, kind: record.kind, text});
-        if (this.live.get(work.workId) === live) this.inbox.markEntered(record.inputId);
-        else this.inbox.markUnknown(record.inputId);
-      } catch { this.inbox.markUnknown(record.inputId); }
+        const request = {inputId, kind: current.kind, text, owner: {threadId: work.childOwner.threadId, runId: live.runId, epoch: work.childOwner.epoch}};
+        const receipt = await live.child.send(request);
+        if (!this.validReceipt(receipt, request)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact input-entry receipt');
+        const latest = this.inbox.inspect(inputId);
+        if (!latest || latest.delivery !== 'ACCEPTED') return;
+        if (this.live.get(work.workId) === live) this.inbox.markEntered(inputId);
+        else this.inbox.markUnknown(inputId);
+      } catch {
+        const latest = this.inbox.inspect(inputId);
+        if (latest?.delivery === 'ACCEPTED') this.inbox.markUnknown(inputId);
+      } finally {
+        this.dispatchingInputs.delete(inputId);
+      }
     }).catch(() => {});
-    return record;
   }
 
   private async awaitChildCleanup(workId: string): Promise<void> {

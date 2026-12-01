@@ -126,8 +126,9 @@ export class AgentInbox {
 
   /** Adapter acknowledged entry into the runtime. */
   markEntered(inputId: string): AgentInputV1 { return this.transition(inputId, ['ACCEPTED'], 'ENTERED_RUNTIME', 'agentInput.entered'); }
-  /** Adapter acknowledged handling. */
-  markHandled(inputId: string): AgentInputV1 { return this.transition(inputId, ['ENTERED_RUNTIME'], 'HANDLED', 'agentInput.handled'); }
+  /** Adapter acknowledged handling. A native processing receipt for a
+   * still-ACCEPTED input proves both entry and handling in one observation. */
+  markHandled(inputId: string): AgentInputV1 { return this.transition(inputId, ['ACCEPTED', 'ENTERED_RUNTIME'], 'HANDLED', 'agentInput.handled'); }
   /** Dispatch outcome is ambiguous: hold UNKNOWN until the native receipt. */
   markUnknown(inputId: string): AgentInputV1 { return this.transition(inputId, ['ACCEPTED', 'ENTERED_RUNTIME'], 'UNKNOWN', 'agentInput.unknown'); }
 
@@ -136,6 +137,31 @@ export class AgentInbox {
     if (!record) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
     if (record.delivery !== 'UNKNOWN') return record;
     return this.transition(inputId, ['UNKNOWN'], nativeReceipt === 'entered' ? 'ENTERED_RUNTIME' : 'ACCEPTED', 'agentInput.reconciled');
+  }
+
+
+  /** Queue-only edit. The input identity and dedupe key survive unchanged;
+   * the text reference revision and record revision advance together. */
+  edit(targetThreadId: string, inputId: string, text: string, expectedRevision: number): AgentInputV1 {
+    const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+    if (!record || record.targetOwner.threadId !== targetThreadId) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
+    if (record.revision !== expectedRevision) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} is at revision ${record.revision}, not ${expectedRevision}`);
+    if (record.delivery !== 'ACCEPTED') throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} is ${record.delivery}, not editable`);
+    if (utf8(text) > AGENT_WORK_LIMITS.inputTextBytes) throw new HarnessError('INVALID_AGENT_INPUT', `Input text must fit within ${AGENT_WORK_LIMITS.inputTextBytes} bytes`);
+    const next: AgentInputV1 = {...record, textRef: {id: record.textRef.id, revision: record.textRef.revision + 1}, revision: record.revision + 1, updatedAt: new Date().toISOString()};
+    this.hooks.store.internal('agentInput.edit', record.taskId, () => {
+      const current = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+      if (!current || current.revision !== expectedRevision || current.delivery !== 'ACCEPTED') throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} changed before edit`);
+      this.hooks.store.put(INPUT_KIND, inputId, record.taskId, next);
+      this.hooks.store.put(TEXT_KIND, inputId, record.taskId, {id: inputId, text});
+    });
+    return next;
+  }
+
+  /** A permanently undeliverable queued input is rejected with an explicit
+   * reason; this is distinct from UNKNOWN ambiguity. */
+  rejectQueued(inputId: string, error: string): AgentInputV1 {
+    return this.transition(inputId, ['ACCEPTED'], 'REJECTED', 'agentInput.rejected', error);
   }
 
   cancel(targetThreadId: string, inputId: string): void {
@@ -152,10 +178,13 @@ export class AgentInbox {
     if (orderedIds.length !== queued.length || !queued.every(record => wanted.has(record.inputId)))
       throw new HarnessError('INVALID_AGENT_INPUT', 'Reorder must cover exactly the queued inputs in order');
     const taskId = queued[0]?.taskId ?? null;
+    // Replaying the same order is a no-op so command retries do not advance
+    // revisions or falsify a user mutation after a crash-before-receipt.
+    if (queued.every((record, order) => record.inputId === orderedIds[order])) return;
     this.hooks.store.internal('agentInput.reorder', taskId, () => {
       orderedIds.forEach((inputId, order) => {
         const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId)!;
-        this.hooks.store.put(INPUT_KIND, inputId, record.taskId, {...record, order, revision: record.revision + 1, updatedAt: new Date().toISOString()});
+        if (record.order !== order) this.hooks.store.put(INPUT_KIND, inputId, record.taskId, {...record, order, revision: record.revision + 1, updatedAt: new Date().toISOString()});
       });
     });
   }

@@ -27,6 +27,7 @@ import { discoverCapabilities } from './discovery.ts';
 import { inspectTask } from './task-inspection.ts';
 import {PlanningCoordinator} from './planning.ts';
 import {AgentWorkCoordinator} from './agent-work.ts';
+import type {AgentInputV1} from '../contracts/agent-work.ts';
 import {PlanExtensionStore} from './plan-extension.ts';
 import {PLAN_RUNTIME_GUIDANCE} from './planning-tools.ts';
 import type {CanonicalPlanJobProvider} from './plan-timeline.ts';
@@ -956,6 +957,13 @@ export class Service {
     if(continuing||this.inferenceOwners.size>=128)throw new HarnessError('STALE_REQUEST_CONTEXT','The active inference owner is unavailable.');
     this.inferenceOwners.set(thread.id,{ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},basis,sequence:0});
   }
+  /** Register exact typed-agent inference authority before a child adapter dispatch.
+   * Normal user sends capture this owner in Service.send; typed child admission
+   * dispatches through its own coordinator and must enter the same finite owner
+   * registry rather than bypassing request custody. */
+  admitAgentWorkInference(input:StartRun,continuing:boolean):void {
+    if(!this.thread(input.threadId).sideParentId&&capabilityEnabled('context.compilerV1'))this.captureInferenceOwner(input,continuing);
+  }
   private beforeInference(request:InferenceAdmissionV1):void {
     const thread=this.assertRun(request.ctx),owner=this.inferenceOwners.get(thread.id);
     const stale=()=>new HarnessError('STALE_REQUEST_CONTEXT','The next inference no longer matches its admitted owner.');
@@ -964,8 +972,16 @@ export class Service {
       thread.modelId!==request.modelId||(thread.thinkingLevel??null)!==request.thinkingLevel)throw stale();
     const basis=this.requestAuthorityBasis(thread,request.modelId,request.thinkingLevel);
     if(basis.accountId!==request.accountId||digest(basis)!==owner.basis)throw stale();
-    for(const id of request.inputIds){const input=typeof id==='string'&&id.length<=256?this.store.get<Outbox>('outbox',id):null;
-      if(!input||input.threadId!==thread.id||input.runId!==request.ctx.runId||!['processing','handled'].includes(input.status))throw stale();}
+    for(const id of request.inputIds){
+      const input=typeof id==='string'&&id.length<=256?this.store.get<Outbox>('outbox',id):null;
+      if(input&&input.threadId===thread.id&&input.runId===request.ctx.runId&&['processing','handled'].includes(input.status))continue;
+      const typed=typeof id==='string'&&id.length<=256?this.store.get<AgentInputV1>('agentInputV1',id):null;
+      // A typed input admitted before its child run ID was minted carries the
+      // same thread and epoch with runId=null; adapter entry completed that
+      // authority. An explicit different run ID remains stale.
+      if(!typed||typed.targetOwner.threadId!==thread.id||typed.targetOwner.epoch!==request.ctx.epoch||
+        (typed.targetOwner.runId!==null&&typed.targetOwner.runId!==request.ctx.runId)||!['ENTERED_RUNTIME','HANDLED'].includes(typed.delivery))throw stale();
+    }
     owner.sequence=request.sequence;
   }
   /** A preview does not increment run epochs, start a runtime, or edit native history. */
@@ -1137,8 +1153,20 @@ export class Service {
         case 'agentWork.resume': return this.agentWork.resume(ctx, text(p, 'workId', 160));
         case 'agentWork.input.cancel': {
           const inputId = text(p, 'inputId', 160);
-          this.agentWork.inbox.cancel(text(p, 'targetThreadId', 200), inputId);
+          this.agentWork.cancelInput(text(p, 'targetThreadId', 200), inputId);
           return { cancelled: inputId };
+        }
+        case 'agentWork.input.edit': {
+          const inputId = text(p, 'inputId', 160), revision = p.expectedRevision;
+          if (!Number.isSafeInteger(revision) || (revision as number) < 1) throw new HarnessError('INVALID_INPUT', 'expectedRevision must be a positive integer');
+          return this.agentWork.editInput(text(p, 'targetThreadId', 200), inputId, text(p, 'text', 8192), revision as number);
+        }
+        case 'agentWork.input.reorder': {
+          const orderedIds = p.orderedIds;
+          if (!Array.isArray(orderedIds) || orderedIds.length > 8 || orderedIds.some(value => typeof value !== 'string' || !/^[\w:.-]+$/.test(value) || value.length > 160))
+            throw new HarnessError('INVALID_INPUT', 'orderedIds must be the bounded ordered input-id list');
+          this.agentWork.reorderInputs(text(p, 'targetThreadId', 200), orderedIds as string[]);
+          return { reordered: orderedIds.length };
         }
         case 'agentWork.message': {
           const recipientId = text(p, 'recipientThreadId', 200), recipient = this.thread(recipientId), parent = this.thread(ctx.threadId);

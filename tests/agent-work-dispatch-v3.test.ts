@@ -5,7 +5,7 @@ import {join, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
-import {AgentWorkCoordinator, type AgentWorkChild} from '../packages/core/agent-work.ts';
+import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
 import {agentResultJsonSchemaFor} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {createHermesService} from '../apps/server/hermes-service.ts';
@@ -24,12 +24,13 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   __setCapabilityFlagForTests('agents.workV1', undefined);
+  __setCapabilityFlagForTests('context.compilerV1', undefined);
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 
 class FakeChild implements AgentWorkChild {
-  sent: {inputId: string; kind: string; text: string}[] = [];
-  async send(input: {inputId: string; kind: string; text: string}) { this.sent.push(input); }
+  sent: AgentWorkSend[] = [];
+  async send(input: AgentWorkSend) { this.sent.push(input); return {inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const}; }
   async cancel() {}
   async dispose() {}
   supportsLiveSteer = false;
@@ -114,6 +115,50 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     source.options.onEvent?.({event: 'settled', ctx: supplied, data: {}});
     expect(f.store.get<{state: string}>('agentWork', work.workId)?.state).toBe('COMPLETED_REPORTED');
     expect(service.agentWork.budgetLedger()).toMatchObject({reservedTokens: 0, completed: 1, failed: 0});
+  });
+
+  it('binds production follow-up entry and handling to exact native receipts', async () => {
+    __setCapabilityFlagForTests('context.compilerV1', true);
+    const f = fixture(false);
+    f.store.internal('fixture.model', f.ctx.threadId, () => {
+      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null, projectId: null, workspaceId: null});
+    });
+    const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>; followUp?: Record<string, unknown>}[] = [];
+    const createRuntime = hermes.createHermesRuntime;
+    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
+      createClient(sourceOptions) {
+        const source: typeof sources[number] = {options: sourceOptions}; sources.push(source);
+        return {
+          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
+            if (method === 'agent.start') source.start = params;
+            if (method === 'agent.followUp') source.followUp = params;
+            return {accepted: true} as T;
+          },
+          async dispose() {},
+        };
+      },
+    }));
+    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+    const service = createHermesService(f.store, native);
+    cleanups.push(() => service.dispose());
+    const migratedParent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+    const projectRoot = mkdtempSync(join(f.store.dataDir, 'project-root-'));
+    const rootIdentity = lstatSync(projectRoot, {bigint: true});
+    f.store.internal('fixture.projectRoot', f.ctx.threadId, () => {
+      f.store.put('workspaceProject', migratedParent.projectId!, null, {id: migratedParent.projectId!, name: 'proj', rootPath: projectRoot, authority: {kind: 'local'}, createdAt: new Date().toISOString()});
+      f.store.put('workspaceProjectRoot', migratedParent.projectId!, null, {path: projectRoot, identity: {dev: String(rootIdentity.dev), ino: String(rootIdentity.ino)}});
+    });
+    const spec = f.admission();
+    const work = await service.agentWork.admit(f.ctx, spec, new AbortController().signal);
+    const source = sources.find(item => item.start)!;
+    await service.command({id: 'command-input-1', type: 'agentWork.input', threadId: f.ctx.threadId, payload: {inputId: 'in-prod', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue after current', dedupeKey: 'dedupe-prod'}});
+    await vi.waitFor(() => expect(source.followUp).toMatchObject({inputId: 'in-prod'}));
+    await vi.waitFor(() => expect(service.agentWork.inbox.inspect('in-prod')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+    expect(service.agentWork.inbox.inspect('in-prod')!.delivery).not.toBe('HANDLED');
+    // The broker-level input.processing mapping is exercised in hermes-runtime tests;
+    // this production-composition test pins the preceding adapter acknowledgment seam.
   });
 
   // Desired contract (issue #2041 OBJECTIVE): with no runtimeFactory there is

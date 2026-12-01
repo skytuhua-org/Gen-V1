@@ -1,11 +1,11 @@
 import {useCallback, useRef, useState} from 'react';
 import {useDisposal, usePolling, type PollingTaskState} from '../usePolling.ts';
-import {Ban, Eye, Play, Square} from 'lucide-react';
+import {ArrowDown, ArrowUp, Ban, Eye, Pencil, Play, Square} from 'lucide-react';
 import {Select} from '../../../../packages/ui-shell/Select';
 import {Modal} from '../../../../packages/ui-shell/Modal';
 import {
   getAgentWork, getAgentWorkInputs, getAgentWorkMessages, getAgentWorkOutput, getAgentWorkPlan,
-  createAgentWork, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, postAgentMessage,
+  createAgentWork, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 
@@ -22,6 +22,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [output, setOutput] = useState<Awaited<ReturnType<typeof getAgentWorkOutput>> | null>(null);
   const [drafts, setDrafts] = useState<Record<string, {text: string}>>({});
   const [pendingInputs, setPendingInputs] = useState<ReadonlySet<string>>(() => new Set());
+  const [editingInput, setEditingInput] = useState<{inputId: string; text: string} | null>(null);
   const [post, setPost] = useState({recipientThreadId: '', topic: '', text: ''});
   const [posting, setPosting] = useState(false);
   const [open, setOpen] = useState(false);
@@ -83,6 +84,26 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         return next;
       }));
   };
+  const saveInputEdit = (input: AgentInputRow) => {
+    if (!editingInput || editingInput.inputId !== input.inputId || !editingInput.text.trim()) return;
+    void editAgentInput(threadId, input.targetOwner.threadId, input.inputId, editingInput.text.trim(), input.revision)
+      .then(() => { setEditingInput(null); return refresh(); })
+      .catch(e => setError(e instanceof Error ? e.message : 'Edit failed'));
+  };
+  const moveInput = (input: AgentInputRow, delta: -1 | 1) => {
+    const queue = inputs
+      .filter(item => item.targetOwner.threadId === input.targetOwner.threadId && item.delivery === 'ACCEPTED')
+      .sort((a, b) => a.order - b.order);
+    const index = queue.findIndex(item => item.inputId === input.inputId);
+    const other = queue[index + delta];
+    if (index < 0 || !other) return;
+    const ordered = queue.map(item => item.inputId);
+    [ordered[index], ordered[index + delta]] = [ordered[index + delta], ordered[index]];
+    void reorderAgentInputs(threadId, input.targetOwner.threadId, ordered)
+      .then(() => refresh())
+      .catch(e => setError(e instanceof Error ? e.message : 'Reorder failed'));
+  };
+
   const submitCreate = () => {
     if (!list || creating) return;
     const prompt = create.prompt.trim();
@@ -189,10 +210,20 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         </div>
       </article>)}
       {inputs.length > 0 && <div className="agents-work-queue" aria-label="Queued inputs">
-        {inputs.filter(input => input.delivery === 'ACCEPTED' || input.delivery === 'ENTERED_RUNTIME').map(input => <div key={input.inputId} className="agents-work-input" data-delivery={input.delivery}>
-          <span className="agents-work-meta">#{input.order}</span><span className="agents-input-kind">{input.kind}</span><span className="agents-input-text">{input.text}</span>
-          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}</span>
-          {input.editable && <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>}
+        {inputs.map(input => <div key={input.inputId} className="agents-work-input" data-delivery={input.delivery}>
+          <span className="agents-work-meta">#{input.order}</span><span className="agents-input-kind">{input.kind}</span>
+          {editingInput?.inputId === input.inputId ? <>
+            <input aria-label={`Edit input ${input.inputId}`} value={editingInput.text} onChange={event => setEditingInput({inputId: input.inputId, text: event.target.value})}/>
+            <button type="button" onClick={() => saveInputEdit(input)}>Save</button>
+            <button type="button" onClick={() => setEditingInput(null)}>Keep original</button>
+          </> : <span className="agents-input-text">{input.text}</span>}
+          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}{input.error ? `: ${input.error}` : ''}</span>
+          {input.editable && editingInput?.inputId !== input.inputId && <>
+            <button type="button" className="agents-icon" aria-label="Move input earlier" onClick={() => moveInput(input, -1)}><ArrowUp size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Move input later" onClick={() => moveInput(input, 1)}><ArrowDown size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Edit input" onClick={() => setEditingInput({inputId: input.inputId, text: input.text ?? ''})}><Pencil size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>
+          </>}
         </div>)}
       </div>}
       {output && <section className="agents-work-output" aria-label="Work output evidence">

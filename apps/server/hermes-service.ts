@@ -56,7 +56,9 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
       send:async input=>{const ctx=spec.ctx();const thread=store.get<Thread>('thread',ctx.threadId);
         if(!thread?.modelId)throw new HarnessError('MODEL_REQUIRED','The child thread has no bound model');
         const run={...ctx,prompt:input.text,modelId:thread.modelId,thinkingLevel:thread.thinkingLevel,sessionPath:thread.sessionPath??null,accountId:thread.accountId??null,inputId:input.inputId,inputIds:[input.inputId],resources:spec.grants};
-        if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);},
+        service!.admitAgentWorkInference(run,input.kind!=='START');
+        if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);
+        return {inputId: input.inputId, owner: input.owner, receiptId: `hermes.${input.kind.toLowerCase()}:${input.inputId}`, entered: true as const};},
       cancel:async()=>{await adapter.cancel(spec.ctx());},dispose:async()=>{await adapter.dispose();}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:integrations.operationExecutors,sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
  const terminals=new TerminalHost(projects);registerWorkspaceHost(service,{projects,terminals,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
  const dispose=service.dispose.bind(service);let closing:Promise<void>|undefined;
