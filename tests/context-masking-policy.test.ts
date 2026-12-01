@@ -128,6 +128,30 @@ describe('report-only recoverable masking', () => {
     expect(planObservationMasking({ ...input, recovery: [] }).proposals).toEqual([]);
   });
 
+  it('requires a canonical stored v4 handle even when both host records match', () => {
+    for (const handle of ['00000000-0000-0000-0000-000000000000', '00000000-0000-1000-8000-000000000000',
+      '00000000-0000-4000-8000-00000000000A']) {
+      const cut = cutOf(rows(6).map((row, index) => index === 0 ? { ...row, reference: { ...row.reference!, handle } } : row));
+      expect(planObservationMasking(fixture(cut)).proposals).toEqual([]);
+    }
+  });
+
+  it('requires the custody workspace tuple to match the native effective workspace', () => {
+    const withScope = (workspaceId: string, tuple: string) => {
+      const owner = { ...custodyOwner, workspaceId: tuple };
+      return { ...cutOf(rows(6).map(row => ({ ...row, reference: { ...row.reference!, owner } }))),
+        binding: { ...binding, owner: { ...binding.owner, workspaceId }, custodyOwner: owner } };
+    };
+    for (const bad of ['["different","project"]', 'not a tuple', '["workspace","project","extra"]',
+      '[ "workspace", "project" ]', '["workspace",50]']) {
+      expect(planObservationMasking(fixture(withScope('workspace', bad)))).toMatchObject({ status: 'HOLD', reason: 'INVALID_CUT', proposals: [] });
+    }
+    for (const [effective, raw] of [['workspace', '["workspace","project"]'],
+      ['project:project', '[null,"project"]'], ['thread:thread', '[null,null]']] as const) {
+      expect(planObservationMasking(fixture(withScope(effective, raw))).proposals).toHaveLength(1);
+    }
+  });
+
   it('consumes a current proof from the existing raw vault, withholding suggestions after missing, corrupt or revoked bytes', async () => {
     let allowed = true, expiresNow = now;
     const raw = Buffer.from('Genuine raw UTF-8 through custody 😀\n'.repeat(600));
@@ -138,21 +162,28 @@ describe('report-only recoverable masking', () => {
     const outcome = await vault.spill({ owner: custodyOwner, invocationId: 'proven-invocation', bytes: raw, mediaType: 'text/plain', expiresAtMs: 2_000 });
     expect(outcome.status).toBe('AVAILABLE');
     const cut = cutOf(rows(6).map((row, index) => ({ ...row, reference: index === 0 ? installed : null })));
-    const compare = async () => {
+    const attestation = structuredClone(evidence(cut)[0]!);
+    const compare = async (candidate = cut) => {
       // The existing vault checks the whole stored digest and authorization
-      // even for a one-byte range. This fixture's checker attests that read.
-      const proof = await vault.read({ owner: custodyOwner, handle: installed.handle, offset: 0, length: 1 });
-      const recovery = proof.status === 'OK' ? evidence(cut) : [];
-      return planObservationMasking({ ...fixture(cut), recovery, now: expiresNow });
+      // even for a one-byte range. Recheck the independently captured record.
+      const proof = await vault.read({ owner: custodyOwner, handle: attestation.reference.handle, offset: 0, length: 1 });
+      const recovery = proof.status === 'OK' ? [attestation] : [];
+      return planObservationMasking({ ...fixture(candidate), recovery, now: expiresNow });
     };
     expect((await compare()).proposals.map(row => row.resultId)).toEqual(['native-result-0']);
-    const actualRaw = await vault.read({ owner: custodyOwner, handle: installed.handle, offset: 0, length: raw.length });
+    const original = installed;
+    const actualRaw = await vault.read({ owner: custodyOwner, handle: original.handle, offset: 0, length: raw.length });
     expect(actualRaw).toMatchObject({ status: 'OK', bytes: Uint8Array.from(raw), totalBytes: raw.length });
-    stored.delete(installed.handle);
+    await vault.spill({ owner: custodyOwner, invocationId: 'independent-sibling', bytes: Buffer.from('same owner, different observation'), mediaType: 'text/plain', expiresAtMs: 2_000 });
+    const sibling = installed;
+    expect((await vault.read({ owner: custodyOwner, handle: sibling.handle, offset: 0, length: 1 })).status).toBe('OK');
+    const swapped = cutOf(cut.observations.map((row, index) => index === 0 ? { ...row, reference: sibling } : row));
+    expect((await compare(swapped)).proposals).toEqual([]);
+    stored.delete(original.handle);
     expect((await compare()).proposals).toEqual([]);
-    stored.set(installed.handle, Buffer.alloc(raw.length));
+    stored.set(original.handle, Buffer.alloc(raw.length));
     expect((await compare()).proposals).toEqual([]);
-    stored.set(installed.handle, raw);
+    stored.set(original.handle, raw);
     allowed = false;
     expect((await compare()).proposals).toEqual([]);
     allowed = true;

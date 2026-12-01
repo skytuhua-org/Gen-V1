@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { nativeCompactionPlanSchema, type NativeCompactionOwnerV1 } from '../contracts/native-compaction.ts';
 import type { ContextResultOwnerV1, ToolResultHandleV1 } from '../contracts/request-context.ts';
-import { contextResultReadArgs } from './context-result-tool.ts';
 import { MAX_TRACKED_RESULTS, RESULT_CAP_BYTES } from './context-results.ts';
 
 export type MaskingRetentionWindow = 5 | 10 | 20;
@@ -73,10 +72,25 @@ type MaskingReport = {
 
 // The same native record bound used by the protected compaction contract.
 const MAX_NATIVE_RECORDS = 4096;
+// Match the persisted custody key; the retrieval tool's UUID grammar is broader.
+const storedHandle = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const isDigest = (value: string): boolean => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const count = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 const identifier = (value: string): boolean => typeof value === 'string' && value.length > 0 && value.length <= 1024;
 const states = new Set<MaskingObservation['state']>(['COMPLETED', 'PENDING', 'FAILED', 'CANCELLED']);
+
+function hasSameCustodyScope({ owner, custodyOwner }: MaskingBinding): boolean {
+  if (custodyOwner.threadId !== owner.threadId || custodyOwner.accountId !== owner.accountId ||
+      !identifier(custodyOwner.workspaceId)) return false;
+  let scope: unknown;
+  try { scope = JSON.parse(custodyOwner.workspaceId); } catch { return false; }
+  if (!Array.isArray(scope) || scope.length !== 2 || !scope.every(value => value === null || identifier(value)) ||
+      JSON.stringify(scope) !== custodyOwner.workspaceId) return false;
+  // ServiceContextResults.owner stores the raw tuple. Service.requestAuthorityBasis
+  // uses a project/thread scope if the thread has no managed workspace ID.
+  const [workspaceId, projectId] = scope;
+  return owner.workspaceId === (workspaceId ?? (projectId ? `project:${projectId}` : `thread:${owner.threadId}`));
+}
 
 function hasCompletePairs(observations: readonly MaskingObservation[]): boolean {
   const callIds = new Set<string>(), resultIds = new Set<string>();
@@ -104,7 +118,7 @@ function recoveredReference(row: MaskingObservation, evidence: MaskingRecoveryEv
   if (!isDeepStrictEqual(reference.owner, binding.custodyOwner) || !identifier(reference.sourceInvocationId) ||
       !isDigest(reference.digest) || !count(reference.bytes) || reference.bytes < 1 || reference.bytes > RESULT_CAP_BYTES ||
       !count(reference.expiresAtMs) || reference.expiresAtMs <= now || reference.operation !== 'read-result-range' ||
-      !contextResultReadArgs.safeParse({ handle: reference.handle, offset: 0, length: 1 }).success) return null;
+      typeof reference.handle !== 'string' || !storedHandle.test(reference.handle)) return null;
   return reference;
 }
 
@@ -121,8 +135,7 @@ export function planObservationMasking(input: { readonly cut: MaskingCut; readon
   if (!current || !isDeepStrictEqual(current, cut.binding)) return hold('STALE_CUT');
   if (!nativeCompactionPlanSchema.shape.owner.safeParse(current.owner).success || !isDigest(current.sourceDigest) ||
       !isDigest(current.grantDigest) || !count(current.activeTailStart) || current.activeTailStart > MAX_NATIVE_RECORDS ||
-      !identifier(current.custodyOwner.workspaceId) || current.custodyOwner.threadId !== current.owner.threadId ||
-      current.custodyOwner.accountId !== current.owner.accountId || !count(now) || ![5, 10, 20].includes(retainedObservations) ||
+      !hasSameCustodyScope(current) || !count(now) || ![5, 10, 20].includes(retainedObservations) ||
       recovery.length > MAX_TRACKED_RESULTS) return hold('INVALID_CUT');
   if (current.unresolved !== false) return hold('UNRESOLVED_WORK');
   if (cut.completePairs !== true || cut.observations.length > MAX_NATIVE_RECORDS || !hasCompletePairs(cut.observations)) return hold('INCOMPLETE_PAIRS');
