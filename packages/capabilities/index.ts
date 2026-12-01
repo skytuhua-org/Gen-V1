@@ -12,6 +12,8 @@ import { readBoundFile, removeOwnedFile, replaceOwnedFile, withPathGuard } from 
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding } from './repository-test-binding.ts';
+import { CodeIntelligence } from '../core/code-intelligence.ts';
+import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -25,6 +27,7 @@ export interface DomainContext {
   assertRepositoryTestTrust?(operation: Operation, binding: import('./repository-test-binding.ts').RepositoryTestBinding): void;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
+  harnessDataDir?: string;
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
 
@@ -219,6 +222,28 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
       const result = { resourceId: a.exportResourceId, path: a.outputPath, sha256: sha256Hex(bytes), bytes: bytes.length, fieldsFilled: Object.keys(a.fields ?? {}).length, signaturesPlaced: a.signatures?.length ?? 0 };
       publish(ctx, result, `operation:${operation.id}; source ${provenance(a.resourceId, a.path, source.sha256)}; exported ${provenance(a.exportResourceId, a.outputPath, result.sha256)}`); ctx.progress("PDF exported locally", { completed: 1, total: 1 }); return result;
       });
+    }
+    case "code-intelligence.rename.apply": {
+      const args = z.strictObject({
+        plan: renamePlanV1Schema,
+        workspaceIdentity: z.string().min(1).max(512),
+        exactApprovalId: z.string().min(1).max(256),
+        grantedRoots: z.array(z.string().min(1).max(4096)).min(1).max(32),
+      }).parse(operation.args);
+      if (args.plan.exactApprovalId !== args.exactApprovalId || args.plan.workspaceIdentity !== args.workspaceIdentity)
+        throw new HarnessError("PRECONDITION_FAILED", "The approved rename plan does not match its exact approval binding");
+      if (!ctx.harnessDataDir) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Rename recovery storage is unavailable");
+      // The normal operation admission is the authorization. `exactApprovalId`
+      // is the immutable approval-binding token embedded in both the reviewed
+      // plan and these approved operation arguments; it is not caller-supplied
+      // at execution time.
+      const intelligence = new CodeIntelligence(() => { throw new HarnessError("UNSUPPORTED", "Rename apply does not launch a language server"); });
+      try {
+        return await intelligence.applyRename({
+          plan: args.plan, approvalId: args.exactApprovalId, journalRoot: ctx.harnessDataDir,
+          grantedRoots: args.grantedRoots, signal: ctx.signal,
+        });
+      } finally { await intelligence.dispose(); }
     }
     default: throw new HarnessError("UNKNOWN_OPERATION", `Unknown domain operation ${operation.kind}`);
   }

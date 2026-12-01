@@ -69,7 +69,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('clarity-schedule-logs', ['clarity-schedule-logs.spec.ts', 'exploration-ui.spec.ts', 'task-scheduling.spec.ts']),
   suite('fidelity', ['graph-fidelity.spec.ts', 'signing-fidelity.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
-  suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts']),
+  suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
   suite('chart-coordinates'),
   suite('compact-settings'),
   suite('compact-tools-cleanup'),

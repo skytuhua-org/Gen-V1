@@ -8,7 +8,7 @@ import type { Service } from '../../packages/core/service.ts';
 import { HarnessError } from '../../packages/contracts/index.ts';
 import { workspaceHost } from './workspace-host.ts';
 import {
-  CodeIntelligence, StdioLspAdapter, requireCodeIntelligenceFlag,
+  CodeIntelligence, StdioLspAdapter, extractTextEdit, requireCodeIntelligenceFlag,
   type LanguageServerAdapter, type LanguageServerDescriptor,
 } from '../../packages/core/code-intelligence.ts';
 import { EditPreviewRegistry } from '../../packages/core/edit-preview.ts';
@@ -20,10 +20,10 @@ import type { CheckObservationV1 } from '../../packages/contracts/verification.t
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
 import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, renamePlanIdSchema, renamePlanV1Schema } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
 import { realpath } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -60,6 +60,41 @@ function languageServerDescriptor(language: string): LanguageServerDescriptor {
   catch { throw new HarnessError('UNSUPPORTED', `The approved ${language} language server binary is unreadable on this host.`); }
   return { language, executable, argv: approved.argv, configDigest };
 }
+
+interface DiagnosticRecordV1 {
+  version: 1;
+  id: string;
+  projectId: string;
+  threadId: string | null;
+  path: string;
+  relativePath: string;
+  operationId: string | null;
+  observation: DiagnosticObservationV1;
+  introduced: CodeDiagnostic[];
+  existing: CodeDiagnostic[];
+  recordedAt: string;
+}
+
+interface PreviewOperationV1 {
+  version: 1;
+  operationId: string;
+  previewId: string;
+  projectId: string;
+  threadId: string;
+  path: string;
+  proposedDigest: string;
+  createdAt: string;
+}
+
+const diagnosticRecordKind = 'codeIntelligenceObservation';
+const previewOperationKind = 'codeIntelligencePreviewOperation';
+const fileReplaceSchemaDigest = sha('file_replace_prepare:{files:[{path,content}]}');
+const languageForPath = (path: string): string | null => {
+  if (/\.(ts|tsx|mts|cts)$/i.test(path)) return 'typescript';
+  if (/\.(js|jsx|mjs|cjs)$/i.test(path)) return 'javascript';
+  if (/\.py$/i.test(path)) return 'python';
+  return null;
+};
 
 export interface CodeIntelligenceHostOptions {
   /** Test seam: supply a factory to replace the real stdio adapter. */
@@ -158,6 +193,135 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     return { root: bound.path, workspaceIdentity };
   };
 
+  const unavailableObservation = (input: { workspaceIdentity: string; language: string; beforeDigest: string | null; afterDigest: string; editInvocationId: string | null }): DiagnosticObservationV1 =>
+    diagnosticObservationV1Schema.parse({
+      version: 1, workspaceIdentity: input.workspaceIdentity, language: input.language, serverIdentity: 'unavailable',
+      editInvocationId: input.editInvocationId, documentVersion: 0, beforeDigest: input.beforeDigest,
+      afterDigest: input.afterDigest, rangeEncoding: 'UTF16', baselineStatus: 'UNAVAILABLE', diagnostics: [],
+      state: 'UNAVAILABLE', observedAt: new Date().toISOString(),
+    });
+
+  const recordObservation = (input: { projectId: string; threadId?: string; root: string; path: string; operationId?: string | null; observation: DiagnosticObservationV1 }): DiagnosticRecordV1 => {
+    const threadId = input.threadId ?? null;
+    const id = sha([input.projectId, threadId, input.observation.workspaceIdentity, input.path].join('\0'));
+    const prior = service.store.get<DiagnosticRecordV1>(diagnosticRecordKind, id);
+    const diff = intelligence.diffDiagnostics(prior?.observation ?? null, input.observation);
+    const relativePath = relative(input.root, input.path).split(sep).join('/') || input.path;
+    const record: DiagnosticRecordV1 = {
+      version: 1, id, projectId: input.projectId, threadId, path: input.path, relativePath,
+      operationId: input.operationId ?? null, observation: input.observation,
+      introduced: diff.introduced, existing: diff.existing, recordedAt: new Date().toISOString(),
+    };
+    service.store.internal('code-intelligence.observation.recorded', threadId, () => {
+      service.store.put(diagnosticRecordKind, id, threadId, record);
+      const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
+        .filter(row => row.projectId === input.projectId)
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+      for (const stale of rows.slice(200)) service.store.remove(diagnosticRecordKind, stale.id);
+      return { id };
+    });
+    return record;
+  };
+
+  const feedDiagnosticObservation = (projectId: string, threadId: string | undefined, bound: { root: string; workspaceIdentity: string }, descriptor: LanguageServerDescriptor, result: DiagnosticObservationV1, startedAt: string) => {
+    const errors = result.diagnostics.filter(d => d.severity === 'error').length;
+    feed(advisoryOwner(projectId, threadId, bound), {
+      version: 1, executionId: `intel-${randomUUID()}`, codeDigest: result.afterDigest,
+      dependencyDigest: descriptor.configDigest, recipeDigest: advisoryRecipeDigest('diagnostics', inputLanguage(result)),
+      environmentId: advisoryEnvironment(), argv: [descriptor.executable, ...descriptor.argv], cwdIdentity: bound.root,
+      phase: 'BUILD', startedAt, endedAt: new Date().toISOString(), exitCode: null,
+      outcome: errors > 0 ? 'FAIL' : result.baselineStatus === 'UNAVAILABLE' ? 'UNKNOWN' : 'PASS',
+      artifactRefs: [],
+      detail: `diagnostics=${result.diagnostics.length} errors=${errors} state=${result.state} baseline=${result.baselineStatus}`.slice(0, 2000),
+    });
+  };
+  const inputLanguage = (result: DiagnosticObservationV1) => result.language;
+
+  /** Connect the production guarded file-write caller to the inert preview
+   * registry. The operation itself remains the sole write path; the preview is
+   * created only after final exact arguments are known and can never execute. */
+  const previewForPreparedOperation = (operation: Operation) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    if (!thread?.projectId) return;
+    const args = operation.args as { path?: unknown; content?: unknown; expectedSha256?: unknown };
+    if (typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return;
+    const targetPath = args.path, content = args.content, expectedSha256 = args.expectedSha256;
+    const owner = sha(`${thread.projectId}:${operation.threadId}`);
+    const raw = JSON.stringify({ files: [{ path: targetPath, content }] });
+    let previewId: string | null = null;
+    void (async () => {
+      try {
+        const preview = previews.begin(owner, fileReplaceSchemaDigest);
+        previewId = preview.previewId;
+        previews.append(preview.previewId, owner, raw);
+        await previews.seal(preview.previewId, owner, path => path === targetPath ? expectedSha256 : null);
+        previews.validateFinal(preview.previewId, owner, sha(raw));
+        const record: PreviewOperationV1 = {
+          version: 1, operationId: operation.id, previewId: preview.previewId,
+          projectId: thread.projectId!, threadId: operation.threadId, path: targetPath,
+          proposedDigest: sha(content), createdAt: new Date().toISOString(),
+        };
+        service.store.internal('code-intelligence.preview.prepared', operation.threadId, () => {
+          service.store.put(previewOperationKind, operation.id, operation.threadId, record);
+          return { operationId: operation.id };
+        });
+      } catch {
+        if (previewId) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
+      }
+    })();
+  };
+  const preparedOperationUnsubscribe = typeof service.onOperationPrepared === 'function'
+    ? service.onOperationPrepared(previewForPreparedOperation)
+    : () => {};
+
+  const settlePreviewForCompletedWrite = (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
+    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (!link || link.threadId !== operation.threadId) return;
+    const owner = sha(`${link.projectId}:${link.threadId}`);
+    const preview = previews.get(link.previewId, owner);
+    if (!preview || preview.state !== 'READY_UNAPPLIED') return;
+    try { previews.settle(link.previewId, owner, evidence.sha256 === link.proposedDigest ? 'APPLIED' : 'CONFLICT'); }
+    catch { /* a superseded or invalidated preview remains truthful */ }
+  };
+
+  const observeCompletedWrite = async (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace' || operation.status !== 'succeeded') return;
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    if (!thread?.projectId || !thread.workspaceId) return;
+    const language = languageForPath(evidence.path);
+    if (!language) return;
+    const bound = await binding(thread.projectId, thread.id);
+    const root = await realpath(bound.root).catch(() => null);
+    const path = await realpath(evidence.path).catch(() => null);
+    if (!root || !path || (path !== root && !path.startsWith(root + sep))) return;
+    const args = operation.args as { expectedSha256?: unknown };
+    const beforeDigest = typeof args.expectedSha256 === 'string' && /^[a-f0-9]{64}$/.test(args.expectedSha256) ? args.expectedSha256 : operation.preconditions.sha256 ?? null;
+    let observation: DiagnosticObservationV1;
+    let descriptor: LanguageServerDescriptor | null = null;
+    try {
+      const bytes = await readBoundFile(path, 4 * 1024 * 1024);
+      if (sha(bytes) !== evidence.sha256) throw new HarnessError('UNAVAILABLE', 'The completed write changed before diagnostics could observe it.');
+      descriptor = languageServerDescriptor(language);
+      const startedAt = new Date().toISOString();
+      observation = await intelligence.observe({
+        workspaceIdentity: bound.workspaceIdentity, root: bound.root, language, descriptor, profileDigest,
+        path, beforeDigest, afterDigest: evidence.sha256, text: bytes.toString('utf8'),
+        editInvocationId: operation.id, wait: 'delayed', signal: signal(),
+      });
+      feedDiagnosticObservation(thread.projectId, thread.id, bound, descriptor, observation, startedAt);
+    } catch {
+      observation = unavailableObservation({ workspaceIdentity: bound.workspaceIdentity, language, beforeDigest, afterDigest: evidence.sha256, editInvocationId: operation.id });
+    }
+    recordObservation({ projectId: thread.projectId, threadId: thread.id, root: bound.root, path, operationId: operation.id, observation });
+  };
+  const completedWriteUnsubscribe = typeof service.onCompletedWrite === 'function'
+    ? service.onCompletedWrite((operation, evidence) => {
+      settlePreviewForCompletedWrite(operation, evidence);
+      void observeCompletedWrite(operation, evidence).catch(() => {});
+    })
+    : () => {};
+
   const observeSchema = z.strictObject({
     threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
     text: z.string().max(4 * 1024 * 1024), beforeDigest: Sha256Hex.nullable().optional(),
@@ -165,7 +329,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   });
   const navigateSchema = z.strictObject({
     threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
-    text: z.string().max(4 * 1024 * 1024), kind: z.enum(['definition', 'references', 'implementation', 'hover']),
+    text: z.string().max(4 * 1024 * 1024).optional(), kind: z.enum(['definition', 'references', 'implementation', 'hover']),
     position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }),
   });
   const previewSchema = z.strictObject({
@@ -176,10 +340,10 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     command: z.enum(['begin', 'append', 'seal', 'validate', 'settle', 'discard']),
   });
   const renameSchema = z.strictObject({
-    threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
-    text: z.string().max(4 * 1024 * 1024), position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }),
-    newName: z.string().min(1).max(512), approvalId: z.string().min(1).max(256), plan: z.unknown().optional(), planId: renamePlanIdSchema.optional(),
-    command: z.enum(['plan', 'apply', 'recover']),
+    threadId: identifier.optional(), language: z.string().min(1).max(64).optional(), path: z.string().max(4096).optional(),
+    text: z.string().max(4 * 1024 * 1024).optional(), position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }).optional(),
+    newName: z.string().max(512).optional(), approvalId: z.string().min(1).max(256).optional(), plan: z.unknown().optional(), planId: renamePlanIdSchema.optional(),
+    command: z.enum(['plan', 'prepare', 'apply', 'recover']),
   });
   const debugSchema = z.strictObject({
     threadId: identifier.optional(), sessionId: z.string().max(128).optional(), approvalId: z.string().min(1).max(256).optional(),
@@ -189,6 +353,40 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
 
   app.register(async scope => {
     scope.addHook('onSend', async (_request, reply, payload) => { reply.header('Cache-Control', 'no-store'); return payload; });
+
+    scope.get('/api/projects/:projectId/intelligence/capability', async request => {
+      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      const backendSelection = selectBackend(options.approvedBackendId, options.backends ?? []);
+      return {
+        projectId,
+        intelligence: hostFlagEnabled('coding.intelligenceV1', env),
+        rename: hostFlagEnabled('coding.renameV1', env),
+        debugger: hostFlagEnabled('coding.debuggerV1', env),
+        languageServers: Object.fromEntries(Object.keys(APPROVED_SERVERS).map(language => [language, installedExecutable(APPROVED_SERVERS[language]!.executable) !== null])),
+        executionBackend: backendSelection.status === 'SELECTED' ? 'available' : backendSelection.status,
+        debuggerBackend: debug !== null,
+      };
+    });
+
+    scope.get('/api/projects/:projectId/intelligence/problems', async request => {
+      gate('coding.intelligenceV1');
+      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      await binding(projectId, query.threadId);
+      const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
+        .filter(row => row.projectId === projectId && (query.threadId === undefined || row.threadId === query.threadId))
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).slice(0, 100);
+      return { problems: rows };
+    });
+
+    scope.get('/api/projects/:projectId/previews', async request => {
+      gate('coding.intelligenceV1');
+      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      await binding(projectId, query.threadId);
+      return { previews: previews.list(sha(`${projectId}:${query.threadId ?? ''}`)) };
+    });
 
     scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async request => {
       gate('coding.intelligenceV1');
@@ -203,16 +401,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         path: input.path, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
         editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: signal(),
       });
-      const errors = result.diagnostics.filter(d => d.severity === 'error').length;
-      feed(advisoryOwner(projectId, input.threadId, bound), {
-        version: 1, executionId: `intel-${randomUUID()}`, codeDigest: result.afterDigest,
-        dependencyDigest: descriptor.configDigest, recipeDigest: advisoryRecipeDigest('diagnostics', input.language),
-        environmentId: advisoryEnvironment(), argv: [descriptor.executable, ...descriptor.argv], cwdIdentity: bound.root,
-        phase: 'BUILD', startedAt, endedAt: new Date().toISOString(), exitCode: null,
-        outcome: errors > 0 ? 'FAIL' : result.baselineStatus === 'UNAVAILABLE' ? 'UNKNOWN' : 'PASS',
-        artifactRefs: [],
-        detail: `diagnostics=${result.diagnostics.length} errors=${errors} state=${result.state} baseline=${result.baselineStatus}`.slice(0, 2000),
-      });
+      feedDiagnosticObservation(projectId, input.threadId, bound, descriptor, result, startedAt);
+      recordObservation({ projectId, threadId: input.threadId, root: bound.root, path: input.path, operationId: input.editInvocationId ?? null, observation: result });
       return result;
     });
 
@@ -221,10 +411,15 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = navigateSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
+      const resolved = resolve(bound.root, input.path);
+      const canonicalTarget = await realpath(resolved).catch(() => null);
+      if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
+        throw new HarnessError('CAPABILITY_DENIED', 'Navigation requires an existing file inside the project.');
+      const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
       return intelligence.navigate({
-        root: bound.root, path: input.path, language: input.language, descriptor: languageServerDescriptor(input.language),
+        root: bound.root, path: canonicalTarget, language: input.language, descriptor: languageServerDescriptor(input.language),
         profileDigest, kind: input.kind, position: input.position, grantedRoots: [bound.root],
-        signal: signal(), text: input.text, afterDigest: sha(input.text),
+        signal: signal(), text, afterDigest: sha(text),
       });
     });
 
@@ -327,21 +522,52 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const input = renameSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
       switch (input.command) {
-        case 'plan':
-          return intelligence.planRename({
+        case 'plan': {
+          if (!input.language || !input.path || !input.position || !input.newName)
+            throw new HarnessError('INVALID_INPUT', 'Plan requires language, path, position and newName.');
+          const resolved = resolve(bound.root, input.path);
+          const canonicalTarget = await realpath(resolved).catch(() => null);
+          if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
+            throw new HarnessError('CAPABILITY_DENIED', 'Rename planning requires an existing file inside the project.');
+          const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
+          const plan = await intelligence.planRename({
             root: bound.root, descriptor: languageServerDescriptor(input.language), profileDigest,
-            path: input.path, language: input.language, position: input.position, newName: input.newName,
-            grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId,
-            signal: signal(), text: input.text, afterDigest: sha(input.text),
+            path: canonicalTarget, language: input.language, position: input.position, newName: input.newName,
+            grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId ?? randomUUID(),
+            signal: signal(), text, afterDigest: sha(text),
           });
-        case 'apply': {
-          if (!input.plan) throw new HarnessError('INVALID_INPUT', 'Apply requires the reviewed plan.');
+          const review = [];
+          for (const target of plan.textEdits) {
+            const bytes = await readBoundFile(target.path, 32 * 1024 * 1024);
+            const source = bytes.toString('utf8');
+            review.push({
+              path: target.path,
+              beforeDigest: sha(bytes),
+              hunks: target.edits.map(edit => ({ range: edit.range, beforeText: extractTextEdit(source, edit.range, 'UTF16'), afterText: edit.newText })),
+            });
+          }
+          return { plan, review };
+        }
+        case 'prepare': {
+          if (!input.threadId) throw new HarnessError('INVALID_INPUT', 'Preparing rename approval requires a threadId.');
+          if (!input.plan) throw new HarnessError('INVALID_INPUT', 'Prepare requires the reviewed plan.');
           const plan = renamePlanV1Schema.parse(input.plan);
-          if (plan.exactApprovalId !== input.approvalId)
-            throw new HarnessError('APPROVAL_REQUIRED', 'The supplied approval does not match the approved plan.');
+          if (plan.workspaceIdentity !== bound.workspaceIdentity)
+            throw new HarnessError('PRECONDITION_FAILED', 'The reviewed rename plan belongs to another workspace.');
+          const args = {
+            plan, workspaceIdentity: bound.workspaceIdentity,
+            exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root],
+          };
+          return service.prepareCodeIntelligenceOperation(input.threadId, 'code-intelligence.rename.apply', args,
+            { planDigest: digest(plan), workspaceIdentity: bound.workspaceIdentity },
+            `Apply reviewed rename ${plan.planId} across ${plan.textEdits.length} file${plan.textEdits.length === 1 ? '' : 's'} with exact preimages and recovery journal`);
+        }
+        case 'apply': {
+          if (!input.plan || !input.approvalId) throw new HarnessError('INVALID_INPUT', 'Apply requires the reviewed plan and approval.');
+          const plan = renamePlanV1Schema.parse(input.plan);
           consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
-            'code-intelligence.rename.apply', { planDigest: digest(plan), workspaceIdentity: bound.workspaceIdentity });
-          return intelligence.applyRename({ plan, approvalId: input.approvalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
+            'code-intelligence.rename.apply', { plan, workspaceIdentity: bound.workspaceIdentity, exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root] });
+          return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
         }
         case 'recover': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Recover requires a planId.');
@@ -420,5 +646,5 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     });
   });
 
-  app.addHook('onClose', async () => { await intelligence.dispose(); await debug?.dispose(signal()); });
+  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
 }

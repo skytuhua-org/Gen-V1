@@ -196,6 +196,8 @@ export class Service {
   private readonly backgroundSourceOwners=new Map<string,{ctx:RunContext;threadEpoch:number}>();
   private readonly publishingStops=new Set<string>();
   private readonly runEndHooks=new Set<(threadId:string,status:'cancelled'|'failed'|'interrupted')=>void>();
+  private readonly completedWriteHooks=new Set<(operation:Operation,evidence:{path:string;sha256:string;bytes:number})=>void|Promise<void>>();
+  private readonly preparedOperationHooks=new Set<(operation:Operation)=>void>();
 
   /** Subscribes to a thread run ending cancelled, failed or interrupted — the
    * surfaces owner-scoped registries (edit previews) use to discard run-bound
@@ -204,6 +206,44 @@ export class Service {
     this.runEndHooks.add(hook);
     return ()=>{this.runEndHooks.delete(hook);};
   }
+
+  /** Trusted host subscription to a successfully committed guarded file write.
+   * The hook runs after the operation ledger transaction commits, with the
+   * exact operation receipt and postimage evidence; it is never a tool or model
+   * callback and cannot mutate the already-committed write outcome. */
+  onCompletedWrite(hook:(operation:Operation,evidence:{path:string;sha256:string;bytes:number})=>void|Promise<void>):()=>void{
+    this.completedWriteHooks.add(hook);
+    return ()=>{this.completedWriteHooks.delete(hook);};
+  }
+  private publishCompletedWrite(operation:Operation,evidence:{path:string;sha256:string;bytes:number}):void{
+    for(const hook of this.completedWriteHooks){
+      try{this.background(Promise.resolve().then(()=>hook({...operation,args:structuredClone(operation.args)},{...evidence})));}catch{/* observation hooks never change write outcomes */}
+    }
+  }
+
+  /** Trusted host subscription to a newly prepared guarded operation. Hooks
+   * run after the durable operation transaction and cannot alter approval or
+   * execution; failures are observational only. */
+  onOperationPrepared(hook:(operation:Operation)=>void):()=>void{
+    this.preparedOperationHooks.add(hook);
+    return ()=>{this.preparedOperationHooks.delete(hook);};
+  }
+  private publishPreparedOperation(operation:Operation):void{
+    const copy={...operation,args:structuredClone(operation.args)};
+    for(const hook of this.preparedOperationHooks)try{hook(copy);}catch{/* preview observers never block operation preparation */}
+  }
+  /** Trusted server-side preparation for a code-intelligence operation whose
+   * executor is implemented by the host. Preparation is inert; the normal
+   * operation review/approval/admission path remains the sole authorization. */
+  prepareCodeIntelligenceOperation(threadId:string,kind:string,args:Record<string,unknown>,preconditions:Record<string,string>,description:string):Operation{
+    if(!kind.startsWith('code-intelligence.'))throw new HarnessError('INVALID_OPERATION','Only code-intelligence host operations can be prepared here.');
+    this.assertMutation(threadId);
+    const op:Operation={id:randomUUID(),threadId,revision:1,kind,args,resourceIds:[],preconditions,description,status:'prepared',approved:false,createdAt:now()};
+    this.store.internal('operation.prepared',threadId,()=>{this.store.put('operation',op.id,threadId,op);this.projectTrust.markPrepared(op);this.executionAdvice.recordPrepared(op,this.thread(threadId));this.operationData(op);return op;});
+    this.publishPreparedOperation(op);
+    return op;
+  }
+
   private endRun(ctx:RunContext,status:'cancelled'|'failed'|'interrupted'|'review_required'):void{
     this.planning.endRun(ctx,status);
     if(status!=='review_required')for(const hook of this.runEndHooks)try{hook(ctx.threadId,status);}catch{/* run-bound discard hooks never break the run ledger */}
@@ -1157,7 +1197,7 @@ export class Service {
   private context(threadId: string, signal?: AbortSignal, operationId?: string, authority?: RunContext, completedWrite?:(evidence:{path:string;sha256:string;bytes:number})=>void, preWrite?:(evidence:{path:string;bytes:Uint8Array;sha256:string})=>Promise<void>) {
     const assertAuthority = () => { if (authority) this.assertRun(authority); };
     return {
-      threadId, signal: signal ?? new AbortController().signal,completedWrite,preWrite,
+      threadId, signal: signal ?? new AbortController().signal,completedWrite,preWrite,harnessDataDir:this.store.dataDir,
       assertRepositoryTestTrust: (operation: Operation, binding: import('../capabilities/repository-test-binding.ts').RepositoryTestBinding) => this.projectTrust.assertLaunch(operation, binding),
       managedGitFamily: (cwd: string) => {
         assertAuthority();
@@ -1187,7 +1227,7 @@ export class Service {
         for (const id of resourceIds) { const grant = this.store.get<ResourceGrant>("resource", id); if (!grant || grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted"); }
         const op: Operation = { id: randomUUID(), threadId, revision: 1, kind, args, resourceIds, preconditions, description, status: "prepared", approved: false, createdAt: now() };
         const thread=this.thread(threadId),capture=this.options.approvedWriteHooks&&kind==='file.replace'?{revision:op.revision,origin:this.writeOrigin(thread,authority),unavailable:thread.projectId&&thread.workspaceId?'scope_unavailable' as const:'no_project' as const}:undefined;
-        this.store.internal("operation.prepared", threadId, () => { this.store.put("operation", op.id, threadId, op); this.projectTrust.markPrepared(op); this.executionAdvice.recordPrepared(op,thread); if(capture)this.store.put('operationWriteOrigin',op.id,threadId,capture);this.operationData(op); return op; }); return op;
+        this.store.internal("operation.prepared", threadId, () => { this.store.put("operation", op.id, threadId, op); this.projectTrust.markPrepared(op); this.executionAdvice.recordPrepared(op,thread); if(capture)this.store.put('operationWriteOrigin',op.id,threadId,capture);this.operationData(op); return op; }); this.publishPreparedOperation(op); return op;
       },
       progress: (message: string, counts?: unknown) => {
         if (this.closed || signal?.aborted || this.store.get("archivedThread", threadId)) return;
@@ -2568,6 +2608,7 @@ export class Service {
       // Journal receipts append in their own transactions — Store rejects a
       // nested transaction, so they must run after the success commit returns.
       for(const pending of this.m08PendingReceipts.splice(0))this.recordEditReceipt(pending.operation,pending.evidence);
+      if(writeEvidence)this.publishCompletedWrite(op,writeEvidence);
       if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) this.effects.settle("operation:" + id + "@" + op.revision, { value: result }, "SUCCEEDED");
       this.background(this.deliverOutbox(op.threadId));
       return result;

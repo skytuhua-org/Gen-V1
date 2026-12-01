@@ -183,6 +183,19 @@ function splitLines(text: string): string[] {
 }
 const stripEol = (segment: string) => segment.replace(/\r\n|\r|\n$/, "");
 
+/** Extract the exact source text covered by an edit range. */
+export function extractTextEdit(content: string, range: CodeRange, encoding: RangeEncoding): string {
+  const lines = splitLines(content);
+  if (range.start.line >= lines.length || range.end.line >= lines.length)
+    throw new HarnessError("INVALID_INPUT", "The edit range exceeds the document.");
+  const startLine = lines[range.start.line]!, endLine = lines[range.end.line]!;
+  const start = toUtf16Offset(stripEol(startLine), range.start.character, encoding);
+  const end = toUtf16Offset(stripEol(endLine), range.end.character, encoding);
+  const startOffset = lines.slice(0, range.start.line).join("").length + startLine.slice(0, start).length;
+  const endOffset = lines.slice(0, range.end.line).join("").length + endLine.slice(0, end).length;
+  return content.slice(startOffset, endOffset);
+}
+
 /** Apply a text edit (positions in `encoding` units) to `content`. */
 export function applyTextEdit(content: string, range: CodeRange, newText: string, encoding: RangeEncoding): string {
   const lines = splitLines(content);
@@ -494,6 +507,8 @@ export interface ObserveInput {
 
 const SEVERITIES: Record<number, CodeDiagnostic["severity"]> = { 1: "error", 2: "warning", 3: "information", 4: "hint" };
 
+const renameMutationLocks = new Map<string, Promise<unknown>>();
+
 export class CodeIntelligence {
   readonly pool: LanguageServerPool;
   private readonly baselines = new Map<string, { seq: number; digest: string; version: number; diagnostics: CodeDiagnostic[] }>();
@@ -681,15 +696,14 @@ export class CodeIntelligence {
   // transaction — recovery reconciles each path.
   // -------------------------------------------------------------------------
 
-  private readonly mutationLocks = new Map<string, Promise<unknown>>();
   private underLock<T>(key: string, action: () => Promise<T>): Promise<T> {
-    const tail = this.mutationLocks.get(key) ?? Promise.resolve();
+    const tail = renameMutationLocks.get(key) ?? Promise.resolve();
     const next = tail.then(action, action);
     const stored = next.then(
-      () => { if (this.mutationLocks.get(key) === stored) this.mutationLocks.delete(key); },
-      () => { if (this.mutationLocks.get(key) === stored) this.mutationLocks.delete(key); },
+      () => { if (renameMutationLocks.get(key) === stored) renameMutationLocks.delete(key); },
+      () => { if (renameMutationLocks.get(key) === stored) renameMutationLocks.delete(key); },
     );
-    this.mutationLocks.set(key, stored);
+    renameMutationLocks.set(key, stored);
     return next;
   }
 
