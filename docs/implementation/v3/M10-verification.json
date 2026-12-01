@@ -2728,13 +2728,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T16:00:13.659Z",
-          "endedAt": "2026-12-01T16:00:29.659Z",
+          "startedAt": "2026-12-01T16:27:40.729Z",
+          "endedAt": "2026-12-01T16:27:56.351Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-human-response-browser.log",
-          "logDigest": "a1c05161dbaf43f0b8e7337bf598a48a515acb14970c3a705d3982708d950af8"
+          "logDigest": "e190e52932fca9b438808a354730283167cf68d8f3e4963b8ded59eec76eaaff"
         },
         {
           "argv": [
@@ -2743,13 +2743,13 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T16:00:27.660Z",
-          "endedAt": "2026-12-01T16:00:29.660Z",
+          "startedAt": "2026-12-01T16:27:56.364Z",
+          "endedAt": "2026-12-01T16:27:57.719Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-human-response-typecheck.log",
-          "logDigest": "1f24a6483b7666a0ff0ab66e7cc119db5879d97e58b3d2d529b8681f0feac18c"
+          "logDigest": "a4f950a12643f88ec1f84563a42fc5b869150e1cb35753641cdf3d3b57347876"
         },
         {
           "argv": [
@@ -2762,19 +2762,25 @@
           ],
           "cwdIdentity": "<checkout>",
           "executableIdentity": "pnpm 10.30.3; node v24.22.2",
-          "startedAt": "2026-12-01T16:00:24.660Z",
-          "endedAt": "2026-12-01T16:00:29.660Z",
+          "startedAt": "2026-12-01T16:27:57.734Z",
+          "endedAt": "2026-12-01T16:28:02.779Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-human-response-public-source.log",
-          "logDigest": "762435d943db2ccc988e5dc80fbfb84479e12bee4b8d142019612594209518a9"
+          "logDigest": "c4e64ca825d12c03b5e2985f19f492a26585968b74230d96836ee63bdbf44300"
         }
       ],
       "artifactRefs": [
+        "logs/m10-current/t05-human-response-browser.exit",
         "logs/m10-current/t05-human-response-browser.log",
+        "logs/m10-current/t05-human-response-browser.times",
+        "logs/m10-current/t05-human-response-public-source.exit",
+        "logs/m10-current/t05-human-response-public-source.log",
+        "logs/m10-current/t05-human-response-public-source.times",
+        "logs/m10-current/t05-human-response-typecheck.exit",
         "logs/m10-current/t05-human-response-typecheck.log",
-        "logs/m10-current/t05-human-response-public-source.log"
+        "logs/m10-current/t05-human-response-typecheck.times"
       ]
     }
   ],
@@ -2810,10 +2816,13 @@
     "logs/m10-current/static-final.exit",
     "logs/m10-current/t05-human-response-browser.exit",
     "logs/m10-current/t05-human-response-browser.log",
+    "logs/m10-current/t05-human-response-browser.times",
     "logs/m10-current/t05-human-response-public-source.exit",
     "logs/m10-current/t05-human-response-public-source.log",
+    "logs/m10-current/t05-human-response-public-source.times",
     "logs/m10-current/t05-human-response-typecheck.exit",
     "logs/m10-current/t05-human-response-typecheck.log",
+    "logs/m10-current/t05-human-response-typecheck.times",
     "logs/m10-current/targeted-current.exit",
     "logs/m10-current/targeted-current.log",
     "logs/m10-current/targeted-final.exit",
