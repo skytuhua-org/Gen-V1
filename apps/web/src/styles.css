@@ -351,6 +351,8 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .decision details { margin:12px 0; color:var(--muted); font-size:12px; }
 .decision details pre { margin-top:10px; }
 .decision-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:16px; }
+.turn-duration { display:flex; align-items:center; gap:6px; margin:6px 0 0; font-size:12px; line-height:1.6; color:var(--muted); font-variant-numeric:tabular-nums; cursor:default; }
+.turn-elapsed { font-variant-numeric:tabular-nums; }
 .working-status,.resume-row { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:12px; margin:22px 0 0; line-height:1.6; }
 .run-spinner { display:inline-block; flex:none; box-sizing:border-box; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:spin 1200ms linear infinite; }
 .run-progress-card { margin:auto; max-width:340px; padding:24px 28px; text-align:center; background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:var(--elevation); animation:ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
@@ -398,7 +400,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 :where(.thread-item, .empty-state) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
 :where([role="tabpanel"], [role="tabpanel"] > *) { animation: ui-item-in var(--ui-motion-tab) var(--ui-ease-enter); }
 @keyframes ui-item-out { to { opacity:0; transform:translateY(3px); } }
-:where(.message[data-arrival="true"], .resource-chip:not([data-leaving])) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
+:where(.message[data-arrival="true"], .resource-chip:not([data-leaving]), .turn-duration[data-arrival="true"]) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
 :where(.resource-chip[data-leaving]) { pointer-events:none; animation: ui-item-out var(--ui-motion-remove) var(--ui-ease-move) both; }
 
 /* Chromium details-content: height transition needs the opt-in. */
@@ -409,7 +411,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
+  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *, .turn-duration[data-arrival="true"]) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
   :where(details)::details-content { transition:none; content-visibility:visible; block-size:auto; }
   :where(details:not([open]))::details-content { display:none; }
 }

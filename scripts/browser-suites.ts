@@ -95,6 +95,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('history-menu'),
   suite('resume-interruption'),
   suite('runtime-presentation'),
+  suite('turn-duration'),
   suite('shared-panels'),
   suite('shell', ['frontend.spec.ts']),
   suite('short-tool-overflow'),
