@@ -12,9 +12,27 @@
 .memory-note textarea,.memory-note input { width: 100%; box-sizing: border-box; background: var(--input-bg, var(--surface)); color: var(--text); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
 .memory-note footer { display: flex; justify-content: flex-end; gap: 8px; }
 .memory-note footer>.icon-button { margin-right: auto; color: var(--danger); }
+.memory-delete-confirm { margin-right: auto; color: var(--danger); background: var(--surface); border: 1px solid var(--danger); border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.memory-delete-confirm:disabled { cursor: default; opacity: .6; }
 .memory-note>header { flex-wrap: wrap; overflow-wrap: anywhere; }
 .memory-note details p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-recovery { margin: 8px 0 0; font-size: 12px; line-height: 1.5; }
 .memory-recovery p { margin: 0 0 8px; }
+.memory-recovery-slot { min-block-size:18px; }
+.memory-recovery-slot > p.memory-recovery { margin:0; }
 .memory-resume { margin-top: 8px; }
 .memory-note .memory-conflict details { margin-bottom: 8px; }
+.memory-field-error { margin: 0; font-size: 11px; line-height: 1.4; color: var(--danger); }
+.memory-count { justify-self: end; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.memory-count.is-full { color: var(--danger); }
+.memory-limit-note { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+@keyframes memory-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@keyframes memory-fade { from { opacity:0; } to { opacity:1; } }
+.task-memory :is(.memory-note,.memory-resume) { animation:memory-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
+.task-memory :is(.memory-note>.error-text,.memory-recovery,.memory-note>details) { animation:memory-fade var(--ui-motion-status) var(--ui-ease-enter) both; }
+:root:is([data-motion=reduced],[data-motion=off]) .task-memory :is(.memory-note,.memory-resume,.memory-note>.error-text,.memory-recovery,.memory-note>details) { animation:none; }
+@media (prefers-reduced-motion:reduce) {
+  .task-memory :is(.memory-note,.memory-resume,.memory-note>.error-text,.memory-recovery,.memory-note>details) { animation:none; }
+}
+.memory-note footer .memory-saved { color: var(--success); }

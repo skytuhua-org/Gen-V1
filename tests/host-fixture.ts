@@ -1,6 +1,7 @@
 import { test as base, expect, type Page, type TestInfo } from '@playwright/test';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -160,7 +161,7 @@ export class HostFixture {
   widgets!: Awaited<ReturnType<typeof buildWidgetServer>>;
   readonly commands: HostCommand[] = [];
   readonly generations: ContractRuntime[] = [];
-  readonly closeStages: Array<{ phase: string; generation: number; startedAt: string; startedMs: number; finishedAt?: string; elapsedMs?: number; status: 'pending' | 'succeeded' | 'failed'; sockets?: number }> = [];
+  readonly closeStages: Array<{ phase: string; generation: number; startedAt: string; startedMs: number; finishedAt?: string; elapsedMs?: number; status: 'pending' | 'succeeded' | 'failed' | 'timed-out'; sockets?: number }> = [];
   beforeCommand?: (command: HostCommand) => Promise<void>;
   private closing?: Promise<void>;
   private readonly effectOptions: { toolEffectFlags?: ServiceOptions['toolEffectFlags']; toolEffectAuthenticator?: ReturnType<typeof fixtureEffectAuthenticator> };
@@ -175,6 +176,24 @@ export class HostFixture {
     this.service = new Service(this.store, this.runtime, this.effectOptions); await this.service.recover();
     const mounts: MountRegistry = new Map();
     this.host = await buildServer(this.service, { port: 4337, widgetPort: 4338, mounts, dev: false });
+    // Browsers may open a connection before they have a request to send.
+    // Release unused fixture sockets while allowing requests in flight to finish.
+    const awaitingRequest = new Set<Socket>();
+    let closing = false;
+    this.host.server.on('connection', socket => {
+      if (closing) {
+        socket.destroy();
+        return;
+      }
+      awaitingRequest.add(socket);
+      socket.once('close', () => awaitingRequest.delete(socket));
+    });
+    this.host.server.prependListener('request', request => awaitingRequest.delete(request.socket));
+    this.host.addHook('preClose', async () => {
+      closing = true;
+      for (const socket of awaitingRequest) socket.destroy();
+      awaitingRequest.clear();
+    });
     this.widgets = await buildWidgetServer(this.service, mounts, 4338);
     this.host.addHook('preHandler', async request => { if (request.url === '/api/commands') { const command = request.body as HostCommand; this.commands.push(command); await this.beforeCommand?.(command); } });
     try {
@@ -197,15 +216,25 @@ export class HostFixture {
         else report();
       }, 10_000);
       pending.unref();
-      try { await action(); stage.status = 'succeeded'; }
-      catch (error) { stage.status = 'failed'; throw error; }
-      finally { clearTimeout(pending); stage.finishedAt = new Date().toISOString(); stage.elapsedMs = performance.now() - stage.startedMs; }
+      // A stalled close stage must not eat the whole test timeout: bound the
+      // stage, force-release open sockets that keep server.close() pending,
+      // then continue so the stage name lands in closeStages evidence.
+      const bound = setTimeout(() => {
+        stage.status = 'timed-out';
+        console.log('HOST_FIXTURE_CLOSE_TIMEOUT', JSON.stringify({ phase, elapsedMs: performance.now() - stage.startedMs, generation, ...(stage.sockets === undefined ? {} : { sockets: stage.sockets }) }));
+        if (phase === 'host.close' && host) { host.server.closeAllConnections?.(); host.server.closeIdleConnections?.(); }
+        if (phase === 'widgets.close' && widgets) { widgets.server.closeAllConnections?.(); widgets.server.closeIdleConnections?.(); }
+      }, 20_000);
+      bound.unref();
+      try { await Promise.race([action(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`close stage ${phase} timed out`)), 20_000).unref())]); if (stage.status === 'pending') stage.status = 'succeeded'; }
+      catch (error) { if (stage.status === 'pending') stage.status = 'failed'; else console.log('HOST_FIXTURE_CLOSE_FORCED', JSON.stringify({ phase, generation })); }
+      finally { clearTimeout(pending); clearTimeout(bound); stage.finishedAt = new Date().toISOString(); stage.elapsedMs = performance.now() - stage.startedMs; }
     };
     return this.closing ??= (async () => {
-      // Keep-alive sockets from the browser hold server.close() pending past the
-      // test timeout; drain idle connections before closing.
-      await observe('host.close', () => { host?.server.closeIdleConnections(); return host?.close(); });
-      await observe('widgets.close', () => { widgets?.server.closeIdleConnections(); return widgets?.close(); });
+      // Browser sockets (keep-alive plus in-flight SSE requests) hold
+      // server.close() pending past the test timeout; destroy them before closing.
+      await observe('host.close', () => { host?.server.closeAllConnections(); return host?.close(); });
+      await observe('widgets.close', () => { widgets?.server.closeAllConnections(); return widgets?.close(); });
       await observe('service.dispose', () => service?.dispose());
       await observe('store.close', () => store?.close());
     })();

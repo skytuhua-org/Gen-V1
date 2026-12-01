@@ -167,14 +167,18 @@ test('a pending question cannot duplicate or erase a newer draft and source erro
   await expect(page.getByText('Use a separate destination for each package.')).toBeVisible();
   const question = page.getByRole('textbox', { name: 'Ask another question' });
   await question.fill('Can I change the date?'); await question.press('Enter');
-  await expect(page.getByRole('button', { name: 'Submitting…', exact: true })).toBeDisabled();
-  // Busy feedback precedes draft flush and HTTP delivery. Exercise duplicate
-  // input only after the first request actually reaches the held host fixture.
+  await expect(page.locator('.surface-form button[type=submit]')).toBeDisabled();
+  await expect(page.locator('.surface-form button[type=submit]')).toContainText('Saving…');
+  // Busy feedback precedes draft flush and HTTP delivery. The pending input is
+  // disabled, so it cannot duplicate the action or accrue a conflicting draft.
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask').length).toBe(1);
-  await question.press('Enter'); await question.fill('A newer question I am still writing');
+  await expect(question).toBeDisabled();
   expect(fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask')).toHaveLength(1);
-  release(); await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
-  await expect(question).toHaveValue('A newer question I am still writing'); await expect(question).toBeFocused();
+  release(); await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeDisabled();
+  await expect(question).toBeEnabled(); await expect(question).toHaveValue(''); await expect(question).toBeFocused();
+  await question.fill('A newer question I am still writing');
+  await expect(question).toHaveValue('A newer question I am still writing');
+  await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
 });
 
 test('a differently worded nested composition uses the same registry without scenario routing', async ({ page }) => {
@@ -261,4 +265,41 @@ test('capture one batched desktop, narrow and theme inspection of reusable task 
     }
   }
   await writeFile(`${path}/manifest.json`, JSON.stringify({ provenance: 'Authored synthetic local renderer fixtures. No live model, GitHub, database, geographic provider, or external feedback delivery.', reducedMotion: true, references: ['merge-16.png', 'graph-14.png', 'migration-16.png', 'faq-24.png'], metrics }, null, 2));
+});
+
+test('map source disclosure hides blank source', async ({ page }) => {
+  await serveTaskFixture(page, taskFixture(linkedMapSpec, { places: { ...linkedMapData, source: '   ' } }));
+  await page.goto('/');
+  await expect(page.locator('.task-map')).toBeVisible();
+  await expect(page.locator('.task-map-source')).toHaveCount(0);
+});
+
+test('map source disclosure renders URL source as a link', async ({ page }) => {
+  await serveTaskFixture(page, taskFixture(linkedMapSpec, { places: { ...linkedMapData, source: '  https://example.com/places ' } }));
+  await page.goto('/');
+  const details = page.locator('.task-map-source');
+  await expect(details).toHaveCount(1);
+  await details.locator('summary').click();
+  const link = details.locator('a.task-map-source-link');
+  await expect(link).toHaveText('https://example.com/places');
+  await expect(link).toHaveAttribute('href', 'https://example.com/places');
+  await expect(link).toHaveAttribute('target', '_blank');
+});
+
+test('map feedback confirmation follows the selected place and prevents repeat sends', async ({ page }) => {
+  const fixture = await serveTaskFixture(page, taskFixture(linkedMapSpec, { places: linkedMapData })); await page.goto('/');
+  await expect(page.locator('.task-map')).toBeVisible();
+  const send = page.getByRole('button', { name: 'Send feedback request', exact: true });
+  await send.click();
+  await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
+  await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next place' }).click();
+  await expect(page.getByRole('region', { name: 'Selected place' })).toContainText('Ceramics room');
+  await expect(page.locator('.task-map-feedback')).toHaveCount(0);
+  await expect(send).toBeEnabled();
+  await page.getByRole('button', { name: 'Previous place' }).click();
+  await expect(page.getByRole('region', { name: 'Selected place' })).toContainText('Print studio');
+  await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
+  await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
 });

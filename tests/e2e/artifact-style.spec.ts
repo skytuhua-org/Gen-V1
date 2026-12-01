@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { ArtifactRecord, HostCommand, Snapshot } from '../../packages/contracts';
 import { validateSurface } from '../../packages/ui-catalog';
+import { catalogSpec } from '../../scripts/review-fixtures';
 import { createSigningPdfFixture, SIGNING_FIELD_STATE_KEYS, SIGNING_SIGNATURE_BOX } from './document-preview-fixture';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { serveTaskSplitLayout } from './task-interface-fixture';
@@ -101,7 +102,7 @@ for (const width of [1440, 960]) test(`long email choices retain readable width 
   expect(await choice.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   const content=await page.locator('.task-step-content').boundingBox(),navigation=await page.locator('.task-step-navigation').boundingBox();
   expect(navigation!.y-content!.y-content!.height).toBeLessThan(36);
-  await page.getByRole('radio',{name:/legal@studio.example/}).check();
+  await choice.click();
   await expect.poll(()=>state.snapshot.userStates[0].values.email).toBe('legal@studio.example');
   await reloadApp(page);await expect(page.getByRole('radio',{name:/legal@studio.example/})).toBeChecked();
 });
@@ -210,6 +211,15 @@ test('status reads actual host operation states and keeps receipt details availa
   await expect(page.getByRole('status').filter({ hasText: 'Fixture checks' })).toContainText('Exit code 0');
   record.value = { operationId: 'fixture-operation', kind: 'command.run', approved: true, result: { exitCode: 0 } };
   await reloadApp(page); await expect(page.getByText('Status is unavailable from the connected source.')).toBeVisible();
+});
+
+test('catalog Delivery heading and choice group have distinct accessible names',async({page})=>{
+  await host(page,fixture(catalogSpec('catalog-pdf','catalog-image'),'Component catalog'));
+  await openApp(page);
+  await expect(page.getByRole('heading',{name:'Delivery',exact:true})).toBeVisible();
+  const options=page.getByRole('group',{name:'Delivery options',exact:true});
+  await expect(options.getByRole('radio',{name:/^Download/})).toBeVisible();
+  await expect(page.getByRole('group',{name:'Delivery',exact:true})).toHaveCount(0);
 });
 
 test('connected FAQ branches and follow-up draft retain independent state', async ({ page }) => {

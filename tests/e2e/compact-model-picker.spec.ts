@@ -76,6 +76,39 @@ for (const count of [1, 2]) test(`${count} model catalog exposes exact reasoning
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
 });
 
+for(const [params,combined] of [['standalone=1&short=1',false],['short=1',true]] as const)test(`Tab reaches every ${combined?'combined':'non-combined'} picker control before exiting`,async({page})=>{
+ await page.goto('/compact-model-picker?'+params);
+ await trigger(page).click();
+ await expect(search(page)).toBeFocused();
+ await page.keyboard.press('Tab');
+ const all=page.getByRole('button',{name:'All models, 3 models',exact:true});
+ await expect(all).toBeFocused();
+ await page.keyboard.press('Shift+Tab');
+ await expect(search(page)).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(all).toBeFocused();
+ for(const name of ['Favorites, 0 models','ChatGPT / Codex, 2 models','Claude, 1 model']){
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button',{name,exact:true})).toBeFocused();
+ }
+ await page.keyboard.press('Tab');
+ await expect(page.getByRole('button',{name:'Add openai/alpha to favorites',exact:true})).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(page.getByRole('button',{name:'Start new task with Alpha',exact:true})).toBeFocused();
+ if(combined){
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('radio',{name:'High',exact:true})).toBeFocused();
+ }
+ await page.keyboard.press('Tab');
+ await expect(page.getByRole('button',{name:'After picker',exact:true})).toBeFocused();
+ await expect(trigger(page)).toHaveAttribute('aria-expanded','false');
+ await trigger(page).click();
+ await expect(search(page)).toBeFocused();
+ await page.keyboard.press('Shift+Tab');
+ await expect(trigger(page)).toBeFocused();
+ await expect(trigger(page)).toHaveAttribute('aria-expanded','false');
+});
+
 test('reasoning radios expose only exact supported levels and keyboard selection stays in the panel', async ({ page }) => {
   await trigger(page).click();
   const panel = page.getByRole('group', { name: 'Reasoning', exact: true });
@@ -117,7 +150,7 @@ test('long duplicate names retain IDs, exact unsupported levels, and unavailable
   await page.getByRole('option', { name: 'Same name', exact: true }).last().click();
   await expect(page.getByRole('group', { name: 'Reasoning', exact: true })).toContainText('No reasoning settings');
   await page.evaluate(() => window.updateModelCatalog([]));
-  await expect(trigger(page)).toBeDisabled(); await expect(trigger(page)).toContainText('claude-code/beta');
+  await expect(trigger(page)).toHaveAttribute('aria-disabled','true'); expect(await trigger(page).evaluate(node=>node.hasAttribute('disabled'))).toBe(false); await expect(trigger(page)).toContainText('claude-code/beta');
   await expect(page.getByLabel('Committed choice')).toHaveText('claude-code/beta|');
 });
 
@@ -129,7 +162,8 @@ test('first open scrolls to selected model 99 and running lock closes the picker
   });
   expect(row.top).toBeGreaterThanOrEqual(row.listTop); expect(row.bottom).toBeLessThanOrEqual(row.listBottom);
   await page.getByRole('button', { name: 'Toggle working' }).click();
-  await expect(trigger(page)).toBeDisabled(); await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger(page)).toHaveAttribute('aria-disabled','true'); expect(await trigger(page).evaluate(node=>node.hasAttribute('disabled'))).toBe(false); await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
+  await trigger(page).click({force:true}); await expect(page.getByRole('searchbox', { name: 'Search models', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Toggle working' }).click();
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
 });
@@ -172,6 +206,15 @@ test('empty search keeps its recovery text visible and does not collapse the pop
   expect(bounds.height).toBeGreaterThanOrEqual(bounds.content);
 });
 
+test('provider rail accessible names exclude the decorative letter chip and use pluralized counts', async ({ page }) => {
+  await trigger(page).click();
+  const rail = page.getByRole('group', { name: 'Model filters' });
+  await expect(rail.getByRole('button', { name: 'All models, 3 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'Favorites, 0 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'ChatGPT / Codex, 2 models', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: 'Claude, 1 model', exact: true })).toHaveCount(1);
+});
+
 test('provider rail filters the catalog and All models restores it', async ({ page }) => {
   await trigger(page).click();
   await expect(page.getByRole('option')).toHaveCount(3);
@@ -200,7 +243,14 @@ test('favorite stars persist locally, filter through the rail and never commit t
   await expect(page.getByRole('group', { name: 'Model filters' }).getByRole('button', { name: /^Favorites/ })).toContainText('0');
 });
 
-test('Ctrl+number quick-select commits the matching visible row', async ({ page }) => {
+test('Ctrl+number quick-select stays desktop-only: absent in the browser build, committed under the desktop bridge', async ({ page }) => {
+  await trigger(page).click();
+  await expect(page.getByRole('option', { name: 'Alpha', exact: true }).locator('kbd')).toHaveCount(0);
+  expect(await page.getByRole('option').evaluateAll(nodes => nodes.some(node => node.querySelector('kbd')?.textContent?.includes('Ctrl')))).toBe(false);
+  await search(page).press('Control+2');
+  await expect(page.getByLabel('Committed choice')).toHaveText('openai/alpha|high');
+  await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
+  await page.goto('/compact-model-picker?desktop=1');
   await trigger(page).click();
   await expect(page.getByRole('option', { name: 'Alpha', exact: true }).locator('kbd')).toHaveText('Ctrl 1');
   await search(page).press('Control+2');
@@ -234,4 +284,42 @@ test('actual composer sends the explicit model and effort on its pinned account'
     threadId: 'task-thread', payload: { modelId: 'openai/beta', thinkingLevel: 'max', content: 'Use exact settings' },
   });
   expect(snapshot.threads[0].accountId).toBe('pinned-account');
+});
+
+for (const width of [500, 360]) test(`short combined model picker keeps search and a complete result at ${width}px`, async ({page},info) => {
+  await page.setViewportSize({width,height:320});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/compact-model-picker?short=1');
+  await trigger(page).click();
+  const popup=page.locator('.model-picker-popover');
+  const list=page.getByRole('listbox',{name:'Available models'});
+  const field=search(page);
+  await expect(field).toBeFocused();
+  await expect(popup).toHaveCSS('animation-name','model-picker-fade-in');
+  await expect(page.locator('.model-picker-scope')).toBeHidden();
+  await expect(page.getByRole('button',{name:/^Start new task/})).toBeHidden();
+  expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(66);
+  const popupBox=(await popup.boundingBox())!, fieldBox=(await field.boundingBox())!;
+  expect(fieldBox.y).toBeGreaterThanOrEqual(popupBox.y);
+  expect(fieldBox.y+fieldBox.height).toBeLessThanOrEqual(popupBox.y+popupBox.height);
+  await field.press('ArrowDown');
+  const row=popup.locator('[role=option][data-active=true]');
+  await expect(row).toHaveCount(1);
+  await expect.poll(()=>row.evaluate(node=>{
+    const row=node.getBoundingClientRect(), list=node.closest('[role=listbox]')!.getBoundingClientRect();
+    return row.height>=48&&row.top>=list.top&&row.bottom<=list.bottom+1;
+  })).toBe(true);
+  await expect(page.getByRole('group',{name:'Reasoning',exact:true})).toBeVisible();
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await expect(list.getByRole('option',{selected:true})).toHaveCSS('border-top-style','solid');
+  await page.emulateMedia({forcedColors:'none',reducedMotion:'reduce'});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath(`compact-picker-${width}.png`)});
+  await field.fill('no matching fixture model');
+  await expect(list.getByRole('status')).toContainText('No models found');
+  await page.setViewportSize({width,height:341});
+  await expect(page.locator('.model-picker-scope')).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Start new task/})).toBeVisible();
+  await field.press('Escape');
+  await expect(trigger(page)).toBeFocused();
 });

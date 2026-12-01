@@ -115,8 +115,14 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
     const command = route.request().postDataJSON() as HostCommand; commands.push(command);
     let result: unknown = {};
     if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}};
+    if (command.type === 'thread.mode') snapshot.threads[0].mode = command.payload.mode as typeof snapshot.threads[number]['mode'];
     if (command.type === 'state.save') { snapshot.userStates[0].values = command.payload.values as Record<string, unknown>; snapshot.userStates[0].revision++; result = snapshot.userStates[0]; }
-    if (command.type === 'action.submit') result = await action?.(command) ?? {};
+    if (command.type === 'action.submit') {
+      try { result = await action?.(command) ?? {}; }
+      catch (cause) {
+        return route.fulfill({ status: 500, json: { error: { code: 'ACTION_REJECTED', message: cause instanceof Error ? cause.message : 'The action was rejected.' } } });
+      }
+    }
     snapshot.seq++;
     const event = command.type === 'settings.update' ? settingsEvent() : undefined;
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result } });
