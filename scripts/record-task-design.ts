@@ -275,9 +275,24 @@ async function actions(c:Context){
   await click(button('users.workspace_id'),'Link the schema to its affected records');await expect(tab('users')).toHaveAttribute('aria-selected','true');check('RelationshipGraph','A schema endpoint opens its table, whose workspace assignments match the shown target IDs.');await chapter('Follow a schema link to its accepted rows');
   await click(button('SQL and approval details'));check('Code','The complete supplied SQL stays behind explicit inspection.');await chapter('Inspect the supplied SQL without executing it');
  }else if(scene.id==='work-objects'){
-  await click(button('Keep retries ordered'));await click(page.getByRole('combobox',{name:'Move selected card',exact:true}));await click(page.getByRole('option',{name:'Review',exact:true}),'Move the same card into review');check('WorkflowBoard','A lane move remains a local proposal with source/destination identity.');await chapter('Lane movement as a proposal');await click(button('Bound document grants'));await click(page.getByRole('button',{name:/Bounded parser/}).first(),'Inspect the linked architecture node');await click(page.getByRole('button',{name:/^(Focus neighbors|Highlight connected nodes)$/}));check('ArchitectureCanvas','Connected-neighbor focus uses the supplied graph.');await chapter('Actual layers and connected neighbors');await click(tab('Trace'));await click(page.getByRole('treeitem',{name:'Parse document',exact:true}));check('TraceWaterfall','Span nesting shares the supplied timeline; unknown time remains unavailable.');await chapter('Nested timing, not a generic report');
+  const retry='Keep retries ordered',reviewLane='In review';
+  await click(button(retry));
+  await click(page.getByRole('combobox',{name:'Move selected card',exact:true}));
+  await click(page.getByRole('option',{name:reviewLane,exact:true}),'Move the same card into review');
+  await expect(page.getByRole('region',{name:reviewLane,exact:true}).getByRole('button',{name:retry,exact:true})).toBeVisible();
+  check('WorkflowBoard','A lane move remains a local proposal with source/destination identity.');await chapter('Lane movement as a proposal');
+  await click(button('Bound document grants'));
+  await click(button('Inspect architecture: Bounded parser'),'Inspect the linked architecture node');
+  await expect(page.locator('[data-architecture-node="parser"]')).toHaveAttribute('aria-pressed','true');
+  await click(page.getByRole('button',{name:/^(Focus neighbors|Highlight connected nodes)$/}));
+  check('ArchitectureCanvas','Connected-neighbor focus uses the supplied graph.');await chapter('Actual layers and connected neighbors');
+  await click(button('Inspect trace: Validate grant'),'Inspect the linked trace span');
+  await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toHaveAttribute('aria-selected','true');
+  await click(page.getByRole('treeitem',{name:'Parse document',exact:true}));
+  check('TraceWaterfall','Span nesting uses the supplied timeline and labels unknown time unavailable.');await chapter('Nested source timing');
  }else if(scene.id==='delivery'){
-  const before=await page.locator('.workspace').boundingBox();
+  const chat=page.getByRole('main',{name:'Chat',exact:true});
+  const before=await chat.boundingBox();
   const documentWindow=page.getByRole('region',{name:'Delivery handoff document window',exact:true}),editor=documentWindow.getByRole('textbox',{name:'Document text',exact:true});
   const documentButton=(name:string)=>documentWindow.getByRole('button',{name,exact:true});
   const editDraft=async()=>{const edit=documentButton('Edit draft');if(await edit.isVisible())await click(edit);await expect(editor).toBeEditable();};
@@ -289,7 +304,7 @@ async function actions(c:Context){
   await click(documentWindow.getByRole('button',{name:'Dock document',exact:true}));await expect(documentWindow).toHaveAttribute('data-placement','docked');
   const move=documentWindow.getByRole('button',{name:'Move Delivery handoff',exact:true}),bounds=await move.boundingBox();if(!bounds)throw new Error('Document move handle has no geometry');
   await page.mouse.move(bounds.x+Math.min(70,bounds.width/2),bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x-60,bounds.y+55,{steps:c.stills?1:20});await page.mouse.up();await hold();await expect(documentWindow).toHaveAttribute('data-placement','floating');await expect(editor).toHaveValue(draft);
-  await click(documentButton('Return to handoff'),'Return the same draft to the handoff');await expect(documentWindow).toHaveAttribute('data-placement','embedded');await expect.poll(async()=> (await page.locator('.workspace').boundingBox())!.width).toBeCloseTo(before!.width,0);await chapter('Return the same draft to the handoff');
+  await click(documentButton('Return to handoff'),'Return the same draft to the handoff');await expect(documentWindow).toHaveAttribute('data-placement','embedded');await expect.poll(async()=> (await chat.boundingBox())!.width).toBeCloseTo(before!.width,0);await chapter('Return the same draft to the handoff');
   await page.reload();await expect(documentWindow).toHaveAttribute('data-placement','embedded');await editDraft();await expect(editor).toHaveValue(draft);await chapter('Read the same draft after reload');
   await page.getByRole('textbox',{name:'Delivery note',exact:true}).fill('Keep the source alongside the PDF.');await click(page.getByRole('combobox',{name:'Format',exact:true}));await click(page.getByRole('option',{name:'PDF and source',exact:true}));await click(page.getByRole('checkbox',{name:'Include the original',exact:true}));check('Grid','Related fields share a compact responsive group.');check('Select','A supplied format is selected and included in the action.');check('Toggle','The boolean choice retains its actual false value.');await chapter('Prepare the local handoff choices');
   await click(button('Source files'));check('Panel','The source bundle groups its supplied document and inspectable evidence.');check('Tree','The supplied bundle hierarchy is inspectable.');check('EvidenceList','Source identities remain secondary to the decision.');check('Text','Only the useful original-file fact stays visible.');await chapter('Inspect the source bundle');
