@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-12-01T00:21:40.000Z",
-  "endedAt": "2026-12-01T00:24:16.467Z",
+  "startedAt": "2026-12-01T01:06:22.984Z",
+  "endedAt": "2026-12-01T01:09:14.740Z",
   "source": {
-    "headSha": "8a73dc6e124f39c7960f18e707ef602d613ad576",
-    "proofScriptBlobSha": "03f9c00006e8c64611510a37339ca16e12319780",
-    "backendBlobSha": "585f45db2403fc381705ec323787c42f7d7ccd93",
+    "headSha": "7c110deb02f5cb014178c6d7683bf4d4701b329b",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+    "backendBlobSha": "0df8418e46513dbd66b89a3ba8c5d9235cc91fdd",
     "worktreeCleanBeforeProof": true
   },
   "backend": {
@@ -17,12 +17,13 @@
     "dockerPath": "C:/Program Files/Docker/Docker/resources/bin/docker.exe",
     "dockerCliSha256": "57a30b24bcf9904cc3f82b457f93a857e53e0aa89c368b7ee9a37127a10058c3",
     "serverVersion": "29.9.2",
+    "daemonId": "adce1994-db2f-48ed-8cda-df235697e5f6",
     "osType": "windows",
     "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd",
     "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00",
-    "configurationSha256": "03f2803b19ffaaaa4af01bfa2eccad009cae48ea0fb1079f5d0be12d3c9a73d9",
-    "backendSourceBlobSha": "585f45db2403fc381705ec323787c42f7d7ccd93",
-    "proofScriptBlobSha": "03f9c00006e8c64611510a37339ca16e12319780",
+    "configurationSha256": "4a2e068a76aa67db72af908b99d101df83b8e3a38423d7fcad8d027d52370f4f",
+    "backendSourceBlobSha": "0df8418e46513dbd66b89a3ba8c5d9235cc91fdd",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
     "platformProofRef": "m03-windows-container-packaged-proof.json"
   },
   "executable": {
@@ -89,7 +90,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
-      "logSha256": "82e74492940335310ae1a0a3edcdd8b005f9e1ff2ea5a8076cb5fb98e07307ec",
+      "logSha256": "b915972891cc6546f2a61de86455b8874c9c024a253e977c295c70263d35baef",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -123,7 +124,7 @@
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "76e1d0f8dbd6a4c2f86f6615a1b70a6cee4cf7647267d0bf75b2f13414cff392",
+      "logSha256": "9e8d3f82a0aa925fef7b6fe3bcd2cf03bd753844795c1343e217e9391e22c945",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
@@ -163,7 +164,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "afabb72181c6f636458fd6ba693d1308801538365431af0eafdc6ebc8cad1be1",
+      "logSha256": "ee63bde5e92a37474a03eb21ba90c6a36f4422a9bc032bd6d54ad0701fbcb70d",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -480,32 +481,32 @@
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          4912,
-          7652,
-          6288,
-          6256,
-          2360,
-          7328,
-          5880,
-          4676,
-          4192,
-          4936,
-          6940,
-          1720,
-          2248,
-          4352,
-          7368,
-          5620,
-          7384,
-          4040,
-          6588,
-          5344
+          7524,
+          4724,
+          5220,
+          5500,
+          7620,
+          380,
+          3848,
+          4644,
+          5424,
+          3112,
+          6820,
+          3972,
+          2972,
+          5656,
+          2528,
+          3916,
+          6708,
+          3796,
+          2568,
+          2436
         ],
         "noneRemaining": true,
         "terminateError": "",
         "stagingLeaks": []
       },
-      "detail": "owned tree observed=4912,7652,6288,6256,2360,7328,5880,4676,4192,4936,6940,1720,2248,4352,7368,5620,7384,4040,6588,5344; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+      "detail": "owned tree observed=7524,4724,5220,5500,7620,380,3848,4644,5424,3112,6820,3972,2972,5656,2528,3916,6708,3796,2568,2436; container cleanup complete=true; terminateError=none; stagingLeaks=none"
     }
   ],
   "summary": {
