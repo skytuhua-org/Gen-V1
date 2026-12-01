@@ -2979,7 +2979,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t05-actual-host-r10-focus-public-source.log",
-          "logDigest": "8b8bf302dd8c4148f2c6c4de7efd14ced3a8a4604f2544b0f7b9f33b807f9e17"
+          "logDigest": "2bf718d907237f1eb68f4a685f282fcf741388504b09364a8ad207af975d2b81"
         }
       ],
       "artifactRefs": [
