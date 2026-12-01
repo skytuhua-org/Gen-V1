@@ -1210,7 +1210,7 @@ export class Service {
   }
   private m08Journal?: EditJournal;
   private m08Checkpoints?: CheckpointService;
-  private m08PreimageDigests = new Map<string, {digest: string; ref: string | null}>();
+  private m08PreimageDigests = new Map<string, {digest: string; ref: string | null; bytes: number; identity: {dev: string; ino: string} | null}>();
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
@@ -2952,7 +2952,16 @@ export class Service {
     try{
       if(capabilityEnabled('workspace.provenanceV1'))preimageRef=(this.m08Journal??=new EditJournal(this.store)).writeBlob(Buffer.from(evidence.bytes));
     }catch{/* blob custody is best effort */}
-    this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef});
+    let preimageIdentity: {dev: string; ino: string} | null = null;
+    try{
+      const file=await open(evidence.path,'r');
+      try{
+        const info=await file.stat({bigint:true});
+        const bytes=await file.readFile();
+        if(sha256hex(bytes)===evidence.sha256)preimageIdentity={dev:String(info.dev),ino:String(info.ino)};
+      }finally{await file.close();}
+    }catch{/* identity capture is best effort; a race simply cannot prove authorship */}
+    this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef,bytes:evidence.bytes.length,identity:preimageIdentity});
     try{
       if(capabilityEnabled('workspace.checkpointsV1')){
         const info=await stat(evidence.path).catch(()=>null);
@@ -2981,8 +2990,8 @@ export class Service {
         const post=readFileSync(evidence.path);
         if(post.length<=8*1024*1024&&sha256hex(post)===evidence.sha256)boundedBlobRefs.push({ref:journal.writeBlob(post),bytes:post.length,retention:'AVAILABLE'});
       }catch{/* blob custody is best effort */}
-      if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:0,retention:'AVAILABLE'});
-      journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
+      if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:preimage.bytes,retention:'AVAILABLE'});
+      journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:preimage?.identity??null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
     }catch{/* journal receipts never block the outbox */}
   }
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
