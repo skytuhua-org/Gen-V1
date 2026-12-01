@@ -3,21 +3,31 @@ import { isDeepStrictEqual } from "node:util";
 import type { StartRun } from "../contracts/index.ts";
 import { encodeInput } from "./input-envelope.ts";
 
+type StageProjection = (wire: string) => () => void;
+
 /** Preflight acknowledges scheduling only. history() is the durable-delivery authority. */
-export function dispatchInput(session: Pick<AgentSession, "prompt">, input: StartRun, onFailure: (error: unknown) => void, stage?: (wire: string) => void): Promise<void> {
+export function dispatchInput(session: Pick<AgentSession, "prompt">, input: StartRun, onFailure: (error: unknown) => void, stage?: StageProjection): Promise<void> {
   return new Promise((resolve, reject) => {
     let accepted = false;
     const wire = encodeInput(input);
-    stage?.(wire);
-    void session.prompt(wire, {
-      expandPromptTemplates: false, streamingBehavior: "followUp", source: "rpc",
-      preflightResult(disposition) {
-        if (disposition === "handled") { reject(new Error("Pi unexpectedly consumed the application input.")); return; }
-        accepted = true; resolve();
-      },
-    }).then(() => {
-      if (!accepted) reject(new Error("Pi did not accept the application input."));
-    }, error => { if (accepted) onFailure(error); else reject(error); });
+    const discard = stage?.(wire);
+    const fail = (error: unknown) => {
+      discard?.();
+      if (accepted) onFailure(error); else reject(error);
+    };
+    try {
+      void session.prompt(wire, {
+        expandPromptTemplates: false, streamingBehavior: "followUp", source: "rpc",
+        preflightResult(disposition) {
+          if (disposition === "handled") { fail(new Error("Pi unexpectedly consumed the application input.")); return; }
+          accepted = true; resolve();
+        },
+      }).then(() => {
+        if (!accepted) fail(new Error("Pi did not accept the application input."));
+      }, fail);
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 
@@ -35,7 +45,7 @@ function leadingText(message: UserMessage): string | undefined {
  * The original objects remain the SDK/history authority; imported context and
  * the separately serialized native summarization lane keep their existing form. */
 export function installInputProjection(session: AgentSession, current: () => boolean) {
-  const staged = new Set<string>();
+  const staged = new Map<string, symbol>();
   const owned = new WeakMap<AgentMessage, { wire: string; semantic: string }>();
   const agent = session.agent;
   const originalTransform = agent.transformContext;
@@ -55,7 +65,12 @@ export function installInputProjection(session: AgentSession, current: () => boo
     });
   };
   return {
-    stage(wire: string) { staged.add(wire); },
+    stage(wire: string) {
+      const ticket = Symbol();
+      staged.set(wire, ticket);
+      return () => { if (staged.get(wire) === ticket) staged.delete(wire); };
+    },
+    clearPending() { staged.clear(); },
     observe(message: AgentMessage) {
       if (!current() || message.role !== "user") return;
       const wire = leadingText(message);

@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
 import { expect, it, vi } from 'vitest';
 import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import * as envelope from '../packages/runtime-pi/input-envelope.ts';
-import { installInputProjection } from '../packages/runtime-pi/delivery.ts';
+import { dispatchInput, installInputProjection } from '../packages/runtime-pi/delivery.ts';
 
 const doubles = vi.hoisted(() => ({ selectModel: vi.fn(), spawn: vi.fn() }));
 vi.mock('../packages/runtime-pi/models.ts', async original => ({
@@ -36,7 +36,8 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
   expect(() => envelope.encodeInput({ ...input, inputIds: [] })).toThrow('Invalid application input envelope IDs.');
 });
 
-async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false) {
+type Cancellation = 'before-dispatch' | 'after-dispatch';
+async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-projection-'));
@@ -51,12 +52,16 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
   const requests: ProviderRequest[] = [];
   let session: AgentSession | undefined;
   let priorCalled = false;
+  let releaseSelection!: () => void;
+  const selection = new Promise<void>(resolve => { releaseSelection = resolve; });
+  const exited = vi.fn();
   const child = Object.assign(new EventEmitter(), {
     connected: true, exitCode: null, signalCode: null,
     send(message: unknown, callback: (error: Error | null) => void) { ipc.emit('message', message); callback(null); return true; },
   });
+  child.once('exit', exited);
   doubles.spawn.mockReset().mockReturnValue(child);
-  doubles.selectModel.mockReset().mockResolvedValue({ runtime: nativeRuntime, model, sdk: {
+  const selected = { runtime: nativeRuntime, model, sdk: {
     ...sdk,
     async createAgentSession(options: Parameters<typeof sdk.createAgentSession>[0]) {
       const created = await sdk.createAgentSession({
@@ -81,6 +86,15 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
         ...options, apiKey: 'synthetic-offline-key', maxRetries: 0,
         async fetch(input, init) {
           requests.push(JSON.parse(typeof init?.body === 'string' ? init.body : await new Request(input, init).text()));
+          if (cancel === 'after-dispatch') {
+            const signal = options?.signal;
+            if (!signal) throw Error('Expected the native model cancellation signal.');
+            await new Promise<void>((_, reject) => {
+              const abort = () => reject(new DOMException('Cancelled before scripted response.', 'AbortError'));
+              if (signal.aborted) abort();
+              else signal.addEventListener('abort', abort, { once: true });
+            });
+          }
           const response = {
             id: 'resp_synthetic', model: model.id, status: 'completed', output: [],
             usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } },
@@ -90,7 +104,11 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       });
       return created;
     },
-  } });
+  } };
+  doubles.selectModel.mockReset().mockImplementation(async () => {
+    if (cancel === 'before-dispatch') await selection;
+    return selected;
+  });
   const nativeProcess = process;
   vi.stubGlobal('process', new Proxy(nativeProcess, {
     get(target, property) {
@@ -106,7 +124,33 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
     const { createPiRuntime } = await import('../packages/runtime-pi/index.ts');
     runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
     runtime.configure({ onTool: async () => { throw Error('Model-only tool execution is forbidden.'); }, onEvent: event => events.push(event) });
-    await runtime.start(input);
+    const start = runtime.start(input);
+    if (cancel === 'before-dispatch') {
+      const result = start.catch((error: unknown) => error);
+      await vi.waitFor(() => expect(doubles.selectModel).toHaveBeenCalledOnce());
+      await runtime.cancel(input);
+      releaseSelection();
+      expect(await result).toBeInstanceOf(Error);
+      expect(requests).toHaveLength(0);
+      expect(events.some(event => event.type === 'input.processing')).toBe(false);
+      expect(exited).toHaveBeenCalledTimes(1);
+      return { request: requests[0], wire: originalWire };
+    }
+    await start;
+    if (cancel === 'after-dispatch') {
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      const requested = { ...input, inputId: 'denied-follow-up', inputIds: ['denied-follow-up'] };
+      await expect(runtime.followUp({ ...requested, epoch: input.epoch + 1 })).rejects.toMatchObject({ code: 'PI_STALE_RUN' });
+      await expect(runtime.followUp({ ...requested, accountId: 'other-account' })).rejects.toMatchObject({ code: 'MEMORY_CHECKPOINT_OWNER' });
+      await runtime.followUp({ ...input, inputId: 'queued-before-cancel', inputIds: ['queued-before-cancel'] });
+      await runtime.cancel(input);
+      expect(events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual([input.inputIds]);
+      expect(events.some(event => event.type === 'settled' && event.aborted === true)).toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(external).not.toHaveBeenCalled();
+      expect(exited).toHaveBeenCalledTimes(1);
+      return { request: requests[0], wire: originalWire };
+    }
     await vi.waitFor(() => expect(events.some(event => event.type === 'settled')).toBe(true));
     expect(events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual([input.inputIds]);
     expect(priorCalled).toBe(true);
@@ -117,8 +161,14 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
     expect(typeof sessionPath).toBe('string');
     expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
     expect(await readFile(sessionPath as string, 'utf8')).toContain(JSON.stringify(originalWire).slice(1, -1));
+    await runtime.dispose();
+    expect(exited).toHaveBeenCalledTimes(1);
+    await appendFile(sessionPath as string, '{"type":"message","message":{"role":"user","content":');
+    runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
+    expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
     return { request: requests[0], wire: originalWire };
   } finally {
+    releaseSelection();
     try { await runtime?.dispose(); await session?.abort(); session?.dispose(); }
     finally {
       vi.unstubAllGlobals();
@@ -150,6 +200,52 @@ it('keeps the existing SDK context output if it changed the staged envelope', as
   const transformed = await capture('changed', true, true);
   expect(JSON.stringify(transformed.request.input)).toContain('SDK transform retained');
   expect(JSON.stringify(transformed.request.input)).toContain('run-changed');
+});
+
+it('keeps cancellation and owner fences through the real opt-in worker path', async () => {
+  await capture('before', true, false, 'before-dispatch');
+  const result = await capture('after', true, false, 'after-dispatch');
+  expect(JSON.parse(providerUserText(result.request)!)).toEqual({ prompt, resources: [] });
+});
+
+it.each(['handled', 'throws', 'sync-throws', 'no-ack'] as const)('discards an exact wire after the start admission %s', async outcome => {
+  type Transform = NonNullable<AgentSession['agent']['transformContext']>;
+  const previous: Transform = async messages => structuredClone(messages);
+  const agent = { transformContext: previous };
+  const projection = installInputProjection({ agent } as unknown as AgentSession, () => true);
+  const input = makeInput('discard');
+  const prompt: AgentSession['prompt'] = (_wire, options) => {
+    if (outcome === 'sync-throws') throw Error('synthetic synchronous rejection');
+    if (outcome === 'throws') return Promise.reject(Error('synthetic rejection'));
+    if (outcome === 'handled') options?.preflightResult?.('handled');
+    return Promise.resolve();
+  };
+  await expect(dispatchInput({ prompt }, input, () => {}, projection.stage)).rejects.toBeInstanceOf(Error);
+  const literal = { role: 'user' as const, content: envelope.encodeInput(input), timestamp: 1 };
+  projection.observe(literal);
+  expect(await agent.transformContext([literal])).toEqual([literal]);
+});
+
+it('only withdraws its own queued ticket and consumes one actual delivery witness', async () => {
+  type Transform = NonNullable<AgentSession['agent']['transformContext']>;
+  const previous: Transform = async messages => structuredClone(messages);
+  const agent = { transformContext: previous };
+  const projection = installInputProjection({ agent } as unknown as AgentSession, () => true);
+  const input = makeInput('ticket');
+  const wire = envelope.encodeInput(input);
+  const oldDiscard = projection.stage(wire);
+  projection.stage(wire);
+  oldDiscard();
+  const actual = { role: 'user' as const, content: wire, timestamp: 1 };
+  const replay = { ...actual, timestamp: 2 };
+  projection.observe(actual);
+  projection.observe(replay);
+  expect(await agent.transformContext([actual, replay])).toEqual([{ ...actual, content: envelope.encodeSemanticInput(input) }, replay]);
+  projection.stage(wire);
+  projection.clearPending();
+  const cleared = { ...actual, timestamp: 3 };
+  projection.observe(cleared);
+  expect(await agent.transformContext([cleared])).toEqual([cleared]);
 });
 
 it('projects witnessed appends without interpreting legacy messages or applying a revoked projection', async () => {
