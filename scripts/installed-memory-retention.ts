@@ -354,7 +354,10 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         nativeSave: {downloadBehavior: 'default', downloadBehaviorResetAcknowledged: nativeDownloadBehaviorRestored, owner: {pid: nativeOwner.pid, executable: nativeOwner.executable},
           destination: {file: exportName, evidenceRoot: seed.evidenceRoot, absentBeforeDispatch: true, regularFileReadBack: true, identityLeaseHeldThroughReadback: true}, dialog: nativeDialog,
           completion: {status: 'saved', admitted: true, filename: 'project-memory-' + seed.projectId + '.json', bytes: exportBytes.length, sha256: exportDigest}}});
+      await panel.getByRole('button', {name: 'Close dialog', exact: true}).click();
       await verifyInstalledLiveMemoryForeground(page, seed, observations, directory);
+      await memoryButton.click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+      await expect(panel).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       await row(seed.items.forget.id).getByRole('button', {name: 'Forget ' + seed.items.forget.id, exact: true}).click();
       const preview = panel.getByRole('region', {name: 'Forget preview', exact: true});
       await expect(preview).toContainText('immediately excludes the item from retrieval');
@@ -427,6 +430,9 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
       expect(extraction.length).toBeGreaterThan(0);
       for (const row of extraction) expect(row).toMatchObject({profileId: seed.profileId, projectIdentity: seed.projectIdentity, projectId: seed.projectId, accountId: null, providerId: 'local-openai', settled: true});
       expect(extraction.some(row => row.usage.modelCalls > 0)).toBe(true);
+      const requests = store.all<{requestId: string; latencyMs: number; injectedBytes: number}>('projectMemoryRequestUsage');
+      expect(requests.length).toBeGreaterThan(0);
+      for (const row of requests) { expect(row.latencyMs).toBeLessThanOrEqual(750); expect(row.injectedBytes).toBeLessThanOrEqual(4096); }
     }
     if (mode === 'enabled') {
       expect(recordCounts.projectMemoryAuxiliaryUsage).toBeGreaterThan(0);
@@ -437,6 +443,6 @@ export async function observeInstalledMemoryStorage(seed: InstalledMemorySeed, i
       expect(checkpoints.length).toBeGreaterThan(0);
       for (const row of checkpoints) { expect(row.checkpoint?.threadId).toBe(seed.threadId); expect(String(row.checkpoint?.digest)).toMatch(/^[a-f0-9]{64}$/); }
     } else expect(checkpoints).toEqual([]);
-    return {iteration, step: 'post-exit-storage', installedHostMode: mode, samePhysicalProfile: true, available: view.available, enabled: view.enabled, accountCount: snapshot.accounts!.length, activeRunCount: snapshot.threads.filter(thread => thread.runId).length, usageOwners: Object.keys(snapshot.usage).length, recordCounts, auxiliaryUsage, liveMemory: liveMemory ? {providerId: 'local-openai', extractionRecords: rows.filter(row => row.phase === 'EXTRACTION').length, checkpoints: checkpoints.map(row => ({id: row.id, digest: row.checkpoint?.digest}))} : null, providerNetworkCalls: null};
+    return {iteration, step: 'post-exit-storage', installedHostMode: mode, samePhysicalProfile: true, available: view.available, enabled: view.enabled, accountCount: snapshot.accounts!.length, activeRunCount: snapshot.threads.filter(thread => thread.runId).length, usageOwners: Object.keys(snapshot.usage).length, recordCounts, auxiliaryUsage, liveMemory: liveMemory ? {providerId: 'local-openai', extractionRecords: rows.filter(row => row.phase === 'EXTRACTION').length, retrievalRequests: store.all<{requestId: string; latencyMs: number; injectedBytes: number}>('projectMemoryRequestUsage').map(row => ({requestId: row.requestId, latencyMs: row.latencyMs, injectedBytes: row.injectedBytes})), checkpoints: checkpoints.map(row => ({id: row.id, digest: row.checkpoint?.digest}))} : null, providerNetworkCalls: null};
   } finally {store.close();}
 }
