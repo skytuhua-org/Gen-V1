@@ -192,12 +192,12 @@ export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBac
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   const dockerCliSha256=digestBytes(await readFile(options.dockerPath));
   const version=await runner(options.dockerPath,['-H',dockerHost,'version','--format','{{json .Server}}'],{limitBytes:MAX_COMMAND_BYTES});
-  if(version.exitCode!==0||version.truncated||version.terminationConfirmed===false)return{installed:false,serverVersion:null,osType:null,imageId:null,daemonId:null,dockerCliSha256};
+  if(version.exitCode!==0||version.truncated||version.terminationConfirmed!==true)return{installed:false,serverVersion:null,osType:null,imageId:null,daemonId:null,dockerCliSha256};
   let serverVersion:string|null=null,osType:string|null=null;
   try{const parsed=JSON.parse(text(version.stdout)) as {Version?:unknown;Os?:unknown};serverVersion=typeof parsed.Version==='string'?parsed.Version:null;osType=typeof parsed.Os==='string'?parsed.Os:null;}catch{/* unavailable */}
   const image=await runner(options.dockerPath,['-H',dockerHost,'image','inspect',options.imageReference,'--format','{{.Id}}'],{limitBytes:MAX_COMMAND_BYTES});
   const info=await runner(options.dockerPath,['-H',dockerHost,'info','--format','{{.ID}}'],{limitBytes:MAX_COMMAND_BYTES});
-  const complete=!image.truncated&&!info.truncated&&image.terminationConfirmed!==false&&info.terminationConfirmed!==false;
+  const complete=!image.truncated&&!info.truncated&&image.terminationConfirmed===true&&info.terminationConfirmed===true;
   return{installed:complete&&image.exitCode===0&&info.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,daemonId:info.exitCode===0?text(info.stdout):null,dockerCliSha256};
 }
 

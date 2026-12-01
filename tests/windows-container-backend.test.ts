@@ -18,7 +18,7 @@ function approvedConfiguration(dockerPath='C:/docker.exe',dockerCliSha256='e'.re
 const baseOptions={
  backendId:'windows-docker-container-v1',dockerPath:'C:/docker.exe',dockerHost:'npipe:////./pipe/docker_m03',imageReference:IMAGE,isolation:'hyperv' as const,installed:true,approved:true,proof:null,approvedConfiguration:approvedConfiguration(),
 };
-function ok(stdout=''):BackendCommandResult{return{exitCode:0,stdout:Buffer.from(stdout),stderr:Buffer.alloc(0),truncated:false};}
+function ok(stdout=''):BackendCommandResult{return{exitCode:0,stdout:Buffer.from(stdout),stderr:Buffer.alloc(0),truncated:false,terminationConfirmed:true};}
 function fakeDocker(calls:string[][]):BackendCommandRunner{
  return async(_file:string,args:readonly string[])=>{
   calls.push([...args]);
@@ -147,11 +147,12 @@ describe('Windows Docker container backend',()=>{
  });
 
  it.skipIf(process.platform!=='win32')('rejects truncated or unconfirmed probe responses before create',async()=>{
-   for(const kind of ['truncated-version','unconfirmed-info'] as const){
+   for(const kind of ['truncated-version','unconfirmed-info','missing-image-confirmation'] as const){
      const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
      const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>{
        if(kind==='truncated-version'&&args[2]==='version')return{...ok(JSON.stringify({Version:SERVER_VERSION,Os:'windows'})+'\n'),truncated:true};
        if(kind==='unconfirmed-info'&&args[2]==='info')return{...ok('daemon-test-id\n'),terminationConfirmed:false};
+       if(kind==='missing-image-confirmation'&&args[2]==='image'){const result=ok(IMAGE_ID+'\n');delete result.terminationConfirmed;return result;}
        return base(file,args,options);
      }});
      await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});

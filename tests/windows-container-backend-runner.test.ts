@@ -17,7 +17,7 @@ function approvedConfiguration(dockerPath='C:/docker.exe',dockerCliSha256='e'.re
 const baseOptions={
  backendId:'windows-docker-container-v1',dockerPath:'C:/docker.exe',dockerHost:'npipe:////./pipe/docker_m03',imageReference:IMAGE,isolation:'hyperv' as const,installed:true,approved:true,proof:null,approvedConfiguration:approvedConfiguration(),
 };
-function ok(stdout=''):BackendCommandResult{return{exitCode:0,stdout:Buffer.from(stdout),stderr:Buffer.alloc(0),truncated:false};}
+function ok(stdout=''):BackendCommandResult{return{exitCode:0,stdout:Buffer.from(stdout),stderr:Buffer.alloc(0),truncated:false,terminationConfirmed:true};}
 function fakeDocker(calls:string[][]):BackendCommandRunner{
  return async(_file,args)=>{
   calls.push([...args]);
