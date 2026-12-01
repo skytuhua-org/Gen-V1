@@ -199,6 +199,22 @@ test('runtime search reveals one environment controls target and keeps focus in 
   await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
 });
 
+test('nested settings search reaches collapsed disclosures and labeled controls',async({page})=>{
+  const {dialog,search,nav}=await openSettings(page);
+  for(const [query,name] of [['save rules','Save rules'],['runtime','Runtime and setup details'],['variable','Variable name']] as const){
+    await search.fill(query);
+    await expect(dialog.getByRole('button',{name:new RegExp('^'+name)})).toBeVisible();
+  }
+  await search.fill('terminal');
+  await dialog.getByRole('button',{name:/^Connect from a terminal/}).click();
+  await expect(search).toHaveValue('');
+  await expect(nav.getByRole('tab',{name:'Models & Accounts',exact:true})).toHaveAttribute('aria-selected','true');
+  const target=dialog.locator('[data-setting-id="connect-from-terminal"]');
+  await expect(target).toHaveCount(1);
+  await expect(target).toHaveJSProperty('open',true);
+  await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
+});
+
 test('browser task-notification preference saves without permission requests and labels platform delivery (T07)', async ({ page }) => {
   const { dialog, nav, commands } = await openSettings(page);
   await page.evaluate(() => {
