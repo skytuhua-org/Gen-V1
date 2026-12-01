@@ -432,6 +432,23 @@ export class BackgroundWorkCoordinator {
       const uncertain = error instanceof HarnessError && error.code === "CLEANUP_FAILED";
       return this.store.internal(uncertain ? "background.work.unknown" : "background.work.failed", null, () => this.transition(this.requireWork(workId), uncertain ? "UNKNOWN" : "SETTLED", uncertain ? { error: error instanceof Error ? error.message : String(error) } : { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
     }
+    const launchAdmission = {
+      backendId: backend.backendId,
+      backendConfigurationDigest: backend.configurationDigest ?? null,
+      platformProofRef: backend.proof?.platformProofRef ?? null,
+      profileId: admission.launch.profileId,
+      profileVersion: admission.launch.profileVersion,
+      executableSha256: admission.launch.executableSha256,
+      argv: [...admission.launch.argv],
+      cwd: admission.launch.cwd,
+      admittedAt: iso(this.now()),
+    };
+    return this.attachCommandProcess(workId, processHandle, launchControl, launchAdmission);
+  }
+
+  /** Attach an already-owned native process without spawning or replaying it.
+   * Used by backend launches and by the foreground-timeout handoff. */
+  private async attachCommandProcess(workId: string, processHandle: LaunchedProcess, launchControl: AbortController, launchAdmission: NonNullable<BackgroundWorkRecord["launchAdmission"]>): Promise<BackgroundWorkRecord> {
     if (!Number.isSafeInteger(processHandle.pid) || processHandle.pid <= 0) {
       try { await processHandle.terminate(); } catch { /* teardown failure remains below */ }
       return this.store.internal("background.work.unknown", null, () => this.transition(this.requireWork(workId), "UNKNOWN", { error: "The backend did not return positive owned-process identity." })) as BackgroundWorkRecord;
@@ -532,19 +549,24 @@ export class BackgroundWorkCoordinator {
     return this.store.internal("background.command.started", null, () => {
       const current = this.requireWork(workId);
       this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
-      const launchAdmission = {
-        backendId: backend.backendId,
-        backendConfigurationDigest: backend.configurationDigest ?? null,
-        platformProofRef: backend.proof?.platformProofRef ?? null,
-        profileId: admission.launch.profileId,
-        profileVersion: admission.launch.profileVersion,
-        executableSha256: admission.launch.executableSha256,
-        argv: [...admission.launch.argv],
-        cwd: admission.launch.cwd,
-        admittedAt: iso(this.now()),
-      };
       return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
     }) as BackgroundWorkRecord;
+  }
+
+  /** Adopt a still-running foreground process into an already admitted work
+   * record. This never spawns or replays the command; the caller must prove
+   * the handle is the original approved child and supply its admission metadata. */
+  async adoptCommandProcess(workId: string, processHandle: LaunchedProcess, launchAdmission: NonNullable<BackgroundWorkRecord["launchAdmission"]>): Promise<BackgroundWorkRecord> {
+    const work = this.requireWork(workId);
+    if (this.draining) throw new HarnessError("HOST_CLOSING", "Gen is closing. Saved work is retained.");
+    if (!work.command) throw new HarnessError("INVALID_INPUT", "Only command work can adopt a process.");
+    if (work.state !== "QUEUED" && work.state !== "BLOCKED") throw new HarnessError("INVALID_INPUT", "Only pending command work can adopt a foreground process.");
+    if (launchAdmission.profileId !== work.profileId || launchAdmission.cwd !== work.command.cwd || launchAdmission.argv.length !== work.command.argv.length || launchAdmission.argv.some((arg, index) => arg !== work.command!.argv[index]))
+      throw new HarnessError("CAPABILITY_DENIED", "Foreground transfer metadata does not match the admitted command.");
+    if (this.sessions.has(workId)) throw new HarnessError("DUPLICATE_COMMAND", "This work already has an owned process.");
+    const verdict = this.revalidateOwner(work);
+    if (!verdict.ok) throw new HarnessError("CAPABILITY_DENIED", `Foreground transfer is unavailable: ${verdict.blockedReason}`);
+    return this.attachCommandProcess(workId, processHandle, new AbortController(), launchAdmission);
   }
 
   /** Bounds the retained window by BYTES on a scalar boundary; `start`

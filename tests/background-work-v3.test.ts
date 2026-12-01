@@ -16,6 +16,7 @@ import type { ToolResultHandleV1 } from "../packages/contracts/request-context.t
 import { contextResultReadArgs } from "../packages/core/context-result-tool.ts";
 import type { ApprovedLaunch } from "../packages/core/execution-policy.ts";
 import { openContextResultCustody } from "../packages/core/context-result-custody.ts";
+import { runProcess, type ForegroundProcessTimeoutOffer } from "../packages/capabilities/process.ts";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -1793,5 +1794,49 @@ describe("M10-T04 composed verification (#2014)", () => {
     // Account drift: both readers deny.
     store.internal("t04.new-account", thread.id, () => store.put("thread", thread.id, thread.id, { ...store.get<Thread>("thread", thread.id)!, accountId: "acct-2" } as Thread));
     expect(() => service.backgroundWork.readOutput(work.workId, thread.id, 0)).toThrowError(expect.objectContaining({ code: "CAPABILITY_DENIED" }));
+  });
+});
+
+
+describe("foreground process transfer runner foundation", () => {
+  it("transfers the original child without replay and adopts it into durable background work", async () => {
+    enable("jobs.backgroundV1");
+    const f = fixture({ executionGate: allowObserved });
+    let offered: ForegroundProcessTimeoutOffer | undefined;
+    const control = new AbortController();
+    const foreground = await runProcess(process.execPath, ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100)"], f.root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, async offer => {
+      offered = offer;
+      return { action: "continue", workId: "transfer-work-1" };
+    });
+    expect(foreground).toMatchObject({ transferred: true, transferWorkId: "transfer-work-1", exitCode: null, timedOut: true });
+    expect(offered?.process.pid).toBe(foreground.pid);
+    const work = f.coordinator.admit(command("background.work.admit"), {
+      workId: "transfer-work-1", owner: f.owner, kind: "COMMAND", title: "transfer", lifetime: "RUN",
+      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100)"], cwd: f.root, profileId: "direct-test-profile" },
+    });
+    expect(work.state).toBe("QUEUED");
+    const adopted = await f.coordinator.adoptCommandProcess(work.workId, offered!.process, {
+      backendId: "foreground-original", backendConfigurationDigest: null, platformProofRef: null,
+      profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64),
+      argv: ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100)"], cwd: f.root, admittedAt: new Date().toISOString(),
+    });
+    expect(adopted.state).toBe("RUNNING");
+    expect(adopted.processIdentity?.pid).toBe(foreground.pid);
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+    expect(f.coordinator.readOutput(work.workId, f.thread.id, 0).output).toContain("transferred-exit");
+  });
+
+  it("keeps decline semantics as exact teardown rather than transfer", async () => {
+    let offered: ForegroundProcessTimeoutOffer | undefined;
+    const control = new AbortController();
+    const foreground = await runProcess(process.execPath, ["-e", "setTimeout(()=>{},5000)"], process.cwd(), control.signal, () => {}, 25, {}, 256 * 1024, undefined, async offer => {
+      offered = offer;
+      return { action: "terminate" };
+    });
+    expect(foreground.transferred).toBeUndefined();
+    expect(foreground.timedOut).toBe(true);
+    expect(foreground.exitCode).not.toBe(0);
+    expect(offered?.settled()).toBe(true);
   });
 });
