@@ -843,6 +843,23 @@ it('review forks reject mutable tools, digest drift and unbounded budgets before
  return pool.dispose();
 });
 
+
+it('materializes an exact internal source cut into a real read-only fork migration',async()=>{
+ const f=await fixture();
+ try{
+  const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  expect(digest).toBe('bb0554bf81f4d8124458190ebacd62908f2f799ecef47719b4b61a717444229d');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:2,maxTokens:1000},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:()=>{},onTool:async()=>{throw Error('unexpected tool');}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.sessionPath).not.toBe(parentPath);
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
 function makeBareHermesEngine():HermesEngine{
  return {configure:vi.fn(),models:vi.fn(),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine;
 }
