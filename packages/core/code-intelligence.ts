@@ -26,6 +26,16 @@ import { hostFlagEnabled, type RegisteredHostFlag } from "./host-flags.ts";
 
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
+function renameJournalDir(journalRoot: string, planId: string): string {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
+    throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
+  const renameRoot = resolve(journalRoot, "code-intelligence", "rename");
+  const journalDir = resolve(renameRoot, planId);
+  if (!journalDir.startsWith(renameRoot + sep))
+    throw new HarnessError("CAPABILITY_DENIED", "The rename journal path escapes its recovery root.");
+  return journalDir;
+}
+
 /** Write-temp-fsync-rename so a torn write never occupies the final path.
  * Recovery journals must survive a crash at any durable boundary. */
 async function writeDurable(path: string, data: string | Buffer): Promise<void> {
@@ -811,7 +821,7 @@ export class CodeIntelligence {
         preimages.set(expected.path, bytes);
       }
       // Durable journal + backups BEFORE the first change.
-      const journalDir = join(input.journalRoot, "code-intelligence", "rename", plan.planId);
+      const journalDir = renameJournalDir(input.journalRoot, plan.planId);
       await mkdir(journalDir, { recursive: true });
       const journal: { planId: string; workspaceIdentity: string; entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[]; resolved: boolean } = {
         planId: plan.planId, workspaceIdentity: plan.workspaceIdentity, entries: [], resolved: false,
@@ -881,7 +891,7 @@ export class CodeIntelligence {
     const planIdText = parsedPlanId.success ? parsedPlanId.data : '';
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
-    const journalDir = join(input.journalRoot, "code-intelligence", "rename", planIdText);
+    const journalDir = renameJournalDir(input.journalRoot, planIdText);
     const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
       .catch(() => { throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan."); })) as {
       planId: string; resolved: boolean; workspaceIdentity?: string;

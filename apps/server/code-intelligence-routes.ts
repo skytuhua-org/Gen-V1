@@ -106,6 +106,15 @@ const languageForPath = (path: string): string | null => {
   if (/\.py$/i.test(path)) return 'python';
   return null;
 };
+const renameJournalPath = (journalRoot: string, planId: string): string => {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
+    throw new HarnessError('INVALID_INPUT', 'A rename plan ID must be a UUID v4.');
+  const renameRoot = resolve(journalRoot, 'code-intelligence', 'rename');
+  const journalPath = resolve(renameRoot, planId, 'journal.json');
+  if (!journalPath.startsWith(renameRoot + sep))
+    throw new HarnessError('CAPABILITY_DENIED', 'The rename journal path escapes its recovery root.');
+  return journalPath;
+};
 
 export interface CodeIntelligenceHostOptions {
   /** Test seam: supply a factory to replace the real stdio adapter. */
@@ -614,9 +623,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         case 'inspect': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
           const planId = input.planId;
-          if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
-            throw new HarnessError('INVALID_INPUT', 'A rename plan ID must be a UUID v4.');
-          const journalPath = resolve(journalRoot, 'code-intelligence', 'rename', planId, 'journal.json');
+          const journalPath = renameJournalPath(journalRoot, planId);
           let raw: unknown;
           try { raw = JSON.parse(readFileSync(journalPath, 'utf8')); }
           catch { throw new HarnessError('NOT_FOUND', 'No rename journal exists for this plan.'); }
