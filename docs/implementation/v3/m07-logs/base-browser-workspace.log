@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\Users\Administrator\repos\Gen-V1
+> gen-v1@0.6.5 test:browser <base-checkout>
 > node --import tsx scripts/test-browser.ts "--" "--suite" "workspace"
 
-Browser results: C:\Users\Administrator\repos\Gen-V1\test-results\browser\run-1796106194236-7f9c823d-955c-4109-9e86-e1e657046222
+Browser results: <base-checkout>\test-results\browser\run-1796106194236-7f9c823d-955c-4109-9e86-e1e657046222
 
 Browser suite: workspace (2 spec files)
 

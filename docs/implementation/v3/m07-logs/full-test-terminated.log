@@ -1,18 +1,18 @@
 
-> gen-v1@0.6.5 test C:\Users\Administrator\repos\Gen-V1-m07
+> gen-v1@0.6.5 test <checkout>
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\Users\Administrator\repos\Gen-V1-m07
+> gen-v1@0.6.5 build:credential-lease <checkout>
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-m07
+> gen-v1@0.6.5 build:widgets <checkout>
 > node scripts/build-widgets.mjs
 
 
- RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m07
+ RUN  v5.1.1 <checkout>
 
 fatal: path 'tests/contract.test.ts' does not exist in '3ffcf633d4d94fa7bbf31890c937d042609f7bce'
 fatal: path 'tests/contract.test.ts' exists on disk, but not in '3ffcf633d4d94fa7bbf31890c937d042609f7bce'
@@ -213,7 +213,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-fxVe3D\shallow'...
+Cloning into '<user-home>\AppData\Local\Temp\gen-history-direct-fxVe3D\shallow'...
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 fatal: git cat-file: could not get object info
@@ -292,7 +292,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-6qtR7l/worktree/.git/index.lock': File exists.
+fatal: Unable to create '<temp>': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
@@ -420,12 +420,12 @@ Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be conf
 warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
  ❯ tests/account-profile.test.ts (10 tests | 1 failed) 28154ms
    × keeps each writable account directory nonempty with a pinned ordinary marker 2870ms
-C:\Users\Administrator\repos\Gen-V1-m07\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m07\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -435,12 +435,12 @@ Error: AttachConsole failed
     at node:internal/main/run_main_module:33:47
 
 Node.js v24.22.2
-C:\Users\Administrator\repos\Gen-V1-m07\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m07\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -482,12 +482,12 @@ warning: in the working copy of '.gitignore', LF will be replaced by CRLF the ne
 warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
-C:\Users\Administrator\repos\Gen-V1-m07\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m07\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)

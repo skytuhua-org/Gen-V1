@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\Users\Administrator\repos\Gen-V1-m07
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts "--" "--suite" "workspace"
 
-Browser results: C:\Users\Administrator\repos\Gen-V1-m07\test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434
+Browser results: <checkout>\test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434
 
 Browser suite: workspace (3 spec files)
 
@@ -73,7 +73,7 @@ Running 47 tests using 1 worker
       260 |  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
       261 |  else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
       262 |  expect(conflicts).toBe(1);
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:259:104
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:259:104
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-comman-e1426--without-rebasing-its-owner\error-context.md
 
@@ -93,7 +93,7 @@ Running 47 tests using 1 worker
       260 |  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
       261 |  else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
       262 |  expect(conflicts).toBe(1);
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:259:104
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:259:104
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-comman-d58c7--without-rebasing-its-owner\error-context.md
 
@@ -113,7 +113,7 @@ Running 47 tests using 1 worker
       307 |  await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(panel=>panel.kind==='diff').length).toBe(1);
       308 |  await expect(page.locator('.canvas-panel-diff')).toBeVisible();
       309 |  expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding).toMatchObject({threadId:'other-main',projectId:'other-project',liveProject:false});
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:306:70
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:306:70
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-owner--3d21a-er-conversation-is-selected\error-context.md
 
@@ -133,7 +133,7 @@ Running 47 tests using 1 worker
       352 |  await page.getByRole('dialog',{name:'Connect project'}).getByRole('button',{name:'Cancel',exact:true}).click();await expect(opener).toBeFocused();
       353 |  await opener.click();const dialog=page.getByRole('dialog',{name:'Connect project'});
       354 |  await dialog.getByRole('textbox',{name:'Project name',exact:true}).fill('Chosen project');await dialog.getByRole('textbox',{name:'Local folder',exact:true}).fill('C:/Fixture/Chosen');
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:351:94
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:351:94
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-canvas-Connec-4eb14--preserves-drafts-and-focus\error-context.md
 
@@ -154,7 +154,7 @@ Running 47 tests using 1 worker
       372 |  expect((await reads()).filter(read=>read.url.endsWith('threadId=task-thread')).every(read=>!read.aborted)).toBe(true);
       373 |  await page.locator('.thread-item').filter({hasText:'Other model owner'}).click();
       374 |  await expect.poll(async()=>(await reads()).filter(read=>read.url==='/api/models'&&read.aborted).length).toBe(1);
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:371:2
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:371:2
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-obsolete-mode-94c84-ncelling-another-live-owner\error-context.md
 
@@ -175,7 +175,7 @@ Running 47 tests using 1 worker
       394 |  expect((await reads()).find(read=>read.id===retainedCatalog)).toMatchObject({hasSignal:true,aborted:false});
       395 |  expect((await reads()).filter(read=>read.url.includes('threadId=task-thread')).every(read=>!read.aborted)).toBe(true);
       396 |  await page.evaluate(()=>(window as any).__pendingWorkspaceReads.filter((read:any)=>!read.aborted).forEach((read:any)=>read.complete()));
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:393:2
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:393:2
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-closing-Setti-f177d-urrent-workspace-read-alive\error-context.md
 
@@ -200,7 +200,7 @@ Running 47 tests using 1 worker
       447 |   await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
       448 |   await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
       449 |   await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:446:75
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:446:75
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-workspace-sur-6ddfa--a-stable-Artifact-fallback\error-context.md
 
@@ -227,7 +227,7 @@ Running 47 tests using 1 worker
       482 |   await diff.focus();
       483 |   await page.keyboard.press('Delete');
       484 |   const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
-        at C:\Users\Administrator\repos\Gen-V1-m07\tests\e2e\workspace-ui.spec.ts:481:40
+        at <checkout>\tests\e2e\workspace-ui.spec.ts:481:40
 
     Error Context: test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434\workspace\artifacts\workspace-ui-closing-the-o-9be34-eeps-focus-in-the-tab-strip\error-context.md
 

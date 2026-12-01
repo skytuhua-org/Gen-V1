@@ -1,5 +1,5 @@
 
-> gen-v1@0.6.5 start C:\Users\Administrator\repos\Gen-V1-m07
+> gen-v1@0.6.5 start <checkout>
 > tsx apps/server/main.ts
 
 The Hermes source worker could not complete this request.

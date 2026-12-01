@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "bundleId": "M07",
   "baseSha": "bae375963453d63d9adbdbdfbac3c3aa8cd3556d",
-  "sourceLockDigest": "fef0ddb06b2b6405496059c7cf50414c64786b434f70a8c72f65a503956a26f5",
-  "platform": "win32-x64 local Windows VM; Linux CI used for cross-platform selected validation",
+  "sourceLockDigest": "d9ba767e4413e51e648518edbba251ade0a6a94323b44dbd7e4d82342bda05da",
+  "platform": "win32-x64 local Windows VM (path redacted); Linux CI used for cross-platform selected validation",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
   "phases": [
@@ -41,7 +41,7 @@
             "run",
             "tests/lsp-revisions-v3.test.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:06:41Z",
           "endedAt": "2026-12-01T06:06:45Z",
@@ -49,7 +49,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "fb3a2697b3d42345ea95d8f5b5b25fe3b6cc2ec3a99aff993ce72cca53514393"
+          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         },
         {
           "argv": [
@@ -59,7 +59,7 @@
             "run",
             "tests/edit-preview-v3.test.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:06:47Z",
           "endedAt": "2026-12-01T06:06:48Z",
@@ -67,7 +67,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "fb3a2697b3d42345ea95d8f5b5b25fe3b6cc2ec3a99aff993ce72cca53514393"
+          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         },
         {
           "argv": [
@@ -77,7 +77,7 @@
             "run",
             "tests/rename-recovery-v3.test.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:06:49Z",
           "endedAt": "2026-12-01T06:08:46Z",
@@ -85,7 +85,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "fb3a2697b3d42345ea95d8f5b5b25fe3b6cc2ec3a99aff993ce72cca53514393"
+          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         },
         {
           "argv": [
@@ -95,7 +95,7 @@
             "run",
             "tests/rename-recovery-v3.test.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:12:48Z",
           "endedAt": "2026-12-01T06:14:40Z",
@@ -103,7 +103,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/rename-recovery-final.log",
-          "logDigest": "e28027e76441e8ef111fa894dbff06c11e2d2d80ebcf143db4e12e697d813ae3"
+          "logDigest": "203e70bececc080afd6de494e6badcca1b8d34a0c6b6ca67e7e96f47899ea6d2"
         },
         {
           "argv": [
@@ -113,7 +113,7 @@
             "run",
             "tests/debug-policy-v3.test.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:08:47Z",
           "endedAt": "2026-12-01T06:08:48Z",
@@ -121,7 +121,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/core-targeted-initial.log",
-          "logDigest": "fb3a2697b3d42345ea95d8f5b5b25fe3b6cc2ec3a99aff993ce72cca53514393"
+          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         }
       ],
       "artifactRefs": [
@@ -169,7 +169,7 @@
             "tests/code-intelligence-integration.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:08:50Z",
           "endedAt": "2026-12-01T06:09:10Z",
@@ -177,7 +177,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/static-validation.log",
-          "logDigest": "6bfe3e5f1ac448a74de627f4a286f689cd9cfb09eb3b8af40fa74fa35b2b8ee1"
+          "logDigest": "d36b522c836dace69cd879b01ce5bda44b466ea607919605786d877d1e1c47da"
         },
         {
           "argv": [
@@ -187,7 +187,7 @@
             "--suite",
             "workspace"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:18:10Z",
           "endedAt": "2026-12-01T06:22:20Z",
@@ -195,7 +195,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/m07-logs/browser-workspace-clean.log",
-          "logDigest": "ffceb12a7491794f0d55d111a57edad99ee59c18c64715cf46015ebae9dbb3c4"
+          "logDigest": "bdf7974eb70c1cbcb8ad2828cb629d430c8dc59557845e06e85d1e7076b5dee9"
         },
         {
           "argv": [
@@ -206,7 +206,7 @@
             "tests/code-intelligence-integration.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:38:25Z",
           "endedAt": "2026-12-01T06:38:35Z",
@@ -214,7 +214,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/integration-final.log",
-          "logDigest": "422e3734b14f876f81eb545846ebdbcd20b77b91788f92abe33dae638482bc9b"
+          "logDigest": "60b462f790691058310066f2fe32fc1b2d237590b691b40fef76186e3ebd4546"
         },
         {
           "argv": [
@@ -227,7 +227,7 @@
             "tests/e2e/workspace.playwright.config.ts",
             "--reporter=list"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:39:10Z",
           "endedAt": "2026-12-01T06:39:23Z",
@@ -235,7 +235,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/code-intelligence-browser-final.log",
-          "logDigest": "defe5d2cb2d11dec904a3c049dd3c50aa84e446be352c317983b6d833594da61"
+          "logDigest": "0ff25ecd02f200e059d77458da0440b192cab5c409c3c065616e346fc61b15b6"
         }
       ],
       "artifactRefs": [
@@ -276,7 +276,7 @@
             "pnpm",
             "typecheck"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:08:30Z",
           "endedAt": "2026-12-01T06:08:45Z",
@@ -284,14 +284,14 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/static-validation.log",
-          "logDigest": "6bfe3e5f1ac448a74de627f4a286f689cd9cfb09eb3b8af40fa74fa35b2b8ee1"
+          "logDigest": "d36b522c836dace69cd879b01ce5bda44b466ea607919605786d877d1e1c47da"
         },
         {
           "argv": [
             "pnpm",
             "lint"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:18:05Z",
           "endedAt": "2026-12-01T06:18:25Z",
@@ -299,14 +299,14 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/lint-final.log",
-          "logDigest": "83e63167ffe109fc2698df579683b25cb4e5b9feb79eb73929fb9ff76337ee99"
+          "logDigest": "724bab31656feb42705ca0215d3c7fd76c30977fe431e779ababbd6332731cac"
         },
         {
           "argv": [
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:13:30Z",
           "endedAt": "2026-12-01T06:14:00Z",
@@ -314,7 +314,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/static-validation.log",
-          "logDigest": "6bfe3e5f1ac448a74de627f4a286f689cd9cfb09eb3b8af40fa74fa35b2b8ee1"
+          "logDigest": "d36b522c836dace69cd879b01ce5bda44b466ea607919605786d877d1e1c47da"
         },
         {
           "argv": [
@@ -325,7 +325,7 @@
             "tests/public-source.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:05:19Z",
           "endedAt": "2026-12-01T06:05:29Z",
@@ -333,7 +333,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m07-logs/public-source.log",
-          "logDigest": "c088f92dbde37d6a5d9ed9b6dd132fc681f72ce19212b3eae6e61cf6fbca11e4"
+          "logDigest": "a91e16cdc311e7c1258b54623f1c7a8b82fecc68f9806a65f49cddabefe9011a"
         }
       ],
       "artifactRefs": [
@@ -371,7 +371,7 @@
             "-c",
             "probe approved language servers and ExecutionBackend interactive custody"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T06:24:07Z",
           "endedAt": "2026-12-01T06:24:08Z",
@@ -407,7 +407,7 @@
             "pnpm",
             "test"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m07",
+          "cwdIdentity": "redacted-windows-checkout",
           "executableIdentity": "local Windows VM; Node v24.22.2; pnpm 10.30.3",
           "startedAt": "2026-12-01T05:57:37Z",
           "endedAt": "2026-12-01T06:18:30Z",
@@ -415,7 +415,7 @@
           "termination": "CANCELLED",
           "status": "BLOCKED",
           "boundedLogRef": "docs/implementation/v3/m07-logs/full-test-terminated.log",
-          "logDigest": "79a78703b781b998e4a3d8b6ce148003c91ca7b1edce5c132b565cd4301c87ac"
+          "logDigest": "9c1baefcc710f24ea5f3cdbf5cb49a3ed963368819e17fd57bc8086be667b88c"
         }
       ],
       "artifactRefs": [

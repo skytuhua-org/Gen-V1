@@ -5,7 +5,7 @@
   "inspectedPaths": [
     {
       "path": "apps/server/code-intelligence-routes.ts",
-      "blobSha": "677d97e623fbd670d6b65f81482713629aa1c421"
+      "blobSha": "28363f139505d5fdc2029e948f5f30cb3f852c55"
     },
     {
       "path": "apps/web/src/CodeIntelligencePanel.tsx",
@@ -73,7 +73,7 @@
     },
     {
       "path": "tests/code-intelligence-integration.test.ts",
-      "blobSha": "edbd0f39513212777f82e25e49fcb6cf2ca0e5a2"
+      "blobSha": "b0f6a6f73f0bc7deda5ee2d173b616bd376c860c"
     },
     {
       "path": "tests/debug-policy-v3.test.ts",
