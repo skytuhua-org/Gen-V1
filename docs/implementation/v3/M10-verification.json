@@ -2601,6 +2601,92 @@
         "logs/m10-current/merged-8cd-typecheck.log",
         "logs/m10-current/merged-8cd-integration.log"
       ]
+    },
+    {
+      "id": "m10.postmerge-pr3034-main",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "exact PR head 9e451fb054cf489af57c06c6aa29efa0dafe7124 is ancestor of main 6c6e403636c5ebfa7c797a6178de1275b030cd42",
+          "status": "PASS",
+          "evidence": "git merge-base --is-ancestor verified locally"
+        },
+        {
+          "id": "post-merge focused background/fork lane 99/99",
+          "status": "PASS",
+          "evidence": "postmerge-main-focused.log"
+        },
+        {
+          "id": "post-merge typecheck 1825 files",
+          "status": "PASS",
+          "evidence": "postmerge-main-typecheck.log"
+        },
+        {
+          "id": "post-merge background drawer browser lane 13/13",
+          "status": "PASS",
+          "evidence": "postmerge-main-browser-background.log"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/background-work-v3.test.ts",
+            "tests/hermes-idle-executor.test.ts",
+            "tests/hermes-idle-tools.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T13:01:21.234941Z",
+          "endedAt": "2026-12-01T13:17:49.492793Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/postmerge-main-focused.log",
+          "logDigest": "dd049f814119e92a296ffa9cfdefff80652d1fa2001930522e4180373929c6b7"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T13:02:07.266794Z",
+          "endedAt": "2026-12-01T13:17:49.492793Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/postmerge-main-typecheck.log",
+          "logDigest": "e1b389e4920be5d25b9d4c4827c63bf92279748d398a14a6c76e04eb7787d574"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "background-work"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T14:17:33.545891Z",
+          "endedAt": "2026-12-01T14:18:20.068146Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/postmerge-main-browser-background.log",
+          "logDigest": "58a665cffb181646ff5855143a08f18dc9d84be7be00417b9f2ab46ef7522293"
+        }
+      ],
+      "artifactRefs": [
+        "logs/m10-current/postmerge-main-focused.log",
+        "logs/m10-current/postmerge-main-typecheck.log",
+        "logs/m10-current/postmerge-main-browser-background.log"
+      ]
     }
   ],
   "changedFiles": [
@@ -2799,7 +2885,7 @@
     "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
     "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
     "Current merged-cut validation: origin/main 00a1dafee873c37dbfc1702f8b3afb7674ebd6dd merged into the branch; production idle forks admit only registered read-only repository/import tools under exact owner/run/epoch/account/project/workspace and resource-grant revalidation. Diff output now denies any changed path blocked by file policy, tool output remains outside foreground data panels, and tool execution is bounded by the fork deadline. Focused lane 242/242 PASS, typecheck/lint/public-source/build PASS. Live auxiliary-model, operator-approved supervisor/backend/profile, installed-native App and live intake gates remain open.",
-    "Merge-cut 8cd61a3d415f51b73d7f13b1923ba56b3ee89b1c: origin/main 89c50f25b69d73552190e5e0131da41c961bb02f merged cleanly after conflict resolution; local focused lane 242/242 PASS, M07/admission regression lane 37/37 PASS and typecheck PASS. PR CI is green (17 passed / 0 failed / 0 pending) and Devin Review completed. Merge-queue entry is blocked because this session lacks GitHub API authentication; the direct fast-forward push was rejected by the ruleset and not bypassed."
+    "PR #3034 merged through the repository merge queue as main commit 6c6e403636c5ebfa7c797a6178de1275b030cd42. Exact-head verification confirms 9e451fb054cf489af57c06c6aa29efa0dafe7124 is an ancestor of current main; post-merge focused lane passes 99/99 and typecheck passes. This verifies only the merged deterministic slice, not externally gated M10 acceptance."
   ],
   "reviewerApproval": false
 }
