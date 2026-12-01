@@ -22,6 +22,7 @@ export interface WindowsContainerApprovedBackendConfiguration{
   dockerHost:string;
   dockerCliSha256:string;
   serverVersion:string;
+  daemonId:string;
   imageReference:string;
   imageId:string;
   isolation:'process'|'hyperv';
@@ -86,7 +87,7 @@ function assertApprovedConfiguration(options:WindowsContainerBackendOptions):Win
     ['imageReference',configuration.imageReference,options.imageReference],
     ['isolation',configuration.isolation,options.isolation],
   ].filter(([,approved,actual])=>approved!==actual).map(([field])=>field);
-  if(!configuration.serverVersion||!configuration.platformProofRef)mismatches.push('serverVersion/platformProofRef');
+  if(!configuration.serverVersion||!configuration.daemonId||!configuration.platformProofRef)mismatches.push('serverVersion/daemonId/platformProofRef');
   if(mismatches.length)backendError('INVALID_INPUT','Approved backend configuration does not match the selected backend: '+mismatches.join(','));
   return Object.freeze({...configuration});
 }
@@ -186,16 +187,18 @@ async function assertSingleLinkMountTree(root:string):Promise<void>{
   await walk(root);
 }
 
-export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;dockerCliSha256:string}>{
+export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;daemonId:string|null;dockerCliSha256:string}>{
   const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   const dockerCliSha256=digestBytes(await readFile(options.dockerPath));
   const version=await runner(options.dockerPath,['-H',dockerHost,'version','--format','{{json .Server}}'],{limitBytes:MAX_COMMAND_BYTES});
-  if(version.exitCode!==0)return{installed:false,serverVersion:null,osType:null,imageId:null,dockerCliSha256};
+  if(version.exitCode!==0||version.truncated||version.terminationConfirmed===false)return{installed:false,serverVersion:null,osType:null,imageId:null,daemonId:null,dockerCliSha256};
   let serverVersion:string|null=null,osType:string|null=null;
   try{const parsed=JSON.parse(text(version.stdout)) as {Version?:unknown;Os?:unknown};serverVersion=typeof parsed.Version==='string'?parsed.Version:null;osType=typeof parsed.Os==='string'?parsed.Os:null;}catch{/* unavailable */}
   const image=await runner(options.dockerPath,['-H',dockerHost,'image','inspect',options.imageReference,'--format','{{.Id}}'],{limitBytes:MAX_COMMAND_BYTES});
-  return{installed:version.exitCode===0&&image.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,dockerCliSha256};
+  const info=await runner(options.dockerPath,['-H',dockerHost,'info','--format','{{.ID}}'],{limitBytes:MAX_COMMAND_BYTES});
+  const complete=!image.truncated&&!info.truncated&&image.terminationConfirmed!==false&&info.terminationConfirmed!==false;
+  return{installed:complete&&image.exitCode===0&&info.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,daemonId:info.exitCode===0?text(info.stdout):null,dockerCliSha256};
 }
 
 export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend{
@@ -205,17 +208,20 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
   if(!resolve(options.stagingRoot))backendError('INVALID_INPUT','The container staging root is invalid.');
   const approvedConfiguration=assertApprovedConfiguration(options);
   const configurationSha256=windowsContainerConfigurationSha256(approvedConfiguration);
-  if(options.proof)assertProofCustody(options.proof,approvedConfiguration,configurationSha256);
-  const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES,timeoutMs=30_000)=>runner(options.dockerPath,['-H',dockerHost,...args],{limitBytes,timeoutMs});
+  const dockerPath=approvedConfiguration.dockerPath,imageReference=approvedConfiguration.imageReference,isolation=approvedConfiguration.isolation,stagingRoot=options.stagingRoot;
+  const proof=options.proof?Object.freeze({...options.proof}):null;
+  if(proof)assertProofCustody(proof,approvedConfiguration,configurationSha256);
+  const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES,timeoutMs=30_000)=>runner(dockerPath,['-H',dockerHost,...args],{limitBytes,timeoutMs});
   const requireDocker=async(result:BackendCommandResult,operation:string):Promise<BackendCommandResult>=>{
     if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED',`Docker ${operation} failed.`);
     return result;
   };
   const assertObservedConfiguration=async():Promise<void>=>{
-    const observed=await probeWindowsDockerBackend({dockerPath:options.dockerPath,dockerHost,imageReference:options.imageReference,runner});
+    const observed=await probeWindowsDockerBackend({dockerPath,dockerHost,imageReference,runner});
     const mismatches=[
       ['dockerCliSha256',observed.dockerCliSha256,approvedConfiguration.dockerCliSha256],
       ['serverVersion',observed.serverVersion,approvedConfiguration.serverVersion],
+      ['daemonId',observed.daemonId,approvedConfiguration.daemonId],
       ['imageId',observed.imageId,approvedConfiguration.imageId],
     ].filter(([,observedValue,approvedValue])=>observedValue!==approvedValue).map(([field])=>field);
     if(!observed.installed||observed.osType!=='windows')mismatches.push('installedWindowsBackend');
@@ -262,7 +268,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
     if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
     const launchId=`m03-${randomUUID().replaceAll('-','')}`;
-    const staging=join(options.stagingRoot,launchId),payload=join(staging,'payload');
+    const staging=join(stagingRoot,launchId),payload=join(staging,'payload');
     const name=quoteSafeName(`gen-${launchId}`);
     let containerId:string|null=null,stagingOwned=false,createAttempted=false;
     const cleanup=async()=>{
@@ -323,9 +329,9 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         return `${name}=${value}`;
       });
       await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',mode:0o600});
-      const args=['create','--name',name,'--isolation',options.isolation,'--network','none','--workdir',cwd,'--env-file',envFile];
+      const args=['create','--name',name,'--isolation',isolation,'--network','none','--workdir',cwd,'--env-file',envFile];
       for(const mount of mounts)args.push('--volume',`${mount.hostPath}:${mount.containerPath}:${mount.writable?'rw':'ro'}`);
-      args.push(options.imageReference,executableContainer,...argv);
+      args.push(imageReference,executableContainer,...argv);
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       await assertObservedConfiguration();
@@ -377,7 +383,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
           // the host-side root identity is the only truthful host process
           // identity there. Process-isolated containers use host PIDs and
           // docker top reports them in its second column.
-          if(options.isolation==='hyperv')return[pid];
+          if(isolation==='hyperv')return[pid];
           const result=await docker(['top',id],MAX_COMMAND_BYTES,30_000);
           if(result.exitCode!==0)backendError('INVALID_PROCESS_EVIDENCE','Docker process-tree observation failed.');
           const lines=text(result.stdout).split(/\r?\n/).slice(1);
@@ -430,7 +436,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     platform:'win32',
     installed:options.installed===true,
     approved:options.approved===true,
-    proof:options.proof,
+    proof,
     configurationDigest:configurationSha256,
     launch:async request=>{
       const controller=new AbortController();

@@ -13,7 +13,7 @@ const IMAGE_ID='sha256:'+'b'.repeat(64);
 const SERVER_VERSION='29.9.2';
 const SOURCE_SHA='c'.repeat(64),PROOF_SHA='d'.repeat(64),PROOF_REF='unit-container-proof';
 function approvedConfiguration(dockerPath='C:/docker.exe',dockerCliSha256='e'.repeat(64),overrides:Partial<WindowsContainerApprovedBackendConfiguration>={}):WindowsContainerApprovedBackendConfiguration{
- return{backendId:'windows-docker-container-v1',dockerPath,dockerHost:'npipe:////./pipe/docker_m03',dockerCliSha256,serverVersion:SERVER_VERSION,imageReference:IMAGE,imageId:IMAGE_ID,isolation:'hyperv',backendSourceBlobSha:SOURCE_SHA,proofScriptBlobSha:PROOF_SHA,platformProofRef:PROOF_REF,...overrides};
+ return{backendId:'windows-docker-container-v1',dockerPath,dockerHost:'npipe:////./pipe/docker_m03',dockerCliSha256,serverVersion:SERVER_VERSION,daemonId:'daemon-test-id',imageReference:IMAGE,imageId:IMAGE_ID,isolation:'hyperv',backendSourceBlobSha:SOURCE_SHA,proofScriptBlobSha:PROOF_SHA,platformProofRef:PROOF_REF,...overrides};
 }
 const baseOptions={
  backendId:'windows-docker-container-v1',dockerPath:'C:/docker.exe',dockerHost:'npipe:////./pipe/docker_m03',imageReference:IMAGE,isolation:'hyperv' as const,installed:true,approved:true,proof:null,approvedConfiguration:approvedConfiguration(),
@@ -25,6 +25,7 @@ function fakeDocker(calls:string[][]):BackendCommandRunner{
   const command=args[2];
   if(command==='version')return ok(JSON.stringify({Version:SERVER_VERSION,Os:'windows'})+'\n');
   if(command==='image')return ok(IMAGE_ID+'\n');
+  if(command==='info')return ok('daemon-test-id\n');
   if(command==='create')return ok('a'.repeat(64)+'\n');
   if(command==='inspect')return ok('4321\n');
   if(command==='wait')return ok('0\n');
@@ -99,12 +100,13 @@ describe('Windows Docker container backend',()=>{
    expect(calls).toEqual([]);
  });
  it.skipIf(process.platform!=='win32')('fails closed before create when observed daemon, image, or Docker CLI identity mismatches',async()=>{
-   for(const kind of ['server','image','cli'] as const){
+   for(const kind of ['server','image','cli','daemon'] as const){
      const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
      const configuration=approvedConfiguration(f.dockerPath,kind==='cli'?'0'.repeat(64):f.dockerSha256);
      const backend=createWindowsContainerBackend({...backendOptions(f,{approvedConfiguration:configuration}),stagingRoot:f.staging,runner:async(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>{
        if(kind==='server'&&args[2]==='version')return ok(JSON.stringify({Version:'other',Os:'windows'})+'\n');
        if(kind==='image'&&args[2]==='image')return ok('sha256:'+'0'.repeat(64)+'\n');
+       if(kind==='daemon'&&args[2]==='info')return ok('other-daemon\n');
        return base(file,args,options);
      }});
      await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});
@@ -142,5 +144,40 @@ describe('Windows Docker container backend',()=>{
      expect(()=>createWindowsContainerBackend({...backendOptions(f,{proof:changed}),stagingRoot:f.staging,runner:fakeDocker(calls)})).toThrow(/not bound/);
    }
    expect(calls).toEqual([]);
+ });
+
+ it.skipIf(process.platform!=='win32')('rejects truncated or unconfirmed probe responses before create',async()=>{
+   for(const kind of ['truncated-version','unconfirmed-info'] as const){
+     const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);
+     const backend=createWindowsContainerBackend({...backendOptions(f),stagingRoot:f.staging,runner:async(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>{
+       if(kind==='truncated-version'&&args[2]==='version')return{...ok(JSON.stringify({Version:SERVER_VERSION,Os:'windows'})+'\n'),truncated:true};
+       if(kind==='unconfirmed-info'&&args[2]==='info')return{...ok('daemon-test-id\n'),terminationConfirmed:false};
+       return base(file,args,options);
+     }});
+     await expect(backend.launchObserved(request(f))).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});
+     expect(calls.some(args=>args[2]==='create'||args[2]==='start')).toBe(false);
+   }
+ });
+ it.skipIf(process.platform!=='win32')('snapshots approved launch settings and proof metadata at construction',async()=>{
+   const f=await fixture(),calls:string[][]=[];
+   const configuration=approvedConfiguration(f.dockerPath,f.dockerSha256);
+   const proof={
+     platformProofRef:PROOF_REF,platform:'win32',status:'PASS' as const,recordedAt:'2026-11-30T00:00:00.000Z',
+     backendId:'windows-docker-container-v1',backendConfigurationSha256:windowsContainerConfigurationSha256(configuration),
+     backendSourceBlobSha:SOURCE_SHA,proofScriptBlobSha:PROOF_SHA,
+   };
+   const options=backendOptions(f,{approvedConfiguration:configuration,proof,stagingRoot:f.staging,runner:fakeDocker(calls)});
+   const backend=createWindowsContainerBackend({...options,stagingRoot:f.staging});
+   (options as {isolation:string}).isolation='process';
+   (options as {dockerPath:string}).dockerPath=join(f.root,'replacement-docker.exe');
+   configuration.isolation='process';
+   (proof as {status:string}).status='FAIL';
+   await new Promise(resolve=>setTimeout(resolve,10));
+   const process=await backend.launchObserved(request(f));
+   await process.terminate();
+   const create=calls.find(args=>args[2]==='create')!;
+   expect(create).toContain('hyperv');
+   expect(create).not.toContain('process');
+   expect(hasCurrentPlatformProof(backend)).toBe(true);
  });
 });
