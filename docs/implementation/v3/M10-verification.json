@@ -1375,7 +1375,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "logs/m10-current/m10-full-test.log",
-          "logDigest": "4cf7b8704f0241e76f43e1fcee078c2f2fb9d1d70c06a4504cd8a93bc905fcb3"
+          "logDigest": "d3a738eb795e1e9ff652ddcc71cd7b6bdc431f77afd7728556fb91c0cd0bacff"
         }
       ],
       "artifactRefs": [
