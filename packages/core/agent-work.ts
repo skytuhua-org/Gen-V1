@@ -26,7 +26,7 @@ export interface AgentWorkChild {
   dispose(): Promise<void>;
 }
 
-interface CodeWorktreeProof { worktreeId: string; path: string; profileDigest: string }
+interface CodeWorktreeProof { worktreeId: string; path: string; profileDigest: string; allocationId?: string; backendProofRef?: string }
 interface QaProof { verifierId: string }
 
 export interface AgentWorkHooks {
@@ -88,7 +88,7 @@ const ajv = new Ajv({allErrors: true, strict: false, validateFormats: false});
 /** Tools each role may call. Anything else is denied before any effect. */
 const READ_TOOLS = new Set(['repository_files', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish', 'skills_list', 'skill_view']);
 const QA_TOOLS = new Set(['verification.run', 'verification.observe', 'context.read']);
-const WORKTREE_TOOLS = new Set(['worktree.read', 'worktree.write', 'worktree.git']);
+const WORKTREE_TOOLS = new Set(['worktree.read', 'worktree.write', 'worktree.git', 'worktree_read', 'worktree_write', 'worktree_git']);
 
 /** Metadata uses the same role allowlists as the effect gate below. */
 export function agentWorkToolNames(role: AgentWorkRole): readonly string[] {
@@ -163,7 +163,8 @@ export class AgentWorkCoordinator {
       if (qaProof === null) throw new HarnessError('ROLE_UNAVAILABLE', 'Role QA is unavailable: no verification capability proof');
       proofMeta.qa = qaProof;
     }
-    const grants = selected.map(grant => (readOnly || (worktreeProof !== null && !pathWithin(grant.path, worktreeProof.path))) ? {...grant, writable: false} : grant);
+    const allocationBound = worktreeProof?.allocationId !== undefined;
+    const grants = selected.map(grant => (readOnly || (worktreeProof !== null && !allocationBound && !pathWithin(grant.path, worktreeProof.path))) ? {...grant, writable: false} : grant);
     return {grants, proofMeta, worktreeProof};
   }
 
@@ -491,7 +492,7 @@ export class AgentWorkCoordinator {
     }
     // CODE_WORKTREE: worktree-scoped effects only, through the gated handler.
     if (!WORKTREE_TOOLS.has(call.name) || !this.hooks.roleHandlers?.codeWorktree) throw new HarnessError('AGENT_TOOL_DENIED', `Tool ${call.name} is outside the CODE_WORKTREE allowlist`);
-    if (call.name === 'worktree.write') {
+    if (call.name === 'worktree.write' || call.name === 'worktree_write') {
       const grantId = call.args.resourceId ?? call.args.grantId;
       const grant = admission.grants.find(item => item.id === grantId && item.writable);
       if (!grant) throw new HarnessError('AGENT_TOOL_DENIED', 'Write call names a grant outside the worktree authority');

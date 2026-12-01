@@ -35,6 +35,12 @@ function embedSchema(schema:unknown,prefix:string):unknown{
  return walk(schema);
 }
 
+const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
+ {name:'worktree_read',description:'Read one UTF-8 file inside the exactly allocated managed child worktree. The host mediates the read through the proven confined backend.',parameters:{type:'object',properties:{grantId:{type:'string'},path:{type:'string',minLength:1,maxLength:1024}},required:['grantId','path'],additionalProperties:false}},
+ {name:'worktree_write',description:'Write one UTF-8 file inside the exactly allocated managed child worktree. The host mediates the write through the proven confined backend; no sibling or parent path is addressable.',parameters:{type:'object',properties:{grantId:{type:'string'},path:{type:'string',minLength:1,maxLength:1024},text:{type:'string',maxLength:1048576}},required:['grantId','path','text'],additionalProperties:false}},
+ {name:'worktree_git',description:'Confined Git execution is currently unavailable; calling it returns an explicit unsupported error rather than falling back to host Git.',parameters:{type:'object',properties:{grantId:{type:'string'}},required:['grantId'],additionalProperties:false}},
+];
+
 /** Capture the app's role and controls; original Hermes owns cadence and tool schemas. */
 export async function hermesSettings(store:Store,input?:StartRun):Promise<HermesSettings>{
  const preferences=getPreferences(store.get<Snapshot['settings']>('settings','global')??{}),thread=input?store.get<Thread>('thread',input.threadId):null;
@@ -47,6 +53,7 @@ export async function hermesSettings(store:Store,input?:StartRun):Promise<Hermes
  const allowed=work?new Set(agentWorkToolNames(work.role)):null;
  const childTools=work?[
   ...hostTools.filter(tool=>allowed!.has(tool.name)),
+  ...(work.role==='CODE_WORKTREE'?MANAGED_WORKTREE_TOOLS:[]),
   {name:'agent_progress',description:'Acknowledge progress on this assigned child work.',parameters:{type:'object',properties:{message:{type:'string',maxLength:2000}},additionalProperties:false}},
   {name:'agent_result',description:'Submit the assigned work result against both its declared output contract and role schema.',parameters:{type:'object',properties:{output:{allOf:[embedSchema(work.expectedOutputSchema,'/properties/output/allOf/0'),embedSchema(z.toJSONSchema(agentResultSchemaFor(work.role)),'/properties/output/allOf/1')]}},required:['output'],additionalProperties:false}},
  ]:hostTools;
