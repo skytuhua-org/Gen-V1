@@ -226,7 +226,10 @@ export class SelectiveCommitService {
         cwd: worktree,
         encoding: "buffer",
         maxBuffer: 9 * 1024 * 1024,
-        env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0" },
+        env: {
+          ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+          GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1",
+        },
       }).then((result) => result.stdout as Buffer);
       if (!patchOutput.length) continue;
       let patch: string;

@@ -267,6 +267,19 @@ it("hides a transcoded file when Git cannot exactly encode its working copy", as
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(false);
 });
+it("ignores an inherited foreign Git index while previewing tracked edits", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  const prior = process.env.GIT_INDEX_FILE;
+  process.env.GIT_INDEX_FILE = join(f.root, "foreign-index");
+  try {
+    const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+    expect(preview.candidates.find((file) => file.path === "one.txt")?.patch).toContain("+one-1");
+  } finally {
+    if (prior === undefined) delete process.env.GIT_INDEX_FILE;
+    else process.env.GIT_INDEX_FILE = prior;
+  }
+});
 it("rejects approval when the reviewed branch no longer owns the worktree", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
