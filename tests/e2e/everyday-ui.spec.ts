@@ -23,9 +23,42 @@ test('statistical trends leave gaps for missing evidence and provide the exact v
 test('comparison keeps all options visible, filters only equal criteria and submits only a selected identity',async({page})=>{
  const {host}=await open(page,'Comparison',choices);await page.goto('/');
  const table=page.getByRole('table',{name:'Compare options',exact:true});await expect(table).toContainText('Starter');await expect(table).toContainText('Team');await expect(table).toContainText('Unavailable');
- await page.getByRole('radio',{name:/^Team/}).click();await page.getByRole('checkbox',{name:'Differences only',exact:true}).check();await expect(table.getByRole('rowheader',{name:'Region',exact:true})).toHaveCount(0);await expect(table.getByRole('rowheader',{name:/Monthly price/})).toBeVisible();
- await expect.poll(()=>host.snapshot.userStates[0].values.selected).toMatchObject({selectedId:'large',differencesOnly:true});await page.reload();await expect(page.getByRole('radio',{name:/^Team/})).toHaveAttribute('aria-checked','true');await expect(page.getByRole('checkbox',{name:'Differences only',exact:true})).toBeChecked();
+ await page.getByRole('radio',{name:/^Team/}).click();await page.getByRole('checkbox',{name:'Hide matching values',exact:true}).check();await expect(table.getByRole('rowheader',{name:'Region',exact:true})).toHaveCount(0);await expect(table.getByRole('rowheader',{name:/Monthly price/})).toBeVisible();
+ await expect.poll(()=>host.snapshot.userStates[0].values.selected).toMatchObject({selectedId:'large',differencesOnly:true});await page.reload();await expect(page.getByRole('radio',{name:/^Team/})).toHaveAttribute('aria-checked','true');await expect(page.getByRole('checkbox',{name:'Hide matching values',exact:true})).toBeChecked();
  await page.getByRole('button',{name:'Review selected plan',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({optionId:'large',label:'Team'});
+});
+
+test('desktop differences keep unavailable criteria visible and preserve the selected proposal',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ const source={...choices,criteria:[
+  {id:'price',label:'Monthly price'}, {id:'region',label:'Region'}, {id:'capacity',label:'Project slots'},
+  {id:'exports',label:'Exports'}, {id:'fees',label:'Setup fee'}, {id:'renewal',label:'Auto-renew'},
+ ],options:[
+  {...choices.options[0],values:{price:null,capacity:0,exports:false,fees:0,renewal:false}},
+  {...choices.options[1],values:{price:null,capacity:8,exports:true,fees:0,renewal:false}},
+  {...choices.options[2],values:{price:null,capacity:12,exports:false,fees:0,renewal:false}},
+ ]};
+ const {host}=await open(page,'Comparison',source);
+ await openApp(page);
+ const comparison=page.getByRole('region',{name:'Choose hosting',exact:true});
+ const table=comparison.getByRole('table',{name:'Compare options',exact:true});
+ const monthlyPrice=table.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Monthly price',exact:true})});
+ const region=table.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Region',exact:true})});
+ await expect(monthlyPrice.getByRole('cell',{name:'Unavailable',exact:true})).toHaveCount(3);
+ await expect(region.getByRole('cell',{name:'Unavailable',exact:true})).toHaveCount(3);
+ await comparison.getByRole('radio',{name:/^Team/}).click();
+ await comparison.getByRole('checkbox',{name:'Hide matching values',exact:true}).check();
+ await expect(monthlyPrice.getByRole('cell',{name:'Unavailable',exact:true})).toHaveCount(3);
+ await expect(region.getByRole('cell',{name:'Unavailable',exact:true})).toHaveCount(3);
+ await expect(table.getByRole('rowheader',{name:'Setup fee',exact:true})).toHaveCount(0);
+ await expect(table.getByRole('rowheader',{name:'Auto-renew',exact:true})).toHaveCount(0);
+ await expect(table.getByRole('cell',{name:'0',exact:true})).toBeVisible();
+ await expect(table.getByRole('cell',{name:'No',exact:true})).toHaveCount(2);
+ await expect(table.getByRole('cell',{name:'Yes',exact:true})).toBeVisible();
+ await expect(comparison.getByRole('radio',{name:/^Team/})).toHaveAttribute('aria-checked','true');
+ await comparison.getByRole('button',{name:'Review selected plan',exact:true}).click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload))
+  .toEqual([{optionId:'large',label:'Team'}]);
 });
 
 test('comparison retains complete decision facts at desktop and narrow widths',async({page})=>{
@@ -163,7 +196,7 @@ test('a place comparison shares exact map selection and keeps filters in its own
  const studio=table.getByRole('radio',{name:'Studio',exact:true});
  await expect(cafe).toHaveAttribute('aria-checked','true');
  await expect(table).toContainText('Unavailable');
- await page.getByRole('checkbox',{name:'Differences only',exact:true}).check();
+ await page.getByRole('checkbox',{name:'Hide matching values',exact:true}).check();
  await expect(table).not.toContainText('Opening hours');
  await cafe.press('ArrowRight');
  await expect(studio).toBeFocused();
@@ -171,7 +204,7 @@ test('a place comparison shares exact map selection and keeps filters in its own
  await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({place:'studio',filters:{differencesOnly:true}});
  await page.reload();
  await expect(studio).toHaveAttribute('aria-checked','true');
- await expect(page.getByRole('checkbox',{name:'Differences only',exact:true})).toBeChecked();
+ await expect(page.getByRole('checkbox',{name:'Hide matching values',exact:true})).toBeChecked();
  await page.getByRole('button',{name:'Propose place',exact:true}).click();
  await expect(page.locator('.everyday-comparison-footer')).toContainText('Place proposed');
  expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({optionId:'studio',label:'Studio'});

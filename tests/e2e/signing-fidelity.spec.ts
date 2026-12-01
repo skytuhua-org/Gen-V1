@@ -166,6 +166,50 @@ test('page fit reveals the entire PDF and changes fit without remounting or down
   expect(fixture.downloads()).toBe(1);
 });
 
+test('desktop signing focus shows the whole active field without replacing the PDF canvas', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const fixture = await signingFixture(page, undefined, { step: 'Email', email: 'work@example.test' });
+  const elements = fixture.snapshot.artifacts[0].spec!.elements;
+  Object.assign(elements.pdf.props, {
+    fieldStateKeys: { Email: 'email' }, activeFieldStateKey: 'step', signatureStateKey: 'signature',
+    signatureBox: { page: 1, x: 76, y: 214, width: 300, height: 60 },
+  });
+  elements.steps.props.steps = [{ key: 'Email', label: 'Notices' }, { key: 'signature', label: 'Signature' }];
+  elements.steps.props.presentation = 'field-rail';
+  await page.goto('/');
+  const preview = page.getByRole('region', { name: 'Agreement.pdf', exact: true });
+  await expect(preview).toHaveAttribute('data-preview-state', 'ready', { timeout: 20_000 });
+  const highlight = preview.locator('.document-active-field'), canvas = preview.locator('canvas');
+  const mounted = await canvas.elementHandle();
+  const inset = () => highlight.evaluate(field => {
+    const rect = field.getBoundingClientRect(), viewport = field.closest('.document-preview-scroll')!.getBoundingClientRect();
+    return Math.min(rect.left - viewport.left, viewport.right - rect.right);
+  });
+  await expect(highlight).toBeVisible();
+  await expect.poll(inset).toBeGreaterThanOrEqual(10);
+  const width = (await canvas.boundingBox())!.width;
+
+  const fit = preview.getByRole('button', { name: 'Fit PDF page', exact: true });
+  await fit.press('Enter');
+  await expect(preview).toHaveAttribute('data-fit', 'page');
+  await expect(highlight).toHaveCount(0);
+  const focus = preview.getByRole('button', { name: 'Focus active PDF field', exact: true });
+  await focus.click();
+  await expect(focus).toBeFocused();
+  await expect(highlight).toBeVisible();
+  await expect.poll(inset).toBeGreaterThanOrEqual(10);
+
+  await preview.getByRole('button', { name: 'Zoom out PDF', exact: true }).press('Enter');
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(width - 20);
+  await preview.getByRole('button', { name: 'Zoom in PDF', exact: true }).press('Enter');
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeCloseTo(width, 0);
+  await page.getByRole('button', { name: 'Next step', exact: true }).press('Enter');
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(width + 20);
+  await expect.poll(inset).toBeGreaterThanOrEqual(10);
+  expect(await canvas.evaluate((node, previous) => node === previous, mounted)).toBe(true);
+  expect(fixture.downloads()).toBe(1);
+});
+
 test('custom choice appears on demand and restores the same saved non-option value after reload', async ({ page }) => {
   const fixture = await signingFixture(page); await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);

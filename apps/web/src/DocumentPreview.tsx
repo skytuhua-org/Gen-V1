@@ -20,7 +20,8 @@ import {toast} from '../../../packages/ui-shell/Toast';
 const MAX_BYTES = 20 * 1024 * 1024, MAX_PAGES = 200, MAX_PIXELS = 8_000_000;
 const TASK_TIMEOUT = 15_000;
 type Loaded = { document: PDFDocumentProxy; draft: Draft; loading: PDFDocumentLoadingTask; key: string; source: Uint8Array; sourceGrantKey: string };
-type Frame = { width: number; height: number; page: number; pages: number; draft: Draft; signatureJson: string; status: string };
+type FieldViewport = { width: number; transform: readonly number[] };
+type Frame = { width: number; height: number; fieldViewport: FieldViewport; page: number; pages: number; draft: Draft; signatureJson: string; status: string };
 type Rectangle = { left: number; top: number; width: number; height: number };
 let rendererPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | undefined;
 
@@ -64,6 +65,16 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
 }
 
 export { createPdfDraft } from './pdf-draft';
+
+function fieldFocusScale(rect: number[], viewport: FieldViewport, inline: boolean) {
+  const preferredScale = 1.8;
+  if (!inline) return preferredScale;
+  const [left, bottom, right, top] = rect;
+  const [scaleX, , scaleY] = viewport.transform;
+  // The horizontal span includes the rotated axis and the PDF's user-unit scale.
+  const span = Math.abs((right - left) * scaleX) + Math.abs((top - bottom) * scaleY);
+  return span > 0 && Number.isFinite(span) ? Math.max(1, Math.min(preferredScale, viewport.width / span)) : preferredScale;
+}
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'The PDF preview could not be displayed.';
 const destroy = (task: PDFDocumentLoadingTask) => { void task.destroy().catch(() => {}); };
@@ -284,13 +295,15 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       const transition = handoff.current;
       const visible = canvas.current, context = visible.getContext('2d'); if (!context) throw new Error('Your browser could not create a PDF canvas. Open the source instead.');
       visible.width = temporary.width; visible.height = temporary.height; context.drawImage(temporary, 0, 0);
-      const chosen = focus?.page === pageNumber ? focus : undefined, viewFactor = chosen ? 1.8 : 1;
+      const chosen = focus?.page === pageNumber ? focus : undefined, viewFactor = chosen ? fieldFocusScale(chosen.rect, base, inline) : 1;
       const overlayViewport = page.getViewport({ scale: scale * viewFactor });
       const locate = (rect: number[]) => { const a = overlayViewport.convertToViewportPoint(rect[0], rect[1]), b = overlayViewport.convertToViewportPoint(rect[2], rect[3]); return { left: Math.min(a[0], b[0]), top: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]) }; };
       const placement = props.signatureBox;
-      setGeometry({ highlight: chosen ? locate(chosen.rect) : null, signature: placement?.page === pageNumber ? locate([placement.x, placement.y, placement.x + placement.width, placement.y + placement.height]) : null });
+      // A field change can finish its own positioning while an older draft raster is in flight.
+      const intentStillCurrent = requested.activeName === latestView.current.activeName && requested.focusField === latestView.current.focusField;
+      if (intentStillCurrent) setGeometry({ highlight: chosen ? locate(chosen.rect) : null, signature: placement?.page === pageNumber ? locate([placement.x, placement.y, placement.x + placement.width, placement.y + placement.height]) : null });
       const previous = committedDocument.current; committedDocument.current = next;
-      setFrame({ width: viewport.width, height: viewport.height, page: pageNumber, pages: next.document.numPages, draft: next.draft, signatureJson, status: `${next.draft.edited ? 'Draft preview' : 'PDF preview'} · Page ${pageNumber} of ${next.document.numPages}` }); setError(''); setActivity('');
+      setFrame({ width: viewport.width, height: viewport.height, fieldViewport: base, page: pageNumber, pages: next.document.numPages, draft: next.draft, signatureJson, status: `${next.draft.edited ? 'Draft preview' : 'PDF preview'} · Page ${pageNumber} of ${next.document.numPages}` }); setError(''); setActivity('');
       if (transition && transition.evidence.operationId === props.exportOperationId) { transition.continuous = false; notifyHandoff(transition.evidence.operationId, 'ready'); }
       if (previous && previous !== next) destroy(previous.loading);
     })().catch(cause => { if (valid()) failPreview(cause); }).finally(() => { clearTimeout(phaseTimer); clearInterval(watchdog); cancelAnimationFrame(frameRequest); temporary.width = 0; temporary.height = 0; if (candidate && committedDocument.current !== candidate) destroy(candidate.loading); }); }, 140);
@@ -303,7 +316,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   // Hold editing geometry as well as pixels until the exact exported candidate
   // commits. Its reframe and the verified receipt then start in the same update.
   const waitingForExport = Boolean(props.exportOperationId && frame && committedDocument.current && sourceOrigins.current.get(committedDocument.current.source) !== sourceUrl);
-  const requestedFactor = waitingForExport ? committedView.current.factor : awaitingPage ? displayedFactor.current : field && frame?.page === field.page ? 1.8 : 1;
+  const requestedFactor = waitingForExport ? committedView.current.factor : awaitingPage ? displayedFactor.current : field && frame?.page === field.page ? fieldFocusScale(field.rect, frame.fieldViewport, inline) : 1;
   const factor = requestedFactor;
   const displayedFit = waitingForExport ? committedView.current.fit : fitPage ? 'page' : props.fit ?? 'width';
   if (frame && !waitingForExport) committedView.current = { factor, fit: displayedFit };
@@ -319,7 +332,8 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   // after a zoom or page click must still outrank that candidate's later commit.
   useLayoutEffect(() => { navigation.current?.setIntent(navigationIntent); }, [navigationIntent]);
   useLayoutEffect(() => {
-    if (!frame || !committedDocument.current || awaitingPage || waitingForExport) { navigation.current?.stop(); return; } let alive = true;
+    if (!frame || !committedDocument.current || awaitingPage || waitingForExport) { navigation.current?.stop(); return; }
+    let alive = true, reframe: ResizeObserver | undefined;
     const navigatingDocument = committedDocument.current;
     void navigatingDocument.document.getPage(frame.page).then(page => {
       if (!alive || committedDocument.current !== navigatingDocument) return; const viewport = page.getViewport({ scale: frame.width / page.getViewport({ scale: 1 }).width * factor });
@@ -332,11 +346,24 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       // taking viewport ownership again. Only an explicit navigation may pan.
       if (appliedNavigation.current !== navigationIntent) {
         appliedNavigation.current = navigationIntent;
-        navigation.current?.navigate(navigationIntent, left, top);
+        const navigate = () => navigation.current?.navigate(navigationIntent, left, top);
+        navigate();
+        const pageElement = target.firstElementChild;
+        const settledLeft = Math.min(left, Math.max(0, frame.width * factor + 28 - target.clientWidth));
+        // The focus intent can arrive while the canvas is still at Fit page width.
+        // Retry the same intent as its scroll bounds expand; manual input still wins.
+        if (inline && pageElement && settledLeft > target.scrollWidth - target.clientWidth + 1) {
+          reframe = new ResizeObserver(() => {
+            if (!alive) return;
+            navigate();
+            if (settledLeft <= target.scrollWidth - target.clientWidth + 1) reframe?.disconnect();
+          });
+          reframe.observe(pageElement);
+        }
       }
     }).catch(cause => { if (alive && committedDocument.current === navigatingDocument) failPreview(cause); });
-    return () => { alive = false; };
-  }, [frame?.page, frame?.width, frame?.height, JSON.stringify(field ?? null), activeName, focusField, factor, boxJson, awaitingPage, sourceUrl, waitingForExport, navigationIntent]);
+    return () => { alive = false; reframe?.disconnect(); };
+  }, [frame?.page, frame?.width, frame?.height, JSON.stringify(field ?? null), activeName, focusField, factor, boxJson, awaitingPage, sourceUrl, waitingForExport, navigationIntent, inline]);
   const title = props.title || 'PDF document', busy = Boolean(activity), changedSignature = Boolean(frame && props.signatureBox?.page === frame.page && (pendingSignature || signatureValid && frame.signatureJson !== signatureJson));
   const changePage = (next: number) => { setFocusField(false); setCurrentPage(next); };
   const overlay = (rect: Rectangle) => ({ left: `${rect.left / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, top: `${rect.top / Math.max(1, (frame?.height ?? 1) * factor) * 100}%`, width: `${rect.width / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, height: `${rect.height / Math.max(1, (frame?.height ?? 1) * factor) * 100}%` });

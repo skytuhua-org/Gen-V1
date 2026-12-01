@@ -115,7 +115,10 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     if(delta)scroller.scrollBy({left:delta,behavior:'instant'});
   },[placeComparison,selected?.id]);
   if(!data)return <p className="everyday-unavailable" role="status">Comparison data is unavailable from the connected source.</p>;
-  const criteria=data.criteria.filter(criterion=>!differencesOnly||options.some(option=>!Object.is(option.values[criterion.id]??null,options[0].values[criterion.id]??null)));
+  const criteria=differencesOnly?data.criteria.filter(({id})=>{
+    const first=options[0].values[id];
+    return first==null||options.some(option=>!Object.is(option.values[id],first));
+  }):data.criteria;
   const filter=(enabled:boolean)=>store.set(statePath(p.stateKey),p.placeSelection
     ?{differencesOnly:enabled}:{selectedId:selected?.id,differencesOnly:enabled});
   const select=(option:ComparisonOption)=>{
@@ -172,7 +175,7 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </div>)}
   </div>;
   return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison} aria-label={data.title??'Comparison'}>
-    <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Differences only</label></header>
+    <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Hide matching values</label></header>
     {!inlineChoices&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
     {p.placeSelection?<TableScroll label="Place comparison columns">{comparisonTable}</TableScroll>:comparisonTable}
     {!criteria.length&&<p className="everyday-empty"><Minus size={13}/>The supplied values are the same for every option.</p>}
