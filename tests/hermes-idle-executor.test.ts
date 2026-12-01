@@ -51,7 +51,8 @@ it('runs production idle review through the exact source-cut fork and confirms t
  expect(starts[0]!.prompt).toContain('immutable migrated conversation source cut');
  const call={name:'repository_files',args:{resourceId:grant.id}};
  await expect(callbacks.onTool(call,{threadId:'fork-test',runId:'run',epoch:1})).resolves.toEqual({status:'OK'});
- expect(executeTool).toHaveBeenCalledWith(call,backgroundWork,signal);
+ expect(executeTool).toHaveBeenCalledWith(call,backgroundWork,expect.any(AbortSignal));
+ expect((executeTool.mock.calls[0] as unknown[])[2]).not.toBe(signal);
  expect(fork.dispose).toHaveBeenCalledOnce();
 });
 

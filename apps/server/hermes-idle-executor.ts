@@ -80,6 +80,9 @@ export function createHermesIdleExecutor(input: {
 
     const ctx = { threadId: fork.forkId, runId: `idle-${randomUUID()}`, epoch: 1 };
     const inputId = `idle-input-${randomUUID()}`;
+    const toolAbort = new AbortController();
+    const toolTimer = setTimeout(() => toolAbort.abort(), Math.max(1, fork.deadlineMs - Date.now()));
+    toolTimer.unref?.();
     let content = '', failure: unknown;
     const completion = new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new HarnessError('REVIEW_FORK_DEADLINE', 'The review fork exceeded its admitted deadline.')), Math.max(1, fork.deadlineMs - Date.now() + 250));
@@ -93,16 +96,20 @@ export function createHermesIdleExecutor(input: {
         },
         onTool: async call => {
           if (!input.executeTool) throw new HarnessError('HERMES_TOOL_DENIED', 'Idle review tool execution is unavailable in this host.');
-          return input.executeTool(call, work, signal);
+          return input.executeTool(call, work, toolAbort.signal);
         },
       });
     });
     void completion.catch(() => {});
-    const abort = () => { void fork.cancel().catch(() => {}); };
+    const abort = () => { toolAbort.abort(); void fork.cancel().catch(() => {}); };
     signal.addEventListener('abort', abort, { once: true });
     let outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED' = 'FAILED';
     let error: string | undefined;
-    if (signal.aborted) return { outcome: 'CANCELLED', teardownConfirmed: true, advisory: null };
+    if (signal.aborted) {
+      clearTimeout(toolTimer);
+      await fork.dispose().catch(() => {});
+      return { outcome: 'CANCELLED', teardownConfirmed: fork.teardownConfirmed, advisory: null };
+    }
     try {
       await child.start({
         ...ctx,
@@ -122,6 +129,7 @@ export function createHermesIdleExecutor(input: {
       outcome = signal.aborted ? 'CANCELLED' : 'FAILED';
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
+      clearTimeout(toolTimer);
       signal.removeEventListener('abort', abort);
       try { await fork.dispose(); }
       catch (cause) { error = error ?? (cause instanceof Error ? cause.message : String(cause)); outcome = 'FAILED'; }

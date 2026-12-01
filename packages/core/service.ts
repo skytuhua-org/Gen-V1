@@ -1172,12 +1172,15 @@ export class Service {
       || (thread.projectId ?? null) !== owner.projectId
       || (thread.workspaceId ?? null) !== owner.workspaceId)
       throw new HarnessError('AUTHORITY_DENIED', 'Idle review tool authority is no longer current.');
+    const grantDigest = () => digest(this.store.all<ResourceGrant>('resource').filter(grant => grant.threadId === owner.threadId).sort((a, b) => a.id.localeCompare(b.id)));
+    const admittedGrantDigest = grantDigest();
     const domainModule = await import('../capabilities/index.ts');
     const base = this.agentReadDomain(thread.id, signal);
     const assertCurrent = () => {
       const current = this.thread(owner.threadId);
       if (signal.aborted || this.store.get('archivedThread', thread.id) || current.epoch !== owner.epoch || current.runId !== owner.runId
-        || (current.accountId ?? null) !== owner.accountBinding || (current.projectId ?? null) !== owner.projectId || (current.workspaceId ?? null) !== owner.workspaceId)
+        || (current.accountId ?? null) !== owner.accountBinding || (current.projectId ?? null) !== owner.projectId || (current.workspaceId ?? null) !== owner.workspaceId
+        || grantDigest() !== admittedGrantDigest)
         throw new HarnessError('AUTHORITY_DENIED', 'Idle review tool authority is no longer current.');
     };
     const domain: import('../capabilities/index.ts').DomainContext = {
@@ -1188,7 +1191,13 @@ export class Service {
         return base.withResource!(id, path, write, async filename => { assertCurrent(); return action(filename); });
       } } : {}),
       managedGitFamily: async cwd => { assertCurrent(); return base.managedGitFamily?.(cwd); },
-      publishData: (value, provenance) => { assertCurrent(); return base.publishData(value, provenance); },
+      publishData: (value, provenance) => {
+        assertCurrent();
+        // Fork tool output belongs only to the model response and the M02
+        // effect receipt. Persisting it as ordinary parent data would surface
+        // speculative review output in foreground panels before settlement.
+        return { id: randomUUID(), threadId: owner.threadId, revision: 1, value, provenance: `idle-review:${provenance}`, createdAt: now() };
+      },
       progress: () => {},
     };
     const execute = async () => { const result = await domainModule.handleDomainTool(call.name, call.args, domain); assertCurrent(); return result; };

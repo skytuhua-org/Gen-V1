@@ -68,7 +68,7 @@ function publish(ctx: DomainContext, value: unknown, source: string) {
   return ctx.publishData(JSON.parse(JSON.stringify(value, (_, v) => typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? { base64: Buffer.from(v).toString("base64") } : v)), source);
 }
 const gitPrefix = ["--no-pager", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "diff.external=", "-c", "core.pager=cat", "-c", "core.hooksPath=", "-c", "core.untrackedCache=false", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "mailmap.file=", "-c", "mailmap.blob=", "-c", "log.showSignature=false", "-c", "protocol.allow=never"];
-async function git(ctx: DomainContext, resourceId: string, args: string[]) {
+async function gitExec(ctx: DomainContext, resourceId: string, args: string[]) {
   return access(ctx, resourceId, undefined, false, async cwd => {
   return withGitMetadata(cwd, ctx.signal, async (metadata, worktree,signal) => {
   const prefix = [...gitPrefix, `--git-dir=${metadata}`, `--work-tree=${worktree}`];
@@ -76,10 +76,22 @@ async function git(ctx: DomainContext, resourceId: string, args: string[]) {
   if (top.exitCode !== 0 || top.cancelled || top.timedOut) throw new HarnessError("GIT_ERROR", "Selected resource is not an available repository", top);
   const [grantedRoot, gitRoot] = await Promise.all([realpath(worktree), realpath(top.stdout.trim())]);
   if (relative(grantedRoot, gitRoot) !== "") throw new HarnessError("GRANT_REQUIRED", "Grant the repository root explicitly");
-  const result = await runProcess(gitExecutable(), [...prefix, ...args], worktree, signal, m => ctx.progress(m));
-  return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
+  return runProcess(gitExecutable(), [...prefix, ...args], worktree, signal, m => ctx.progress(m));
   }, await ctx.managedGitFamily?.(cwd));
   });
+}
+async function git(ctx: DomainContext, resourceId: string, args: string[]) {
+  const result = await gitExec(ctx, resourceId, args);
+  return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
+}
+function assertDiffPathsAllowed(ctx: DomainContext, nameStatus: string): void {
+  const parts = nameStatus.split("\0").filter(Boolean);
+  for (let index = 0; index < parts.length;) {
+    const status = parts[index++]!;
+    const paths = [parts[index++]!];
+    if (status.startsWith("R") || status.startsWith("C")) paths.push(parts[index++]!);
+    if (paths.some(path => path && ctx.denyFilePath?.(path))) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+  }
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
   active(ctx);
@@ -115,7 +127,17 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       return publish(ctx, { title: a.title, value: a.value, sources }, `Derived synthesis; ${sources.map(s => provenance(s.resourceId, s.path, s.sha256)).join("; ")}`);
     }
     case "repository_status": { const a = parse("repository_status", rawArgs); return git(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]); }
-    case "repository_diff": { const a = parse("repository_diff", rawArgs); if (a.path) await ctx.resolveResource(a.resourceId, a.path, false); return git(ctx, a.resourceId, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : []), "--", ...(a.path ? [a.path] : [])]); }
+    case "repository_diff": {
+      const a = parse("repository_diff", rawArgs), base = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : [])];
+      const selectors = ["--", ...(a.path ? [a.path] : [])];
+      if (a.path) await ctx.resolveResource(a.resourceId, a.path, false);
+      if (ctx.denyFilePath) {
+        const names = await gitExec(ctx, a.resourceId, [...base, "--name-status", "-z", ...selectors]);
+        if (names.truncated) throw new HarnessError("RESOURCE_LIMIT", "The repository diff path manifest exceeds its bounded output window");
+        if (names.exitCode === 0 && !names.cancelled && !names.timedOut) assertDiffPathsAllowed(ctx, names.stdout);
+      }
+      return git(ctx, a.resourceId, [...base, ...selectors]);
+    }
     case "repository_log": { const a = parse("repository_log", rawArgs); return git(ctx, a.resourceId, ["log", `-n${a.limit ?? 10}`, "--format=%H%x09%aI%x09%s", "--no-decorate"]); }
     case "file_replace_prepare": {
       const a = parse("file_replace_prepare", rawArgs), source = await readResource(ctx, a.resourceId, a.path); utf8(source.bytes);

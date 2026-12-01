@@ -1,17 +1,20 @@
 import {afterEach,expect,it} from 'vitest';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
+import {realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
 import {Service} from '../packages/core/service.ts';
 import type {DataRecord,Message,ResourceGrant,RuntimeAdapter,Thread,ToolOwner} from '../packages/contracts/index.ts';
 import type {ToolEffectRecord} from '../packages/contracts/tool-effects.ts';
+import {handleDomainTool,type DomainContext} from '../packages/capabilities/index.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
 
 async function fixture() {
- const root=await mkdtemp(join(tmpdir(),'hermes-idle-tools-')),project=join(root,'project');
+ const root=await mkdtemp(join(realpathSync(tmpdir()),'hermes-idle-tools-')),project=join(root,'project');
  await mkdir(project);await writeFile(join(project,'source.txt'),'read-only source');
  const store=new Store(join(root,'storage'));
  const runtime:RuntimeAdapter={configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
@@ -21,7 +24,7 @@ async function fixture() {
  const grant:ResourceGrant={id:'grant',threadId:thread.id,kind:'project',path:project,label:'Project',writable:true,createdAt:stamp};
  store.internal('fixture',thread.id,()=>{store.put('thread',thread.id,thread.id,thread);store.put('resource',grant.id,thread.id,grant);});
  const owner:ToolOwner={threadId:thread.id,runId:null,epoch:3,projectId:'project-id',workspaceId:'workspace-id',accountBinding:'acct'};
- return {store,service,thread,grant,owner};
+ return {store,service,thread,grant,owner,project};
 }
 
 it('executes a registered read-only fork tool only under exact current owner custody',async()=>{
@@ -40,9 +43,34 @@ it('denies writes, stale owners and cancelled fork signals before execution',asy
  await expect(f.service.idleReviewTool({name:'repository_read',args:{resourceId:f.grant.id,path:'source.txt'}},{...f.owner,epoch:4},new AbortController().signal)).rejects.toMatchObject({code:'AUTHORITY_DENIED'});
  const cancelled=new AbortController();cancelled.abort();
  await expect(f.service.idleReviewTool({name:'repository_read',args:{resourceId:f.grant.id,path:'source.txt'}},f.owner,cancelled.signal)).rejects.toMatchObject({code:'CANCELLED'});
+ const revoking=f.service.idleReviewTool({name:'repository_read',args:{resourceId:f.grant.id,path:'source.txt'}},f.owner,new AbortController().signal);
+ f.store.internal('fixture.grant-revoked',f.thread.id,()=>f.store.remove('resource',f.grant.id));
+ await expect(revoking).rejects.toMatchObject({code:'AUTHORITY_DENIED'});
+ f.store.internal('fixture.grant-restored',f.thread.id,()=>f.store.put('resource',f.grant.id,f.thread.id,f.grant));
  const racing=f.service.idleReviewTool({name:'repository_read',args:{resourceId:f.grant.id,path:'source.txt'}},f.owner,new AbortController().signal);
  f.store.internal('fixture.owner-change',f.thread.id,()=>f.store.put('thread',f.thread.id,f.thread.id,{...f.thread,epoch:4}));
  await expect(racing).rejects.toMatchObject({code:'AUTHORITY_DENIED'});
  expect(f.store.all<ToolEffectRecord>('toolEffect').filter(effect=>effect.state==='SUCCEEDED')).toHaveLength(0);
  expect(f.store.all<DataRecord>('data',f.thread.id)).toHaveLength(0);
+});
+
+it('denies a whole-repository diff when any changed path is denied by file policy',async()=>{
+ const f=await fixture();
+ execFileSync('git',['init'],{cwd:f.project,stdio:'ignore'});
+ await writeFile(join(f.project,'visible.txt'),'visible change');
+ await writeFile(join(f.project,'secret.txt'),'secret change');
+ execFileSync('git',['add','.'],{cwd:f.project,stdio:'ignore'});
+ const ctx:DomainContext={
+  threadId:f.thread.id,signal:new AbortController().signal,
+  resolveResource:async(_id,path)=>join(f.project,path??''),
+  denyFilePath:path=>path==='secret.txt',
+  publishData:(value,provenance)=>({id:'data',threadId:f.thread.id,revision:1,value,provenance,createdAt:new Date().toISOString()}),
+  prepareOperation:()=>{throw new Error('writes denied');},
+  progress:()=>{},
+ };
+ await expect(handleDomainTool('repository_diff',{resourceId:f.grant.id,staged:true},ctx)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ await expect(handleDomainTool('repository_diff',{resourceId:f.grant.id,staged:true,path:'.'},ctx)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ const visible=await handleDomainTool('repository_diff',{resourceId:f.grant.id,staged:true,path:'visible.txt'},ctx) as DataRecord;
+ expect(JSON.stringify(visible.value)).toContain('visible change');
+ expect(JSON.stringify(visible.value)).not.toContain('secret change');
 });
