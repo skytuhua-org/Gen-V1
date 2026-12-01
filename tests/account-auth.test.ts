@@ -129,14 +129,17 @@ it.each(['https://ghe.example.com', 'ghe.example.com', 'https://api.github.com.e
   const store = await copilotFixture({ enterpriseUrl }), requests = stubFetch(() => Response.json({ token: 't', expires_at: 1 }));
   expect(await readAccountAuth(store,{providerId:'github-copilot',accountId:null})).toMatchObject({state:'unavailable'}); expect(requests).toEqual([]);
 });
-it.each([401, 403])('reports a GitHub token refused for Copilot (HTTP %i) as rejected', async status => {
+it.each([401])('reports a GitHub token refused for Copilot (HTTP %i) as rejected', async status => {
   const store = await copilotFixture(); stubFetch(() => new Response('{"message":"private detail"}', { status, headers: { 'content-type': 'application/json' } }));
   const value = await readAccountAuth(store,{providerId:'github-copilot',accountId:null});
   expect(value).toMatchObject({state:'rejected'}); expect(JSON.stringify(value)).not.toMatch(new RegExp(`${githubToken}|private detail`));
 });
 it.each([
   ['rate limit', () => new Response('{}', { status: 429, headers: { 'content-type': 'application/json' } })],
-  ['missing token', () => Response.json({ expires_at: 1 })],
+  ['throttled forbidden', () => new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } })],
+  ['missing token', () => Response.json({ expires_at: 1_900_000_000 })],
+  ['empty token', () => Response.json({ token: '', expires_at: 1_900_000_000 })],
+  ['already expired token', () => Response.json({ token: 'tid=expired-private-token', expires_at: 1 })],
   ['network failure', () => Promise.reject(new TypeError('private network detail'))]
 ] as const)('keeps a Copilot check without an authentication refusal unconfirmed (%s)', async (_name, respond) => {
   const store = await copilotFixture(); stubFetch(respond);

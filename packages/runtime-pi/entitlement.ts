@@ -47,7 +47,10 @@ export async function probeCopilotEntitlement(credential: { refresh?: unknown; e
   if (typeof credential.refresh !== 'string' || !credential.refresh || (credential.enterpriseUrl !== undefined && credential.enterpriseUrl !== null && credential.enterpriseUrl !== '')) return 'unconfirmed';
   try {
     const result = await fetchBoundedJson('https://api.github.com/copilot_internal/v2/token', { Authorization: `Bearer ${credential.refresh}`, ...COPILOT_HEADERS }, 64 * 1024, signal);
-    if (!result || typeof result !== 'object' || typeof (result as { token?: unknown }).token !== 'string' || typeof (result as { expires_at?: unknown }).expires_at !== 'number') return 'unconfirmed';
+    const token = (result as { token?: unknown } | null)?.token, expiresAt = (result as { expires_at?: unknown } | null)?.expires_at;
+    // expires_at is unix seconds; a non-finite, past or missing expiry means the issued token is not usable.
+    if (typeof token !== 'string' || !token || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt * 1000 <= Date.now()) return 'unconfirmed';
     return 'accepted';
-  } catch (error) { return entitlementFailure(error, signal); }
+  // api.github.com answers bad credentials with 401; 403/429 on this exchange are throttling or policy, not proof the saved sign-in was refused.
+  } catch (error) { return entitlementFailure(error, signal, [401]); }
 }
