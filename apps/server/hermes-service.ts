@@ -38,7 +38,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const packagedPython=fileURLToPath(new URL('../../hermes-python/python.exe',import.meta.url));
  integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path});
  const backgroundAuth=new GitHubAuth(store.dataDir,networkProxyFetch);
- service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,agentWorkRoleProofs:{codeWorktree:managedChild.prove},agentWorkRoleHandlers:{codeWorktree:managedChild.handle},managedChildProfile:()=>managedChildExecutionProfile(managedChildOptions),background:{gate:hermesModelCapacity,
+ service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,agentWorkRoleProofs:{codeWorktree:managedChild.prove},agentWorkRoleHandlers:{codeWorktree:managedChild.handle},managedChildProfile:()=>managedChildExecutionProfile(managedChildOptions),managedChildLifecycle:{open:workId=>projects.openManagedChildWorkspace(workId),review:workId=>projects.reviewManagedChildWorkspace(workId),release:input=>projects.releaseManagedChildWorkspace(input)},background:{gate:hermesModelCapacity,
   // M03: the policy decides; without an operator-approved profile, trust and
   // installed backend the command stays HOLD_EXECUTION_PROFILE. No fallback.
   executionGate:async({profileId,spec})=>{

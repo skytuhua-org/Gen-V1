@@ -1,0 +1,69 @@
+import {afterEach,expect,it} from 'vitest';
+import {execFileSync} from 'node:child_process';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {Store} from '../packages/storage/store.ts';
+import {ProjectTools} from '../packages/workspace/tools.ts';
+import {createManagedChildWorkspaceHooks,managedChildExecutionProfile} from '../packages/workspace/managed-child.ts';
+import {Service} from '../packages/core/service.ts';
+import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
+import {testEffectAuthenticator} from './fixtures/effect-authenticator.ts';
+import type {RuntimeAdapter,Thread} from '../packages/contracts/index.ts';
+
+const cleanups:(()=>Promise<void>)[]=[];
+afterEach(async()=>{
+ try{for(const close of cleanups.splice(0).reverse())await close();}
+ finally{__setCapabilityFlagForTests('agents.workV1',undefined);__setCapabilityFlagForTests('workspace.writeDelegateV1',undefined);}
+});
+
+const runtime:RuntimeAdapter={configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+
+/** End-to-end host approval regression for issue #2038. This intentionally
+ * requires the real M03 Windows-container proof; it never substitutes a
+ * synthetic profile. Run with GEN_MANAGED_CHILD_NATIVE=1 on the qualified
+ * Windows host. */
+it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')('prepares, approves and admits one exact managed child allocation without receipt or lifecycle corruption',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'gen-managed-child-flow-')),source=join(root,'source');await mkdir(source);
+ const git=(...args:string[])=>execFileSync('git',['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
+ await writeFile(join(source,'one.txt'),'one\n');git('add','.');git('commit','-m','Initial');
+ const store=new Store(join(root,'data')),projects=new ProjectTools(store);
+ const connected=await projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Fixture',path:source}}),projectId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
+ const thread:Thread={id:'parent',title:'Parent',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'working',epoch:3,runId:'run-parent',modelId:'fixture/model',sessionPath:null,kind:'main'};
+ store.internal('fixture',thread.id,()=>store.put('thread',thread.id,thread.id,thread));
+ await projects.prepareWorkspace(thread);
+ const options={store,projects,stagingRoot:join(root,'managed-child-staging')},hooks=createManagedChildWorkspaceHooks(options);
+ __setCapabilityFlagForTests('agents.workV1',true);__setCapabilityFlagForTests('workspace.writeDelegateV1',true);
+ const service=new Service(store,runtime,{
+  toolEffectFlags:{'audit.effectsV1':true,'security.authorityV1':true},toolEffectAuthenticator:testEffectAuthenticator(),
+  managedChildProfile:()=>managedChildExecutionProfile(options),agentWorkRoleProofs:{codeWorktree:hooks.prove},agentWorkRoleHandlers:{codeWorktree:hooks.handle},
+  agentWorkRuntimeFactory:()=>({supportsLiveSteer:false,send:async input=>({inputId:input.inputId,owner:input.owner,receiptId:'fixture-receipt',entered:true as const}),cancel:async()=>{},dispose:async()=>{}}),
+ });
+ cleanups.push(async()=>{await service.dispose();await projects.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
+
+ const prepare=await service.command({id:'prepare-allocation',type:'agentWork.prepareChildAllocation',threadId:thread.id,payload:{workId:'work-child',childThreadId:'child-worker'}});
+ const prepared=(prepare.result as {operationId:string;revision:number;profileDigest:string});
+ expect(prepared.profileDigest).toMatch(/^[a-f0-9]{64}$/);
+ const beforeApprove=store.get<{approved:boolean}>('operation',prepared.operationId)!;
+ expect(beforeApprove.approved).toBe(false);
+ await service.command({id:'approve-allocation',type:'operation.approve',threadId:thread.id,payload:{operationId:prepared.operationId,revision:prepared.revision}});
+ const approval=store.all<{operationId:string;remainingUses:number}>('approval').find(item=>item.operationId===prepared.operationId);
+ expect(approval).toMatchObject({remainingUses:1});
+ expect(store.get<{status:string}>('operation',prepared.operationId)).toMatchObject({status:'prepared'});
+
+ const admission={commandId:'admit-allocation',workId:'work-child',role:'CODE_WORKTREE' as const,childThreadId:'child-worker',prompt:'Use only the allocated child worktree.',expectedOutputSchema:{type:'object'},grantSubset:[],budget:{tokens:100,ms:5000},allocationOperationId:prepared.operationId};
+ const work=await service.command({id:'admit-allocation',type:'agentWork.admit',threadId:thread.id,payload:admission});
+ expect(work.result).toMatchObject({workId:'work-child'});
+ await expect.poll(()=>store.get<{state:string}>('agentWork','work-child')?.state,{timeout:5000}).toBe('RUNNING');
+ const allocation=store.all<{workId:string;workspaceId:string;path:string}>('managedChildWorkspace').find(item=>item.workId==='work-child');
+ expect(allocation).toBeTruthy();
+ expect(store.get<Thread>('thread','child-worker')).toMatchObject({workspaceId:allocation!.workspaceId});
+ expect(store.get<{remainingUses:number}>('approval',store.all<{approvalId:string;operationId:string}>('approval').find(item=>item.operationId===prepared.operationId)!.approvalId)).toMatchObject({remainingUses:0});
+ expect(store.get<{status:string}>('operation',prepared.operationId)).toMatchObject({status:'succeeded'});
+
+ const replay=await service.command({id:'admit-allocation',type:'agentWork.admit',threadId:thread.id,payload:admission});
+ expect(replay.result).toEqual(work.result);
+ expect(store.all('agentWork')).toHaveLength(1);
+},60000);

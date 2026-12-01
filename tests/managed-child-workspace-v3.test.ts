@@ -63,3 +63,30 @@ it.runIf(process.platform==='win32')('refuses missing or non-exact approval befo
  await expect(f.projects.allocateManagedChildWorkspace(wrong)).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
  expect(f.store.all('managedChildWorkspace')).toHaveLength(0);
 },30000);
+
+
+it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires review/teardown confirmation, then releases it explicitly',async()=>{
+ const f=await fixture(),input={...f.inputBase,approvalId:'approval-lifecycle'};
+ insertApproval(f.store,input,input.approvalId);
+ const allocation=await f.projects.allocateManagedChildWorkspace(input);
+ await writeFile(join(allocation.path,'dirty.txt'),'dirty\n');
+ f.store.internal('fixture.terminal',f.thread.id,()=>{
+  storeThread(f.store,input.childThreadId,allocation.workspaceId,f.projectId);
+  f.store.put('agentWork',input.workId,f.thread.id,{workId:input.workId,state:'CANCELLED'});
+ });
+ const opened=await f.projects.openManagedChildWorkspace(input.workId);
+ expect(opened).toMatchObject({path:allocation.path,branch:allocation.branch,ownerThreadId:input.childThreadId});
+ const review=await f.projects.reviewManagedChildWorkspace(input.workId);
+ expect(review).toMatchObject({dirty:true,terminal:true});
+ expect(review.allocation).toMatchObject({state:'RETAINED_DIRTY',revision:allocation.revision+1});
+ await expect(f.projects.releaseManagedChildWorkspace({workId:input.workId,confirm:'delete',expectedRevision:review.allocation.revision})).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ await expect(f.projects.releaseManagedChildWorkspace({workId:input.workId,confirm:'DELETE',expectedRevision:allocation.revision})).rejects.toMatchObject({code:'STALE_REVISION'});
+ const released=await f.projects.releaseManagedChildWorkspace({workId:input.workId,confirm:'DELETE',expectedRevision:review.allocation.revision});
+ expect(released).toMatchObject({released:true});
+ expect(released.allocation).toMatchObject({state:'RELEASED'});
+ await expect(mkdir(join(allocation.path,'probe'),{recursive:false})).rejects.toThrow();
+},30000);
+
+function storeThread(store:Store,childThreadId:string,workspaceId:string,projectId:string){
+ store.put('thread',childThreadId,childThreadId,{id:childThreadId,title:'child',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'stopped',epoch:1,runId:null,modelId:'fixture/model',sessionPath:null,kind:'delegate',workspaceId});
+}

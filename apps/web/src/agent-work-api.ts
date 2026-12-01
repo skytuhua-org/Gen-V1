@@ -17,7 +17,7 @@ export interface AgentWorkRow {
    * never guessed from siblings or parent grants. */
   workspace: {
     repository: string; repositoryId: string | null; branch: string | null; worktreeId: string | null; path: string | null;
-    ownerThreadId: string; ownerKind: string; retained: boolean;
+    ownerThreadId: string; ownerKind: string; retained: boolean; allocationState?: string | null; allocationRevision?: number | null;
   };
   grants: {id: string; label: string; writable: boolean}[];
   budget: {tokens: number | null; ms: number | null}; outputRef: {id: string; revision: number} | null;
@@ -67,6 +67,9 @@ export const createAgentWork = (threadId: string, args: {role: AgentWorkRow['rol
 export const sendAgentInput = (threadId: string, args: {workId: string; kind: 'STEER' | 'FOLLOW_UP'; text: string; inputId?: string; dedupeKey?: string}) =>
   command('agentWork.input', {...args, inputId: args.inputId ?? crypto.randomUUID(), dedupeKey: args.dedupeKey ?? crypto.randomUUID()}, threadId);
 export const stopAgentWork = (threadId: string, workId: string) => command('agentWork.stop', {workId}, threadId);
+export const openManagedChildWorkspace = (threadId: string, workId: string) => command('agentWork.managedChild.open', {workId}, threadId);
+export const reviewManagedChildWorkspace = (threadId: string, workId: string) => command('agentWork.managedChild.review', {workId}, threadId);
+export const deleteManagedChildWorkspace = (threadId: string, workId: string, expectedRevision: number) => command('agentWork.managedChild.delete', {workId, confirm: 'DELETE', expectedRevision}, threadId);
 export const resumeAgentWork = (threadId: string, workId: string) => command('agentWork.resume', {workId}, threadId);
 export const cancelAgentInput = (threadId: string, targetThreadId: string, inputId: string) => command('agentWork.input.cancel', {targetThreadId, inputId}, threadId);
 export const editAgentInput = (threadId: string, targetThreadId: string, inputId: string, text: string, expectedRevision: number) => command('agentWork.input.edit', {targetThreadId, inputId, text, expectedRevision}, threadId);

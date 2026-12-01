@@ -4180,6 +4180,7 @@
     "tests/m16-installed-control-scenario.test.ts",
     "tests/m16-installed-identity.test.ts",
     "tests/m16_evidence_generator.py",
+    "tests/managed-child-approval-flow-v3.test.ts",
     "tests/managed-child-workspace-v3.test.ts",
     "tests/managed-git-family.test.ts",
     "tests/manual-edit-client.test.ts",

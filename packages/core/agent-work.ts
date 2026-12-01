@@ -690,6 +690,15 @@ export class AgentWorkCoordinator {
     await Promise.all(works.map(work => this.awaitChildCleanup(work.workId)));
   }
 
+  /** Confirm no live, starting or closing adapter remains for one work item.
+   * Managed-child deletion uses this as the child-teardown precondition. */
+  async confirmChildTeardown(workId: string): Promise<void> {
+    if (this.live.has(workId) || this.starting.has(workId)) throw new HarnessError('APPROVAL_REQUIRED', 'The managed child adapter is still active.');
+    const closing = this.closing.get(workId);
+    if (closing) await closing.result;
+    if (this.live.has(workId) || this.starting.has(workId) || this.closing.has(workId)) throw new HarnessError('APPROVAL_REQUIRED', 'The managed child teardown could not be confirmed.');
+  }
+
   async stop(ctx: RunContext, workId: string): Promise<AgentWorkV1> {
     const work = this.stored(workId);
     if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);

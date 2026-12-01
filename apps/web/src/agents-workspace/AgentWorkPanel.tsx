@@ -5,7 +5,7 @@ import {Select} from '../../../../packages/ui-shell/Select';
 import {Modal} from '../../../../packages/ui-shell/Modal';
 import {
   getAgentWork, getAgentWorkInputs, getAgentWorkMessages, getAgentWorkOutput, getAgentWorkPlan,
-  createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage,
+  createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage, openManagedChildWorkspace, reviewManagedChildWorkspace, deleteManagedChildWorkspace,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 
@@ -31,6 +31,8 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const [selectedGrants, setSelectedGrants] = useState<ReadonlySet<string>>(() => new Set());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [childAction, setChildAction] = useState<Record<string, string>>({});
+  const [confirmingChildDelete, setConfirmingChildDelete] = useState<string | null>(null);
   const busy = useRef(false);
   const evidenceRequest = useRef(0);
   const lifecycle = useDisposal();
@@ -170,6 +172,18 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     if (work.outputStatus === 'changed') return 'reported output changed';
     return work.evidence.refs ? `${work.evidence.stale}/${work.evidence.refs} refs stale` : 'no evidence yet';
   };
+  const runChildAction = (work: AgentWorkRow, action: 'open' | 'review' | 'delete') => {
+    const write = (text: string) => setChildAction(current => ({...current, [work.workId]: text}));
+    const fail = (error: unknown) => write(error instanceof Error ? error.message : 'Managed worktree action failed');
+    if (action === 'open') void openManagedChildWorkspace(threadId, work.workId).then(result => { const value = result.result as {path?: string; branch?: string}; write(`Open: ${value.path ?? 'unknown path'} · ${value.branch ?? 'unknown branch'}`); }).catch(fail);
+    if (action === 'review') void reviewManagedChildWorkspace(threadId, work.workId).then(result => { const value = result.result as {dirty?: boolean; changeCount?: number; allocation?: {state?: string; revision?: number}}; write(`Review: ${value.dirty ? 'dirty' : 'clean'} · ${value.changeCount ?? 0} changes · ${value.allocation?.state ?? 'unknown'} · revision ${value.allocation?.revision ?? 'unknown'}`); void refresh(); }).catch(fail);
+    if (action === 'delete') {
+      if (confirmingChildDelete !== work.workId) { setConfirmingChildDelete(work.workId); write('Confirm deletion explicitly. This removes the retained worktree and branch.'); return; }
+      const revision = work.workspace.allocationRevision;
+      if (revision === null || revision === undefined) { write('Review the retained worktree before deletion.'); return; }
+      void deleteManagedChildWorkspace(threadId, work.workId, revision).then(() => { setConfirmingChildDelete(null); write('Retained worktree deleted.'); void refresh(); }).catch(fail);
+    }
+  };
   const workspaceLabel = (work: AgentWorkRow) => {
     const workspace = work.workspace;
     if (!workspace) return `${work.worktree ?? 'unbound repository'} · unbound branch · unbound worktree · owner ${work.owner.threadId}`;
@@ -237,7 +251,13 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
           {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
           {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
+          {work.workspace.retained && work.workspace.allocationState !== 'RELEASED' && <span className="agents-work-lifecycle">
+            <button type="button" onClick={() => runChildAction(work, 'open')}>Open</button>
+            <button type="button" onClick={() => runChildAction(work, 'review')}>Review</button>
+            <button type="button" className={confirmingChildDelete === work.workId ? 'danger' : ''} onClick={() => runChildAction(work, 'delete')}>{confirmingChildDelete === work.workId ? 'Confirm delete' : 'Delete'}</button>
+          </span>}
         </header>
+        {childAction[work.workId] && <p className="agents-work-meta" role="status">{childAction[work.workId]}</p>}
         <div className="agents-work-send">
           <input aria-label={`Message work ${work.workId}`} placeholder="Steer or queue a follow-up…" value={drafts[work.workId]?.text ?? ''} onChange={e => {const text = e.target.value; setDrafts(d => ({...d, [work.workId]: {text}}));}} disabled={work.state !== 'RUNNING' && work.state !== 'QUEUED'}/>
           <button type="button" disabled={pendingInputs.has(work.workId) || work.state !== 'RUNNING' || !work.steerSupported} title={work.steerSupported ? 'Delivered to the running child immediately' : 'This work does not support live steering'} onClick={() => send(work, 'STEER')}>Steer now</button>

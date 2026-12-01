@@ -28,7 +28,7 @@ import { discoverCapabilities } from './discovery.ts';
 import { inspectTask } from './task-inspection.ts';
 import {PlanningCoordinator} from './planning.ts';
 import {AgentWorkCoordinator} from './agent-work.ts';
-import type {AgentInputV1} from '../contracts/agent-work.ts';
+import type {AgentInputV1,AgentWorkV1} from '../contracts/agent-work.ts';
 import {PlanExtensionStore} from './plan-extension.ts';
 import {PLAN_RUNTIME_GUIDANCE} from './planning-tools.ts';
 import type {CanonicalPlanJobProvider} from './plan-timeline.ts';
@@ -129,6 +129,12 @@ export interface ServiceOptions {
   agentWorkRoleHandlers?:ConstructorParameters<typeof AgentWorkCoordinator>[0]['roleHandlers'];
   /** Host-only proof lookup used to prepare exact managed-child allocation operations. */
   managedChildProfile?:()=>Promise<{profileDigest:string;backendProofRef:string}|null>;
+  /** Host-composed managed-child retained-worktree lifecycle. */
+  managedChildLifecycle?:{
+   open(workId:string):Promise<unknown>;
+   review(workId:string):Promise<unknown>;
+   release(input:{workId:string;confirm:string;expectedRevision:number}):Promise<unknown>;
+  };
   predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
   /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
@@ -1184,6 +1190,17 @@ export class Service {
           const operation:Operation={id:randomUUID(),threadId:thread.id,revision:1,kind:managedChildAllocationOperationKind,args:managedChildAllocationOperationArgs(input),resourceIds:[],preconditions:{owner:digest(owner)},description:'Allocate one confined managed child worktree for '+input.childThreadId,status:'prepared',approved:false,createdAt:now()};
           this.store.internal('operation.prepared',thread.id,()=>{this.store.put('operation',operation.id,thread.id,operation);this.projectTrust.markPrepared(operation);this.operationData(operation);return operation;});
           return {operationId:operation.id,revision:operation.revision,profileDigest:profile.profileDigest};
+        }
+        case 'agentWork.managedChild.open':
+        case 'agentWork.managedChild.review':
+        case 'agentWork.managedChild.delete': {
+          if(!this.options.managedChildLifecycle)throw new HarnessError('CAPABILITY_UNAVAILABLE','Managed child workspace lifecycle is unavailable on this host.');
+          const workId=text(p,'workId',160),work=this.store.get<AgentWorkV1>('agentWork',workId),parentThread=this.thread(ctx.threadId);
+          if(!work||work.parentOwner.threadId!==parentThread.id)throw new HarnessError('NOT_FOUND','Managed child work is unavailable.');
+          if(command.type==='agentWork.managedChild.open')return this.options.managedChildLifecycle.open(workId);
+          if(command.type==='agentWork.managedChild.review')return this.options.managedChildLifecycle.review(workId);
+          await this.agentWork.confirmChildTeardown(workId);
+          return this.options.managedChildLifecycle.release({workId,confirm:text(p,'confirm',32),expectedRevision:typeof p.expectedRevision==='number'&&Number.isInteger(p.expectedRevision)&&p.expectedRevision>=0?p.expectedRevision:(()=>{throw new HarnessError('INVALID_INPUT','A nonnegative expectedRevision is required.')})()});
         }
         case 'agentWork.admit':
           if (p.commandId !== command.id) throw new HarnessError('INVALID_INPUT', 'Admission commandId must match the admitted command');

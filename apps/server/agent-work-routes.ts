@@ -77,6 +77,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     const project = childThread?.projectId
       ? store.get<{id: string; name?: string}>('workspaceProject', childThread.projectId)
       : null;
+    const allocation = store.all<{workId: string; state: string; revision: number}>('managedChildWorkspace').find(item => item.workId === work.workId) ?? null;
     const writable = grants.find(grant => grant.writable)?.path ?? null;
     return {
       workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason,
@@ -92,6 +93,8 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
         ownerThreadId: work.childOwner.threadId,
         ownerKind: childThread?.kind ?? 'missing',
         retained: ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(work.state) && binding !== null,
+        allocationState: allocation?.state ?? null,
+        allocationRevision: allocation?.revision ?? null,
       },
       grants: grants.map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
       budget: work.budget, outputRef: work.outputRef, repairAttempts: work.repairAttempts,
