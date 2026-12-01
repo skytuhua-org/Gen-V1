@@ -1994,7 +1994,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t03-fork-api-current-tests.log",
-          "logDigest": "93fbe01c445874cc5dc095fdb6e2c783fe7f9aa93ee6c1882ca34484f1fe3144"
+          "logDigest": "645450d6e9a5f8ec63f88b27afaf8c02bc510c7ca664725ba59b97fa1bc57e1e"
         }
       ],
       "artifactRefs": [
@@ -2190,7 +2190,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t04-intake-a01-final-tests.log",
-          "logDigest": "2dcec55283070f2b6c78d57ad5dbfa9e42bed0b5abf402fefd572ed78be5c1d5"
+          "logDigest": "6b13c941b8851e342eed9a057fc0d23ccf285cdece001af915691bfb06bb386f"
         },
         {
           "argv": [
@@ -2205,7 +2205,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t04-intake-a01-final-typecheck.log",
-          "logDigest": "69cbaff3780e3f5b5fa6dca18f00259dca4e5c70615048febd5b8e98304441e1"
+          "logDigest": "45f81c1b9bfe1af27578eb9d33d7a77fd1134f235812b3be67246b9ffadcb53c"
         },
         {
           "argv": [
@@ -2220,7 +2220,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/t04-intake-a01-final-lint.log",
-          "logDigest": "760f2548cad61983a8f8e87d4ce67f889097617c32e5dc781828a809d42a28b2"
+          "logDigest": "ea9b8009f737f9b6cf2f571d2a9c915c8347401101e6092629ae14b1b23864f5"
         }
       ],
       "artifactRefs": [
