@@ -1,0 +1,7 @@
+
+> gen-v1@0.6.5 typecheck <REPO_ROOT>
+> bun check --no-script
+
+✓ No type errors in 1,813 files [945.79ms]
+
+exit:0

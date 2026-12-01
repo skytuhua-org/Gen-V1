@@ -1,0 +1,124 @@
+[
+  {
+    "id": "core-focused",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "tests/execution-boundary-v3.test.ts",
+      "tests/execution-platform-proof-v3.test.ts",
+      "tests/project-trust-hardlinks-v3.test.ts",
+      "tests/project-trust-custody-v3.test.ts",
+      "tests/project-trust-verification-races-v3.test.mjs",
+      "tests/operation-project-trust-v3.test.ts",
+      "tests/secret-resolution-races-v3.test.ts",
+      "--maxWorkers=1",
+      "--reporter=dot"
+    ],
+    "startedAt": "2026-12-01T06:13:48.861501Z",
+    "endedAt": "2026-12-01T06:14:26.520297Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/a0b442e-core-focused.log",
+    "digest": "29f6638643ef1ed843b348892b55fcd7c2dd3ca34e874bd52d4b69f1ec14db13"
+  },
+  {
+    "id": "redaction-trust-focused",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "tests/project-trust-v3.test.ts",
+      "tests/secret-custody-v3.test.ts",
+      "tests/secret-approval-lifetime-v3.test.ts",
+      "tests/secret-redaction-json-v3.test.ts",
+      "tests/readiness-manifest.test.ts",
+      "--maxWorkers=1",
+      "--reporter=dot"
+    ],
+    "startedAt": "2026-12-01T06:14:26.520875Z",
+    "endedAt": "2026-12-01T06:14:41.857997Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/a0b442e-redaction-trust-focused.log",
+    "digest": "dd0902e710862a0be6e4cb39ee670571e6755ad9b20c8910c91207e19445c59c"
+  },
+  {
+    "id": "integration-focused",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "tests/package-screening-cache-v3.test.ts",
+      "tests/plugin-lifecycle-v3.test.ts",
+      "tests/plugin-protocol-decisions-v6.test.ts",
+      "tests/verification-executor-binding.test.ts",
+      "tests/verification-executor.test.ts",
+      "tests/debug-policy-v3.test.ts",
+      "--maxWorkers=1",
+      "--reporter=dot"
+    ],
+    "startedAt": "2026-12-01T06:14:41.858547Z",
+    "endedAt": "2026-12-01T06:14:47.854984Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/a0b442e-integration-focused.log",
+    "digest": "8188006ba23a05182e6c6937b6a03aa18b71e8829265972236334812a5cdc19b"
+  },
+  {
+    "id": "backend-focused",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "vitest",
+      "run",
+      "tests/windows-container-backend.test.ts",
+      "tests/windows-container-backend-runner.test.ts",
+      "tests/execution-boundary-v3.test.ts",
+      "tests/execution-platform-proof-v3.test.ts",
+      "tests/project-trust-hardlinks-v3.test.ts",
+      "tests/verification-executor-binding.test.ts",
+      "tests/verification-executor.test.ts",
+      "--maxWorkers=1",
+      "--reporter=dot"
+    ],
+    "startedAt": "2026-12-01T06:14:47.855476Z",
+    "endedAt": "2026-12-01T06:14:53.926986Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/a0b442e-backend-focused.log",
+    "digest": "a14445f227043d099010374329eecdddf27df81689fb7e7b95d4d1760beff9e5"
+  },
+  {
+    "id": "typecheck",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "typecheck"
+    ],
+    "startedAt": "2026-12-01T06:14:53.927528Z",
+    "endedAt": "2026-12-01T06:14:55.412498Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/a0b442e-typecheck.log",
+    "digest": "f7b6d74c3e112ff116206f1faff5c125a931860055673484d8f45a730458e799"
+  },
+  {
+    "id": "lint",
+    "argv": [
+      "corepack",
+      "pnpm",
+      "exec",
+      "bun",
+      "lint",
+      "--no-script"
+    ],
+    "startedAt": "2026-12-01T06:14:55.412996Z",
+    "endedAt": "2026-12-01T06:14:56.907194Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/m03-container-logs/a0b442e-lint.log",
+    "digest": "4bb6e26816a5f0e2872f34904098934151b711b3c21d4dd1b374f4ea35d03dfc"
+  }
+]
