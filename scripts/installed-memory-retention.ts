@@ -178,13 +178,14 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     observations.push({step: 'installed-live-memory-foreground', status: 'NOT_RUN', reason: 'GEN_LOCAL_OPENAI_BASE_URL did not advertise a loopback local model to the verifier.'});
     return;
   }
-  const preparedResponses: unknown[] = [], excludedResponses: unknown[] = [];
-  const observe = (response: import('@playwright/test').Response) => {
+  const isPrepareResponse = (response: import('@playwright/test').Response) => {
     const url = new URL(response.url());
-    if (response.request().method() === 'POST' && url.pathname.endsWith('/memory/requests/prepare')) void response.json().then(value => preparedResponses.push(value)).catch(() => {});
-    if (response.request().method() === 'POST' && url.pathname.includes('/memory/requests/') && url.pathname.endsWith('/exclude')) void response.json().then(value => excludedResponses.push(value)).catch(() => {});
+    return response.request().method() === 'POST' && url.pathname.endsWith('/memory/requests/prepare');
   };
-  page.on('response', observe);
+  const isExcludeResponse = (response: import('@playwright/test').Response) => {
+    const url = new URL(response.url());
+    return response.request().method() === 'POST' && url.pathname.includes('/memory/requests/') && url.pathname.endsWith('/exclude');
+  };
   try {
     const modelName = modelId.split('/').slice(1).join('/');
     await page.getByRole('combobox', {name: 'Model'}).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
@@ -195,18 +196,18 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     const prompt = INSTALLED_MEMORY_LIVE_PROMPT;
     const composer = page.getByRole('textbox', {name: 'Message', exact: true});
     await composer.fill(prompt);
+    const prepareResponse = page.waitForResponse(isPrepareResponse, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await page.getByRole('button', {name: 'Inspect context usage', exact: true}).click();
-    await expect.poll(() => preparedResponses.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBeGreaterThan(0);
-    const prepared = memoryPreparedRequestSchema.parse(preparedResponses.at(-1));
+    const prepared = memoryPreparedRequestSchema.parse(await (await prepareResponse).json());
     expect(prepared.phase).toBe('PREPARING');
     expect(prepared.items.length).toBeLessThanOrEqual(8);
     expect(prepared.injectedBytes).toBeLessThanOrEqual(4096);
     expect(prepared.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
     expect(prepared.items.some(item => item.id === seed.items.accept.id && item.revision === 2)).toBe(true);
     const inspector = page.getByRole('dialog', {name: 'Context inspector', exact: true});
+    const excludeResponse = page.waitForResponse(isExcludeResponse, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await inspector.locator('article').filter({hasText: fixture.acceptText}).getByRole('button', {name: 'Exclude from this request', exact: true}).click();
-    await expect.poll(() => excludedResponses.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBeGreaterThan(0);
-    const excluded = memoryPreparedRequestSchema.parse(excludedResponses.at(-1));
+    const excluded = memoryPreparedRequestSchema.parse(await (await excludeResponse).json());
     expect(excluded.requestId).toBe(prepared.requestId);
     expect(excluded.items.some(item => item.id === seed.items.accept.id)).toBe(false);
     expect(excluded.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
@@ -248,7 +249,7 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
   } catch (error) {
     observations.push({step: 'installed-live-memory-foreground', status: 'FAIL', error: error instanceof Error ? error.message.slice(0, 2000) : 'Installed live memory proof failed.', screenshot: await screenshot(page, directory, 'installed-memory-live-foreground-failure.png').catch(() => null)});
     throw error;
-  } finally { page.off('response', observe); }
+  }
 }
 
 async function verifyInstalledLiveMemoryCheckpoint(page: Page, seed: InstalledMemorySeed, observations: InstalledMemoryObservation[], directory: string) {
