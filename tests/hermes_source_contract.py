@@ -73,6 +73,43 @@ class OriginalHermesSource(unittest.TestCase):
         self.assertTrue(Path(module.__file__).resolve().is_relative_to(SOURCE))
         self.assertEqual(module._BATCH_MAX_OPS, 20)
 
+    def test_original_acp_flattens_the_same_structured_inference_fixture(self):
+        from agent.acp_client import ACPClient
+
+        literal = 'Keep "this quote", a newline\n and a slash \\ 日本語.'
+        result = 'Result keeps "quotes" and 日本語.'
+        arguments = {'query': literal}
+        tool = {'name': 'fixture_lookup', 'description': 'Propose one lookup for the host.',
+                'parameters': {'type': 'object', 'properties': {'query': {'type': 'string'}},
+                               'required': ['query'], 'additionalProperties': False}}
+        tool_call = {'type': 'function', 'function': {'name': tool['name'], 'arguments': arguments}}
+        native_history = [
+            {'role': 'system', 'content': 'Developer instructions belong to their own role.'},
+            {'role': 'user', 'content': literal},
+            {'role': 'assistant', 'content': '', 'tool_calls': [{**tool_call, 'id': 'call_fixture'}],
+             'reasoning_details': 'opaque-synthetic-reasoning'},
+            {'role': 'tool', 'content': result, 'tool_call_id': 'call_fixture'},
+        ]
+        text_reply = '<tool_call>' + json.dumps(tool_call, ensure_ascii=False) + '</tool_call>'
+        client = object.__new__(ACPClient)
+        with patch.object(client, '_run_prompt', return_value=(text_reply, 'synthetic thought')) as run:
+            reply = client._create_chat_completion(model='gpt-6.1-sol', messages=native_history,
+                                                   tools=[{'type': 'function', 'function': tool}])
+        run.assert_called_once()
+        prompt = run.call_args.args[0]
+        self.assertIn('System:\nDeveloper instructions belong to their own role.', prompt)
+        self.assertIn('User:\n' + literal, prompt)
+        self.assertIn('Tool:\n' + result, prompt)
+        self.assertIn(json.dumps(tool, ensure_ascii=False), prompt)
+        self.assertNotIn('call_fixture', prompt)
+        self.assertNotIn('opaque-synthetic-reasoning', prompt)
+        message = reply.choices[0].message
+        self.assertEqual(message.tool_calls[0].id, 'acp_call_1')
+        self.assertEqual(json.loads(message.tool_calls[0].function.arguments), arguments)
+        self.assertIsNone(message.reasoning_details)
+        self.assertEqual(message.reasoning, 'synthetic thought')
+        self.assertEqual(reply.usage.total_tokens, 0)
+
     def test_original_acp_parser_preserves_object_arguments_without_double_encoding(self):
         module = importlib.import_module('agent.acp_openai_bridge')
         arguments = {'operations': [{'action': 'create', 'name': 'protocol-proof',
