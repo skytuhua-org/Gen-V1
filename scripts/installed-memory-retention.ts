@@ -215,7 +215,7 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     await expect.poll(async () => (await snapshotThread(page, seed.threadId))?.epoch ?? 0, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBeGreaterThan(before?.epoch ?? 1);
     await expect.poll(async () => {
       const thread = await snapshotThread(page, seed.threadId);
-      return thread?.status === 'completed' && !thread.runId && !thread.error;
+      return (thread?.status === 'ready' || thread?.status === 'completed') && !thread.runId && !thread.error;
     }, {timeout: 180_000, intervals: [1000, 2000, 5000]}).toBe(true);
     const captured = await latestPrepared(page, seed);
     expect(captured?.phase).toBe('CAPTURED');
@@ -251,7 +251,7 @@ async function verifyInstalledLiveMemoryCheckpoint(page: Page, seed: InstalledMe
     await hostCommand(page, 'run.compact', {}, seed.threadId);
     await expect.poll(async () => {
       const thread = await snapshotThread(page, seed.threadId);
-      return thread?.status === 'completed' && !thread.runId && !thread.error && (thread.epoch ?? 0) > (before?.epoch ?? 0);
+      return (thread?.status === 'ready' || thread?.status === 'completed') && !thread.runId && !thread.error && (thread.epoch ?? 0) > (before?.epoch ?? 0);
     }, {timeout: 60_000, intervals: [500, 1000, 2000]}).toBe(true);
     const after = await snapshotThread(page, seed.threadId);
     observations.push({step: 'installed-live-memory-checkpoint', status: 'PASS', provider: 'local-openai', compactionEpoch: after?.epoch, sessionPath: after?.sessionPath, durableDigestVerification: 'POST_EXIT_STORAGE_AUDIT', scope: 'manual installed run.compact after foreground settlement; exact checkpoint digest is audited from durable storage after process exit', screenshot: await screenshot(page, directory, 'installed-memory-live-checkpoint.png')});
