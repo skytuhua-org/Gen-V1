@@ -1,3 +1,4 @@
+import {buildToolRegistry} from "./tool-authority.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -16,8 +17,10 @@ import { DurableWakeupScheduler, waitForBackgroundDrain, type DeliveryOutcome, t
 import {
   BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema, humanStepV1Schema,
   type BackgroundOutcome, type BackgroundOutputPublisherV1, type BackgroundWorkKind, type BackgroundWorkV1, type HumanStepV1,
-  type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1,
+  type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1, type ReviewForkSourceCutV1,
 } from "../contracts/background-work.ts";
+
+const READ_ONLY_REVIEW_TOOL_NAMES = new Set(buildToolRegistry().filter(entry => entry.risk === "READ").map(entry => entry.id));
 
 /** M10 owned background work. The host Store remains the only writer and the
  * only permission authority; every async dispatch happens outside Store
@@ -982,22 +985,26 @@ export class BackgroundWorkCoordinator {
 
   // ---- review fork gate (S07) ----
 
-  admitReviewFork(input: { sourceCutDigest: string; toolList: readonly string[]; auxiliaryBudget: { maxCalls: number; maxTokens: number } | null; parentThreadId: string }): { status: "ADMITTED"; forkId: string } | { status: "UNSUPPORTED_FORK" | "AUXILIARY_BUDGET_REQUIRED" } {
+  admitReviewFork(input: { sourceCutDigest: string; sourceCut: ReviewForkSourceCutV1; toolList: readonly string[]; auxiliaryBudget: { maxCalls: number; maxTokens: number } | null; parentThreadId: string }): { status: "ADMITTED"; forkId: string; fork: ReviewForkHandleV1 } | { status: "UNSUPPORTED_FORK" | "AUXILIARY_BUDGET_REQUIRED" } {
     if (!input.auxiliaryBudget) return { status: "AUXILIARY_BUDGET_REQUIRED" };
-    if (!/^[a-f0-9]{64}$/.test(input.sourceCutDigest) || !input.parentThreadId.trim() || input.toolList.length > 64 || input.toolList.some(tool => typeof tool !== "string" || !tool.trim())
+    const invalidShape = !/^[a-f0-9]{64}$/.test(input.sourceCutDigest) || !input.parentThreadId.trim() || !input.sourceCut || typeof input.sourceCut.sessionPath !== "string" || !input.sourceCut.sessionPath.trim() || !Array.isArray(input.sourceCut.messages)
+      || input.toolList.length > 64 || input.toolList.some((tool, index) => typeof tool !== "string" || !READ_ONLY_REVIEW_TOOL_NAMES.has(tool) || input.toolList.indexOf(tool) !== index)
       || !Number.isSafeInteger(input.auxiliaryBudget.maxCalls) || input.auxiliaryBudget.maxCalls < 1 || input.auxiliaryBudget.maxCalls > BACKGROUND_SCHEDULER_LIMITS.reviewForkMaxModelCalls
-      || !Number.isSafeInteger(input.auxiliaryBudget.maxTokens) || input.auxiliaryBudget.maxTokens < 1)
-      throw new HarnessError("INVALID_INPUT", "A review fork requires a pinned source cut, bounded read-only tool list and explicit auxiliary budget.");
+      || !Number.isSafeInteger(input.auxiliaryBudget.maxTokens) || input.auxiliaryBudget.maxTokens < 1;
+    if (invalidShape) throw new HarnessError("INVALID_INPUT", "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget.");
     // Ambient plugins are never enabled and no runtime is copied to bypass
-    // this gate; without a callable fork the request stays unsupported.
+    // this gate; without a callable fork the request stays unsupported. The
+    // returned custody handle must remain owned by the caller through confirmed
+    // teardown; it is never discarded by this admission boundary.
     if (!this.forkApi) return { status: "UNSUPPORTED_FORK" };
-    const handle: ReviewForkHandleV1 = this.forkApi({
+    const fork: ReviewForkHandleV1 = this.forkApi({
       sourceCutDigest: input.sourceCutDigest,
-      toolList: input.toolList,
+      sourceCut: input.sourceCut,
+      toolList: Object.freeze([...input.toolList]),
       auxiliaryBudget: input.auxiliaryBudget,
       parentThreadId: input.parentThreadId,
     });
-    return { status: "ADMITTED", forkId: handle.forkId };
+    return { status: "ADMITTED", forkId: fork.forkId, fork };
   }
 
   // ---- recovery, shutdown and rollback ----

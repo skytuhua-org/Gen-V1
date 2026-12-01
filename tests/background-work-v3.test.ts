@@ -349,20 +349,22 @@ describe("M10-S07/G01 fork and service gates", () => {
   it("review forks require an auxiliary budget and report UNSUPPORTED_FORK on the pinned wrapper", () => {
     const f = fixture();
     enable("jobs.backgroundV1");
-    expect(f.coordinator.admitReviewFork({ sourceCutDigest: "a".repeat(64), toolList: ["read"], auxiliaryBudget: null, parentThreadId: "thread-1" })).toEqual({ status: "AUXILIARY_BUDGET_REQUIRED" });
-    expect(f.coordinator.admitReviewFork({ sourceCutDigest: "a".repeat(64), toolList: ["read"], auxiliaryBudget: { maxCalls: 4, maxTokens: 1000 }, parentThreadId: "thread-1" })).toEqual({ status: "UNSUPPORTED_FORK" });
+    expect(f.coordinator.admitReviewFork({ sourceCutDigest: "a".repeat(64), sourceCut: { sessionPath: "C:/parent/session.json", messages: [] }, toolList: ["repository_files"], auxiliaryBudget: null, parentThreadId: "thread-1" })).toEqual({ status: "AUXILIARY_BUDGET_REQUIRED" });
+    expect(f.coordinator.admitReviewFork({ sourceCutDigest: "a".repeat(64), sourceCut: { sessionPath: "C:/parent/session.json", messages: [] }, toolList: ["repository_files"], auxiliaryBudget: { maxCalls: 4, maxTokens: 1000 }, parentThreadId: "thread-1" })).toEqual({ status: "UNSUPPORTED_FORK" });
     const review = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "fork" });
     expect(review.state).toBe("BLOCKED");
     expect(review.blockedReason).toBe(BACKGROUND_HOLD_REASONS.forkApi);
   });
   it("review forks admit through the callable fork API after the budget check", () => {
     const calls: { sourceCutDigest: string; toolList: readonly string[]; auxiliaryBudget: { maxCalls: number; maxTokens: number }; parentThreadId: string }[] = [];
-    const f = fixture({ forkApi: request => { calls.push(request); return { forkId: "fork-1" }; } });
+    const f = fixture({ forkApi: request => { calls.push(request); return { forkId: "fork-1", deadlineMs: 1, teardownConfirmed: false, cancel: async () => {}, dispose: async () => {} }; } });
     enable("jobs.backgroundV1");
-    expect(f.coordinator.admitReviewFork({ sourceCutDigest: "a".repeat(64), toolList: ["read"], auxiliaryBudget: null, parentThreadId: "thread-1" })).toEqual({ status: "AUXILIARY_BUDGET_REQUIRED" });
+    expect(f.coordinator.admitReviewFork({ sourceCutDigest: "a".repeat(64), sourceCut: { sessionPath: "C:/parent/session.json", messages: [] }, toolList: ["repository_files"], auxiliaryBudget: null, parentThreadId: "thread-1" })).toEqual({ status: "AUXILIARY_BUDGET_REQUIRED" });
     expect(calls).toEqual([]);
-    const request = { sourceCutDigest: "a".repeat(64), toolList: ["read"], auxiliaryBudget: { maxCalls: 4, maxTokens: 1000 }, parentThreadId: "thread-1" };
-    expect(f.coordinator.admitReviewFork(request)).toEqual({ status: "ADMITTED", forkId: "fork-1" });
+    const request = { sourceCutDigest: "a".repeat(64), sourceCut: { sessionPath: "C:/parent/session.json", messages: [] }, toolList: ["repository_files"], auxiliaryBudget: { maxCalls: 4, maxTokens: 1000 }, parentThreadId: "thread-1" };
+    const admitted = f.coordinator.admitReviewFork(request);
+    expect(admitted.status).toBe("ADMITTED");
+    expect(admitted.status === "ADMITTED" ? admitted.forkId : null).toBe("fork-1");
     expect(calls).toEqual([request]);
     for (const invalid of [
       { ...request, sourceCutDigest: "not-a-digest" },
@@ -370,6 +372,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       { ...request, auxiliaryBudget: { maxCalls: 0, maxTokens: 1000 } },
       { ...request, auxiliaryBudget: { maxCalls: 1, maxTokens: 0 } },
       { ...request, toolList: [""] },
+      { ...request, toolList: ["ui_present"] },
     ]) expect(() => f.coordinator.admitReviewFork(invalid)).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
     expect(calls).toEqual([request]);
     const review = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "fork" });
