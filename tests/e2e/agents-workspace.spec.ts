@@ -109,7 +109,7 @@ test('a slower evidence request cannot replace the latest selected child', async
  let finish!: () => void;
  const delayed = new Promise<void>(resolve => {finish = resolve;});
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: ['first', 'second'].map(id => ({
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: ['first', 'second'].map(id => ({
    workId: id, role: 'QA', state: 'VERIFIED', owner: {threadId: id},
    budget: {tokens: null}, evidence: {refs: 1, stale: 0},
   })),
@@ -228,7 +228,7 @@ test('agent evidence separates reported outcome from verification and explains u
   owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 2, stale: 1}, blockedReason: null,
  };
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [work],
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [work],
  }}));
  await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
@@ -265,7 +265,7 @@ for (const fixture of [
  {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
- await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
+ await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
   workId: fixture.status + '-output', role: 'QA', state: 'COMPLETED_REPORTED', reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status,
   owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 0, stale: 0}, blockedReason: null,
  }]}}));
@@ -290,7 +290,7 @@ for (const fixture of [
 test('agent task progress exposes its name and unknown share to assistive technology', async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
    workId: 'demo-progress', role: 'QA', state: 'VERIFIED', owner: {threadId: 'child-active'},
    budget: {tokens: null}, evidence: {refs: 0},
   }],
@@ -343,7 +343,7 @@ test('a child input acknowledgement preserves a newer draft', async ({page}) => 
  const acknowledgement = new Promise<void>(resolve => {finish = resolve;});
  const sent: unknown[] = [];
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
    workId: 'demo-child', role: 'QA', state: 'RUNNING', steerSupported: true,
    owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 0},
   }],
@@ -385,7 +385,7 @@ test('a message board post acknowledgement preserves edits for the next post', a
  const acknowledgement = new Promise<void>(resolve => {finish = resolve;});
  const sent: unknown[] = [];
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0}, resources: [], works: [{
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
    workId: 'demo-child', role: 'QA', state: 'VERIFIED', owner: {threadId: 'child-active'},
    budget: {tokens: null}, evidence: {refs: 0},
   }],
