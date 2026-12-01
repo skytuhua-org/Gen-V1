@@ -2,6 +2,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { HarnessError, type RunContext, type StartRun } from "../contracts/index.ts";
 import { dispatchInput } from "./delivery.ts";
 import { EventNormalizer } from "./events.ts";
+import { observePiAttemptUsage } from "./pi-usage-evidence.ts";
 import { encodeInput } from "./input-envelope.ts";
 import { CheckpointBridge, sameContext, ToolBridge, type ToolReply, type CheckpointReply } from "./ipc.ts";
 import {sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
@@ -12,7 +13,7 @@ import { openTaskSession, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -71,6 +72,21 @@ async function initialize(command: Command) {
   });
   session = created.session;
   if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
+  if (command.measureAttemptUsage === true) {
+    const measuredSession = session;
+    const workerOwner = context;
+    measuredSession.agent.streamFunction = observePiAttemptUsage(
+      measuredSession.agent.streamFunction,
+      model,
+      () => measuredSession.isCompacting ? 'compaction' : measuredSession.isRetrying ? 'retry' :
+        prediction ? 'prediction' : extraction ? 'memory' : command.purpose === 'context-auxiliary' ? 'unknown' : 'foreground',
+      attemptUsage => {
+        // Separate from normal runtime events and host usage summaries. The
+        // owning host must admit the private IPC message before joining it.
+        if (context === workerOwner && !settled) send({ type: 'usage.attempt', ctx: workerOwner, attemptUsage });
+      },
+    );
+  }
   if (shuttingDown) { session.dispose(); throw new Error("Pi run aborted during initialization."); }
   const allowed = new Set(customTools.map(tool => tool.name));
   if (session.getActiveToolNames().some(name => !allowed.has(name))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
