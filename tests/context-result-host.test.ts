@@ -145,6 +145,26 @@ it('returns the canonical envelope on the model boundary without explicit opt-in
   expect(result).not.toHaveProperty('source');
 });
 
+it('measures focused and canonical deliveries with one identical full recovery request each', async () => {
+  const focused = fixture({ focusedModelResults: true }), canonical = fixture();
+  const input = 'const café = "😀";\n' + 'next source line\n'.repeat(3000) + 'original end';
+  const view = await focused.modelRead(input) as { source: { handle: string } };
+  const preview = await canonical.modelRead(input) as { handle: string };
+  const focusedRaw = JSON.stringify(focused.store.all<DataRecord>('data', focused.ctx.threadId)[0]);
+  const canonicalRaw = JSON.stringify(canonical.store.all<DataRecord>('data', canonical.ctx.threadId)[0]);
+  const length = Buffer.byteLength(focusedRaw);
+  expect(Buffer.byteLength(canonicalRaw)).toBe(length);
+  const focusedRead = await focused.modelRange(view.source.handle, 0, length);
+  const canonicalRead = await canonical.modelRange(preview.handle, 0, length);
+  expect(focusedRead).toMatchObject({ status: 'OK', omittedBytes: 0, text: focusedRaw });
+  expect(canonicalRead).toMatchObject({ status: 'OK', omittedBytes: 0, text: canonicalRaw });
+  const deliveryBytes = Buffer.byteLength(JSON.stringify(view));
+  const previewBytes = Buffer.byteLength(JSON.stringify(preview));
+  const followUpBytes = Buffer.byteLength(JSON.stringify(focusedRead));
+  expect(deliveryBytes).toBeLessThan(previewBytes);
+  expect(followUpBytes).toBe(Buffer.byteLength(JSON.stringify(canonicalRead)));
+});
+
 it('never describes a recoverable focused source when spill fails', async () => {
   const f = fixture({ focusedModelResults: true });
   hooks.afterPut = () => { throw new Error('synthetic custody write failure'); };
@@ -173,46 +193,67 @@ it('keeps visible schema and exact raw recovery for a large SQLite schema-only r
   const f = fixture({ focusedModelResults: true });
   const path = join(f.project, 'schema.sqlite');
   const db = new DatabaseSync(path);
-  let schema: unknown[];
+  let schema: { type: string; name: string; tableName: string; sql: string }[];
   try {
     db.exec('BEGIN');
     for (let index = 0; index < 300; index++) {
       db.exec(`CREATE TABLE sample_${index} (record_title_for_schema_evidence TEXT, record_description_for_schema_evidence TEXT)`);
     }
     db.exec('COMMIT');
-    schema = db.prepare("SELECT type,name,tbl_name AS tableName,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
+    schema = db.prepare("SELECT type,name,tbl_name AS tableName,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all() as typeof schema;
   } finally { db.close(); }
   hooks.databaseResult = {
     resourceVersion: createHash('sha256').update(readFileSync(path)).digest('hex'),
     integrity: 'ok', schema, rows: [], totalRows: null, rowsTruncated: false, journalMode: 'delete',
   };
   const value = await f.modelTool('database_inspect', { resourceId: f.grant.id, path: 'schema.sqlite' }) as {
-    handle?: string; preview?: string; totalBytes?: number; data?: unknown; source?: { handle: string; totalBytes: number };
+    source: { handle: string; totalBytes: number }; data: { schema: typeof schema };
   };
-  expect(value.preview ?? JSON.stringify(value.data)).toContain('sample_0');
-  expect(value.source?.totalBytes ?? value.totalBytes).toBeGreaterThan(16 * 1024);
+  expect(value).toMatchObject({
+    kind: 'database', source: { handle: expect.any(String) },
+    data: { schema: expect.arrayContaining([schema[0]]), rows: [], totalRows: null },
+  });
+  const included = value.data.schema.length;
+  expect(included).toBeLessThan(schema.length);
+  expect(value.data.schema).toEqual(schema.slice(0, included));
+  expect(value).toMatchObject({ omission: { items: { unit: 'schema', available: schema.length,
+    included, omitted: schema.length - included, offset: 0, nextOffset: included } } });
+  expect(value.source.totalBytes).toBeGreaterThan(16 * 1024);
+  expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(8 * 1024);
   const captured = f.store.all<DataRecord>('data', f.ctx.threadId)[0]!;
   const bytes = Buffer.from(JSON.stringify(captured));
-  expect(await f.modelRange(value.source?.handle ?? value.handle!, 0, bytes.length)).toMatchObject({ status: 'OK', text: bytes.toString(), omittedBytes: 0 });
+  expect(await f.modelRange(value.source.handle, 0, bytes.length)).toMatchObject({ status: 'OK', text: bytes.toString(), omittedBytes: 0 });
 });
 
 it('keeps form identities and raw recovery for a large PDF inspection', async () => {
   const f = fixture({ focusedModelResults: true });
   const document = await PDFDocument.create(), page = document.addPage([300, 300]), form = document.getForm();
-  for (let index = 0; index < 100; index++) {
+  const totalFields = 100;
+  for (let index = 0; index < totalFields; index++) {
     const field = form.createTextField(`project_form_field_${index}`);
     field.setText('synthetic field value '.repeat(12));
     field.addToPage(page, { x: 20, y: 20, width: 200, height: 24 });
   }
   writeFileSync(join(f.project, 'forms.pdf'), await document.save());
   const result = await f.modelTool('pdf_inspect', { resourceId: f.grant.id, path: 'forms.pdf' }) as {
-    handle?: string; preview?: string; totalBytes?: number; data?: unknown; source?: { handle: string; totalBytes: number };
+    source: { handle: string; totalBytes: number };
+    data: { fields: { name: string; type: string; readOnly: boolean; value?: string }[] };
   };
-  expect(result.preview ?? JSON.stringify(result.data)).toContain('project_form_field_0');
-  expect(result.source?.totalBytes ?? result.totalBytes).toBeGreaterThan(16 * 1024);
+  expect(result).toMatchObject({
+    kind: 'pdf', source: { handle: expect.any(String) },
+    data: { fields: expect.arrayContaining([expect.objectContaining({ name: 'project_form_field_0' })]) },
+  });
+  const { fields } = result.data;
+  expect(fields.length).toBeLessThan(totalFields);
+  expect(fields).toEqual(fields.map(({ value }, index) => ({ name: `project_form_field_${index}`,
+    type: 'PDFTextField', readOnly: false, ...(value === undefined ? {} : { value: 'synthetic field value '.repeat(12) }) })));
+  expect(result).toMatchObject({ data: { omittedFormFields: totalFields - fields.length,
+    omittedFormFieldDetails: fields.filter(field => field.value === undefined).length } });
+  expect(result.source.totalBytes).toBeGreaterThan(16 * 1024);
+  expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8 * 1024);
   const captured = f.store.all<DataRecord>('data', f.ctx.threadId)[0]!;
   const bytes = Buffer.from(JSON.stringify(captured));
-  expect(await f.modelRange(result.source?.handle ?? result.handle!, 0, bytes.length)).toMatchObject({ status: 'OK', text: bytes.toString(), omittedBytes: 0 });
+  expect(await f.modelRange(result.source.handle, 0, bytes.length)).toMatchObject({ status: 'OK', text: bytes.toString(), omittedBytes: 0 });
 });
 
 it('retains original captured bytes when an authorized file is edited in place', async () => {
