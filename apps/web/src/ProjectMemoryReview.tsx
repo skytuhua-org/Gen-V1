@@ -34,7 +34,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   const [sourceThreads, setSourceThreads] = useState<string[]>([]), [source, setSource] = useState<MemorySourceDetail>();
   const [editor, setEditor] = useState<MemoryItemV1>(), [editorText, setEditorText] = useState<string>(), [forget, setForget] = useState<{item: MemoryItemV1; preview: MemoryForgetPreview}>();
   const [detailPending, setDetailPending] = useState(false);
-  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0);
+  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null);
   const scope = useRef<MemoryScope | undefined>(undefined), pendingRead = useRef<AbortController | undefined>(undefined), pendingDetail = useRef<AbortController | undefined>(undefined);
   const configDirty = useRef(false), retry = useRef<{signature: string; commandId: string} | undefined>(undefined);
   const ownerKey = memoryOwnerKey(owner), id = useId();
@@ -102,8 +102,37 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
     finally {if (active.current) {locked.current = false; setBusy(false);}}
   }
   const blocked = busy || loading, mutationBlocked = blocked || readOnly, rows = view?.items.filter(({item}) => tab === 'Accepted' ? item.state === 'ACCEPTED' || item.state === 'EXPIRED' && !rejectedProposal(item) : tab === 'Proposals' ? item.state === 'PROPOSED' || rejectedProposal(item) : tab === 'Conflicts' ? item.state === 'CONFLICT' : false) ?? [];
+  const rememberFocusedAction = (target: HTMLElement) => {focusedMemoryAction.current = {label: target.getAttribute('aria-label') ?? target.textContent ?? '', element: target};};
+  useEffect(() => {
+    let cancelled = false, second = 0;
+    const first = requestAnimationFrame(() => {second = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const body = bodyRef.current, action = focusedMemoryAction.current;
+      if (!body) return;
+      const focused = document.activeElement as HTMLElement | null, selectedTab = () => body.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (action) {
+        if (action.element.isConnected) {
+          if (!action.element.hasAttribute('disabled') && focused !== action.element) action.element.focus();
+          return;
+        }
+        const sameLogicalAction = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label);
+        if (sameLogicalAction) {
+          if (!sameLogicalAction.hasAttribute('disabled')) sameLogicalAction.focus();
+          return;
+        }
+      }
+      if (focused && !body.contains(focused)) {
+        const fallback = selectedTab(); if (fallback) fallback.focus();
+        focusedMemoryAction.current = undefined;
+      }
+    });});
+    return () => {cancelled = true; cancelAnimationFrame(first); cancelAnimationFrame(second);};
+  }, [view, tab, loading, busy]);
   return <Modal open title="Project memory" onClose={close} className="project-memory-review">
-    <div className="project-memory-body">
+    <div ref={bodyRef} className="project-memory-body" onFocusCapture={event => {
+      const target = event.target as HTMLElement;
+      if (target.closest('.project-memory-row')) rememberFocusedAction(target);
+    }}>
       {readOnly && <p className="project-memory-caption">Read-only review. Manage memory from the project overview.</p>}
       {error && <ErrorState message={error}/>}
       {notice && <p role="status" className="project-memory-notice" data-memory-export-status={exportResult?.status} data-memory-export-admitted={exportResult?.admitted ? 'true' : undefined} data-memory-export-filename={exportResult?.filename} data-memory-export-bytes={exportResult?.bytes} data-memory-export-sha256={exportResult?.sha256}>{notice}</p>}
@@ -130,7 +159,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
         <div role="tabpanel" id={`${id}-rows`} aria-labelledby={`${id}-${tabs.indexOf(tab)}`} aria-busy={blocked}>
           {tab === 'Accepted' && <p className="project-memory-caption">Expired records remain visible here and are excluded from recall.</p>}
           {tab === 'Proposals' && <p className="project-memory-caption">Rejected proposals remain visible here and are excluded from recall.</p>}
-          {rows.map(row => <MemoryRow key={`${row.item.id}:${row.item.revision}`} row={row} projectName={view.projectName} disabled={blocked} readOnly={readOnly} onAction={act} onEdit={item => {if (!readOnly) {clearDetails(); setEditor(item); setEditorText(editorDrafts.get(editorDraftKey(item)) ?? item.text);}}} onSource={(item, ref) => void detail(item, ref)} onForget={item => void detail(item)}/>)}
+          {rows.map(row => <MemoryRow key={`${row.item.id}:${row.item.revision}`} row={row} projectName={view.projectName} disabled={blocked} readOnly={readOnly} onAction={act} onFocusAction={rememberFocusedAction} onEdit={item => {if (!readOnly) {clearDetails(); setEditor(item); setEditorText(editorDrafts.get(editorDraftKey(item)) ?? item.text);}}} onSource={(item, ref) => void detail(item, ref)} onForget={item => void detail(item)}/>)}
           {tab !== 'Deleted history' && !rows.length && <p className="project-memory-empty">No {tab.toLowerCase()} memories.</p>}
           {tab === 'Deleted history' && (view.tombstones.length ? view.tombstones.map(tombstone => <article className="project-memory-row" key={tombstone.itemId}><header><strong>{tombstone.itemId}</strong><span>Deletion revision {tombstone.deletionRevision}</span></header><p>Excluded from retrieval on <time dateTime={tombstone.deletedAt}>{date(tombstone.deletedAt)}</time>.</p><p>{tombstone.purgeStatus === 'COMPLETE' ? 'Physical purge complete' : 'Physical purge pending'}</p><details><summary>Invalidated summaries and indexes ({tombstone.affectedDerivedArtifacts.length})</summary><ul>{tombstone.affectedDerivedArtifacts.map(value => <li key={value}>{value}</li>)}</ul></details></article>) : <p className="project-memory-empty">No deleted memories.</p>)}
         </div>
@@ -143,18 +172,18 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   </Modal>;
 }
 
-function MemoryRow({row, projectName, disabled, readOnly, onAction, onEdit, onSource, onForget}: {row: Row; projectName: string; disabled: boolean; readOnly: boolean; onAction: (operation: MemoryAction) => Promise<boolean>; onEdit: (item: MemoryItemV1) => void; onSource: (item: MemoryItemV1, ref: MemorySourceRefV1) => void; onForget: (item: MemoryItemV1) => void}) {
+function MemoryRow({row, projectName, disabled, readOnly, onAction, onFocusAction, onEdit, onSource, onForget}: {row: Row; projectName: string; disabled: boolean; readOnly: boolean; onAction: (operation: MemoryAction) => Promise<boolean>; onFocusAction: (target: HTMLElement) => void; onEdit: (item: MemoryItemV1) => void; onSource: (item: MemoryItemV1, ref: MemorySourceRefV1) => void; onForget: (item: MemoryItemV1) => void}) {
   const {item} = row, mutationBlocked = disabled || readOnly;
   return <article className="project-memory-row" aria-label={`Memory ${item.id}`}>
     <header><strong>{label(item.kind)}</strong><span>{rejectedProposal(item) ? 'Rejected' : label(item.state)} · revision {item.revision}</span></header>
     <p className="project-memory-text">{item.text}</p>
-    <dl className="project-memory-metadata"><dt>Project</dt><dd>{projectName}</dd><dt>Age</dt><dd><time dateTime={item.observedAt} title={date(item.observedAt)}>{age(item.observedAt)}</time></dd><dt>Expiry</dt><dd>{item.expiresAt ? <time dateTime={item.expiresAt}>{date(item.expiresAt)}</time> : 'None'}</dd><dt>Last used</dt><dd>{row.lastUsedAt ? <time dateTime={row.lastUsedAt}>{date(row.lastUsedAt)}</time> : 'Never'}</dd><dt>Asserted by</dt><dd>{label(item.assertedBy.kind)} · {item.sensitivity === 'SENSITIVE' ? 'Sensitive' : 'Normal sensitivity'}</dd><dt>Source</dt><dd>{item.sourceRefs.map((ref, index) => <span className="project-memory-source" key={`${ref.digest}:${index}`}><span>{label(ref.sourceKind)} · {label(ref.observedStatus)}</span><button type="button" disabled={disabled} aria-label={`View source ${item.id} ${index + 1}`} onClick={() => onSource(item, ref)}>View pinned source</button></span>)}</dd></dl>
-    {item.state === 'CONFLICT' ? <><ConflictReview row={row} disabled={disabled} readOnly={readOnly} onAction={onAction} onSource={onSource}/><button type="button" className="project-memory-danger" disabled={mutationBlocked} aria-label={`Forget ${item.id}`} onClick={() => onForget(item)}>Forget</button></> : <div className="project-memory-actions">
-      {item.state === 'PROPOSED' && <button type="button" disabled={mutationBlocked} aria-label={`Accept ${item.id}`} onClick={() => void onAction({action: 'accept', itemId: item.id, baseRevision: item.revision})}>Accept</button>}
-      <button type="button" disabled={mutationBlocked} aria-label={`Edit ${item.id}`} onClick={() => onEdit(item)}>{item.state === 'PROPOSED' ? 'Edit and accept' : 'Edit'}</button>
-      {item.state === 'PROPOSED' && <button type="button" disabled={mutationBlocked} aria-label={`Reject ${item.id}`} onClick={() => void onAction({action: 'reject', itemId: item.id, baseRevision: item.revision})}>Reject</button>}
-      {item.state === 'ACCEPTED' && <button type="button" disabled={mutationBlocked} aria-label={`Expire ${item.id}`} onClick={() => void onAction({action: 'expire', itemId: item.id, baseRevision: item.revision})}>Expire</button>}
-      <button type="button" className="project-memory-danger" disabled={mutationBlocked} aria-label={`Forget ${item.id}`} onClick={() => onForget(item)}>Forget</button>
+    <dl className="project-memory-metadata"><dt>Project</dt><dd>{projectName}</dd><dt>Age</dt><dd><time dateTime={item.observedAt} title={date(item.observedAt)}>{age(item.observedAt)}</time></dd><dt>Expiry</dt><dd>{item.expiresAt ? <time dateTime={item.expiresAt}>{date(item.expiresAt)}</time> : 'None'}</dd><dt>Last used</dt><dd>{row.lastUsedAt ? <time dateTime={row.lastUsedAt}>{date(row.lastUsedAt)}</time> : 'Never'}</dd><dt>Asserted by</dt><dd>{label(item.assertedBy.kind)} · {item.sensitivity === 'SENSITIVE' ? 'Sensitive' : 'Normal sensitivity'}</dd><dt>Source</dt><dd>{item.sourceRefs.map((ref, index) => <span className="project-memory-source" key={`${ref.digest}:${index}`}><span>{label(ref.sourceKind)} · {label(ref.observedStatus)}</span><button type="button" disabled={disabled} aria-label={`View source ${item.id} ${index + 1}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => onSource(item, ref)}>View pinned source</button></span>)}</dd></dl>
+    {item.state === 'CONFLICT' ? <><ConflictReview row={row} disabled={disabled} readOnly={readOnly} onAction={onAction} onSource={onSource}/><button type="button" className="project-memory-danger" disabled={mutationBlocked} aria-label={`Forget ${item.id}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => onForget(item)}>Forget</button></> : <div className="project-memory-actions">
+      {item.state === 'PROPOSED' && <button type="button" disabled={mutationBlocked} aria-label={`Accept ${item.id}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => void onAction({action: 'accept', itemId: item.id, baseRevision: item.revision})}>Accept</button>}
+      <button type="button" disabled={mutationBlocked} aria-label={`Edit ${item.id}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => onEdit(item)}>{item.state === 'PROPOSED' ? 'Edit and accept' : 'Edit'}</button>
+      {item.state === 'PROPOSED' && <button type="button" disabled={mutationBlocked} aria-label={`Reject ${item.id}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => void onAction({action: 'reject', itemId: item.id, baseRevision: item.revision})}>Reject</button>}
+      {item.state === 'ACCEPTED' && <button type="button" disabled={mutationBlocked} aria-label={`Expire ${item.id}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => void onAction({action: 'expire', itemId: item.id, baseRevision: item.revision})}>Expire</button>}
+      <button type="button" className="project-memory-danger" disabled={mutationBlocked} aria-label={`Forget ${item.id}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => onForget(item)}>Forget</button>
     </div>}
   </article>;
 }

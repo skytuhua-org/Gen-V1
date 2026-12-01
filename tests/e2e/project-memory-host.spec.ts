@@ -934,3 +934,52 @@ test('the repeated-task runner preserves control custody and unknown spend throu
     }
   }
 });
+
+test('R10-M05 focus identity survives list updates and deleted actions use an owned fallback', async ({page, memoryHost}, info) => {
+  const {thread, proposed} = await createMemoryProject(page, memoryHost);
+  await openReview(page);
+  await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const proposalsTab = review(page).getByRole('tab', {name: 'Proposals', exact: true});
+  const acceptedTab = review(page).getByRole('tab', {name: 'Accepted', exact: true});
+  const accept = row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true});
+  await expect(accept).toBeEnabled();
+  await accept.focus();
+  await expect(accept).toBeFocused();
+  await accept.press('Enter');
+  await expect(row).toHaveCount(0);
+  await expect(proposalsTab).toBeFocused();
+  await expect(proposalsTab).toHaveAttribute('aria-selected', 'true');
+  await acceptedTab.click();
+  await expect(row).toContainText('Accepted · revision 2');
+  await expect(acceptedTab).toHaveAttribute('aria-selected', 'true');
+
+  const edit = row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true});
+  await edit.focus();
+  await expect(edit).toBeFocused();
+  const refreshed = page.waitForResponse(response => response.request().method() === 'GET' && response.url().includes(`/api/projects/${thread.projectId}/memory?`));
+  await review(page).getByRole('button', {name: 'Refresh', exact: true}).evaluate((button: HTMLButtonElement) => button.click());
+  await refreshed;
+  await expect(edit).toBeFocused();
+  await expect(row).toContainText('Accepted · revision 2');
+
+  await edit.press('Enter');
+  const correction = `${MEMORY_CLAIM} Corrected through keyboard focus.`;
+  await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(correction);
+  await review(page).getByRole('button', {name: 'Save correction', exact: true}).press('Enter');
+  await expect(row).toContainText('Accepted · revision 3');
+  await expect(row).toContainText(correction);
+  await expect(row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true})).toBeFocused();
+
+  const forget = row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true});
+  await forget.focus();
+  await forget.press('Enter');
+  const confirm = review(page).getByRole('button', {name: 'Confirm forget', exact: true});
+  await expect(confirm).toBeVisible();
+  await confirm.focus();
+  await confirm.press('Enter');
+  await expect(review(page).getByRole('tabpanel')).toContainText('No accepted memories.');
+  await expect(acceptedTab).toBeFocused();
+  expect((await memoryHost.memory(thread.id)).tombstones.map(value => value.itemId)).toEqual([proposed.id]);
+  await info.attach('memory-r10-focus-identity-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-09 partial'],itemId:proposed.id,observed:['keyboard open remains covered by empty-state test','logical edit action retained through refresh and revision replacement','accepted mutation and deleted action use the selected owned tab as fallback','no index-based focus transfer'],unexecuted:['read-only source viewing surface','ContextInspector exclusion/reopen focus assertion','installed Windows row'],scope:'Actual browser App and real memory host. Focus was placed with keyboard before mutations; refresh activation was DOM-clicked after keyboard focus placement.'},null,2)),contentType:'application/json'});
+});

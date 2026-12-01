@@ -1,0 +1,25 @@
+
+Running 18 tests using 1 worker
+
+  ok  1 tests\e2e\project-memory-host.spec.ts:184:1 › R10-M05 empty review tabs, composition guard and composer draft use the actual App surface (27.8s)
+  ok  2 tests\e2e\project-memory-host.spec.ts:283:1 › R10-M05 denied mutation preserves a dirty source-selection draft without mutation (27.8s)
+  ok  3 tests\e2e\project-memory-host.spec.ts:401:1 › R10-M05 loading refresh keeps controls honest and invalidates the earlier read (31.2s)
+  ok  4 tests\e2e\project-memory-host.spec.ts:484:1 › R10-M05 closing during a held source detail cannot publish the late response (44.7s)
+  ok  5 tests\e2e\project-memory-host.spec.ts:537:1 › R10-M05 IME editor input and same-owner draft survive review navigation (1.2m)
+  ok  6 tests\e2e\project-memory-host.spec.ts:669:1 › R10-M05 offline retry preserves a same-owner unsent correction through the real host boundary (54.3s)
+  ok  7 tests\e2e\project-memory-host.spec.ts:784:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft (1.0m)
+  ok  8 tests\e2e\project-memory-host.spec.ts:886:3 › R10-M05 unavailable capability › default-off review keeps the disabled reason and permitted actions keyboard reachable (21.9s)
+  ok  9 tests\e2e\project-memory-host.spec.ts:930:1 › keeps the project defaults catalog across same-thread snapshot updates (18.7s)
+  ok 10 tests\e2e\project-memory-host.spec.ts:996:3 › manual compaction through the real App and host with compiler observation on › retains the applied compaction panel after the admitted maintenance epoch and inspector reopen (36.0s)
+  ok 11 tests\e2e\project-memory-host.spec.ts:996:3 › manual compaction through the real App and host with compiler observation off › retains the applied compaction panel after the admitted maintenance epoch and inspector reopen (26.0s)
+  ok 12 tests\e2e\project-memory-host.spec.ts:1118:3 › compaction cancellation through the real App and host › pending activation is single-owner, stop prevents native commit and the composer draft survives (53.5s)
+  ok 13 tests\e2e\project-memory-host.spec.ts:1237:3 › compaction request costs through the real App and host › retains failed, zero and unavailable costs by candidate after retry and SQLite restart (48.6s)
+  ok 14 tests\e2e\project-memory-host.spec.ts:1449:1 › enabled project memory uses real HTTP through proposal, recall, request exclusion, Forget and Store restart (1.0m)
+  ok 15 tests\e2e\project-memory-host.spec.ts:1646:1 › real concurrent user corrections stay out of recall until explicitly resolved and expire immediately (52.4s)
+  ok 16 tests\e2e\project-memory-host.spec.ts:1836:1 › rejected proposals remain excluded from real submissions and survive host restart with their source intact (53.1s)
+  ok 17 tests\e2e\project-memory-host.spec.ts:1988:1 › the repeated-task runner preserves control custody and unknown spend through the real host protocol (31.5s)
+  ok 18 tests\e2e\project-memory-host.spec.ts:2084:1 › R10-M05 focus identity survives list updates and deleted actions use an owned fallback (28.6s)
+
+  Slow test file: tests\e2e\project-memory-host.spec.ts (12.5m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  18 passed (12.6m)

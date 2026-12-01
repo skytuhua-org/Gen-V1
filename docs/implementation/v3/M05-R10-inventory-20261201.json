@@ -66,15 +66,16 @@
       "case": "R10-M05-09 focus/identity",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch",
-      "missing": "keyboard-only journey, fallback focus, logical identity, read-only, ContextInspector reopen proof, installed receipt"
+      "existing": "keyboard Enter rejection and roving tabs/id:revision keys exist; new actual App browser test keyboard-opens review and verifies logical tab focus/aria together; rejected-proposal regression was rerun in the extended 10/10 local browser validation batch; actual App browser test now proves logical Edit focus survives refresh and revision replacement, and removed Accept/Forget actions fall back to the selected owned tab rather than an index or dialog-close control",
+      "missing": "read-only source viewing surface; ContextInspector exclusion/reopen focus assertion; complete installed Windows receipt"
     }
   ],
   "notes": [
     "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App.",
     "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes.",
     "R10-M05-03 App status is EXECUTED because the required denial subassertions are covered across the matrix-specific test and concurrent-correction regression; the row remains open until the separate installed receipt exists.",
-    "R10-M05-07 exact command-receipt replay is partial proof of at-most-one revision; it does not replace a truly uncertain admitted mutation or the separate installed receipt."
+    "R10-M05-07 exact command-receipt replay is partial proof of at-most-one revision; it does not replace a truly uncertain admitted mutation or the separate installed receipt.",
+    "R10-M05-09 focus implementation intentionally preserves the last focused logical row action across disabled/replaced revisions; if that action is gone, the selected owned tab is the fallback. Detail mutations use the last row action or selected-tab fallback, not dialog close."
   ],
-  "updatedAt": "2026-12-01T12:53:00Z"
+  "updatedAt": "2026-12-01T13:10:00Z"
 }
