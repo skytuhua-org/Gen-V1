@@ -4519,6 +4519,7 @@
     "tests/workbench-recovery-v3.test.ts",
     "tests/workspace-a11y.test.ts",
     "tests/workspace-canvas-layout.test.ts",
+    "tests/workspace-checkpoints-contract.test.ts",
     "tests/workspace-error-padding.test.ts",
     "tests/workspace-journal-v3.test.ts",
     "tests/workspace-layout.test.ts",
