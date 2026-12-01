@@ -17938,7 +17938,9 @@
         "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
         "docs/implementation/v3/M05-R10-inventory-20261201.json",
         "docs/implementation/v3/m05-logs/m05-r10-actual-app-partial-20261201.log",
-        "docs/implementation/v3/m05-logs/m05-r10-actual-app-extended-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-actual-app-extended-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
+        "docs/implementation/v3/m05-logs/m05-installed-verification-unit-20261201.log"
       ]
     }
   ],
@@ -19714,8 +19716,10 @@
     "docs/implementation/v3/m05-logs/initial-red.log",
     "docs/implementation/v3/m05-logs/lifecycle-first.log",
     "docs/implementation/v3/m05-logs/lifecycle-red.log",
+    "docs/implementation/v3/m05-logs/m05-installed-verification-unit-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-extended-20261201.log",
     "docs/implementation/v3/m05-logs/m05-r10-actual-app-partial-20261201.log",
+    "docs/implementation/v3/m05-logs/m05-r10-denied-foreign-stale-20261201.log",
     "docs/implementation/v3/m05-logs/memory-eval-fixture-json.log",
     "docs/implementation/v3/m05-logs/memory-recovery-review-green-01.log",
     "docs/implementation/v3/m05-logs/memory-restored-index-red.log",

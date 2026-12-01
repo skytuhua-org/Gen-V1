@@ -22,10 +22,10 @@
     },
     {
       "case": "R10-M05-03 denied",
-      "appStatus": "EXECUTED_PARTIAL",
+      "appStatus": "EXECUTED",
       "installedStatus": "MISSING",
-      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text; new matrix-specific test proves dirty source-selection draft retention through real 403 and refresh with zero accept mutation",
-      "missing": "foreign scope, dirty source-selection retention, stale retry negative, installed receipt"
+      "existing": "host e2e missing-CSRF 403/zero mutation; concurrent stale 403 retains text; new matrix-specific test proves dirty source-selection draft retention through real 403 and refresh with zero accept mutation; matrix-specific actual App receipt now covers foreign scope and repeated stale revision rejection through the authorized host boundary",
+      "missing": "separate installed Windows receipt"
     },
     {
       "case": "R10-M05-04 stale",
@@ -39,7 +39,7 @@
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "EXECUTED_PARTIAL",
       "existing": "installed default-off lane proves disabled reason/enable control/retained records/deletion fence; new actual App default-off test proves disabled reason, disabled enable control, keyboard reachability and zero mutation",
-      "missing": "browser unavailable receipt, missing pinned source, keyboard/focus receipt"
+      "missing": "missing pinned source unavailable evidence; complete installed keyboard/focus receipt"
     },
     {
       "case": "R10-M05-06 cancelled",
@@ -72,7 +72,8 @@
   ],
   "notes": [
     "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App.",
-    "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes."
+    "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes.",
+    "R10-M05-03 App status is EXECUTED because the required denial subassertions are covered across the matrix-specific test and concurrent-correction regression; the row remains open until the separate installed receipt exists."
   ],
-  "updatedAt": "2026-12-01T12:50:00Z"
+  "updatedAt": "2026-12-01T12:40:00Z"
 }

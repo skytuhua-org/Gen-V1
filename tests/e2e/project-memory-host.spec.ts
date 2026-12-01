@@ -157,13 +157,23 @@ test('R10-M05 denied mutation preserves a dirty source-selection draft without m
     return response.status;
   }, {projectId: thread.projectId, scope, itemId: proposed.id, revision: proposed.revision});
   expect(status).toBe(403);
+  const authorizedRejection = async (body: Record<string, unknown>) => await page.evaluate(async body => {
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const response = await fetch(`/api/projects/${(body.scope as {projectId: string}).projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(body)});
+    return response.status;
+  }, body);
+  const foreign = {...scope, threadId: 'foreign-thread', accountId: 'foreign-account'};
+  expect(await authorizedRejection({commandId: crypto.randomUUID(), scope: foreign, operation: {action: 'accept', itemId: proposed.id, baseRevision: proposed.revision}})).toBe(403);
+  const staleOperation = {action: 'accept' as const, itemId: proposed.id, baseRevision: 0};
+  const staleStatuses = [await authorizedRejection({commandId: crypto.randomUUID(), scope, operation: staleOperation}), await authorizedRejection({commandId: crypto.randomUUID(), scope, operation: staleOperation})];
+  expect(staleStatuses).toEqual([400, 400]);
   expect((await memoryHost.memory(thread.id)).items[0]!.item.state).toBe('PROPOSED');
   await expect(source).not.toBeChecked();
   await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
   await expect(review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true})).toContainText('Proposed · revision 1');
   await expect(source).not.toBeChecked();
-  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept')).toHaveLength(0);
-  await info.attach('memory-r10-denied-source-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-03 partial'],itemId:proposed.id,observed:['real unauthenticated mutation rejected with 403','zero unauthorized Store mutation','same-owner dirty source-selection draft retained through denial and refresh'],unexecuted:['foreign-scope denial','stale retry must not silently approve','installed Windows row'],scope:'Actual browser App and real host HTTP/CSRF boundary with scripted runtime. No installed claim.'},null,2)),contentType:'application/json'});
+  expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept')).toHaveLength(0);
+  await info.attach('memory-r10-denied-source-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-03 partial'],itemId:proposed.id,observed:['real unauthenticated mutation rejected with 403','foreign-scope mutation rejected with 403','stale revision retry rejected twice with HTTP 400 without silent approval','zero unauthorized Store mutation','same-owner dirty source-selection draft retained through denial and refresh'],unexecuted:['installed Windows row'],scope:'Actual browser App and real host HTTP/CSRF boundary with scripted runtime. No installed claim.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 loading refresh keeps controls honest and invalidates the earlier read', async ({page, memoryHost}, info) => {

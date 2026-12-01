@@ -334,6 +334,49 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await source.scrollIntoViewIfNeeded(); await expect(source.locator('pre')).toBeVisible();
       observations.push({iteration, step: 'exact-pinned-source', itemId: seed.items.edit.id, source: seed.items.edit.source, capturedTextMatched: true, changedMessageNotSubstituted: true, inertText: true, screenshot: await screenshot(page, directory, 'installed-memory-source.png')});
       await source.getByRole('button', {name: 'Close source', exact: true}).click();
+      await panel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
+      await page.keyboard.press('End');
+      await expect(panel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
+      await expect(panel.getByRole('tab', {name: 'Deleted history', exact: true})).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Home');
+      await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
+      await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toHaveAttribute('aria-selected', 'true');
+      if (mode === 'enabled') {
+        const deniedStatus = await page.evaluate(async ({projectId, scope, itemId, revision}) => {
+          const response = await fetch(`/api/projects/${projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'accept', itemId, baseRevision: revision}})});
+          return response.status;
+        }, {projectId: seed.projectId, scope: before.scope, itemId: seed.items.accept.id, revision: seed.items.accept.revision});
+        expect(deniedStatus).toBe(403);
+        expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(seed.items.accept.revision);
+        observations.push({iteration, step: 'r10-installed-denied-csrf', status: deniedStatus, mutation: false, itemId: seed.items.accept.id});
+
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        const imeEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), imeText = 'プロジェクト記憶ドラフト';
+        await imeEditor.fill(imeText);
+        await expect(imeEditor).toHaveValue(imeText);
+        await expect(panel).toContainText('36 of 2048 UTF-8 bytes');
+        for (const key of ['ArrowRight', 'Enter', 'Escape']) {
+          await imeEditor.evaluate((element, key) => {
+            element.dispatchEvent(new CompositionEvent('compositionstart', {data: 'プ', bubbles: true, cancelable: true}));
+            element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
+          }, key);
+          await expect(imeEditor).toHaveValue(imeText);
+          await expect(panel).toBeVisible();
+        }
+        await imeEditor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
+        await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
+        await expect(panel.getByRole('textbox', {name: 'Memory text', exact: true})).toHaveCount(0);
+        await expect(row(seed.items.edit.id)).toContainText(fixture.initialText);
+        observations.push({iteration, step: 'r10-installed-ime-cancel-edit', utf8Bytes: 36, compositionKeys: ['ArrowRight', 'Enter', 'Escape'], mutation: false, itemId: seed.items.edit.id});
+
+        await row(seed.items.edit.id).getByRole('button', {name: 'Forget ' + seed.items.edit.id, exact: true}).click();
+        const cancelledForget = panel.getByRole('region', {name: 'Forget preview', exact: true});
+        await expect(cancelledForget).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+        await cancelledForget.getByRole('button', {name: 'Cancel', exact: true}).click();
+        await expect(cancelledForget).toHaveCount(0);
+        expect((await readView(page, seed, expected)).tombstones).toHaveLength(0);
+        observations.push({iteration, step: 'r10-installed-cancel-forget', mutation: false, tombstoneCount: 0, itemId: seed.items.edit.id});
+      }
       await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
       await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill(fixture.editedText);
       await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
