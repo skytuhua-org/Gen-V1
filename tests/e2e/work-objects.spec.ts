@@ -144,6 +144,193 @@ test('trace evidence connects supplied events only by exact correlation',async({
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 
+test.describe('saved latency log separation at 1920 × 1080',()=>{
+ test.use({viewport:{width:1920,height:1080},deviceScaleFactor:1});
+ function savedLatencyFixture() {
+  const scene=taskDesignScenes().find(candidate=>candidate.id==='investigation-latency')!;
+  const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+  snapshot.artifacts[0].actions.investigateEvent={kind:'agent'};
+  return snapshot;
+ }
+ const parseSpan=(page:Page)=>page.getByRole('treeitem',{name:'Parse document',exact:true});
+ const spanEvidence=(page:Page)=>page.getByRole('region',{name:'Selected span evidence',exact:true});
+ const sourceTrigger=(page:Page)=>page.getByRole('button',{name:'Supplied logs',exact:true});
+
+ test('removes the copied source records from a span without a log link',async({page})=>{
+  const host=await serveTaskFixture(page,savedLatencyFixture());
+  await page.goto('/');
+  const span=parseSpan(page),evidence=spanEvidence(page);
+  await span.click();
+  await expect(span).toBeFocused();
+  await expect(span).toHaveAttribute('aria-selected','true');
+  await expect(evidence).toContainText('170 ms');
+  await expect(evidence).toContainText('48 ms');
+  await expect(evidence).toContainText('No log link was supplied for this step.');
+  await expect(evidence.getByText('Other supplied events (4)',{exact:true})).toHaveCount(0,{timeout:2000});
+
+  const trigger=sourceTrigger(page);
+  await expect(trigger).toHaveCount(1);
+  await expect(trigger).toHaveAttribute('aria-expanded','false');
+  await trigger.focus();
+  await trigger.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded','true');
+  const logList=page.getByRole('listbox',{name:'Log events',exact:true});
+  await expect(logList.getByRole('option')).toHaveCount(4);
+  const failure=logList.getByRole('option',{name:'error: Quantity assertion failed',exact:true});
+  await failure.click();
+  await expect(failure).toHaveAttribute('aria-selected','true');
+  const event=page.getByRole('region',{name:'Checkout investigation',exact:true});
+  await event.getByText('Event details',{exact:true}).click();
+  await expect(event.getByText('Expected total 24; received 12.',{exact:false})).toBeVisible();
+  await expect(span).toHaveAttribute('aria-selected','true');
+  await expect(evidence.getByText('Quantity assertion failed',{exact:true})).toHaveCount(0);
+  await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({
+   selectedSpan:{selectedId:'parse',sourceRevision:'review-trace-1'}, otherLogsOpen:true, event:{selectedId:'failure'},
+  });
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+
+  await page.reload();
+  await expect(trigger).toHaveAttribute('aria-expanded','true');
+  await expect(span).toHaveAttribute('aria-selected','true');
+  await expect(failure).toHaveAttribute('aria-selected','true');
+  await event.getByRole('button',{name:'Investigate event',exact:true}).click();
+  await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>{
+   const {actionId,payload}=command.payload;
+   return {actionId,payload};
+  })).toEqual([{actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'}}]);
+ });
+
+ test('keeps only exact log matches beside the span and all records in the source list',async({page})=>{
+  const host=await serveTaskFixture(page,savedLatencyFixture());
+  const timestamp='2026-10-30T16:42:02Z';
+  host.setInput('trace',{
+   ...suppliedTrace,
+   spans:suppliedTrace.spans.map(span=>span.id==='parse'?{...span,correlationId:'import-12'}:
+    span.id==='grant'?{...span,correlationId:'grant-6'}:span),
+  });
+  const logs={events:[
+   {id:'match',message:'Parser reached page limit',level:'error',correlationId:'import-12',timestamp},
+   {id:'prefix',message:'Another import failed',level:'error',correlationId:'import-12-extra',timestamp},
+   {id:'case',message:'Different case failed',level:'error',correlationId:'IMPORT-12',timestamp},
+   {id:'absent',message:'Unlinked event failed',level:'error',timestamp},
+  ]};
+  host.setInput('logs',logs);
+  await page.goto('/');
+  const span=parseSpan(page),evidence=spanEvidence(page);
+  await span.click();
+  await expect(evidence.getByText('Parser reached page limit',{exact:true})).toBeVisible();
+  await expect(evidence.getByText('Another import failed',{exact:true})).toHaveCount(0);
+  await expect(evidence.getByText('Different case failed',{exact:true})).toHaveCount(0);
+  await expect(evidence.getByText('Unlinked event failed',{exact:true})).toHaveCount(0);
+
+  await sourceTrigger(page).click();
+  const list=page.getByRole('listbox',{name:'Log events',exact:true});
+  await expect(list.getByRole('option')).toHaveCount(4);
+  for(const message of ['Parser reached page limit','Another import failed','Different case failed','Unlinked event failed']){
+   await expect(list.getByRole('option',{name:`error: ${message}`,exact:true})).toBeVisible();
+  }
+
+  const unmatched=page.getByRole('treeitem',{name:'Validate grant',exact:true});
+  await unmatched.click();
+  await expect(evidence).toContainText('No log event has the same correlation ID.');
+  await expect(evidence.getByText('Parser reached page limit',{exact:true})).toHaveCount(0);
+  await expect.poll(()=>host.snapshot.userStates[0].values.selectedSpan).toMatchObject({sourceRevision:'trace-4',selectedId:'grant'});
+  host.setInput('logs',{events:'invalid source'});
+  await host.publish();
+  await expect(evidence).toContainText('Log events are unavailable from the connected source.');
+  await expect(page.getByText('Logs are unavailable from the connected source.',{exact:true})).toBeVisible();
+  await expect(unmatched).toHaveAttribute('aria-selected','true');
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ });
+
+ for(const arrangement of ['absent','different source','active disclosure'] as const){
+  test(`retains the trace log list for the ${arrangement} arrangement`,async({page})=>{
+   const snapshot=savedLatencyFixture(),spec=snapshot.artifacts[0].spec!;
+   if(arrangement==='absent'){
+    spec.elements.latency.children=['trend','spans'];
+    delete spec.elements.additionalLogs;
+    delete spec.elements.logs;
+   }else if(arrangement==='different source'){
+    spec.elements.spans.props.eventsBinding='traceLogs';
+    const source=snapshot.data.find(entry=>entry.id==='input-logs')!;
+    snapshot.data.push({...source,id:'input-traceLogs'});
+    snapshot.artifacts[0].bindings.traceLogs={mode:'live',id:'input-traceLogs'};
+   }else{
+    spec.elements.additionalLogs.props.onOpenActionId='ask';
+   }
+   const host=await serveTaskFixture(page,snapshot);
+   await page.goto('/');
+   await parseSpan(page).click();
+   const evidence=spanEvidence(page);
+   const other=evidence.getByText('Other supplied events (4)',{exact:true});
+   await expect(other).toBeVisible();
+   await other.click();
+   await expect(evidence.getByText('Quantity assertion failed',{exact:true})).toBeVisible();
+   await expect(sourceTrigger(page)).toHaveCount(0);
+   if(arrangement!=='absent')await expect(page.getByRole('button',{name:'Other logs',exact:true})).toBeVisible();
+   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+ }
+
+ test('opens the source in place with the existing motion and keyboard focus',async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+   const animate=Element.prototype.animate;
+   Element.prototype.animate=function(keyframes,options){
+    if(this.classList.contains('trace-evidence'))document.documentElement.dataset.traceEvidenceDuration=String(typeof options==='number'?options:options?.duration);
+    return animate.call(this,keyframes,options);
+   };
+   document.addEventListener('keydown',event=>{
+    const button=event.target instanceof HTMLElement?event.target.closest('button'):null;
+    if(event.key!=='Enter'||button?.textContent?.trim()!=='Supplied logs'||button.getAttribute('aria-expanded')!=='false')return;
+    const branch=button.closest('.disclosure-node')?.querySelector('.disclosure-branch-region');
+    if(!branch)return;
+    const root=document.documentElement;
+    delete root.dataset.testLogDisclosureHeights;
+    const heights=[branch.getBoundingClientRect().height],deadline=performance.now()+3000;
+    const sample=()=>{
+     heights.push(branch.getBoundingClientRect().height);
+     if(branch.getAttribute('data-motion-phase')==='open'||performance.now()>deadline){
+      root.dataset.testLogDisclosureHeights=JSON.stringify(heights);
+     }else requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+   },{capture:true});
+  });
+  await serveTaskFixture(page,savedLatencyFixture());
+  await page.goto('/');
+  const root=page.locator('html'),span=parseSpan(page),trigger=sourceTrigger(page);
+  await span.click();
+  await expect(root).toHaveAttribute('data-trace-evidence-duration','160');
+  await trigger.focus();
+  await trigger.press('Enter');
+  await expect(root).toHaveAttribute('data-test-log-disclosure-heights',/\[/);
+  await expect(trigger).toBeFocused();
+  const full=JSON.parse((await root.getAttribute('data-test-log-disclosure-heights'))!) as number[];
+  const finalHeight=full.at(-1)!;
+  expect(full[0]).toBe(0);
+  expect(finalHeight).toBeGreaterThan(0);
+  expect(full.some(height=>height>0&&height<finalHeight)).toBe(true);
+
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded','false');
+  await page.getByRole('treeitem',{name:'Validate grant',exact:true}).click();
+  const reduced=Number(await root.getAttribute('data-trace-evidence-duration'));
+  expect(reduced).toBeGreaterThan(0);
+  expect(reduced).toBeLessThanOrEqual(80);
+  await trigger.focus();
+  await trigger.press('Enter');
+  await expect(root).toHaveAttribute('data-test-log-disclosure-heights',/\[/);
+  const reducedHeights=JSON.parse((await root.getAttribute('data-test-log-disclosure-heights'))!) as number[];
+  expect(reducedHeights).toHaveLength(2);
+  expect(reducedHeights[0]).toBe(0);
+  expect(reducedHeights[1]).toBeCloseTo(finalHeight,0);
+  await expect(trigger).toBeFocused();
+ });
+});
+
 test('a linked board leaves short lanes compact and keeps move controls with the selected card',async({page})=>{
  const spec={root:'board',elements:{board:{type:'WorkflowBoard',props:{dataBinding:'board',stateKey:'board',actionId:'ask',related:{
   inspectorStateKey:'inspector',architecture:{dataBinding:'architecture',stateKey:'architectureView',tabLabel:'Architecture'},

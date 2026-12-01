@@ -5,7 +5,7 @@ import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,La
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {EXPLORATION_DATA_SCHEMAS,boundedExplorationData} from '../../../packages/ui-catalog/exploration';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactInline,ArtifactTitle,LinkedWorkflowTrace,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactInline,ArtifactTitle,LinkedWorkflowTrace,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {createSpringValue} from './motion-spring';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -227,9 +227,9 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
 
 type Span=TraceData['spans'][number];
 type TraceEvent=z.output<typeof EXPLORATION_DATA_SCHEMAS.LogExplorer>['events'][number];
-function TraceEvents({span,events}:{span:Span;events:TraceEvent[]|undefined}){
+function TraceEvents({span,events,sharedInventory}:{span:Span;events:TraceEvent[]|undefined;sharedInventory:boolean}){
  const related=events?.filter(event=>span.correlationId&&event.correlationId===span.correlationId)??[];
- const other=events?.filter(event=>!span.correlationId||event.correlationId!==span.correlationId)??[];
+ const other=sharedInventory?[]:events?.filter(event=>!span.correlationId||event.correlationId!==span.correlationId)??[];
  const row=(event:TraceEvent)=><details key={event.id} className="trace-event">
   <summary><span className={`trace-event-level is-${event.level}`}>{event.level}</span>{' '}<span>{event.message}</span></summary>
   <dl><div><dt>Time</dt><dd>{event.timestamp?<time dateTime={event.timestamp}>{event.timestamp}</time>:'Unavailable'}</dd></div><div><dt>Correlation</dt><dd>{event.correlationId??'Unavailable'}</dd></div></dl>
@@ -262,6 +262,7 @@ const milliseconds=(value:number)=>`${durationFormat.format(value)} ms`;
 export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline),workflowLinked=useContext(LinkedWorkflowTrace);
+ const sharedInventory=useContext(SharedTraceLogs)==='trace';
  const p=WORK_OBJECT_SCHEMAS.TraceWaterfall.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),tree=useRef<HTMLDivElement>(null),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),[viewportWidth,setViewportWidth]=useState(0);
  const evidence=useRef<HTMLElement>(null),evidenceMotion=useRef<Animation|undefined>(undefined);
  const parsed=useMemo(()=>boundedWorkObjectData('TraceWaterfall',raw)?WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),query=typeof saved.query==='string'?saved.query.slice(0,200):'',status=['ok','error','unknown'].includes(String(saved.status))?String(saved.status):'all',zoom=[1,2,4].includes(Number(saved.zoom))?Number(saved.zoom):1;
@@ -326,9 +327,9 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const heading=<Heading title={data.title} caption={p.eventsBinding?`${data.spans.length} recorded ${data.spans.length===1?'step':'steps'}`:`${data.spans.length} supplied spans`}/>;
  const filters=<div className="trace-toolbar"><label className="trace-filter"><Search size={14}/><input type="search" aria-label={p.eventsBinding?'Filter request steps':'Filter spans'} placeholder={p.eventsBinding?'Find a request step…':'Filter spans...'} value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>;
  return <section className="work-object trace-waterfall" data-evidence={Boolean(p.eventsBinding)||undefined} data-workflow-linked={workflowLinked||undefined} aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
-  {workflowLinked?<div className="trace-linked-controls">{heading}{filters}</div>:<>{heading}{filters}</>}
+  {workflowLinked||sharedInventory?<div className="trace-linked-controls">{heading}{filters}</div>:<>{heading}{filters}</>}
   {p.eventsBinding||workflowLinked?<div className="trace-evidence-layout">{waterfall}<aside ref={evidence} className="trace-evidence" aria-label="Selected span evidence" role="region">
-   {inspected?<><SpanDetail span={inspected}/>{p.eventsBinding&&<TraceEvents key={inspected.id} span={inspected} events={events}/>}</>:<p className="trace-evidence-empty">{p.eventsBinding?'Choose a step to see its timing and logs.':'Choose a span to see its timing.'}</p>}
+   {inspected?<><SpanDetail span={inspected}/>{p.eventsBinding&&<TraceEvents key={inspected.id} span={inspected} events={events} sharedInventory={sharedInventory}/>}</>:<p className="trace-evidence-empty">{p.eventsBinding?'Choose a step to see its timing and logs.':'Choose a span to see its timing.'}</p>}
   </aside></div>:<>{waterfall}<MotionRegion open={Boolean(selected)}>{selected&&<SpanDetail span={selected}/>}</MotionRegion></>}
   {p.actionId&&<footer className="work-object-footer"><span>{selected&&saved.sourceRevision!==data.revision?'Select a span again after the source changed.':'Times come from the supplied trace.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Ask about span'}</button></footer>}
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>

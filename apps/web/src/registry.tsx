@@ -27,7 +27,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { inputPath, LinkedWorkflowTrace, mapActionPayload, statePath, useTaskAction } from './task-context';
+import { inputPath, LinkedWorkflowTrace, mapActionPayload, SharedTraceLogs, statePath, useTaskAction } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -133,6 +133,14 @@ function linkedTraceTab(board: SurfaceSpec['elements'][string] | undefined, tabs
   const trace = elements[tabs.children?.[index] ?? ''];
   return trace?.type === 'TraceWaterfall' && trace.props.dataBinding === target.dataBinding && trace.props.stateKey === target.stateKey ? index : -1;
 }
+function hasSharedLogInventory(trace: SurfaceSpec['elements'][string] | undefined, disclosure: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements']) {
+  if (trace?.type !== 'TraceWaterfall' || typeof trace.props.eventsBinding !== 'string' || !trace.props.eventsBinding ||
+    disclosure?.type !== 'Disclosure' || disclosure.props.dataBinding !== undefined || disclosure.props.onOpenActionId !== undefined ||
+    disclosure.children?.length !== 1) return false;
+  const inventory = elements[disclosure.children[0]];
+  return inventory?.type === 'LogExplorer' && inventory.props.presentation === undefined && !inventory.children?.length &&
+    inventory.props.dataBinding === trace.props.eventsBinding;
+}
 function Layout({ element, children }: ComponentRenderProps) {
   const { props } = element, elements = useContext(ArtifactElements);
   if (element.type === "Stack" && props.presentation === "question-navigation") return <QuestionNavigation element={element} elements={elements}>{children}</QuestionNavigation>;
@@ -145,6 +153,14 @@ function Layout({ element, children }: ComponentRenderProps) {
       const pair = [types[index], types[index + 1]];
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
       if (element.type === 'Stack' && types.length === nodes.length) {
+        if (hasSharedLogInventory(first, second, elements)) {
+          grouped.push(
+            <SharedTraceLogs.Provider key={element.children?.[index]} value="trace">{nodes[index]}</SharedTraceLogs.Provider>,
+            <SharedTraceLogs.Provider key={element.children?.[index + 1]} value="inventory">{nodes[index + 1]}</SharedTraceLogs.Provider>,
+          );
+          index++;
+          continue;
+        }
         const traceIndex = linkedTraceTab(first, second, elements);
         if (traceIndex >= 0) {
           grouped.push(nodes[index], <WorkflowTraceTab.Provider key={element.children?.[index + 1]} value={traceIndex}>{nodes[index + 1]}</WorkflowTraceTab.Provider>);
