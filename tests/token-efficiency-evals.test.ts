@@ -163,18 +163,20 @@ function ablationRows(manifest: Manifest) {
 
 const bindDesign = <T extends object>(input: T, design: unknown) => ({ ...input, designDigest: ablationDesignDigest(design) });
 
-async function ablationFixture(candidateCommit = '1'.repeat(40)) {
+async function ablationFixture(candidateCommit = '1'.repeat(40), explicitBaseline = true) {
   const root = await mkdtemp(join(tmpdir(), 'token-efficiency-ablation-'));
   roots.push(root);
   const commit = '1'.repeat(40), digest = '2'.repeat(64);
   const arm = { harness: 'gen-v1', version: 'fixture-v1', commit,
     driver: { protocolVersion: 1 as const, commandId: 'fixture', argvDigest: digest } };
+  const baselineFlags: Record<string, boolean> = { shared: true };
+  if (explicitBaseline) baselineFlags.candidate = false;
   const manifest = await createManifest(join(root, 'plan'), { split: 'development', config: {
     provider: 'fixture', model: 'fixture/model', effort: 'fixture', accountScopeDigest: digest,
     authorizationReceiptDigest: digest, authorizationExpiresAt: '2026-12-31T00:00:00Z', pricingVersion: 'fixture-v1', currency: 'USD',
     hardwareDigest: digest, cacheProtocol: { coldReceipt: 'fixture-cold', warmupReceipt: 'fixture-warm', maxAgeMs: 4000 },
     budget: { attempts: 4, inputTokens: 1000, outputTokens: 100, costOrAllowance: 0, taskTimeoutMs: 5000, taskRetries: 0 },
-    arms: { baseline: { ...arm, flags: { candidate: false, shared: true } }, candidate: { ...arm, commit: candidateCommit, flags: { candidate: true, shared: true } } },
+    arms: { baseline: { ...arm, flags: baselineFlags }, candidate: { ...arm, commit: candidateCommit, flags: { candidate: true, shared: true } } },
   } });
   const design = { manifestDigest: manifest.digest, flag: 'candidate', metric: 'logicalTokens', overhead: [],
     approval: { digest, minTaskClusters: 20, maxQualityLoss: 0.025, minImprovement: 0.2 } };
@@ -253,6 +255,13 @@ it('keeps cross-task token overflow and undefined success denominators out of in
 it('holds a flag-only ablation when the committed driver source differs', async () => {
   const { manifest, input, design } = await ablationFixture('3'.repeat(40));
   expect(analyzeAblation(manifest, input, design)).toMatchObject({ syntheticDecision: 'HOLD_ABLATION_CONFIGURATION' });
+});
+
+it('holds a flag-only ablation without an explicit baseline and rollback value', async () => {
+  const { manifest, input, design } = await ablationFixture(undefined, false);
+  expect(analyzeAblation(manifest, input, design)).toMatchObject({
+    syntheticDecision: 'HOLD_ABLATION_CONFIGURATION', ablation: { rollback: null },
+  });
 });
 
 it('binds recordings to the frozen declaration and requires explicit overhead and cache evidence', async () => {

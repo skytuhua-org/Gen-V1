@@ -322,6 +322,7 @@ function singleAblation(config: Manifest['options']['config'], flag: string | nu
   const changes = [...keys].filter(key => baseline.flags[key] !== candidate.flags[key]);
   return baseline.harness === candidate.harness && baseline.version === candidate.version
     && baseline.commit === candidate.commit && isDeepStrictEqual(baseline.driver, candidate.driver)
+    && Object.hasOwn(baseline.flags, flag) && Object.hasOwn(candidate.flags, flag)
     && changes.length === 1 && changes[0] === flag;
 }
 
