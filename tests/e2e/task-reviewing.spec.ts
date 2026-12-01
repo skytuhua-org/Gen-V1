@@ -98,6 +98,48 @@ for (const presentation of ['passages', 'patch-notes'] as const) test(`${present
   });
 });
 
+test('desktop patch review keeps its decision controls anchored on a note-only item', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const source = { ...review, items: [
+    { ...review.items[0], patch: { file: 'src/cart.ts', before: 'return price;', after: 'return price * quantity;' } },
+    review.items[1],
+  ] };
+  const snapshot = taskFixture({ root: 'review', elements: {
+    review: { type: 'ReviewQueue', props: { dataBinding: 'review', stateKey: 'decisions', actionId: 'ask', presentation: 'patch-notes' } },
+  } }, { review: source });
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const inspector = page.getByRole('region', { name: 'Review decision', exact: true });
+  const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
+  const hunk = page.getByRole('figure', { name: 'Selected patch', exact: true });
+  await expect(hunk).toContainText('return price * quantity;');
+  await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
+  await comment.fill('List the compatible callers.');
+  const previousInspector = await inspector.elementHandle();
+  const anchor = await inspector.boundingBox();
+  const commentAnchor = await comment.boundingBox();
+
+  const next = inspector.getByRole('button', { name: 'Next item', exact: true });
+  await next.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+  await expect(hunk).toHaveCount(0);
+  await expect(page.getByText('No code hunk supplied for this item.', { exact: true })).toBeVisible();
+  await expect(next).toBeFocused();
+  await expect(next).toBeDisabled();
+  await next.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+  expect(await inspector.boundingBox()).toEqual(anchor);
+  expect(await comment.boundingBox()).toEqual(commentAnchor);
+
+  await inspector.getByRole('radio', { name: 'Accept', exact: true }).check();
+  await inspector.getByRole('button', { name: 'Previous item', exact: true }).press('Enter');
+  await expect(hunk).toContainText('return price * quantity;');
+  await expect(comment).toHaveValue('List the compatible callers.');
+  expect(await inspector.evaluate((node, previous) => node === previous, previousInspector)).toBe(true);
+  expect(await inspector.boundingBox()).toEqual(anchor);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+});
+
 test('parameter adjustments expose a precise source to draft proposal and reset only the chosen change',async({page})=>{
   const host=await open(page,'ParameterControls');
   const quality=page.getByRole('slider',{name:'Quality',exact:true});await quality.focus();await page.keyboard.press('ArrowRight');

@@ -184,12 +184,23 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Pipeline.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {stages?:unknown}).stages)&&(raw as {stages:unknown[]}).stages.length<=40?SOFTWARE_DATA_SCHEMAS.Pipeline.safeParse(raw):null,[raw]);
   const stages=parsed?.success?parsed.data.stages:[],attention=stages.find(stage=>stage.status==='failed')??stages.find(stage=>stage.status==='running')??stages.find(stage=>stage.status==='blocked');
-  const {selected,select}=useSelected(stages,p.stateKey,attention?.id),detail=useDetailMotion(selected?.id),panelId=useId();
-  if(!parsed?.success)return <Unavailable name="Pipeline"/>;
   const overview=p.presentation==='overview',detailOnly=p.presentation==='detail';
+  const {selected,select}=useSelected(stages,p.stateKey,attention?.id);
+  const detail=useDetailMotion(detailOnly?undefined:selected?.id),panelId=useId();
+  const checkHeading=useRef<HTMLHeadingElement>(null),inspectTarget=useRef<string|null>(null);
+  useLayoutEffect(()=>{
+    const target=inspectTarget.current;
+    inspectTarget.current=null;
+    if(target===selected?.id)checkHeading.current?.focus({preventScroll:true});
+  },[selected?.id]);
+  if(!parsed?.success)return <Unavailable name="Pipeline"/>;
   const byId=new Map(stages.map(stage=>[stage.id,stage]));
-  const waitingOn=(selected?.dependsOn??[]).map(id=>byId.get(id)!).filter(stage=>stage.status!=='passed').map(stage=>stage.name);
-  const prerequisites=(selected?.dependsOn??[]).map(id=>byId.get(id)!).filter(stage=>stage.status==='failed'||stage.status==='blocked');
+  const dependencies=(selected?.dependsOn??[]).map(id=>byId.get(id)!);
+  const prerequisites=dependencies.filter(stage=>stage.status==='failed'||stage.status==='blocked');
+  const otherDependencies=detailOnly?dependencies.filter(stage=>!prerequisites.includes(stage)):dependencies;
+  const waitingOn=otherDependencies.filter(stage=>stage.status!=='passed').map(stage=>stage.name);
+  const blockedOutput=detailOnly&&selected?.status==='blocked';
+  const requirements=blockedOutput?otherDependencies.filter(stage=>stage.status==='passed'):otherDependencies;
   const blockedStages=stages.filter(stage=>stage.status==='blocked').map(stage=>({
     stage,
     blockers:(stage.dependsOn??[]).map(id=>byId.get(id)!).filter(dependency=>dependency.status==='failed'||dependency.status==='blocked'),
@@ -206,12 +217,20 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
     {selected?<div className="software-inspector software-release-gate">
       {!detailOnly&&<StageGraph stages={stages} selected={selected.id} select={openStage} panelId={overview?undefined:panelId}/>}
       {!overview&&<div ref={detail} className={`software-detail${detailOnly?' software-release-detail':''}`} role={detailOnly?'region':'tabpanel'} id={panelId} aria-label={selected.name}>
-        <div className="software-detail-heading"><h4>{selected.name}</h4><CheckState status={selected.status}/></div>
-        {selected.dependsOn?.length?<p className="software-dependencies"><GitBranch size={13}/>Requires {selected.dependsOn.map(id=>byId.get(id)!.name).join(', ')}</p>:null}
-        {prerequisites.length>0&&<div className="software-blocking-checks" aria-label="Prerequisite checks">{prerequisites.map(stage=><button key={stage.id} type="button" className="quiet" aria-label={`Inspect ${stage.name} prerequisite`} onClick={()=>select(stage.id)}><StatusIcon status={statusKind[stage.status]}/><span>{stage.name}</span><span className={`software-state-${stage.status}`}>{statusLabel[stage.status]}</span></button>)}</div>}
+        <div className="software-detail-heading"><h4 ref={checkHeading} tabIndex={detailOnly?-1:undefined}>{selected.name}</h4><CheckState status={selected.status}/></div>
+        {requirements.length>0&&<p className="software-dependencies"><GitBranch size={13}/>Requires {requirements.map(stage=>stage.name).join(', ')}</p>}
+        {prerequisites.length>0&&<div className="software-blocking-checks" role="group" aria-label={blockedOutput?'Blocking prerequisites':'Prerequisite checks'}>
+          {blockedOutput&&<span>Blocked by</span>}
+          {prerequisites.map(stage=><button key={stage.id} type="button" className="quiet" aria-label={`Inspect ${stage.name} prerequisite`} onClick={()=>{
+            if(detailOnly)inspectTarget.current=stage.id;
+            select(stage.id);
+          }}><StatusIcon status={statusKind[stage.status]}/><span>{stage.name}</span><span className={`software-state-${stage.status}`}>{statusLabel[stage.status]}</span></button>)}
+        </div>}
+        {blockedOutput&&waitingOn.length>0&&<p className="software-dependencies">Waiting for {waitingOn.join(', ')}.</p>}
         {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
         {selected.command&&<div className="software-command"><Terminal size={13}/><span className="software-command-label">Command</span><code>{selected.command}</code></div>}
-        {selected.log?<details key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>:<p className="software-empty">{selected.status==='not-run'?'This stage has not run.':selected.status==='blocked'?`Waiting for ${waitingOn.length?waitingOn.join(', '):'required checks'}.`:'No stage output supplied.'}</p>}
+        {selected.log?<details key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>
+          :(!blockedOutput||(!prerequisites.length&&!waitingOn.length))&&<p className="software-empty">{selected.status==='not-run'?'This stage has not run.':selected.status==='blocked'?`Waiting for ${waitingOn.length?waitingOn.join(', '):'required checks'}.`:'No stage output supplied.'}</p>}
         {(!detailOnly||p.actionId)&&<Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>}
       </div>}
     </div>:<p className="software-empty">No stages reported.</p>}

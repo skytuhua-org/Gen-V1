@@ -54,8 +54,9 @@
 .interaction-tools :is(input,.ui-select-trigger,textarea)[aria-invalid=true]{border-color:var(--danger)}
 .review-item-pagination{display:flex;justify-content:space-between;gap:14px;margin-top:12px}
 .review-item-pagination .quiet{font-size:11px;padding:4px 0}
+.review-item-pagination .quiet[aria-disabled=true]{opacity:.45;cursor:not-allowed;background:transparent}
 .review-evidence-layout{display:grid;gap:8px;min-width:0}
-.review-patch-slot{min-width:0;margin-bottom:12px}
+.review-patch-slot{min-width:0}
 .review-hunk{margin:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--subtle)}
 .review-hunk figcaption{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 11px;color:var(--text)}
 .review-hunk figcaption code{min-width:0;color:var(--muted);overflow-wrap:anywhere}
@@ -202,6 +203,9 @@
 .editable-table .editable-proposal-row dd>span {max-width:100%;}
 .editable-table .editable-proposal-row dd>span:last-child {font-weight:550;}
 .editable-table .interaction-footer {margin-top:10px;}
+@container interaction-tools (width > 640px) {
+ .editable-table td {height:auto;}
+}
 @container interaction-tools (max-width:640px) {
  .editable-table tbody th {padding-top:0;}
  .editable-table-scroll tbody tr {gap:6px 9px;padding:8px 10px;}

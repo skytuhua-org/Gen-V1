@@ -76,11 +76,9 @@
   gap:12px;
  }
  .image-workbench-canvas .image-compare-stage[data-ready=true][data-split-active]:not([data-feedback=true]){
-  /* Use the overlay track's width until the mode spring widens the same canvas. */
-  --image-compare-overlay-height:clamp(200px,calc(var(--image-workbench-preview-width) * .625),540px);
-  --image-compare-split-height:clamp(112px,calc(100cqw * var(--image-compare-split-height-ratio,.3125)),540px);
+  /* The inspector has already moved below, so hold the final split height while the image widens. */
   width:calc(var(--image-workbench-preview-width) + (100cqw - var(--image-workbench-preview-width)) * var(--image-compare-split-progress,0));
-  height:calc(var(--image-compare-overlay-height) + (var(--image-compare-split-height) - var(--image-compare-overlay-height)) * var(--image-compare-split-progress,0));
+  height:clamp(112px,calc(100cqw * var(--image-compare-split-height-ratio,.3125)),540px);
   min-height:0;
  }
  .image-workbench-canvas .image-compare-stage:is([data-mode=split],[data-split-active])+.image-compare-position{display:none}

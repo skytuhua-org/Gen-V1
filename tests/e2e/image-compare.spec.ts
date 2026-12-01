@@ -101,6 +101,23 @@ test('desktop export workbench fits side-by-side evidence and keeps the overlay 
   await slider.press('End');
 
   const split = page.getByRole('button', { name: 'Side by side', exact: true });
+  await split.evaluate(button => {
+    const card = button.closest('.artifact')!;
+    const preview = card.querySelector<HTMLElement>('.image-compare-stage')!;
+    const heights = [card.getBoundingClientRect().height];
+    const transitionHeights = new Promise<number[]>(resolve => {
+      button.addEventListener('click', () => {
+        const start = performance.now();
+        const sample = () => {
+          heights.push(card.getBoundingClientRect().height);
+          if (preview.style.getPropertyValue('--image-compare-split-progress') === '1' || performance.now() - start > 2000) resolve(heights);
+          else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }, { once: true });
+    });
+    Object.assign(window, { transitionHeights });
+  });
   await split.press('Enter');
   await expect(split).toBeFocused();
   await expect(slider).toBeHidden();
@@ -108,6 +125,9 @@ test('desktop export workbench fits side-by-side evidence and keeps the overlay 
   const splitBox = (await stage.boundingBox())!;
   expect(splitBox).toMatchObject({ x: overlayBox.x, y: overlayBox.y });
   expect(splitBox.height).toBeCloseTo(splitBox.width / 3.2, 1);
+  const heights = await page.evaluate(() => (window as unknown as { transitionHeights: Promise<number[]> }).transitionHeights);
+  expect(heights.length).toBeGreaterThan(2);
+  expect(Math.max(...heights)).toBeLessThanOrEqual(Math.max(heights[0]!, heights.at(-1)!) + 1);
   expect((await settings.boundingBox())!.y).toBeGreaterThanOrEqual(splitBox.y + splitBox.height);
   expect(await settings.evaluate((node, prior) => node === prior, settingsPanel)).toBe(true);
   expect(await stage.getByRole('img', { name: 'Before', exact: true }).evaluate((node, prior) => node === prior, originalImage)).toBe(true);

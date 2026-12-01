@@ -32,7 +32,7 @@ function ReviewPatch({ item }: { item: ReviewItem }) {
   useLayoutEffect(() => {
     if (previous.current === item.id) return;
     previous.current = item.id;
-    const animation = animateTask(container.current, [{ opacity: .55 }, { opacity: 1 }], 140, { duration: '--ui-motion-tab', easing: '--ui-ease-enter' });
+    const animation = animateTask(container.current, [{ opacity: .9 }, { opacity: 1 }], 140, { duration: '--ui-motion-tab', easing: '--ui-ease-enter' });
     return () => animation?.cancel();
   }, [item.id]);
   const patch = item.patch;
@@ -77,17 +77,19 @@ function ReviewMark({ value }: { value: ReviewDecision }) {
   return <span className="review-item-marker" aria-hidden="true">{value === 'approve' ? <Check size={14}/> : value === 'revise' ? <MessageSquare size={13}/> : value === 'defer' ? <Pause size={13}/> : <Circle size={13}/>}</span>;
 }
 
-function ReviewDecisionPanel({ item, value, group, update, pagination }: {
-  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode;
+function ReviewDecisionPanel({ item, value, group, update, pagination, patchNotes }: {
+  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode; patchNotes: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(item.id);
   useLayoutEffect(() => {
     if (previous.current === item.id) return;
     previous.current = item.id;
-    const animation = animateTask(heading.current, [{ opacity: .5, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }], 160, { duration: '--ui-motion-status', easing: '--ui-ease-enter' });
+    const frames = patchNotes ? [{ opacity: .9 }, { opacity: 1 }]
+      : [{ opacity: .5, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }];
+    const animation = animateTask(heading.current, frames, 160, { duration: '--ui-motion-status', easing: '--ui-ease-enter' });
     return () => animation?.cancel();
-  }, [item.id]);
+  }, [item.id, patchNotes]);
   return <section className="review-decision-panel" aria-label="Review decision">
     <h4 ref={heading}>{item.label}</h4>
     <ReviewEditor value={value} group={group} update={update}/>
@@ -162,13 +164,20 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    setReceipt({source,draft:submittedDraft});
   }
  };
- const pagination = <div className="review-item-pagination"><button type="button" className="quiet" aria-label="Previous item" disabled={index===0} onClick={()=>select(data.items[index-1].id)}><ChevronLeft size={14}/>Previous</button><button type="button" className="quiet" aria-label="Next item" disabled={index===data.items.length-1} onClick={()=>select(data.items[index+1].id)}>Next<ChevronRight size={14}/></button></div>;
+ const patchNotes = p.presentation === 'patch-notes';
+ const previous = data.items[index - 1], next = data.items[index + 1];
+ const pagination = <div className="review-item-pagination">
+   <button type="button" className="quiet" aria-label="Previous item" disabled={!patchNotes && !previous}
+     aria-disabled={patchNotes && !previous || undefined} onClick={() => { if (previous) select(previous.id); }}><ChevronLeft size={14}/>Previous</button>
+   <button type="button" className="quiet" aria-label="Next item" disabled={!patchNotes && !next}
+     aria-disabled={patchNotes && !next || undefined} onClick={() => { if (next) select(next.id); }}>Next<ChevronRight size={14}/></button>
+ </div>;
  return <section className="interaction-tools interaction-review review-queue" data-presentation={p.presentation} aria-label={data.title??'Review queue'}>
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
   {p.presentation ? <>
-    {p.presentation === 'patch-notes' && <ReviewPatch item={selected}/>}
     <div className="review-task-layout">
       <div className="review-evidence-layout">
+        {patchNotes && <ReviewPatch item={selected}/>}
         {data.items.map(item => {
           const active = item.id === selected.id, value = reviewValue(reviews[item.id]);
           return <article className="review-evidence-item" data-selected={active} key={item.id} aria-labelledby={`${group}-item-${item.id}`}>
@@ -186,7 +195,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
           </article>;
         })}
       </div>
-      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination}/>
+      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination} patchNotes={patchNotes}/>
     </div>
   </> : <div className="review-queue-layout">
    <div className="review-item-detail"><ReviewMaterial item={selected} index={index} count={data.items.length}/>

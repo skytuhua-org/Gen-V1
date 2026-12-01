@@ -50,6 +50,35 @@ test('editable records use compact typed columns with aligned draft and previous
  await expect(hours.locator('..').locator('.editable-original')).toHaveText('Was 4');
 });
 
+test('desktop delivery records fit untouched rows to their controls and preserve the exact edit proposal',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ const delivery=INTERACTION_REVIEW_DATA.EditableTable;
+ const addedRows=['Envelopes','Folders','Booklets','Cards','Posters','Labels','Proofs','Stickers'].map((label,index)=>({
+  id:label.toLowerCase(),label,values:{...delivery.rows[0].values,item:label,quantity:index+1},
+ }));
+ const snapshot=taskFixture({root:'records',elements:{records:{type:'EditableTable',props:{dataBinding:'records',stateKey:'edits',actionId:'ask'}}}},
+  {records:{...delivery,rows:[...delivery.rows,...addedRows]}});
+ const host=await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const table=page.locator('.editable-table'),quantity=table.getByRole('spinbutton',{name:'Prints · Quantity',exact:true});
+ await expect(table.locator('tbody tr')).toHaveCount(10);
+ const before=await quantity.boundingBox();
+ expect(before!.height).toBe(32);
+ const unchangedRows=()=>table.locator('tbody tr:not([data-record-id="prints"])').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().height));
+ expect(Math.max(...await unchangedRows())).toBeLessThanOrEqual(before!.height+16);
+ await quantity.fill('6');
+ await expect(quantity).toBeFocused();
+ await expect(quantity.locator('..').locator('.editable-original')).toHaveText('Was 4');
+ expect((await quantity.boundingBox())!.height).toBe(before!.height);
+ expect(Math.max(...await unchangedRows())).toBeLessThanOrEqual(before!.height+16);
+ const proposal=table.getByRole('region',{name:'Proposed record changes',exact:true});
+ await expect(proposal.getByRole('group',{name:'Prints',exact:true})).toContainText('Proposed: 6');
+ await table.getByRole('button',{name:'Review changes',exact:true}).click();
+ await expect(table.getByRole('button',{name:'Review sent',exact:true})).toBeVisible();
+ expect(host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload))
+  .toEqual([{changes:[{rowId:'prints',columnId:'quantity',value:6}]}]);
+});
+
 
 test('narrow editable records retain accessible headers and readable row labels after editing',async({page})=>{
  await page.setViewportSize({width:390,height:844});await open(page,'EditableTable');await page.goto('/');const hours=page.getByRole('spinbutton',{name:'Design \u00b7 Hours',exact:true});await hours.fill('7');await expect(hours.locator('..').locator('.editable-original')).toHaveText('Was 4');await page.evaluate(()=>Promise.all(document.getAnimations().filter(animation=>animation.playState==='running').map(animation=>animation.finished.catch(()=>{}))));
