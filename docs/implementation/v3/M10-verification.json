@@ -1991,8 +1991,8 @@
       "requiredCases": [
         {
           "id": "#2049-A01",
-          "status": "FAIL",
-          "evidence": "Post-merge review falsified the earlier PASS: unresolved intakeApprovalClaim rows did not pin thread/message command receipts, so retention could expire thread.create to result:null while the claim survived; recovery then dereferenced null and could not redispatch safely. The prior focused suite did not cover that cross-integration collision. Corrective repair and post-merge re-verification are required."
+          "status": "NOT_RUN",
+          "evidence": "The exact retention collision identified post-merge is now covered and passes in t04-intake-a01-reverify.log (54/54 with external-intake and background-contract-decisions), but complete A01 crash-at-every-boundary acceptance still lacks a bounded boundary inventory/matrix and remains unclaimed."
         },
         {
           "id": "#2049-A02",
@@ -2122,6 +2122,27 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/issue-2049-build.log",
           "logDigest": "26f3e370ca309d7786c41feb036f96e0d595212f8d76e8e18d62dbd39d5dd90a"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/external-intake-v3.test.ts",
+            "tests/background-contract-decisions-v6.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:11:38.517Z",
+          "endedAt": "2026-12-01T22:11:44.091Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-reverify.log",
+          "logDigest": "2a2c622d7db412eacde10a81fbf29b32805e5138f35967118659e22fedfff955"
         }
       ],
       "artifactRefs": [
@@ -2133,7 +2154,10 @@
         "docs/implementation/v6/M10/issue-2049-live-intake.log",
         "docs/implementation/v6/M10/issue-2049-typecheck.log",
         "docs/implementation/v6/M10/issue-2049-lint.log",
-        "docs/implementation/v6/M10/issue-2049-build.log"
+        "docs/implementation/v6/M10/issue-2049-build.log",
+        "logs/m10-current/t04-intake-a01-reverify.exit",
+        "logs/m10-current/t04-intake-a01-reverify.log",
+        "logs/m10-current/t04-intake-a01-reverify.times"
       ]
     },
     {
