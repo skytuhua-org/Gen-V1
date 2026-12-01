@@ -3,9 +3,9 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
-import type {RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
+import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
 import type {BackgroundWorkRecord} from '../packages/core/background-work.ts';
-import {createHermesIdleExecutor} from '../apps/server/hermes-idle-executor.ts';
+import {createHermesIdleExecutor,IDLE_REVIEW_TOOL_LIST} from '../apps/server/hermes-idle-executor.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
@@ -38,14 +38,20 @@ it('runs production idle review through the exact source-cut fork and confirms t
  };
  const fork={forkId:'fork-test',deadlineMs:Date.now()+1000,runtime:child,get teardownConfirmed(){return confirmed;},cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{confirmed=true;})};
  const admission=vi.fn(()=>({status:'ADMITTED' as const,forkId:fork.forkId,fork}));
- const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:admission}})});
- const result=await executor(work(f.thread),new AbortController().signal);
+ const grant:ResourceGrant={id:'grant-1',threadId:f.thread.id,kind:'project',path:'C:/project',label:'Project',writable:true,createdAt:new Date().toISOString()};
+ f.store.internal('fixture.grant',f.thread.id,()=>f.store.put('resource',grant.id,f.thread.id,grant));
+ const executeTool=vi.fn(async()=>({status:'OK'}));
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,executeTool,service:()=>({backgroundWork:{admitReviewFork:admission}})});
+ const backgroundWork=work(f.thread),signal=new AbortController().signal;
+ const result=await executor(backgroundWork,signal);
  expect(result).toMatchObject({outcome:'SUCCEEDED',teardownConfirmed:true,advisory:{kind:'idle-review',forkId:'fork-test',parentThreadId:f.thread.id,sourceCutDigest:'a'.repeat(64),content:'advisory text',historical:false}});
- expect(admission).toHaveBeenCalledWith({sourceCutDigest:'a'.repeat(64),sourceCut:{sessionPath:f.thread.sessionPath,messages:f.messages},toolList:[],auxiliaryBudget:{maxCalls:2,maxTokens:16000},parentThreadId:f.thread.id});
+ expect(admission).toHaveBeenCalledWith({sourceCutDigest:'a'.repeat(64),sourceCut:{sessionPath:f.thread.sessionPath,messages:f.messages},toolList:IDLE_REVIEW_TOOL_LIST,auxiliaryBudget:{maxCalls:2,maxTokens:16000},parentThreadId:f.thread.id});
  expect(starts).toHaveLength(1);
- expect(starts[0]).toMatchObject({threadId:'fork-test',sessionPath:f.thread.sessionPath,modelId:f.thread.modelId,resources:[]});
+ expect(starts[0]).toMatchObject({threadId:'fork-test',sessionPath:f.thread.sessionPath,modelId:f.thread.modelId,resources:[{...grant,writable:false}]});
  expect(starts[0]!.prompt).toContain('immutable migrated conversation source cut');
- await expect(callbacks.onTool({name:'repository_files',args:{}},{threadId:'fork-test',runId:'run',epoch:1})).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+ const call={name:'repository_files',args:{resourceId:grant.id}};
+ await expect(callbacks.onTool(call,{threadId:'fork-test',runId:'run',epoch:1})).resolves.toEqual({status:'OK'});
+ expect(executeTool).toHaveBeenCalledWith(call,backgroundWork,signal);
  expect(fork.dispose).toHaveBeenCalledOnce();
 });
 

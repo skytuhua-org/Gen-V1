@@ -4122,6 +4122,7 @@
     "tests/hermes-desktop-assets.test.ts",
     "tests/hermes-host.test.ts",
     "tests/hermes-idle-executor.test.ts",
+    "tests/hermes-idle-tools.test.ts",
     "tests/hermes-library.test.ts",
     "tests/hermes-multi-original.test.ts",
     "tests/hermes-original-integration.test.ts",

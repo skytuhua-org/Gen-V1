@@ -1137,9 +1137,9 @@ export class Service {
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
-  private agentReadDomain(threadId: string) {
+  private agentReadDomain(threadId: string, signal = new AbortController().signal) {
     this.effects.assertAdmissionsEnabled();
-    const signal = new AbortController().signal, domain = this.context(threadId, signal);
+    const domain = this.context(threadId, signal);
     return {
       threadId, signal,
       resolveResource: async (id: string, path?: string, write?: boolean) => {
@@ -1150,10 +1150,50 @@ export class Service {
         if (write) throw new HarnessError('AGENT_TOOL_DENIED', 'Read-only resource access');
         return domain.withResource!(id, path, false, action);
       } } : {}),
+      denyFilePath: (path: string) => domain.denyFilePath?.(path) ?? false,
+      managedGitFamily: domain.managedGitFamily,
       publishData: (value: unknown, provenance: string) => domain.publishData(value, provenance),
       prepareOperation: (): never => { throw new HarnessError('AGENT_TOOL_DENIED', 'Agent children cannot prepare operations'); },
       progress: (message: string, counts?: Record<string, number>) => domain.progress(message, counts),
     };
+  }
+  /** M10/S07: execute one registered read-only domain tool for an idle review
+   * fork under the exact admitted background owner. This is not a generic agent
+   * tool route: owner epoch/run/account/project/workspace must still match,
+   * writes and operation preparation are denied by the read-only domain, and
+   * fork progress never enters the foreground transcript. */
+  async idleReviewTool(call: ToolCall, owner: ToolOwner, signal: AbortSignal): Promise<unknown> {
+    this.effects.assertAdmissionsEnabled();
+    if (this.closed || this.updateClosing) throw new HarnessError('HOST_CLOSING', 'Gen is closing. Saved work is retained.');
+    const thread = this.thread(owner.threadId);
+    if (this.store.get('archivedThread', thread.id) || signal.aborted) throw new HarnessError('CANCELLED', 'The idle review owner is unavailable.');
+    if (thread.epoch !== owner.epoch || thread.runId !== owner.runId
+      || (thread.accountId ?? null) !== owner.accountBinding
+      || (thread.projectId ?? null) !== owner.projectId
+      || (thread.workspaceId ?? null) !== owner.workspaceId)
+      throw new HarnessError('AUTHORITY_DENIED', 'Idle review tool authority is no longer current.');
+    const domainModule = await import('../capabilities/index.ts');
+    const base = this.agentReadDomain(thread.id, signal);
+    const assertCurrent = () => {
+      const current = this.thread(owner.threadId);
+      if (signal.aborted || this.store.get('archivedThread', thread.id) || current.epoch !== owner.epoch || current.runId !== owner.runId
+        || (current.accountId ?? null) !== owner.accountBinding || (current.projectId ?? null) !== owner.projectId || (current.workspaceId ?? null) !== owner.workspaceId)
+        throw new HarnessError('AUTHORITY_DENIED', 'Idle review tool authority is no longer current.');
+    };
+    const domain: import('../capabilities/index.ts').DomainContext = {
+      ...base,
+      resolveResource: async (...args) => { assertCurrent(); return base.resolveResource(...args); },
+      ...(base.withResource ? { withResource: async <T,>(id: string, path: string | undefined, write: boolean, action: (filename: string) => Promise<T>) => {
+        assertCurrent();
+        return base.withResource!(id, path, write, async filename => { assertCurrent(); return action(filename); });
+      } } : {}),
+      managedGitFamily: async cwd => { assertCurrent(); return base.managedGitFamily?.(cwd); },
+      publishData: (value, provenance) => { assertCurrent(); return base.publishData(value, provenance); },
+      progress: () => {},
+    };
+    const execute = async () => { const result = await domainModule.handleDomainTool(call.name, call.args, domain); assertCurrent(); return result; };
+    assertCurrent();
+    return this.effects.invoke({ call, ctx: { threadId: owner.threadId, runId: owner.runId, epoch: owner.epoch }, thread, role: 'background_read' }, execute);
   }
   private async agentWorkCommand(ctx: RunContext, command: HostCommand): Promise<CommandReceipt> {
     const p = command.payload;
