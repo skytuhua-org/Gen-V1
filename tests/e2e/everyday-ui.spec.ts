@@ -136,3 +136,50 @@ test('the credential scope panel retains its identity across local save and remo
  await expect(scope).toContainText('No token saved');
  expect(await scope.evaluate((node,prior)=>node===prior,original)).toBe(true);
 });
+
+test('a place comparison shares exact map selection and keeps filters in its own saved state', async ({page}) => {
+ const places={points:[{id:'studio',label:'Studio',x:24,y:36},{id:'cafe',label:'Café',x:64,y:45},{id:'garden',label:'North garden',x:79,y:67}]};
+ const facts={title:'Compare places',criteria:[{id:'access',label:'Step-free entry'},{id:'hours',label:'Opening hours'}],options:[
+   {id:'studio',label:'Studio',values:{access:true,hours:'9–5'}},
+   {id:'cafe',label:'Café',values:{access:null,hours:'9–5'}},
+   {id:'unmatched-garden',label:'North garden',values:{access:false,hours:'9–5'}},
+ ]};
+ const snapshot=taskFixture({root:'workbench',elements:{
+   workbench:{type:'Split',props:{ratio:.5},children:['map','comparison']},
+   map:{type:'MapView',props:{dataBinding:'places',stateKey:'place'}},
+   comparison:{type:'Comparison',props:{dataBinding:'facts',stateKey:'filters',placeSelection:{dataBinding:'places',stateKey:'place'},actionId:'ask',actionLabel:'Propose place'}},
+ }},{places,facts});
+ const host=await serveTaskFixture(page,snapshot);
+ await openApp(page);
+ const table=page.getByRole('table',{name:'Compare options',exact:true});
+ await page.getByRole('button',{name:'Select Café',exact:true}).click();
+ const cafe=table.getByRole('radio',{name:'Café',exact:true});
+ const studio=table.getByRole('radio',{name:'Studio',exact:true});
+ await expect(cafe).toHaveAttribute('aria-checked','true');
+ await expect(table).toContainText('Unavailable');
+ await page.getByRole('checkbox',{name:'Differences only',exact:true}).check();
+ await expect(table).not.toContainText('Opening hours');
+ await cafe.press('ArrowRight');
+ await expect(studio).toBeFocused();
+ await expect(page.getByRole('button',{name:'Select Studio',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({place:'studio',filters:{differencesOnly:true}});
+ await page.reload();
+ await expect(studio).toHaveAttribute('aria-checked','true');
+ await expect(page.getByRole('checkbox',{name:'Differences only',exact:true})).toBeChecked();
+ await page.getByRole('button',{name:'Propose place',exact:true}).click();
+ await expect(page.locator('.everyday-comparison-footer')).toContainText('Place proposed');
+ expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({optionId:'studio',label:'Studio'});
+ host.setInput('facts',{...facts,options:facts.options.map(option=>option.id==='studio'?{...option,values:{...option.values,hours:'10–6'}}:option)});
+ await host.publish();
+ await expect(table).toContainText('10–6');
+ await expect(page.getByRole('button',{name:'Propose place',exact:true})).toBeEnabled();
+ await expect(page.locator('.everyday-comparison-footer')).not.toContainText('Place proposed');
+
+ await page.setViewportSize({width:390,height:844});
+ await page.getByRole('button',{name:'Select North garden',exact:true}).click();
+ await expect(table.getByRole('radio',{name:/^North garden/})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Propose place',exact:true})).toBeDisabled();
+ await expect(page.locator('.everyday-comparison-footer')).not.toContainText('Place proposed');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
+});

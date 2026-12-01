@@ -29,6 +29,11 @@ export function taskDesignScenes():TaskDesignScene[]{
  const latency=example('investigation-latency');latency.elements.latency.children!.push('logs');latency.elements.logs=n('LogExplorer',{dataBinding:'logs',stateKey:'event',actionId:'investigateEvent'});
  const visitWindows={...windows,slots:windows.slots.map(slot=>
   slot.id==='early'?{...slot,placeIds:['boathouse']}:slot.id==='long'?{...slot,placeIds:['fern']}:slot)};
+ const placeFacts={
+  title:'Visit tradeoffs',
+  criteria:[{id:'setting',label:'Setting'},{id:'arrival',label:'Arrival'},{id:'notes',label:'Supplied notes'}],
+  options:MAP_DATA.points.map(point=>({id:point.id,label:point.label,values:{setting:point.category,arrival:point.address,notes:point.detail}})),
+ };
  const software=example('software-release');
  const images=example('image-export');
  images.root='imageExport';
@@ -65,6 +70,8 @@ export function taskDesignScenes():TaskDesignScene[]{
  return [
   {id:'time-offered',title:'Choose a review window',request:'Find a time for the design review.',spec:example('time-offered'),inputs:{windows}},
   {id:'time-visits',title:'Arrange a studio visit',request:'Help arrange a visit to the studio.',spec:example('time-visits'),inputs:{windows:visitWindows,places:MAP_DATA}},
+  {id:'place-comparison',title:'Compare places for a visit',request:'Compare these places using the supplied notes.',spec:example('place-comparison'),inputs:{places:MAP_DATA,placeFacts},values:{selectedPlace:'fern'}},
+  {id:'log-incident',title:'Investigate a checkout incident',request:'Investigate the supplied checkout log events.',spec:example('log-incident'),inputs:{logs:EXPLORATION_REVIEW_DATA.logs}},
   {id:'review-copy',title:'Review compatibility wording',request:'Review these two release-note passages.',spec:example('review-copy'),inputs:{passages}},
   {id:'review-patch',title:'Review the quantity repair',request:'Check the proposed repair and its compatibility note.',spec:example('review-patch'),inputs:{patch:{before:quantityPatch.before,after:quantityPatch.after},reviewQuestions:patchQuestions}},
   {id:'investigation-failure',title:'Investigate the failing assertion',request:'Why is the quantity test failing?',spec:example('investigation-failure'),inputs:{failures:SOFTWARE_FIXTURE_DATA.Diagnostics}},

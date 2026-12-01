@@ -3,13 +3,14 @@ import {ToolContentPortal} from '../../../packages/ui-shell/ToolDock';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {mapData} from '../../../packages/ui-catalog/workflow';
 import {ArrowDown,CalendarDays,Check,ChevronRight,Filter,MapPin,Plus,Search,Trash2} from 'lucide-react';
-import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type ScheduleData} from '../../../packages/ui-catalog/exploration';
+import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type LogData,type ScheduleData} from '../../../packages/ui-catalog/exploration';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {ImageFeedbackTarget} from './ImageCompare';
 import {animateTask} from './task-motion';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
+import {Select} from '../../../packages/ui-shell/Select';
 import './exploration-tools.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -171,34 +172,98 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
 }
 
 const levels=['error','warning','info','debug','unknown'] as const;
+type LogEvent=LogData['events'][number];
+function IncidentEvidence({event,neighbors,outsideFilters,hadSelection}:{event:LogEvent|undefined;neighbors:LogEvent[];outsideFilters:boolean;hadSelection:boolean}){
+ if(!event)return <p className="log-incident-empty">{hadSelection?'The selected event is no longer supplied.':'Select a supplied event to inspect its evidence.'}</p>;
+ return <>
+  <header className="log-incident-heading">
+   <span className={`log-event-level log-incident-level is-${event.level}`}>{event.level}</span>
+   <h4>{event.message}</h4>
+   {outsideFilters&&<p>Selected event is outside the current filters.</p>}
+  </header>
+  <dl className="log-incident-facts">
+   <div><dt>Event ID</dt><dd><code>{event.id}</code></dd></div>
+   <div><dt>Stream</dt><dd>{event.stream||'Unavailable'}</dd></div>
+   <div><dt>Time</dt><dd>{event.timestamp?<time dateTime={event.timestamp}>{new Date(event.timestamp).toISOString()} (UTC)</time>:'Unavailable'}</dd></div>
+   <div><dt>Correlation</dt><dd>{event.correlationId?<code>{event.correlationId}</code>:'Unavailable'}</dd></div>
+  </dl>
+  {event.detail&&<pre className="log-incident-detail">{event.detail}</pre>}
+  <section className="log-incident-neighbors" aria-label="Correlated events">
+   <h5>Correlated events</h5>
+   {neighbors.length?<ol>{neighbors.map(neighbor=><li key={neighbor.id}>
+    <span className={`log-event-level log-incident-level is-${neighbor.level}`}>{neighbor.level}</span>
+    <strong>{neighbor.message}</strong>
+    <small><code>{neighbor.id}</code>{' · '}{neighbor.timestamp?<time dateTime={neighbor.timestamp}>{logTimeFormat.format(new Date(neighbor.timestamp))} UTC</time>:'Time unavailable'}</small>
+   </li>)}</ol>:<p>{event.correlationId?'No other supplied events match this correlation.':'No correlation was supplied for this event.'}</p>}
+  </section>
+ </>;
+}
+
 export function LogExplorer({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
+ const incident=p.presentation==='incident',evidence=useRef<HTMLDivElement>(null),evidenceMotion=useRef<Animation|undefined>(undefined);
+ const [submittedIdentity,setSubmittedIdentity]=useState<string>();
 
  const query=typeof saved.query==='string'?saved.query.slice(0,200):'',follow=!inline&&saved.followTail===true;
+ const stream=incident&&typeof saved.stream==='string'?saved.stream.slice(0,160):'';
  const activeLevels=useMemo(()=>Array.isArray(saved.levels)?levels.filter(level=>saved.levels instanceof Array&&saved.levels.includes(level)):[...levels],[saved.levels]);
  const events=useMemo(()=>data?.events??[],[data]);
- const filtered=useMemo(()=>{const needle=query.toLowerCase();return events.filter(event=>activeLevels.includes(event.level)&&(!needle||[event.message,event.detail,event.stream,event.correlationId].some(value=>value?.toLowerCase().includes(needle))));},[events,activeLevels,query]);
+ const streams=useMemo(()=>[...new Set(events.flatMap(event=>event.stream?[event.stream]:[]))],[events]);
+ const filtered=useMemo(()=>{const needle=query.toLowerCase();return events.filter(event=>activeLevels.includes(event.level)&&(!stream||event.stream===stream)&&(!needle||[event.message,event.detail,event.stream,event.correlationId].some(value=>value?.toLowerCase().includes(needle))));},[events,activeLevels,query,stream]);
  const correlations=useMemo(()=>{const counts=new Map<string,number>();for(const event of events)if(event.correlationId)counts.set(event.correlationId,(counts.get(event.correlationId)??0)+1);return counts;},[events]);
- const selected=saved.selectedId?filtered.find(event=>event.id===saved.selectedId):filtered[0],detail=useSelectionMotion(selected?.id);
+ const candidates=incident?events:filtered,selected=saved.selectedId?candidates.find(event=>event.id===saved.selectedId):candidates[0];
+ const detail=useSelectionMotion(incident?undefined:selected?.id);
+ const selectedInList=Boolean(selected&&filtered.includes(selected));
+ const neighbors=incident&&selected?.correlationId?events.filter(event=>event.id!==selected.id&&event.correlationId===selected.correlationId):[];
+ const actionIdentity=(event:LogEvent)=>JSON.stringify([p.actionId,p.dataBinding,p.stateKey,event.id,event.correlationId||null]);
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
  useLayoutEffect(()=>{if(follow&&scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[follow,filtered.length,filtered.at(-1)?.id]);
+ useEffect(()=>()=>evidenceMotion.current?.cancel(),[]);
  if(!data)return <p className="exploration-empty" role="status">Logs are unavailable from the connected source.</p>;
- const select=(index:number,focus=false)=>{const item=filtered[index];if(!item)return;save({selectedId:item.id,...(focus?{followTail:false}:{})});if(focus){const button=scroll.current?.querySelector<HTMLButtonElement>(`[data-event-index="${index}"]`);button?.focus({preventScroll:true});button?.scrollIntoView({block:'nearest'});}};
- const submit=()=>{const raw=store.get(inputPath(p.dataBinding)),latest=boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,target=object(store.get(statePath(p.stateKey))).selectedId??selected?.id,current=latest?.success?latest.data.events.find(event=>event.id===target):null;if(!current){setSelectionError('This event is no longer supplied. Select another event.');return;}if(p.actionId)void action.run(p.actionId,{eventId:current.id,...(current.correlationId?{correlationId:current.correlationId}:{})});};
+ const select=(index:number,focus=false)=>{
+  const item=filtered[index];if(!item)return;
+  save({selectedId:item.id,...(focus?{followTail:false}:{})});
+  if(incident&&item.id!==selected?.id){
+   evidenceMotion.current?.cancel();
+   evidenceMotion.current=animateTask(evidence.current,[{opacity:.65},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  }
+  if(focus){const button=scroll.current?.querySelector<HTMLButtonElement>(`[data-event-index="${index}"]`);button?.focus({preventScroll:true});button?.scrollIntoView({block:'nearest'});}
+ };
+ const submit=()=>{
+  if(!p.actionId||action.busy||!selected)return;
+  const raw=store.get(inputPath(p.dataBinding)),latest=boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null;
+  const target=object(store.get(statePath(p.stateKey))).selectedId??selected.id;
+  const current=latest?.success?latest.data.events.find(event=>event.id===target):null;
+  if(!current){setSelectionError('This event is no longer supplied. Select another event.');return;}
+  if(incident&&actionIdentity(current)!==actionIdentity(selected)){setSelectionError('The selected event changed. Review the updated evidence before sending.');return;}
+  if(incident)setSubmittedIdentity(actionIdentity(current));
+  void action.run(p.actionId,{eventId:current.id,...(current.correlationId?{correlationId:current.correlationId}:{})});
+ };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;event.preventDefault();select(event.key==='Home'?0:event.key==='End'?filtered.length-1:Math.max(0,Math.min(filtered.length-1,index+(event.key==='ArrowDown'?1:-1))),true);};
- return <section className="exploration-tools log-explorer" aria-label={data.title??'Log explorer'}><Heading title={data.title} detail={`${filtered.length} / ${events.length} events`}/>
-  <div className="log-toolbar"><label className="log-search"><Search size={14}/><input aria-label="Search logs" type="search" maxLength={200} placeholder="Search messages, streams, details…" value={query} onChange={event=>save({query:event.target.value})}/></label>{!inline&&<button type="button" className="quiet" aria-pressed={follow} onClick={()=>save({followTail:!follow})}><ArrowDown size={13}/>{follow?'Following':'Follow latest'}</button>}</div>
+ const error=selectionError||(!incident||selected&&submittedIdentity===actionIdentity(selected)?action.error:'');
+ const controls=<>{p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{error&&<p role="status" className="error-text">{error}</p>}</>;
+ return <section className="exploration-tools log-explorer" data-presentation={p.presentation} aria-label={data.title??'Log explorer'}><Heading title={data.title} detail={`${filtered.length} / ${events.length} events`}/>
+  <div className="log-toolbar">
+   <label className="log-search"><Search size={14}/><input aria-label="Search logs" type="search" maxLength={200} placeholder="Search messages, streams, details…" value={query} onChange={event=>save({query:event.target.value})}/></label>
+   {incident&&<div className="log-stream-filter"><Select aria-label="Log stream" value={stream} onValueChange={value=>save({stream:value})} options={[{value:'',label:'All streams'},...streams.map(value=>({value,label:value})),...(stream&&!streams.includes(stream)?[{value:stream,label:`${stream} (unavailable)`}]:[])]}/></div>}
+   {!inline&&<button type="button" className="quiet" aria-pressed={follow} onClick={()=>save({followTail:!follow})}><ArrowDown size={13}/>{follow?'Following':'Follow latest'}</button>}
+  </div>
   <fieldset className="log-levels"><legend><Filter size={12}/>Levels</legend>{levels.map(level=><label key={level} className={`log-level is-${level}`}><input type="checkbox" checked={activeLevels.includes(level)} onChange={()=>save({levels:activeLevels.includes(level)?activeLevels.filter(item=>item!==level):[...activeLevels,level]})}/>{level[0].toUpperCase()+level.slice(1)}</label>)}</fieldset>
   <div className="log-content"><div ref={scroll} className="log-events" role="listbox" aria-label="Log events" onScroll={event=>{const node=event.currentTarget;if(follow&&node.scrollHeight-node.scrollTop-node.clientHeight>12)save({followTail:false});}} onWheel={()=>{if(follow)save({followTail:false});}} onTouchStart={()=>{if(follow)save({followTail:false});}}>{!filtered.length?<p className="exploration-empty">{events.length?'No events match these filters.':'No log events were supplied.'}</p>:filtered.map((event,index)=>{
    const chosen=selected?.id===event.id,related=Boolean(selected?.correlationId&&event.correlationId===selected.correlationId),relatedCount=event.correlationId?correlations.get(event.correlationId)??0:0;
    return <div className={`log-entry${related?' is-related':''}`} key={event.id} role="presentation">
-    <button type="button" role="option" aria-label={`${event.level}: ${event.message}`} aria-selected={chosen} className={`log-event is-${event.level}`} data-event-index={index} tabIndex={chosen||!selected&&index===0?0:-1} onClick={()=>select(index)} onKeyDown={key=>keyboard(key,index)}><span className="log-event-level">{event.level}</span><span className="log-event-message">{event.message}</span><time dateTime={event.timestamp} title={event.timestamp?`${event.timestamp} (UTC display)`:'Time unavailable'}>{event.timestamp?logTimeFormat.format(new Date(event.timestamp)):'—'}</time><ChevronRight className="log-event-indicator" data-expanded={chosen} size={13} aria-hidden="true"/></button>
-    {chosen&&<div className="log-selection" ref={detail}><div className="log-selected-heading">{event.stream&&<strong>{event.stream}</strong>}{relatedCount>1&&<span>{relatedCount} related events</span>}</div><dl><div><dt>Time</dt><dd>{event.timestamp?`${new Date(event.timestamp).toISOString()} (UTC)`:'Unavailable'}</dd></div>{event.correlationId&&<div><dt>Correlation</dt><dd>{event.correlationId}</dd></div>}</dl>{event.detail&&<details className="log-event-details"><summary>Event details</summary><pre>{event.detail}</pre></details>}</div>}
+    <button type="button" role="option" aria-label={`${event.level}: ${event.message}`} aria-selected={chosen} className={`log-event is-${event.level}`} data-event-index={index} tabIndex={chosen||!selectedInList&&index===0?0:-1} onClick={()=>select(index)} onKeyDown={key=>keyboard(key,index)}><span className="log-event-level">{event.level}</span><span className="log-event-message">{event.message}</span>{incident&&!event.timestamp?<span className="log-event-time">Time unavailable</span>:<time dateTime={event.timestamp} title={event.timestamp?`${event.timestamp} (UTC display)`:'Time unavailable'}>{event.timestamp?logTimeFormat.format(new Date(event.timestamp)):'—'}</time>}<ChevronRight className="log-event-indicator" data-expanded={!incident&&chosen} size={13} aria-hidden="true"/></button>
+    {!incident&&chosen&&<div className="log-selection" ref={detail}><div className="log-selected-heading">{event.stream&&<strong>{event.stream}</strong>}{relatedCount>1&&<span>{relatedCount} related events</span>}</div><dl><div><dt>Time</dt><dd>{event.timestamp?`${new Date(event.timestamp).toISOString()} (UTC)`:'Unavailable'}</dd></div>{event.correlationId&&<div><dt>Correlation</dt><dd>{event.correlationId}</dd></div>}</dl>{event.detail&&<details className="log-event-details"><summary>Event details</summary><pre>{event.detail}</pre></details>}</div>}
    </div>;
-  })}</div></div>
-  {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  })}</div>
+   {incident&&<section className="log-incident-evidence" aria-label="Selected event evidence">
+    <div ref={evidence}><IncidentEvidence event={selected} neighbors={neighbors} outsideFilters={!selectedInList} hadSelection={Boolean(saved.selectedId)}/></div>
+    {controls}
+   </section>}
+  </div>
+  {!incident&&controls}<Source text={data.source}/>
  </section>;
 }
 export const EXPLORATION_REGISTRY:ComponentRegistry={ImageAnnotator,SchedulePicker,LogExplorer};

@@ -91,6 +91,19 @@
 .review-queue[data-presentation=patch-notes] .review-evidence-material::before{content:"";position:absolute;inset:17px auto auto -3px;width:6px;height:6px;border-radius:50%;background:var(--muted)}
 .review-queue[data-presentation=patch-notes] .review-evidence-item[data-selected=true] .review-evidence-material::before{background:var(--accent)}
 .review-queue[data-presentation=patch-notes] .review-evidence-margin{padding-top:8px;background:none}
+@container interaction-tools (min-width:561px){
+ .review-queue[data-presentation] .interaction-heading{margin-bottom:11px}
+ .review-queue[data-presentation] .review-item-pagination{margin-top:8px}
+ .review-queue[data-presentation] .interaction-footer{margin-top:11px}
+ .review-queue[data-presentation] .review-evidence-layout{row-gap:6px}
+ .review-queue[data-presentation=passages] :is(.review-evidence-material,.review-evidence-margin){padding-block:10px}
+ .review-queue[data-presentation=patch-notes] :is(.review-evidence-material,.review-evidence-margin){padding-bottom:9px}
+ .review-queue[data-presentation] .review-evidence-material .review-material-excerpts{margin-top:6px}
+ .review-queue[data-presentation] .review-evidence-margin .review-decisions{margin-block:6px 7px}
+ .review-queue[data-presentation] .review-patch-slot{margin-bottom:10px}
+ .review-queue[data-presentation] .review-hunk figcaption{padding-block:6px}
+ .review-queue[data-presentation] .review-hunk-line{padding-block:2px}
+}
 @container interaction-tools (max-width:560px){
  .review-queue[data-presentation=passages] .review-evidence-item,.review-queue[data-presentation=patch-notes] .review-evidence-layout{grid-template-columns:minmax(0,1fr)}
  .review-queue[data-presentation=passages] .review-evidence-margin{border-inline-start:0;border-top:1px solid var(--border)}

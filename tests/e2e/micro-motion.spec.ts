@@ -169,3 +169,68 @@ test('operation tab status slots keep labels and mounted drafts fixed through co
  host.setInput('operation',{status:'success',items:[{label:'users',status:'success'},{label:'projects',status:'success'}]});await host.publish();await expect(page.locator('.task-tabs-operation .spinning')).toHaveCount(0);expect(await users.locator('.task-tab-label').evaluate(node=>node.getBoundingClientRect().left)).toBeCloseTo(left,1);await expect(users).toHaveAttribute('aria-selected','true');await expect(draft).toHaveValue('Keep this local edit');expect(await draft.evaluate((node,old)=>node===old,identity)).toBe(true);
  await page.getByRole('tab',{name:'projects',exact:true}).click();await users.click();expect(await draft.evaluate((node,old)=>node===old,identity)).toBe(true);
 });
+
+test('compact artifact glass is confined to structured inline chrome',async({page})=>{
+ const snapshot=taskFixture({root:'note',elements:{note:{type:'Text',props:{text:'Only the task toolbar uses glass.'}}}});
+ await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const artifact=page.locator('.artifact');
+ await expect(artifact.locator('.surface-text')).toBeVisible();
+ const chrome=()=>artifact.evaluate(node=>{
+  const header=node.querySelector('.artifact-header')!,body=node.querySelector('.artifact-body')!;
+  return {headerHeight:header.getBoundingClientRect().height,headerFilter:getComputedStyle(header).backdropFilter,
+   bodyFilter:getComputedStyle(body).backdropFilter,bodyFill:getComputedStyle(body).backgroundColor,bodyPadding:getComputedStyle(body).padding};
+ });
+ const standard=await chrome();
+ expect(standard.headerHeight).toBeLessThan(40);
+ expect(standard.headerFilter).toContain('blur(');
+ expect(standard.bodyFilter).toBe('none');
+ expect(standard.bodyFill).not.toBe('rgba(0, 0, 0, 0)');
+ expect(standard.bodyPadding).toBe('12px');
+ await page.emulateMedia({forcedColors:'active'});
+ await expect.poll(async()=>(await chrome()).headerFilter).toBe('none');
+});
+
+for(const motion of ['full','reduced'] as const)test('a compact artifact title only decodes on a new publication with '+motion+' motion',async({page})=>{
+ if(motion==='reduced')await page.emulateMedia({reducedMotion:'reduce'});
+ await page.addInitScript(()=>{
+  const target=window as unknown as {decodedTitles: Set<string>;decodeStopsOutsideInline?:boolean};
+  target.decodedTitles=new Set();
+  new MutationObserver(()=>{
+   for(const node of document.querySelectorAll('.artifact-title [data-decoding=true]')){
+    target.decodedTitles.add(node.querySelector('.decode-text-real')?.textContent??'');
+    const header=node.closest('.artifact-header[data-compact-card=true]'),overlay=node.querySelector('.decode-text-overlay');
+    if(header&&overlay&&getComputedStyle(overlay).visibility==='visible'){
+     header.removeAttribute('data-compact-card');
+     target.decodeStopsOutsideInline=getComputedStyle(overlay).visibility==='hidden';
+     header.setAttribute('data-compact-card','true');
+    }
+   }
+  }).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['data-decoding']});
+ });
+ const snapshot=taskFixture({root:'fact',elements:{fact:{type:'Text',props:{text:'Source evidence remains visible.'}}}}),artifact=snapshot.artifacts[0];
+ artifact.title='Review supplied sources';
+ snapshot.artifacts=[];
+ const host=await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
+ snapshot.artifacts=[artifact];
+ await host.publish();
+ const title=page.locator('.artifact-title');
+ await expect(title).toHaveText('Review supplied sources');
+ const decoded=()=>page.evaluate(()=>Array.from((window as unknown as {decodedTitles:Set<string>}).decodedTitles));
+ if(motion==='full'){
+  await expect.poll(decoded).toEqual(['Review supplied sources']);
+  expect(await page.evaluate(()=>(window as unknown as {decodeStopsOutsideInline?:boolean}).decodeStopsOutsideInline)).toBe(true);
+ }
+ else expect(await decoded()).toEqual([]);
+ await expect(title.locator('[data-decoding=true]')).toHaveCount(0);
+ artifact.title='Revised source title';
+ artifact.revision++;
+ await host.publish();
+ await expect(title).toHaveText('Revised source title');
+ expect(await decoded()).not.toContain('Revised source title');
+ await page.reload();
+ await expect(title).toHaveText('Revised source title');
+ expect(await decoded()).toEqual([]);
+});

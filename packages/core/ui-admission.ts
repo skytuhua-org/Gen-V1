@@ -71,6 +71,7 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
         ? object(node.props.measurements).dataBinding
         : node.type === 'TraceWaterfall' ? node.props.eventsBinding : undefined;
     const workbenchSources = [workbenchBinding];
+    if (node.type === 'Comparison' && node.props.placeSelection !== undefined) workbenchSources.push(object(node.props.placeSelection).dataBinding);
     if (node.type === 'Form' && node.props.documentDraft !== undefined) workbenchSources.push(object(node.props.documentDraft).dataBinding);
     if (node.type === 'WorkflowBoard' && node.props.related !== undefined) {
       const related = object(node.props.related);

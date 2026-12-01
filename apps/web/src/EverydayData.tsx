@@ -1,7 +1,8 @@
 import {useContext,useEffect,useId,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowUpRight,Check,Minus} from 'lucide-react';
-import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
+import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type ComparisonData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
+import {mapData} from '../../../packages/ui-catalog/workflow';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask} from './task-motion';
@@ -56,48 +57,121 @@ function StatsView({dataBinding,stateKey,compact=false}:{dataBinding:string;stat
       <div className="everyday-stat-evidence"><Trend metric={selected}/></div>
     </div><Source text={parsed.data.source}/></section>;
 }
-type ComparisonState={selectedId:string;differencesOnly:boolean};
+type ComparisonState={selectedId?:string;differencesOnly?:boolean};
+type ComparisonOption=ComparisonData['options'][number];
+type MapPoint=ReturnType<typeof mapData.parse>['points'][number];
 const comparisonValue=(value:string|number|boolean|null|undefined)=>value==null?'Unavailable':typeof value==='boolean'?(value?'Yes':'No'):typeof value==='number'?number(value):value;
+
+function readComparison(raw:unknown){
+  if(!boundedEverydayData('Comparison',raw))return null;
+  const parsed=EVERYDAY_DATA_SCHEMAS.Comparison.safeParse(raw);
+  return parsed.success?parsed.data:null;
+}
+function readComparisonPoints(raw:unknown):MapPoint[]{
+  const parsed=mapData.safeParse(raw);
+  return parsed.success?parsed.data.points:[];
+}
+function comparisonIdentity(dataBinding:string,actionId:string|undefined,option:ComparisonOption,point?:MapPoint){
+  return JSON.stringify([dataBinding,actionId,option,point]);
+}
+
 export function Comparison({element:{props}}:ComponentRenderProps){
-  const p=EVERYDAY_SCHEMAS.Comparison.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding));
-  const parsed=useMemo(()=>boundedEverydayData('Comparison',raw)?EVERYDAY_DATA_SCHEMAS.Comparison.safeParse(raw):null,[raw]),options=parsed?.success?parsed.data.options:[];
-  const saved=store.get(statePath(p.stateKey)),record=saved&&typeof saved==='object'?saved as Partial<ComparisonState>:{selectedId:typeof saved==='string'?saved:undefined};
-  const selected=options.find(option=>option.id===record.selectedId)??options[0],differencesOnly=record.differencesOnly===true;
-  const detail=useSelectionMotion(p.measurements?undefined:selected?.id),table=useRef<HTMLDivElement>(null),receipt=useRef<HTMLSpanElement>(null);
-  const [acknowledged,setAcknowledged]=useState<string>();
-  const identity=selected?JSON.stringify([p.dataBinding,p.actionId,selected]):undefined;
-  const proposed=Boolean(p.measurements&&identity&&identity===acknowledged);
+  const p=EVERYDAY_SCHEMAS.Comparison.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),action=useTaskAction();
+  const raw=store.get(inputPath(p.dataBinding)),rawPlaces=p.placeSelection?store.get(inputPath(p.placeSelection.dataBinding)):undefined;
+  const data=useMemo(()=>readComparison(raw),[raw]),options=data?.options??[];
+  const points=useMemo(()=>readComparisonPoints(rawPlaces),[rawPlaces]);
+  const saved=store.get(statePath(p.stateKey));
+  const record:ComparisonState=saved&&typeof saved==='object'?saved as ComparisonState:{selectedId:typeof saved==='string'?saved:undefined};
+  const placeId=p.placeSelection?store.get(statePath(p.placeSelection.stateKey)):undefined;
+  const selectedPoint=points.find(point=>point.id===placeId),placeComparison=Boolean(p.placeSelection);
+  const selectables=p.placeSelection?options.filter(option=>points.some(point=>point.id===option.id)):options;
+  const selected=p.placeSelection?options.find(option=>option.id===selectedPoint?.id):options.find(option=>option.id===record.selectedId)??options[0];
+  const differencesOnly=record.differencesOnly===true,inlineChoices=Boolean(p.measurements||p.placeSelection);
+  const detail=useSelectionMotion(inlineChoices?undefined:selected?.id),table=useRef<HTMLDivElement>(null),receipt=useRef<HTMLSpanElement>(null);
+  const [acknowledged,setAcknowledged]=useState<string>(),[selectionError,setSelectionError]=useState('');
+  const identity=selected?comparisonIdentity(p.dataBinding,p.actionId,selected,selectedPoint):undefined;
+  const proposed=Boolean(inlineChoices&&identity&&identity===acknowledged);
   useEffect(()=>{
     if(!proposed)return;
     const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
     return ()=>motion?.cancel();
   },[proposed]);
-  if(!parsed?.success||!selected)return <p className="everyday-unavailable" role="status">Comparison data is unavailable from the connected source.</p>;
-  const criteria=parsed.data.criteria.filter(criterion=>!differencesOnly||options.some(option=>!Object.is(option.values[criterion.id]??null,options[0].values[criterion.id]??null)));
-  const save=(patch:Partial<ComparisonState>)=>store.set(statePath(p.stateKey),{selectedId:selected.id,differencesOnly,...patch});
-  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
-    if(event.nativeEvent.isComposing||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  useEffect(()=>{
+    if(!placeComparison||!selected?.id)return;
+    const scroller=table.current?.parentElement,active=table.current?.querySelector('[role="radio"][aria-checked="true"]');
+    if(!scroller||!active||scroller.scrollWidth<=scroller.clientWidth)return;
+    const area=scroller.getBoundingClientRect(),button=active.getBoundingClientRect();
+    const delta=button.left<area.left?button.left-area.left:Math.max(0,button.right-area.right);
+    if(delta)scroller.scrollBy({left:delta,behavior:'instant'});
+  },[placeComparison,selected?.id]);
+  if(!data)return <p className="everyday-unavailable" role="status">Comparison data is unavailable from the connected source.</p>;
+  const criteria=data.criteria.filter(criterion=>!differencesOnly||options.some(option=>!Object.is(option.values[criterion.id]??null,options[0].values[criterion.id]??null)));
+  const filter=(enabled:boolean)=>store.set(statePath(p.stateKey),p.placeSelection
+    ?{differencesOnly:enabled}:{selectedId:selected?.id,differencesOnly:enabled});
+  const select=(option:ComparisonOption)=>{
+    if(!selectables.some(item=>item.id===option.id))return;
+    setSelectionError('');
+    if(p.placeSelection)store.set(statePath(p.placeSelection.stateKey),option.id);
+    else store.set(statePath(p.stateKey),{selectedId:option.id,differencesOnly});
+  };
+  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,option:ComparisonOption)=>{
+    if(event.nativeEvent.isComposing||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+    const index=selectables.findIndex(item=>item.id===option.id);
+    if(index<0)return;
     event.preventDefault();
-    const next=event.key==='Home'?0:event.key==='End'?options.length-1:(index+(event.key==='ArrowRight'?1:-1)+options.length)%options.length;
-    save({selectedId:options[next].id});
-    const group=p.measurements?table.current:event.currentTarget.parentElement;
-    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+    const forward=event.key==='ArrowRight'||event.key==='ArrowDown';
+    const next=event.key==='Home'?0:event.key==='End'?selectables.length-1:(index+(forward?1:-1)+selectables.length)%selectables.length;
+    select(selectables[next]);
+    const group=inlineChoices?table.current:event.currentTarget.parentElement;
+    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')[next]?.focus();
   };
-  const choose=(option:typeof selected,index:number)=><button key={option.id} type="button" role="radio" aria-checked={option.id===selected.id} tabIndex={option.id===selected.id?0:-1} className="everyday-option-card" data-selected={option.id===selected.id} onClick={()=>save({selectedId:option.id})} onKeyDown={event=>keyboard(event,index)}><span className="everyday-option-selector" aria-hidden="true">{option.id===selected.id&&<Check size={10}/>}</span><span className="everyday-option-text"><strong>{option.label}</strong>{option.summary&&<small>{option.summary}</small>}</span></button>;
+  const choose=(option:ComparisonOption)=>{
+    const checked=option.id===selected?.id,enabled=selectables.some(item=>item.id===option.id);
+    return <button key={option.id} type="button" role="radio" aria-checked={checked} disabled={!enabled}
+      tabIndex={enabled&&(checked||!selected&&option.id===selectables[0]?.id)?0:-1} className="everyday-option-card" data-selected={checked}
+      onClick={()=>select(option)} onKeyDown={event=>keyboard(event,option)}>
+      <span className="everyday-option-selector" aria-hidden="true">{checked&&<Check size={10}/>}</span>
+      <span className="everyday-option-text"><strong>{option.label}</strong>{option.summary&&<small>{option.summary}</small>}{!enabled&&<small>Map point unavailable</small>}</span>
+    </button>;
+  };
   const submit=async()=>{
-    if(!p.actionId)return;
-    if(await action.run(p.actionId,{optionId:selected.id,label:selected.label})&&p.measurements)setAcknowledged(identity);
+    if(!p.actionId||!selected)return;
+    if(p.placeSelection){
+      const currentPoints=readComparisonPoints(store.get(inputPath(p.placeSelection.dataBinding)));
+      const selectedId=store.get(statePath(p.placeSelection.stateKey));
+      const point=currentPoints.find(item=>item.id===selectedId);
+      const current=readComparison(store.get(inputPath(p.dataBinding)))?.options.find(option=>option.id===point?.id);
+      if(!point||!current||comparisonIdentity(p.dataBinding,p.actionId,current,point)!==identity){
+        setSelectionError('The linked place or comparison changed. Review the current selection.');
+        return;
+      }
+      setSelectionError('');
+    }
+    if(await action.run(p.actionId,{optionId:selected.id,label:selected.label})&&inlineChoices)setAcknowledged(identity);
   };
-  return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} aria-label={parsed.data.title??'Comparison'}>
+  const comparisonTable=<div className="everyday-diff" ref={inlineChoices?table:detail} role="table" aria-label="Compare options"
+    style={{gridTemplateColumns:`${inlineChoices?'minmax(78px,.9fr)':'minmax(110px,auto)'} repeat(${options.length},minmax(0,1fr))`,minWidth:p.placeSelection?78+options.length*88:undefined}}>
+    <div className="everyday-diff-row is-head" role="row"><span role="columnheader"/>
+      {options.map(option=><span key={option.id} role="columnheader" className={option.id===selected?.id?'is-selected':''}>{inlineChoices?choose(option):option.label}</span>)}
+    </div>
+    {criteria.map(criterion=><div className="everyday-diff-row" role="row" key={criterion.id}>
+      <span role="rowheader" className="everyday-diff-label">{criterion.label}{criterion.unit&&<small>{criterion.unit}</small>}</span>
+      {options.map(option=><span key={option.id} role="cell" className={[
+        option.id===selected?.id?'is-selected':'',option.values[criterion.id]==null?'is-unavailable':'',typeof option.values[criterion.id]==='number'?'number':'',
+      ].filter(Boolean).join(' ')}>{comparisonValue(option.values[criterion.id])}</span>)}
+    </div>)}
+  </div>;
+  return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison} aria-label={data.title??'Comparison'}>
     {p.measurements&&<StatsView {...p.measurements} compact/>}
-    <header className="everyday-heading">{parsed.data.title&&parsed.data.title!==outer?<h3>{parsed.data.title}</h3>:<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>save({differencesOnly:event.target.checked})}/>Differences only</label></header>
-    {!p.measurements&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
-    <div className="everyday-diff" ref={p.measurements?table:detail} role="table" aria-label="Compare options" style={{gridTemplateColumns:`${p.measurements?'minmax(78px,.9fr)':'minmax(110px,auto)'} repeat(${options.length},minmax(0,1fr))`}}><div className="everyday-diff-row is-head" role="row"><span role="columnheader"/><>{options.map((option,index)=><span key={option.id} role="columnheader" className={option.id===selected.id?'is-selected':''}>{p.measurements?choose(option,index):option.label}</span>)}</></div>{criteria.map(criterion=><div className="everyday-diff-row" role="row" key={criterion.id}><span role="rowheader" className="everyday-diff-label">{criterion.label}{criterion.unit&&<small>{criterion.unit}</small>}</span>{options.map(option=><span key={option.id} role="cell" className={`${option.id===selected.id?'is-selected ':''}${option.values[criterion.id]==null?'is-unavailable':''} ${typeof option.values[criterion.id]==='number'?'number':''}`}>{comparisonValue(option.values[criterion.id])}</span>)}</div>)}</div>
+    <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Differences only</label></header>
+    {!inlineChoices&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
+    {p.placeSelection?<TableScroll label="Place comparison columns">{comparisonTable}</TableScroll>:comparisonTable}
     {!criteria.length&&<p className="everyday-empty"><Minus size={13}/>The supplied values are the same for every option.</p>}
+    {p.placeSelection&&!selected&&<p className="everyday-place-notice" role="status">Select a place with comparison evidence.</p>}
     {p.actionId&&<footer className="everyday-comparison-footer">
-      {p.measurements&&<p aria-live="polite"><strong>{selected.label}</strong>{proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>Preference submitted</span>}</p>}
-      <button type="button" className="primary" disabled={action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??`Continue with ${selected.label}`}<ArrowUpRight size={13}/></button>
+      {inlineChoices&&selected&&<p aria-live="polite"><strong>{selectedPoint?.label??selected.label}</strong>{proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}</p>}
+      <button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>
     </footer>}
-    {action.error&&<p className="error-text" role="status">{action.error}</p>}<Source text={parsed.data.source}/></section>;
+    {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}<Source text={data.source}/></section>;
 }
 export const EVERYDAY_REGISTRY:ComponentRegistry={Stats,Comparison,CredentialEntry:({element:{props}})=><CredentialEntry {...props as CredentialEntryProps}/>};

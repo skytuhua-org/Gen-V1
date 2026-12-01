@@ -58,3 +58,26 @@
 .workflow-related {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
 .workflow-related button {display:inline-flex;align-items:center;gap:7px;max-width:100%;text-align:start;overflow-wrap:anywhere;font-size:11px;line-height:1.35;}
 .workflow-related button>svg {flex:none;color:var(--muted);}
+
+.workflow-board[data-related-evidence=true] .work-object-heading,
+.architecture-canvas[data-presentation=compact] .work-object-heading {margin-bottom:10px}
+.workflow-board[data-related-evidence=true] .workflow-lanes-scroll {padding-bottom:8px}
+.workflow-board[data-related-evidence=true] .workflow-selected {padding-top:10px}
+.workflow-board[data-related-evidence=true] .workflow-selected p {margin-top:5px}
+.workflow-board[data-related-evidence=true] .workflow-move-proposal {margin-top:8px;padding-block:8px}
+.workflow-board[data-related-evidence=true] .workflow-related {margin-top:6px}
+.workflow-board[data-related-evidence=true] .work-object-footer,
+.architecture-canvas[data-presentation=compact] .work-object-footer {margin-top:11px}
+
+.architecture-canvas[data-presentation=compact] .architecture-detail {gap:16px;padding-top:8px}
+.architecture-canvas[data-presentation=compact] .architecture-detail h4 {margin-bottom:5px}
+.architecture-canvas[data-presentation=compact] .architecture-detail dl {gap:6px;margin-top:8px}
+.architecture-canvas[data-presentation=compact] .architecture-connections>button {min-height:44px;padding-block:6px}
+
+@container work-object (min-width:651px) {
+  .workflow-board[data-related-evidence=true] .workflow-lane {min-height:176px;padding-block:8px}
+  .workflow-board[data-related-evidence=true] .workflow-lane>header {margin-bottom:9px}
+  .workflow-board[data-related-evidence=true] .workflow-lane-cards {gap:7px;min-height:126px}
+  .workflow-board[data-related-evidence=true] .workflow-card-select {gap:8px;padding-block:9px}
+  .architecture-canvas[data-presentation=compact] .architecture-connections {padding-inline-start:13px}
+}

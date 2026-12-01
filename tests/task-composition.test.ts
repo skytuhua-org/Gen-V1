@@ -41,6 +41,7 @@ it('offers each approved task composition to capability discovery',async()=>{
   ['investigation-failure','Diagnostics'],['investigation-latency','TraceWaterfall'],['software-release','Pipeline'],['image-export','ImageCompare'],
   ['measurements','Comparison'],['private-entry','CredentialEntry'],['document-signing','DocumentPreview'],['questions','Disclosure'],
   ['migration','RelationshipGraph'],['work-objects','WorkflowBoard'],['delivery','Document'],['records','EditableTable'],
+  ['place-comparison','MapView'],['log-incident','LogExplorer'],
  ];
  for(const [id,capability] of approved){
   const detail=await discoverCapabilities({query:capability,details:true});
@@ -58,4 +59,13 @@ it('keeps the working object outside the inspector tabs for release and workflow
   expect(root.children?.map(child=>spec!.elements[child].type)).toContain(anchor);
   expect(root.children?.map(child=>spec!.elements[child].type)).toContain('Tabs');
  }
+});
+
+it('prefers a composition covering the requested tools and offers a distinct alternative',async()=>{
+ const ids=async(query:string)=>{
+  const detail=await discoverCapabilities({query,details:true});
+  return (detail.compositionExamples??[]).map(example=>example.id);
+ };
+ expect((await ids('MapView Comparison'))[0]).toBe('place-comparison');
+ expect(await ids('LogExplorer TraceWaterfall')).toEqual(['investigation-latency','log-incident']);
 });

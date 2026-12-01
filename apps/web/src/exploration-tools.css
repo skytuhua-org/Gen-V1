@@ -29,6 +29,44 @@
 .log-content{min-width:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.log-events{min-width:0;min-height:150px;max-height:420px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 0}.log-entry{position:relative;min-width:0}.log-entry:before{content:'';position:absolute;width:1px;left:14px;top:22px;bottom:-22px;background:var(--border);pointer-events:none}.log-entry:last-child:before{display:none}
 .log-event{position:relative;display:grid;grid-template-columns:10px 46px minmax(0,1fr) 64px 13px;gap:8px;align-items:baseline;width:100%;padding:10px 9px;text-align:left;font-size:11px;line-height:1.6;border-radius:4px;background:transparent;transition:background-color var(--ui-motion-hover) var(--ui-ease-enter)}.log-event:before{content:'';position:relative;z-index:1;display:block;width:5px;height:5px;margin-top:6px;border-radius:50%;background:var(--muted);border:1px solid var(--surface,var(--canvas));align-self:start}.log-event:hover{background:var(--subtle)}.log-event[aria-selected=true]{background:var(--selection-bg,var(--subtle))}.log-event:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:1px}.log-event-level{font-size:9px;text-transform:uppercase;letter-spacing:.025em;color:var(--muted)}.log-event.is-error .log-event-level{color:var(--danger,#dc3a49)}.log-event.is-warning .log-event-level{color:var(--pending)}.log-event.is-error:before{background:var(--danger,#dc3a49)}.log-event.is-warning:before{background:var(--pending)}.log-entry.is-related .log-event:before{outline:1px solid var(--muted);outline-offset:2px}.log-event-message{overflow-wrap:anywhere}.log-event time{font-size:9px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}.log-event-indicator{align-self:center;color:var(--muted);transition:transform var(--ui-motion-status) var(--ui-ease-enter)}.log-event-indicator[data-expanded=true]{transform:rotate(90deg)}
 .log-selection{position:relative;min-width:0;margin:0 0 9px 28px;padding:5px 10px 13px;border-bottom:1px solid var(--border);background:var(--surface,var(--canvas))}.log-selected-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:9px}.log-selected-heading strong{font-size:11px;font-weight:550;overflow-wrap:anywhere}.log-selected-heading>span{color:var(--muted);font-size:10px}.log-selection dl{display:flex;gap:8px 24px;flex-wrap:wrap;margin:0}.log-selection dl>div{min-width:0}.log-selection dt{font-size:10px;color:var(--muted);margin-bottom:2px}.log-selection dd{font-size:10px;margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.log-event-details{font-size:11px;margin-top:11px}.log-event-details summary{cursor:pointer;color:var(--muted);width:fit-content}.log-event-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px;line-height:1.6;font-family:var(--code-font,monospace);margin-top:8px;padding:10px;background:var(--canvas);border-radius:6px;max-height:200px;overflow:auto}
+.log-explorer[data-presentation=incident] .exploration-heading{margin-bottom:10px}
+.log-explorer[data-presentation=incident] .log-toolbar{gap:8px;margin-bottom:8px}
+.log-stream-filter{min-width:0;width:clamp(106px,25%,182px)}
+.log-stream-filter .ui-select-trigger{width:100%;min-width:0;font-size:11px;text-align:left}
+.log-explorer[data-presentation=incident] .log-levels{margin-bottom:9px}
+.log-explorer[data-presentation=incident] .log-content{display:grid;gap:12px;padding-block:4px}
+.log-explorer[data-presentation=incident] .log-entry:before{left:10px;top:17px;bottom:-17px}
+.log-explorer[data-presentation=incident] .log-event{grid-template-columns:7px minmax(54px,max-content) minmax(0,1fr) 65px;gap:7px;padding:7px 6px}
+.log-explorer[data-presentation=incident] .log-event-indicator{display:none}
+.log-event-time{color:var(--muted);font-size:9px;text-align:right;overflow-wrap:anywhere}
+.log-incident-evidence{min-width:0;padding:10px 2px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.log-incident-heading{display:grid;align-content:start;gap:4px;margin-bottom:10px}
+.log-incident-heading h4{font-size:13px;font-weight:600;margin:0}
+.log-incident-heading p,.log-incident-empty{font-size:11px;color:var(--muted);margin:0}
+.log-incident-level.is-error{color:var(--danger)}
+.log-incident-level.is-warning{color:var(--pending)}
+.log-incident-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin:0;font-size:11px}
+.log-incident-facts dt,.log-incident-neighbors small{font-size:10px;color:var(--muted)}
+.log-incident-facts dd{margin:0;min-width:0;font-variant-numeric:tabular-nums}
+.log-incident-detail{padding:8px 9px;background:var(--canvas);border:1px solid var(--border);border-radius:6px;margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 var(--code-font,monospace)}
+.log-incident-neighbors{border-top:1px solid var(--border);margin-top:12px;padding-top:8px}
+.log-incident-neighbors h5{margin:0 0 6px;font-size:11px;font-weight:600}
+.log-incident-neighbors p{font-size:11px;color:var(--muted);margin:0}
+.log-incident-neighbors ol{padding:0;margin:0;list-style:none}
+.log-incident-neighbors li{position:relative;display:grid;grid-template-columns:minmax(54px,max-content) minmax(0,1fr);gap:2px 7px;padding:5px 0;font-size:11px}
+.log-incident-neighbors li+li{border-top:1px solid var(--border)}
+.log-incident-neighbors li strong{font-weight:500}
+.log-incident-neighbors li small{grid-column:2;font-variant-numeric:tabular-nums}
+.log-incident-evidence .exploration-footer{margin-top:12px}
+.log-incident-evidence>.error-text{margin:6px 0 0;font-size:12px}
+@container exploration (min-width:590px){
+ .log-explorer[data-presentation=incident] .log-content{grid-template-columns:minmax(0,1.25fr) minmax(225px,1fr);align-items:start}
+ .log-incident-evidence{padding-left:12px;border-top:0;border-left:1px solid var(--border)}
+}
+@container exploration (max-width:420px){
+ .log-explorer[data-presentation=incident] .log-event{grid-template-columns:7px minmax(54px,max-content) minmax(0,1fr)}
+ .log-explorer[data-presentation=incident] .log-event :is(time,.log-event-time){grid-column:3;text-align:left}
+}
 .exploration-footer>button{margin-left:auto}
 @container exploration (max-width:650px){.annotation-layout{grid-template-columns:minmax(0,1fr)}.annotation-detail{padding-top:6px}.annotation-list{max-height:140px}.annotation-image img{max-height:400px}.log-levels{gap:9px}.log-levels legend{margin-right:7px}.log-event{grid-template-columns:10px 54px minmax(0,1fr) 64px 13px;gap:6px;padding-left:5px;padding-right:5px}.log-entry:before{left:10px}.log-toolbar{gap:9px}.log-search{padding:8px}.log-toolbar>button{font-size:10px}.log-selection{margin-left:22px;padding-left:9px}}
 @container exploration (max-width:420px){.schedule-interval{grid-template-columns:minmax(0,1fr);padding:10px 7px;row-gap:5px}.schedule-slot-time{flex-direction:row;align-items:baseline;justify-content:space-between;gap:8px}.schedule-interval-ruler{grid-column:1/-1}.schedule-time-axis{margin-left:7px;margin-right:7px}.schedule-slot-heading{gap:8px}.schedule-slot-detail{padding-left:7px;padding-right:7px}.schedule-availability{font-size:9px}.log-event{grid-template-columns:8px 54px minmax(0,1fr) 13px;gap:7px}.log-event time{grid-column:3;text-align:left;font-size:9px}.log-event-indicator{grid-column:4;grid-row:1/3}.log-entry:before{left:9px}.log-event-level{font-size:8px}.log-selection{margin-left:18px}.log-levels{gap:8px}}

@@ -108,7 +108,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   store.set(path,{...saved,sourceRevision:linked.data.revision,selectedId:linked.span.id,query:'',status:'all',collapsedIds});
   store.set(statePath(related.inspectorStateKey),traceTarget.tabLabel);
  };
- return <section className="work-object workflow-board" aria-label={data.title??'Workflow board'}>
+ return <section className="work-object workflow-board" data-related-evidence={Boolean(related)||undefined} aria-label={data.title??'Workflow board'}>
   <Heading title={data.title} caption={`${data.cards.length} cards \u00b7 local draft`}/>
   <div className="workflow-lanes-scroll"><div className="workflow-lanes" ref={stage} style={{gridTemplateColumns:inline?'repeat(auto-fit,minmax(min(100%,170px),1fr))':`repeat(${data.lanes.length},minmax(170px,1fr))`}}>
    {data.lanes.map((lane,index)=>{

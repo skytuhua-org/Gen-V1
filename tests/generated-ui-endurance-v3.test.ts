@@ -112,6 +112,7 @@ it('requires declared sources for task workbench evidence',()=>{
  for(const [type,props] of [
   ['SchedulePicker',{dataBinding:'primary',stateKey:'selected',visit:{placesBinding:'related',placeStateKey:'point'}}],
   ['Comparison',{dataBinding:'primary',stateKey:'selected',measurements:{dataBinding:'related',stateKey:'metric'}}],
+  ['Comparison',{dataBinding:'primary',stateKey:'selected',placeSelection:{dataBinding:'related',stateKey:'point'}}],
   ['TraceWaterfall',{dataBinding:'primary',stateKey:'selected',eventsBinding:'related'}],
   ['WorkflowBoard',{dataBinding:'primary',stateKey:'selected',related:{inspectorStateKey:'views',architecture:{dataBinding:'related',stateKey:'node',tabLabel:'Architecture'}}}],
   ['WorkflowBoard',{dataBinding:'primary',stateKey:'selected',related:{inspectorStateKey:'views',trace:{dataBinding:'related',stateKey:'span',tabLabel:'Trace'}}}],

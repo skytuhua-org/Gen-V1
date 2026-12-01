@@ -143,6 +143,26 @@ async function actions(c:Context){
  if(scene.id.startsWith('time-')){
   if(scene.id==='time-visits'){await click(button('Select Fern & Fig'));await expect(button('Select Fern & Fig')).toHaveAttribute('aria-pressed','true');await click(button('Night'));await expect(button('Select Fern & Fig')).toHaveAttribute('aria-pressed','true');check('MapView','Map selection persists through a local theme change.');await chapter('Visit location and local theme');}
   const interval=page.getByRole('option',{name:'Working session',exact:true});await click(interval);await expect(interval).toHaveAttribute('aria-selected','true');await expect.poll(()=>host.snapshot.userStates[0].values.chosenTime).toMatchObject({selectedId:'long'});check('SchedulePicker','A 90-minute source interval is selected and retained on reload.');await chapter('Select the actual interval');await page.reload();await expect(interval).toHaveAttribute('aria-selected','true');await recordedAction(button(scene.id==='time-offered'?'Propose time':'Propose visit'));await chapter('A time proposal · no calendar booking');
+ }else if(scene.id==='place-comparison'){
+  await click(button('Select The Boathouse'));
+  await expect(page.getByRole('radio',{name:/^The Boathouse/})).toHaveAttribute('aria-checked','true');
+  await chapter('Focus the same place on the map and in the comparison');
+  await click(page.getByRole('radio',{name:/^Lumen Coffee/}));
+  await expect(button('Select Lumen Coffee')).toHaveAttribute('aria-pressed','true');
+  check('MapView','Marker and comparison selections use the same verified source identity.');
+  check('Comparison','Comparison selection updates the map without losing the supplied facts.');
+  await recordedAction(button('Propose place'));
+  await chapter('Submit a local proposal for the selected place');
+ }else if(scene.id==='log-incident'){
+  await click(page.getByRole('option',{name:'error: Quantity assertion failed',exact:true}));
+  const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
+  const related=page.getByRole('region',{name:'Correlated events',exact:true});
+  await expect(evidence).toContainText('checkout-17');
+  await expect(related).toContainText('Checkout request accepted');
+  await expect(related).not.toContainText('Imported diagnostic note');
+  check('LogExplorer','The supplied correlation ID links related records without inventing timing.');
+  await chapter('Read the selected failure and its correlated events');
+  await recordedAction(button('Investigate event'));
  }else if(scene.id.startsWith('review-')){
   await expect(page.getByText('Checkout totals now include item quantity. Existing callers keep the same total(items) signature.',{exact:true})).toBeVisible();await click(page.getByRole('radio',{name:'Request changes',exact:true}));await page.getByRole('textbox',{name:'Review comment',exact:true}).fill('State which callers were checked.');await click(button('Next item'));await click(page.getByRole('radio',{name:'Accept',exact:true}));check('ReviewQueue','Material decisions/comments retain stable item IDs and submit one exact review.');if(scene.id==='review-patch'){await click(button('Full supplied patch'));check('Diff','The separate supplied full patch remains available in source inspection.');}await chapter('Decisions attached to the supplied material');await recordedAction(button('Send review'));await page.reload();await expect(page.getByRole('radio',{name:'Accept',exact:true})).toBeChecked();await chapter('Review restored after reload');
  }else if(scene.id==='investigation-failure'){

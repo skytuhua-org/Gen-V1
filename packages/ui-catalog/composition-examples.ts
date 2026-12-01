@@ -83,6 +83,14 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
   options:node('Comparison',{dataBinding:'kits',stateKey:'chosenKit',actionId:'reviewKit',actionLabel:'Review selected kit'}),
   next:node('Markdown',{dataBinding:'kitNext'}),
  }}},
+ {id:'place-comparison',purpose:'Compare only supplied facts about places while using the map to choose the same place by its source ID.',components:['MapView','Comparison','Split'],spec:{root:'placeReview',elements:{
+  placeReview:node('Split',{ratio:.49,gap:'sm'},['map','tradeoffs']),
+  map:node('MapView',{dataBinding:'places',stateKey:'selectedPlace'}),
+  tradeoffs:node('Comparison',{dataBinding:'placeFacts',stateKey:'placeComparison',placeSelection:{dataBinding:'places',stateKey:'selectedPlace'},actionId:'proposePlace',actionLabel:'Propose place'}),
+ }}},
+ {id:'log-incident',purpose:'Investigate log-only incidents by keeping the selected event beside source events with the exact same correlation ID.',components:['LogExplorer'],spec:{root:'incident',elements:{
+  incident:node('LogExplorer',{dataBinding:'logs',stateKey:'incidentLog',actionId:'investigateEvent',presentation:'incident'}),
+ }}},
  {id:'document-signing',purpose:'Pair the granted PDF with bound editable details and one signature. Omit routine banners and the whole source/signature explanation section. Replace example resource/field names and signature coordinates only from the actual granted document; preparing review never saves or delivers it.',components:['DocumentPreview','SignaturePad','Steps','Form','Input','Split','Text'],spec:{root:'signing',elements:{
   signing:node('Split',{ratio:.55,gap:'md'},['pdf','details']),
   pdf:node('DocumentPreview',{resourceId:'granted-agreement',fieldStateKeys:{Name:'name',Title:'title',Email:'email',SignedDate:'signedDate'},activeFieldStateKey:'agreementField',signatureStateKey:'signature',signatureBox:{page:1,x:72,y:120,width:180,height:40}}),

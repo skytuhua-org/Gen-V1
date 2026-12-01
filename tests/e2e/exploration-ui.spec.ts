@@ -60,6 +60,75 @@ test('log filters, exact event details and selection survive source appends and 
  await page.getByRole('searchbox',{name:'Search logs',exact:true}).fill('payment');await expect(page.getByRole('listbox',{name:'Log events',exact:true}).getByRole('option')).toHaveCount(1);await page.reload();await expect(page.getByRole('searchbox',{name:'Search logs',exact:true})).toHaveValue('payment');await expect(page.getByRole('option',{name:'error: The payment worker exited',exact:true})).toHaveAttribute('aria-selected','true');
  host.setInput('data',{...suppliedLogs,events:[...suppliedLogs.events,{id:'four',level:'info',message:'Payment retry queued',stream:'payments'}]});await host.publish();await expect(page.getByRole('listbox',{name:'Log events',exact:true}).getByRole('option')).toHaveCount(2);await expect(page.getByRole('option',{name:'error: The payment worker exited',exact:true})).toHaveAttribute('aria-selected','true');await page.getByRole('button',{name:'Investigate event',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({eventId:'three',correlationId:'request-17'});
 });
+function incidentFixture(events:unknown[]){
+ return taskFixture({root:'incident',elements:{incident:{type:'LogExplorer',props:{dataBinding:'logs',stateKey:'view',actionId:'ask',presentation:'incident'}}}},{logs:{...suppliedLogs,events}});
+}
+test('incident filters retain selected evidence and only group exact source correlations',async({page})=>{
+ const events=[...suppliedLogs.events,{id:'similar',timestamp:'2026-11-03T15:00:01Z',level:'warning',message:'Unrelated checkout timeout',stream:'checkout',correlationId:'request-170'}];
+ const host=await serveTaskFixture(page,incidentFixture(events));
+ await page.goto('/');
+ const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
+ const neighbors=page.getByRole('region',{name:'Correlated events',exact:true});
+ const stream=page.getByRole('combobox',{name:'Log stream',exact:true});
+ const first=page.getByRole('option',{name:'info: Request accepted',exact:true});
+ await first.focus();await first.press('End');
+ await expect(page.getByRole('option',{name:'warning: Unrelated checkout timeout',exact:true})).toBeFocused();
+ await page.getByRole('option',{name:'error: The payment worker exited',exact:true}).click();
+ await expect(evidence).toContainText('The payment worker exited');
+ await expect(evidence).toContainText('checkout.mjs:42');
+ await expect(evidence).toContainText('Unavailable');
+ await expect(neighbors).toContainText('Request accepted');
+ await expect(neighbors).toContainText('Retry budget is nearly exhausted');
+ await expect(neighbors).not.toContainText('Unrelated checkout timeout');
+ const list=page.getByRole('listbox',{name:'Log events',exact:true});
+ const [listBox,evidenceBox]=await Promise.all([list.boundingBox(),evidence.boundingBox()]);
+ expect(listBox!.x+listBox!.width).toBeLessThan(evidenceBox!.x);
+ await stream.click();await page.getByRole('option',{name:'checkout',exact:true}).click();
+ await page.getByRole('searchbox',{name:'Search logs',exact:true}).fill('budget');
+ await expect(list.getByRole('option')).toHaveCount(1);
+ await expect(evidence).toContainText('The payment worker exited');
+ await expect(neighbors).toContainText('Request accepted');
+ await expect.poll(()=>host.snapshot.userStates[0].values.view).toMatchObject({selectedId:'three',stream:'checkout',query:'budget'});
+ await page.reload();
+ await expect(stream).toHaveText('checkout');
+ await expect(page.getByRole('searchbox',{name:'Search logs',exact:true})).toHaveValue('budget');
+ await expect(evidence).toContainText('The payment worker exited');
+ await expect(page.getByRole('button',{name:'Investigate event',exact:true})).toBeEnabled();
+ await page.setViewportSize({width:390,height:844});
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await expect(evidence).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+test('incident actions keep their original event when selection and source change during submission',async({page})=>{
+ let release!:()=>void;
+ const pending=new Promise<void>(accept=>{release=accept;});
+ const missing={id:'unknown',level:'unknown',message:'Imported text without metadata'};
+ const events=[...suppliedLogs.events,missing];
+ const host=await serveTaskFixture(page,incidentFixture(events),async command=>{
+  if((command.payload.payload as {eventId:string}).eventId==='one'){await pending;throw new Error('Original request failed');}
+  return {};
+ });
+ try{
+  await page.goto('/');
+  const send=page.getByRole('button',{name:'Investigate event',exact:true});
+  const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
+  await page.getByRole('option',{name:'info: Request accepted',exact:true}).click();
+  await send.click();
+  await expect(page.getByRole('button',{name:'Sending…',exact:true})).toBeDisabled();
+  await page.getByRole('option',{name:'unknown: Imported text without metadata',exact:true}).click();
+  await expect(evidence).toContainText('Imported text without metadata');
+  await expect(evidence.getByText('Unavailable',{exact:true})).toHaveCount(3);
+  await expect(page.getByRole('region',{name:'Correlated events',exact:true})).not.toContainText('Retry budget');
+  release();
+  await expect(send).toBeEnabled();
+  await expect(page.getByText('Original request failed',{exact:true})).toHaveCount(0);
+  await send.click();
+  await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload)).toEqual([{eventId:'one',correlationId:'request-17'},{eventId:'unknown'}]);
+  host.setInput('logs',{...suppliedLogs,events:suppliedLogs.events});await host.publish();
+  await expect(send).toBeDisabled();
+  await expect(evidence).not.toContainText('Imported text without metadata');
+ }finally{release();}
+});
 test('explicitly expanded logs follow locally until manual scrolling and retain keyboard selection',async({page})=>{
  const events=Array.from({length:70},(_,index)=>({id:'event_'+index,level:'info',message:'Observed local event '+index,timestamp:'2026-11-03T15:00:00Z'}));const fixture=await explorationFixture(page,'LogExplorer',{events});fixture.snapshot.artifacts[0].placement='expanded';await page.goto('/');await page.getByRole('button',{name:'Follow latest',exact:true}).click();const list=page.getByRole('listbox',{name:'Log events',exact:true});await expect.poll(()=>list.evaluate(node=>node.scrollTop>100)).toBe(true);await list.hover();await page.mouse.wheel(0,-200);await expect(page.getByRole('button',{name:'Follow latest',exact:true})).toHaveAttribute('aria-pressed','false');const first=page.getByRole('option',{name:'info: Observed local event 0',exact:true});await first.focus();await first.press('ArrowDown');await expect(page.getByRole('option',{name:'info: Observed local event 1',exact:true})).toBeFocused();
 });

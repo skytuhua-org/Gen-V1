@@ -5,6 +5,33 @@
 .artifact[data-artifact-inline=true] [data-inline-sticky-views] button:focus-visible { outline-offset:-2px; }
 .artifact[data-artifact-inline=true] :is(.artifact-body,.artifact-source) :where(button,input,select,textarea,a[href],summary,[tabindex]):not([data-inline-sticky-views] *) { scroll-margin-block-start:calc(var(--artifact-header-height,40px) + var(--artifact-views-height,0px) + 2px); }
 .artifact[data-artifact-inline=true]>.artifact-body { padding:16px; }
+/* The workspace tint belongs to the toolbar. Reading and editing surfaces stay solid. */
+.artifact:has(>.artifact-header[data-compact-card=true]) { margin-block:10px 14px; background:transparent; }
+.artifact>.artifact-header[data-compact-card=true] {
+ min-height:36px; padding:5px 10px 5px 13px; background:var(--surface);
+}
+.artifact:has(>.artifact-header[data-compact-card=true])>.artifact-body { padding:12px; background:var(--surface); }
+@supports (backdrop-filter:blur(1px)) {
+ .artifact>.artifact-header[data-compact-card=true] {
+  background:color-mix(in srgb,var(--surface) 84%,transparent);
+  backdrop-filter:blur(var(--glass-blur-soft)) saturate(120%);
+  box-shadow:inset 0 1px 0 var(--glass-highlight-soft);
+ }
+}
+:root[data-contrast=more] .artifact>.artifact-header[data-compact-card=true] {
+ background:var(--surface); backdrop-filter:none; box-shadow:none;
+}
+@media (prefers-reduced-transparency:reduce), (forced-colors:active) {
+ .artifact>.artifact-header[data-compact-card=true] { background:var(--surface); backdrop-filter:none; box-shadow:none; }
+}
+@media (pointer:coarse) {
+ .artifact>.artifact-header[data-compact-card=true] { min-height:44px; }
+ .artifact>.artifact-header[data-compact-card=true] .icon-button { width:30px; height:32px; }
+}
+/* A real interaction ends the existing entry even if its final decode frame is queued. */
+:is(.artifact[data-entry-phase=settled] .artifact-title,.artifact-header:not([data-compact-card=true]) .artifact-title) .decode-text-real { color:inherit; }
+:is(.artifact[data-entry-phase=settled] .artifact-title,.artifact-header:not([data-compact-card=true]) .artifact-title) .decode-text-overlay { visibility:hidden; }
+
 .artifact[data-artifact-inline=true] :is(pre,.artifact-body,.artifact-source,.table-scroll,.task-table-scroll,.task-history,.task-graph-viewport,.review-queue-layout nav,.review-queue-layout ol,.editable-table-scroll,.schedule-slots [role=listbox],.annotation-list,.log-events,.log-event-details pre,.software-list,.software-assertion pre,.software-code pre,.software-patch,.software-table-scroll,.trace-scroll,.evidence pre,.task-status-receipt pre) { max-height:none; overflow:visible; overscroll-behavior:auto; }
 .artifact[data-artifact-inline=true] .task-history { mask-image:none; }
 .artifact[data-artifact-inline=true] :is(.schedule-days,.everyday-metric-nav) { flex-wrap:wrap; overflow:visible; }
