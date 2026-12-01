@@ -52,8 +52,8 @@
       "case": "R10-M05-07 offline/retry",
       "appStatus": "EXECUTED_PARTIAL",
       "installedStatus": "MISSING",
-      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh",
-      "missing": "uncertain admitted mutation idempotency receipt; no other-owner cached data proof; installed Windows receipt"
+      "existing": "mutation API reuses exact command envelope on transport retry; actual host stop/restart browser test now proves error/refresh retry, same-owner unsent correction retention and zero mutation during failed refresh; replaying the exact successful accept command twice through the authorized boundary returned identical receipts and left revision 2 with no later revision",
+      "missing": "truly uncertain admitted mutation under packet/network fault injection; installed Windows row"
     },
     {
       "case": "R10-M05-08 IME/drafts",
@@ -73,7 +73,8 @@
   "notes": [
     "Existing test titles are not treated as complete case closure. PARTIAL means exact evidence exists for a subassertion only. Installed rows remain separate even when the same visible behavior is covered in browser/App.",
     "The 2026-12-01 offline product-gap note was superseded: the failure was caused by running browser tests against a stale production build. After pnpm build, the actual offline retry receipt passes.",
-    "R10-M05-03 App status is EXECUTED because the required denial subassertions are covered across the matrix-specific test and concurrent-correction regression; the row remains open until the separate installed receipt exists."
+    "R10-M05-03 App status is EXECUTED because the required denial subassertions are covered across the matrix-specific test and concurrent-correction regression; the row remains open until the separate installed receipt exists.",
+    "R10-M05-07 exact command-receipt replay is partial proof of at-most-one revision; it does not replace a truly uncertain admitted mutation or the separate installed receipt."
   ],
-  "updatedAt": "2026-12-01T12:40:00Z"
+  "updatedAt": "2026-12-01T12:53:00Z"
 }

@@ -312,7 +312,23 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   const after = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
   expect(after).toEqual(before);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writeCount);
-  await info.attach('memory-r10-offline-retry-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial'],itemId:proposed.id,observed:['owned host transport stop surfaced error and refresh retry','same-owner unsent correction survived reconnect','zero mutation during failed refresh'],unexecuted:['uncertain admitted-mutation idempotency receipt','installed Windows row'],scope:'Actual browser App and real memory host boundary. No provider fallback or installed claim.'},null,2)),contentType:'application/json'});
+  const accepted = memoryHost.requests.find(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept');
+  expect(accepted).toBeDefined();
+  const replay = await page.evaluate(async bodyParameter => {
+    const body = bodyParameter as {scope: {projectId: string}};
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const send = async () => {
+      const response = await fetch((body.scope as {projectId: string}).projectId ? `/api/projects/${(body.scope as {projectId: string}).projectId}/memory/actions` : '', {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(body)});
+      return {status: response.status, body: await response.json()};
+    };
+    return [await send(), await send()];
+  }, accepted!.body);
+  expect(replay.map(value => value.status)).toEqual([200, 200]);
+  expect(replay[0]!.body).toEqual(replay[1]!.body);
+  expect(replay[0]!.body).toMatchObject({commandId: (accepted!.body as {commandId?: string}).commandId, result: {itemId: proposed.id, revision: 2}});
+  expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(2);
+  expect(memoryHost.store.all<{item: {revision: number}}>('projectMemoryRevision', proposed.id).filter(value => value.item.revision > 2)).toEqual([]);
+  await info.attach('memory-r10-offline-retry-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-07 partial','R10-M05-07 idempotency partial'],itemId:proposed.id,observed:['owned host transport stop surfaced error and refresh retry','same-owner unsent correction survived reconnect','zero mutation during failed refresh'],unexecuted:['network-cut uncertainty is represented by exact command replay rather than a packet-level fault injection','installed Windows row'],scope:'Actual browser App and real memory host boundary. No provider fallback or installed claim.'},null,2)),contentType:'application/json'});
 });
 
 test('R10-M05 cancel controls do not mutate memory or discard the composer draft', async ({page, memoryHost}, info) => {
