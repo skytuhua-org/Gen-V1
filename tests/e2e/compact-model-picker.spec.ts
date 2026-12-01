@@ -76,6 +76,39 @@ for (const count of [1, 2]) test(`${count} model catalog exposes exact reasoning
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
 });
 
+for(const [params,combined] of [['standalone=1&short=1',false],['short=1',true]] as const)test(`Tab reaches every ${combined?'combined':'non-combined'} picker control before exiting`,async({page})=>{
+ await page.goto('/compact-model-picker?'+params);
+ await trigger(page).click();
+ await expect(search(page)).toBeFocused();
+ await page.keyboard.press('Tab');
+ const all=page.getByRole('button',{name:'All models, 3 models',exact:true});
+ await expect(all).toBeFocused();
+ await page.keyboard.press('Shift+Tab');
+ await expect(search(page)).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(all).toBeFocused();
+ for(const name of ['Favorites, 0 models','ChatGPT / Codex, 2 models','Claude, 1 model']){
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button',{name,exact:true})).toBeFocused();
+ }
+ await page.keyboard.press('Tab');
+ await expect(page.getByRole('button',{name:'Add openai/alpha to favorites',exact:true})).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(page.getByRole('button',{name:'Start new task with Alpha',exact:true})).toBeFocused();
+ if(combined){
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('radio',{name:'High',exact:true})).toBeFocused();
+ }
+ await page.keyboard.press('Tab');
+ await expect(page.getByRole('button',{name:'After picker',exact:true})).toBeFocused();
+ await expect(trigger(page)).toHaveAttribute('aria-expanded','false');
+ await trigger(page).click();
+ await expect(search(page)).toBeFocused();
+ await page.keyboard.press('Shift+Tab');
+ await expect(trigger(page)).toBeFocused();
+ await expect(trigger(page)).toHaveAttribute('aria-expanded','false');
+});
+
 test('reasoning radios expose only exact supported levels and keyboard selection stays in the panel', async ({ page }) => {
   await trigger(page).click();
   const panel = page.getByRole('group', { name: 'Reasoning', exact: true });
