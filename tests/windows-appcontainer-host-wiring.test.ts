@@ -1,26 +1,42 @@
-import {existsSync} from 'node:fs';
+import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {release,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {composeWindowsAppContainerHost,type WindowsAppContainerHostIo} from '../packages/core/windows-appcontainer-host-config.ts';
+import {composeWindowsAppContainerHost,gitBlobSha,WINDOWS_APPCONTAINER_SOURCE_FILES,type WindowsAppContainerHostIo} from '../packages/core/windows-appcontainer-host-config.ts';
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
 import {appContainerHostOptions,boundAppContainerWorkerLauncher,readHostOptions} from '../apps/server/host.ts';
 import {WORKER_PROTOCOL_VERSION,type WorkerFrameV1} from '../packages/contracts/plugin-worker.ts';
 
-const GIT='a'.repeat(40),LAUNCHER='C:/gen/launcher.exe',CONFIG='C:/operator/appcontainer.json',LAUNCHER_SHA='e'.repeat(64);
+const LAUNCHER='C:/gen/launcher.exe',CONFIG='C:/operator/appcontainer.json',EVIDENCE='C:/operator/proof.json',LAUNCHER_SHA='e'.repeat(64);
 const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
-function hostConfig(over:{launcherPath?:string;launcherSha256?:string;worker?:unknown;stagingRoot?:string}={}){
-  const approvedConfiguration={backendId:'windows-appcontainer-v1' as const,launcherPath:over.launcherPath??LAUNCHER,launcherSha256:over.launcherSha256??LAUNCHER_SHA,launcherSourceBlobSha:GIT,backendSourceBlobSha:GIT,proofScriptBlobSha:GIT,osRelease:release(),platformProofRef:'operator-proof-1'};
+const BLOBS={
+  launcherSourceBlobSha:gitBlobSha(readFileSync(WINDOWS_APPCONTAINER_SOURCE_FILES.launcherSourceBlobSha)),
+  backendSourceBlobSha:gitBlobSha(readFileSync(WINDOWS_APPCONTAINER_SOURCE_FILES.backendSourceBlobSha)),
+  proofScriptBlobSha:gitBlobSha(readFileSync(WINDOWS_APPCONTAINER_SOURCE_FILES.proofScriptBlobSha)),
+};
+const evidence=new Map<string,Buffer>();
+type Approved={launcherSha256:string;launcherSourceBlobSha:string;backendSourceBlobSha:string;proofScriptBlobSha:string;osRelease:string};
+function artifact(approved:Approved,over:Record<string,unknown>={}){
+  return{schemaVersion:2,proofKind:'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK',nativeTokenProof:true,backendId:'windows-appcontainer-v1',status:'PASS',worktreeCleanBeforeProof:true,
+    host:{platform:'win32',osRelease:approved.osRelease},hostTokenContext:{elevated:false},
+    approvedConfiguration:{launcherSha256:approved.launcherSha256,launcherSourceBlobSha:approved.launcherSourceBlobSha,backendSourceBlobSha:approved.backendSourceBlobSha,proofScriptBlobSha:approved.proofScriptBlobSha},
+    cases:[{status:'PASS'}],...over};
+}
+function hostConfig(over:{launcherPath?:string;launcherSha256?:string;worker?:unknown;stagingRoot?:string;blobs?:typeof BLOBS;evidencePath?:string;artifact?:Record<string,unknown>}={}){
+  const blobs=over.blobs??BLOBS;
+  const approvedConfiguration={backendId:'windows-appcontainer-v1' as const,launcherPath:over.launcherPath??LAUNCHER,launcherSha256:over.launcherSha256??LAUNCHER_SHA,...blobs,osRelease:release(),platformProofRef:'operator-proof-1'};
+  const evidencePath=over.evidencePath??EVIDENCE,bytes=Buffer.from(JSON.stringify(artifact(approvedConfiguration,over.artifact)));
+  evidence.set(evidencePath,bytes);
   return{version:1,approved:true,stagingRoot:over.stagingRoot??'C:/gen/staging',approvedConfiguration,
-    proof:{platformProofRef:'operator-proof-1',platform:'win32',status:'PASS',recordedAt:new Date().toISOString(),backendId:'windows-appcontainer-v1',backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha:GIT,proofScriptBlobSha:GIT},
+    proof:{platformProofRef:'operator-proof-1',platform:'win32',status:'PASS',recordedAt:new Date().toISOString(),backendId:'windows-appcontainer-v1',backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha:blobs.backendSourceBlobSha,proofScriptBlobSha:blobs.proofScriptBlobSha,evidenceRef:evidencePath,evidenceSha256:sha256(bytes)},
     ...(over.worker?{worker:over.worker}:{})};
 }
 const ENV={HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:CONFIG};
 function io(config:unknown,over:Partial<WindowsAppContainerHostIo>={}):WindowsAppContainerHostIo{
-  return{readConfig:()=>typeof config==='string'?config:JSON.stringify(config),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
+  return{readConfig:()=>typeof config==='string'?config:JSON.stringify(config),readBytes:path=>evidence.get(path)??readFileSync(path),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
 }
 const hold=(env:NodeJS.ProcessEnv,config:unknown,over?:Partial<WindowsAppContainerHostIo>)=>{const c=composeWindowsAppContainerHost(env,io(config,over));return c.status==='HELD'?c.hold:c.status;};
 
@@ -46,6 +62,8 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,{...hostConfig(),browserProof:true})).toBe('CONFIG_INVALID');
     const noProofRef=hostConfig() as {approvedConfiguration:Record<string,unknown>};delete noProofRef.approvedConfiguration.platformProofRef;
     expect(hold(ENV,noProofRef)).toBe('CONFIG_INVALID');
+    const noEvidence=hostConfig() as {proof:Record<string,unknown>};delete noEvidence.proof.evidenceRef;
+    expect(hold(ENV,noEvidence)).toBe('CONFIG_INVALID');
     expect(hold(ENV,{...hostConfig(),approvedConfiguration:{...hostConfig().approvedConfiguration,backendId:'windows-docker-container-v1'}})).toBe('CONFIG_INVALID');
     expect(hold(ENV,{...hostConfig(),proof:{...hostConfig().proof,status:'FAIL'}})).toBe('CONFIG_INVALID');
   });
@@ -60,6 +78,25 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
       expect(hold(ENV,{...base,proof:{...base.proof,...proof}})).toBe('PROOF_BINDING_MISMATCH');
     expect(hold(ENV,{...base,approvedConfiguration:{...base.approvedConfiguration,launcherSourceBlobSha:'c'.repeat(40)}})).toBe('PROOF_BINDING_MISMATCH');
   });
+  it('does not accept self-consistent fabricated source blobs: they must match the running sources',()=>{
+    const fabricated={launcherSourceBlobSha:'a'.repeat(40),backendSourceBlobSha:'a'.repeat(40),proofScriptBlobSha:'a'.repeat(40)};
+    expect(hold(ENV,hostConfig({blobs:fabricated}))).toBe('SOURCE_MISMATCH');
+    for(const field of Object.keys(BLOBS) as (keyof typeof BLOBS)[])
+      expect(hold(ENV,hostConfig({blobs:{...BLOBS,[field]:'a'.repeat(40)}}))).toBe('SOURCE_MISMATCH');
+    expect(hold(ENV,hostConfig(),{readBytes:path=>{if(path===WINDOWS_APPCONTAINER_SOURCE_FILES.backendSourceBlobSha)throw new Error('absent');return evidence.get(path)??readFileSync(path);}})).toBe('SOURCE_UNVERIFIABLE');
+  });
+  it('requires a digest-pinned all-PASS standard-user native proof artifact for the same launcher and sources',()=>{
+    expect(hold(ENV,hostConfig({evidencePath:'C:/operator/missing-proof.json'}),{readBytes:path=>{if(path==='C:/operator/missing-proof.json')throw new Error('absent');return readFileSync(path);}})).toBe('EVIDENCE_UNREADABLE');
+    const pinned=hostConfig();
+    expect(hold(ENV,{...pinned,proof:{...pinned.proof,evidenceSha256:'0'.repeat(64)}})).toBe('EVIDENCE_MISMATCH');
+    for(const over of [{hostTokenContext:{elevated:true}},{cases:[{status:'PASS'},{status:'FAIL'}]},{cases:[]},{worktreeCleanBeforeProof:false},{proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK'},{host:{platform:'win32',osRelease:'0.0.0'}},{approvedConfiguration:{...BLOBS,launcherSha256:'f'.repeat(64)}}])
+      expect(hold(ENV,hostConfig({artifact:over}))).toBe('EVIDENCE_MISMATCH');
+  });
+  it('holds the committed candidate proof: it predates this launcher source',()=>{
+    const committed=join(process.cwd(),'docs','implementation','v3','m03-windows-appcontainer-native-proof.json');
+    const config=hostConfig();
+    expect(hold(ENV,{...config,proof:{...config.proof,evidenceRef:committed,evidenceSha256:sha256(readFileSync(committed))}},{readBytes:readFileSync})).toBe('EVIDENCE_MISMATCH');
+  });
   it('rejects a worker binding whose bytes changed',()=>{
     const worker={entryPath:'C:/gen/worker/entry.cjs',entrySha256:'1'.repeat(64),nodePath:'C:/gen/node.exe',nodeSha256:'2'.repeat(64)};
     expect(hold(ENV,hostConfig({worker}),{fileSha256:path=>path===LAUNCHER?LAUNCHER_SHA:'3'.repeat(64)})).toBe('WORKER_DIGEST_MISMATCH');
@@ -69,8 +106,7 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     if(composed.status!=='COMPOSED')throw new Error(composed.reason);
     expect(composed.backend.backendId).toBe('windows-appcontainer-v1');
     expect(composed.backend.approved).toBe(true);
-    const selection=selectBackend(composed.approvedBackendId,[composed.backend]);
-    expect(selection).toEqual({status:'SELECTED',backend:composed.backend});
+    expect(selectBackend(composed.approvedBackendId,[composed.backend])).toEqual({status:'SELECTED',backend:composed.backend});
     expect(hasCurrentPlatformProof(composed.backend)).toBe(process.platform==='win32');
     expect(selectBackend(composed.approvedBackendId,[composed.backend,{...composed.backend}]).status).toBe('BLOCKED_BACKEND_SELECTION');
     expect(boundAppContainerWorkerLauncher(composed,composed.backend,'1.0.0')).toBeUndefined();
@@ -94,21 +130,25 @@ describe.skipIf(!nativeAvailable)('windows-appcontainer-v1 confined worker trans
   },120_000);
   afterAll(async()=>{if(root)await rm(root,{recursive:true,force:true,maxRetries:5});});
   async function fixture(name:string,source:string){
-    const base=join(root,name),packageDir=join(base,'package'),dataDir=join(base,'data'),workerDir=join(base,'worker'),entry=join(workerDir,'entry.cjs');
+    const base=join(root,name),packageDir=join(base,'package'),dataDir=join(base,'data'),workerDir=join(base,'worker'),entry=join(workerDir,'entry.cjs'),staging=join(base,'staging');
     for(const dir of [packageDir,dataDir,workerDir])await mkdir(dir,{recursive:true});
     await writeFile(entry,source);
     const worker={entryPath:entry,entrySha256:sha256(await readFile(entry)),nodePath:process.execPath,nodeSha256:sha256(await readFile(process.execPath))};
-    const configPath=join(base,'operator.json');
-    await writeFile(configPath,JSON.stringify(hostConfig({launcherPath:launcher,launcherSha256,worker,stagingRoot:join(base,'staging')})));
+    const configPath=join(base,'operator.json'),evidencePath=join(base,'proof.json');
+    const config=hostConfig({launcherPath:launcher,launcherSha256,worker,stagingRoot:staging,evidencePath});
+    await writeFile(evidencePath,evidence.get(evidencePath)!);
+    await writeFile(configPath,JSON.stringify(config));
     const composed=composeWindowsAppContainerHost({HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:configPath});
     if(composed.status!=='COMPOSED')throw new Error(composed.reason);
     const workerLauncher=boundAppContainerWorkerLauncher(composed,composed.backend,'1.0.0')!;
-    return{base,entry,workerLauncher,spec:{packageDir,dataDir,generation:1,env:{SystemRoot:process.env.SystemRoot}}};
+    const stagingLeft=()=>existsSync(staging)?readdirSync(staging).filter(entry=>entry.startsWith('gen-m03-')):[];
+    return{base,entry,workerLauncher,stagingLeft,spec:{packageDir,dataDir,generation:1,env:{SystemRoot:process.env.SystemRoot}}};
   }
   const frame={protocolVersion:WORKER_PROTOCOL_VERSION,requestId:7,generation:1,kind:'ERROR',payload:{code:'PING',message:'over-stdin'}} as WorkerFrameV1;
   it('carries frames over forwarded stdin and confined stdout, then terminates with confirmed cleanup',async()=>{
     const f=await fixture('echo',"process.stdin.pipe(process.stdout);try{require('fs').writeFileSync(require('path').join(process.argv[3],'..','escape.txt'),'x')}catch{}");
     const transport=await f.workerLauncher.launch(f.spec);
+    expect(f.stagingLeft()).toHaveLength(1);
     const received=new Promise<WorkerFrameV1>(resolve=>transport.onFrame(resolve));
     transport.send(frame);
     expect(await received).toEqual(frame);
@@ -117,21 +157,24 @@ describe.skipIf(!nativeAvailable)('windows-appcontainer-v1 confined worker trans
     await exited;
     expect(()=>transport.send(frame)).toThrow(/exited/);
     expect(existsSync(join(f.base,'escape.txt'))).toBe(false);
+    expect(f.stagingLeft()).toEqual([]);
   },60_000);
-  it('force-kills a worker that ignores shutdown and reports the exit once',async()=>{
+  it('force-kills a worker that ignores shutdown, reports the exit once and cleans up',async()=>{
     const f=await fixture('hang',"process.stdin.on('data',()=>{});setInterval(()=>{},1000);");
     const transport=await f.workerLauncher.launch(f.spec);
     const exits:unknown[]=[];transport.onExit(exit=>exits.push(exit));
     expect(await transport.terminate()).toBe(true);
     expect(await transport.terminate()).toBe(true);
     expect(exits).toHaveLength(1);
+    expect(f.stagingLeft()).toEqual([]);
   },60_000);
-  it('reports a natural exit and launches nothing after the entry binding changes',async()=>{
+  it('cleans up after a natural exit without terminate() and launches nothing after the entry binding changes',async()=>{
     const f=await fixture('exit',"process.exit(3)");
     const transport=await f.workerLauncher.launch(f.spec);
     expect(await new Promise(resolve=>transport.onExit(resolve))).toMatchObject({code:3});
-    expect(await transport.terminate()).toBe(true);
+    expect(f.stagingLeft()).toEqual([]);
     await writeFile(f.entry,"process.exit(4)");
     await expect(f.workerLauncher.launch(f.spec)).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});
+    expect(f.stagingLeft()).toEqual([]);
   },60_000);
 });

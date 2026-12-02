@@ -36,6 +36,7 @@ class AppContainerWorkerTransport implements WorkerTransport {
   private frameHandler: ((frame: WorkerFrameV1) => void) | undefined;
   private exitHandler: ((exit: WorkerExit) => void) | undefined;
   private exitInfo: WorkerExit | undefined;
+  private naturalExit: WorkerExit | undefined;
   private termination: Promise<boolean> | undefined;
   constructor(private readonly launched: Awaited<ReturnType<WindowsAppContainerBackend['launchInteractive']>>['launched'], private readonly stdin: NodeJS.WritableStream, stdout: NodeJS.ReadableStream, private readonly controller: AbortController) {
     const decoder = new WorkerFrameDecoder();
@@ -45,20 +46,27 @@ class AppContainerWorkerTransport implements WorkerTransport {
       for (const frame of frames) this.frameHandler?.(frame);
     });
     stdin.on('error', () => {});
-    void launched.wait().then(result => this.exited({code: result.exitCode, signal: result.termination === 'NONE' ? null : result.termination}), () => this.exited({code: null, signal: null}));
+    // Any exit (natural, graceful SHUTDOWN or killed) runs the backend cleanup
+    // (ACL/profile restore, staging removal) before the exit is reported, so a
+    // session that stops without terminate() still leaves nothing behind.
+    void launched.wait()
+      .then(result => ({code: result.exitCode, signal: result.termination === 'NONE' ? null : result.termination}), () => ({code: null, signal: null}))
+      .then(async exit => { this.naturalExit = exit; await this.terminate(); this.exited(exit); });
   }
   private exited(exit: WorkerExit): void { if (this.exitInfo) return; this.exitInfo = exit; this.exitHandler?.(exit); }
   send(frame: WorkerFrameV1): void {
-    if (this.exitInfo) throw new HarnessError('WORKER_EXITED', 'The isolated extension exited.');
+    if (this.exitInfo || this.naturalExit) throw new HarnessError('WORKER_EXITED', 'The isolated extension exited.');
     this.stdin.write(encodeWorkerFrame(frame));
   }
   onFrame(handler: (frame: WorkerFrameV1) => void): void { this.frameHandler = handler; }
   onExit(handler: (exit: WorkerExit) => void): void { this.exitHandler = handler; if (this.exitInfo) handler(this.exitInfo); }
+  /** Resolves true only after the backend confirmed tree exit and cleanup; an
+   * unconfirmed attempt resolves false and is not memoised, so it can be retried. */
   terminate(): Promise<boolean> {
     return this.termination ??= (async () => {
-      this.controller.abort();
-      try { await this.launched.terminate(); } catch { return false; }
-      this.exited(this.exitInfo ?? {code: null, signal: 'SIGKILL'});
+      if (!this.naturalExit) this.controller.abort();
+      try { await this.launched.terminate(); } catch { this.termination = undefined; return false; }
+      this.exited(this.naturalExit ?? {code: null, signal: 'SIGKILL'});
       return true;
     })();
   }

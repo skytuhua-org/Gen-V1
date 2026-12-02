@@ -16,8 +16,9 @@ backend id and no backend, and keeps the recorded hold
 (`HostOptions.appContainerComposition`). The hold codes are `NOT_CONFIGURED`,
 `APPROVED_ID_MISMATCH`, `CONFIG_UNREADABLE`, `CONFIG_INVALID`,
 `UNSUPPORTED_PLATFORM`, `LAUNCHER_MISSING`, `LAUNCHER_DIGEST_MISMATCH`,
-`OS_RELEASE_MISMATCH`, `PROOF_BINDING_MISMATCH`, `WORKER_DIGEST_MISMATCH` and
-`BACKEND_REJECTED`.
+`OS_RELEASE_MISMATCH`, `PROOF_BINDING_MISMATCH`, `SOURCE_UNVERIFIABLE`,
+`SOURCE_MISMATCH`, `EVIDENCE_UNREADABLE`, `EVIDENCE_MISMATCH`,
+`WORKER_DIGEST_MISMATCH` and `BACKEND_REJECTED`.
 
 The isolated plug-in lane gets a production launcher only for the exact composed
 backend instance, and only when a `worker` binding is configured
@@ -53,7 +54,9 @@ direct-spawn launcher.
        `windowsAppContainerConfigurationSha256(approvedConfiguration)`
      - `backendSourceBlobSha`
      - `proofScriptBlobSha`
-     - optional `evidenceRef`
+     - `evidenceRef`: absolute path of the native proof artifact written by
+       `scripts/prove-windows-appcontainer-backend.ts`
+     - `evidenceSha256`: the exact SHA-256 of that artifact
    - optional `worker`: a self-contained worker bundle plus Node runtime, with
      - `entryPath`
      - `entrySha256`
@@ -67,6 +70,39 @@ direct-spawn launcher.
 
 No repository artifact supplies any of these values.
 
+## What is verified, and what is only trusted
+
+The host verifies these at composition. Any failure holds.
+
+- **Source blobs.** `launcherSourceBlobSha`, `backendSourceBlobSha` and
+  `proofScriptBlobSha` must equal the git blob ids of the source files this host
+  is running. `.gitattributes` keeps exact bytes, so the blob ids can be
+  recomputed from the files. If the files are absent (for example in a bundled
+  build), the host holds with `SOURCE_UNVERIFIABLE`. Operator-written blob ids
+  that are only consistent with each other are not accepted.
+- **Proof artifact.** The artifact at `evidenceRef` must hash to
+  `evidenceSha256`. Its content must also show all of the following:
+  - schema v2, `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
+    `nativeTokenProof`
+  - `status: PASS`, with every case PASS
+  - a clean worktree, and a non-elevated standard user
+  - the same launcher SHA-256, the same three blob ids and the same OS release
+
+The artifact is checked for content only. It is **not** signed, so the host
+trusts the operator's choice of artifact. The operator config itself is trusted
+the same way:
+- it is read once at host start
+- its file ownership and ACL are not checked
+
+## Worker lifecycle
+
+Every worker exit runs the backend cleanup before the exit is reported: natural
+exit, graceful `SHUTDOWN` without `terminate()`, and forced kill. The cleanup
+restores ACLs, deletes the profile and removes the staging directory.
+`terminate()` resolves `false` when cleanup could not be confirmed. A `false`
+result is not memoised, so a later call retries.
+
+
 ## Launcher change and proof currency
 
 The confined worker needs interactive stdin. The launcher therefore gains
@@ -79,6 +115,17 @@ This changes the launcher source. The committed native proof
 `7323349a0`) does **not** cover the launcher at this branch. Before the operator
 approves it, a fresh standard-user native proof must be regenerated at the
 merged head and bound to the new launcher digest.
+
+## Residuals before activation
+
+- **Startup cost:** the Node runtime is copied into the staging payload on every
+  launch.
+- **Timeout:** workers have a 24 h backend timeout; the isolated host owns the
+  shorter lifecycle.
+- **Program Files:** the worker bundle directory is granted to the AppContainer
+  SID for the launch. Under `Program Files`, a standard user may be unable to
+  grant it, and the launch then fails closed. Install the bundle in an
+  operator-owned directory the host account controls.
 
 ## Unsupported (truthful holds)
 
