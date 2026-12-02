@@ -150,7 +150,13 @@ for (const recovered of [false, true]) test(`${recovered ? 'recovered' : 'genera
   expect(uploads).toBe(0);
   if (!recovered) expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
   await releaseArtifactJournal(page);
-  await expect.poll(() => uploads).toBe(1);
+  if (recovered) await expect.poll(() => uploads).toBe(1);
+  else {
+    await expect(page.getByText('Preview — choose "Use this signature" to save', { exact: true })).toBeVisible();
+    expect(uploads).toBe(0);
+    await page.getByRole('button', { name: 'Use this signature', exact: true }).click();
+    await expect.poll(() => uploads).toBe(1);
+  }
   await expect(page.getByRole('img', { name: 'Selected visual signature', exact: true })).toBeVisible();
 });
 
