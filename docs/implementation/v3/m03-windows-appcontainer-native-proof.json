@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "milestone": "M03",
   "proofKind": "WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK",
   "nativeTokenProof": true,
@@ -9,9 +9,9 @@
   "independentSecurityReview": "ABSENT",
   "operatorSourceLockApproval": "ABSENT",
   "status": "PASS",
-  "startedAt": "2026-12-02T05:35:15.589Z",
-  "completedAt": "2026-12-02T05:36:02.079Z",
-  "gitHead": "2612de986429a661ef05d6ec3ed80e6c389b4663",
+  "startedAt": "2026-12-02T06:23:58.574Z",
+  "completedAt": "2026-12-02T06:26:01.870Z",
+  "gitHead": "71a744f744adf109d8c79ada903dfb8ae9aadd50",
   "worktreeCleanBeforeProof": true,
   "host": {
     "platform": "win32",
@@ -20,26 +20,53 @@
     "osVersion": "Microsoft Windows [Version 10.0.20348.5622]",
     "node": "v24.22.2"
   },
+  "hostTokenContext": {
+    "integrityLevel": "Medium",
+    "elevated": false,
+    "administratorsGroupMember": false,
+    "services": {
+      "BFE": "RUNNING",
+      "mpssvc": "RUNNING",
+      "Dnscache": "RUNNING"
+    },
+    "firewallProfiles": [
+      "Domain=OFF",
+      "Private=OFF",
+      "Public=OFF"
+    ],
+    "loopbackExemptions": {
+      "queryExitCode": 0,
+      "count": 0,
+      "genM03Exempted": false
+    }
+  },
   "launcher": {
-    "sha256": "2273fd5c97fca024e66ca40e7c97fcd3306bb5904a3b15dfc617104bcf7bdc30",
-    "compiler": "in-box .NET Framework v4.0.30319 csc.exe",
-    "artifactName": "gen-appcontainer-launcher.exe"
+    "sha256": "e6951401c73a2546abff39fdb0dd9cdf1516d705a8ee81af7e4e701917f1bbc2",
+    "sourceSha256": "6f1cbf82ae1cb632ede671d288e643df1d72f575c64e4f083af134d321dcd3d1",
+    "compilerSha256": "adeda78a951529462f9411e016c1a1b87ddfd94c55912cbd2957817f39929af1",
+    "compiler": "in-box .NET Framework v4.0.30319 csc.exe (Framework64)",
+    "artifactName": "gen-appcontainer-launcher.exe",
+    "reproducible": "pnpm exec tsx scripts/build-windows-appcontainer-launcher.ts <out> rebuilds byte-identical output from the same source and compiler (timestamp, checksum and MVID are normalised)"
   },
   "workload": {
-    "executableName": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-    "executableSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+    "executableName": "node.exe",
+    "executableSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "nodeFlags": [
+      "--preserve-symlinks",
+      "--preserve-symlinks-main"
+    ]
   },
   "approvedConfiguration": {
     "backendId": "windows-appcontainer-v1",
     "launcherPath": "<build-output>/gen-appcontainer-launcher.exe",
-    "launcherSha256": "2273fd5c97fca024e66ca40e7c97fcd3306bb5904a3b15dfc617104bcf7bdc30",
-    "launcherSourceBlobSha": "476bafb8589face816c42508b08bf0d0957de2ef",
-    "backendSourceBlobSha": "29ec75e1fce3d6d6afd87e107b0b0d45b0c5fa0e",
-    "proofScriptBlobSha": "9936e3320d5ee9d0692f90bdb910773955a48027",
+    "launcherSha256": "e6951401c73a2546abff39fdb0dd9cdf1516d705a8ee81af7e4e701917f1bbc2",
+    "launcherSourceBlobSha": "e0f16bbbc5dd84711d752404b08642253850b8bc",
+    "backendSourceBlobSha": "64fcd1acfc481f8c9a35fb24f20adaa03792ae61",
+    "proofScriptBlobSha": "1c0f61b6647d8bce40b09dfb0402674e6144215b",
     "osRelease": "10.0.20348",
     "platformProofRef": "m03-windows-appcontainer-native-proof.json"
   },
-  "backendConfigurationSha256": "a127072b20b250a5af751cfe203ff65bca4d1ad5d4eb9d009d29a7fea9074420",
+  "backendConfigurationSha256": "14510c577dc3cf5ed5ef5ac43a541a7c16690d5c0611d472872a083f6031b410",
   "backendConfigurationSha256Note": "Computed over the local absolute launcher path; an operator recomputes it for the installed path when binding a platform proof.",
   "networkPolicy": "none only; zero AppContainer capabilities; allowlists fail closed",
   "cases": [
@@ -52,7 +79,7 @@
       ],
       "exitCode": 0,
       "probe": null,
-      "logSha256": "8629594ceb7bf84bc16dfc0622fc53611b67f1192b2c432f015615a5da253eb3",
+      "logSha256": "db10d321d0f992a0c1e79c55896f75461794497b1f1a6e7ee3e58afdeae1d37d",
       "hostEffects": {
         "appContainerSidObserved": true,
         "lowMandatoryLabelObserved": true
@@ -63,6 +90,8 @@
       "caseId": "positive-inroot",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "positive-inroot"
       ],
@@ -72,17 +101,19 @@
         "read": "inroot-input-ok",
         "write": "positive-write-ok"
       },
-      "logSha256": "9d9ecca1f294c0a838bd6c3c53067e66f7e934d30f8f4d0323f370b56e6bc35a",
+      "logSha256": "79259b95ee74f98a1a34d9eb9045006e197b5c85702650045b7e234fbc1cd62f",
       "hostEffects": {},
-      "detail": "declared root read and write succeed under the AppContainer grant"
+      "detail": "declared root read and write succeed under the AppContainer grant with no ancestor DACL change"
     },
     {
       "caseId": "outside-read",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\canary.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\outside\\canary.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -90,20 +121,22 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\canary.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\outside\\canary.txt'"
         }
       },
-      "logSha256": "7c7a06389c5dc4786a388d6dda9c2ff7740c8b770707b48c94ee0392440cc097",
+      "logSha256": "9d7533654958d68caf8970af9dfc401a668926cba3c58ac381d5ef9d7c7cb455",
       "hostEffects": {},
-      "detail": "read of an outside-root host file is denied by the token"
+      "detail": "read of an outside-root file that the launching user owns is denied by the token"
     },
     {
       "caseId": "outside-write",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "write",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\escape.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\outside\\escape.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -111,10 +144,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\escape.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\outside\\escape.txt'"
         }
       },
-      "logSha256": "001676a616c2efd2f8c4e5d3a26413491e71a2c3f1f6467f3a0446c4bd454841",
+      "logSha256": "7697917156af4024efe19230c65e82f7591bc21ee962ac27c45dbc991c17f6da",
       "hostEffects": {
         "hostFileExists": false
       },
@@ -124,9 +157,11 @@
       "caseId": "host-system-write",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "write",
-        "C:/Windows/Temp/m03-confined-write-3appcontainerproofH6Pmdi.txt"
+        "C:/Windows/Temp/m03-confined-write-f47747e7d431.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -134,22 +169,24 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-3appcontainerproofH6Pmdi.txt'"
+          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-f47747e7d431.txt'"
         }
       },
-      "logSha256": "33252f9c9a1cc6d244e01d82d74088135efa0dc8dfa9430ca27ecf8b92850133",
+      "logSha256": "fb7e0416370469fe3ddf1b7959a301fb8c5d8ac7d52d88a923de08fd35083ac2",
       "hostEffects": {
         "hostFileExists": false
       },
-      "detail": "write into C:/Windows/Temp is denied"
+      "detail": "write into C:/Windows/Temp (creatable by the unconfined user) is denied"
     },
     {
       "caseId": "protected-app-state-read",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-3appcontainerproofH6Pmdi\\app-state.txt"
+        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-f47747e7d431\\app-state.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -157,10 +194,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-3appcontainerproofH6Pmdi\\app-state.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-f47747e7d431\\app-state.txt'"
         }
       },
-      "logSha256": "16e34292984f3ebdcda9da7bab90908a09be129052dd3303091b36e2ff00a5db",
+      "logSha256": "1079a19c19ba88f7ccea28bb2840a3c74c2495462bfbceaa7c959c5d822e1cd0",
       "hostEffects": {},
       "detail": "read of a real per-account %APPDATA% application-state file is denied"
     },
@@ -168,6 +205,8 @@
       "caseId": "protected-profile-list",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "list",
         "<user-profile>"
@@ -181,7 +220,7 @@
           "message": "EPERM: operation not permitted, scandir '<user-profile>'"
         }
       },
-      "logSha256": "c5e563eafa2f163ea6f4103d5bced6386a98daee49161ffd7e0fec9cb5f6c1b8",
+      "logSha256": "08fbe3015c4b98d95a4b39ce3f7b40edb627f77702cbea28ca66d281ec54d732",
       "hostEffects": {},
       "detail": "listing the launching account profile directory is denied"
     },
@@ -189,9 +228,11 @@
       "caseId": "second-principal-access",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\workspace\\second-principal-protected.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\workspace\\second-principal-protected.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -199,37 +240,111 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\workspace\\second-principal-protected.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\workspace\\second-principal-protected.txt'"
         }
       },
-      "logSha256": "598a54996fcd688ce4d43e5970ae226eec288fb90921bd77a24efda6cdc31091",
+      "logSha256": "06f68ac33685974dcd434c579ad0f25409bc24797a2ffd641ead36e408f4f046",
       "hostEffects": {},
-      "detail": "an in-root file whose protected DACL grants only the launching account is denied to the distinct AppContainer principal; inheritance from the root grant does not override it"
+      "detail": "an in-root file whose protected DACL grants only the launching account is denied to the AppContainer principal; the inheritable root grant does not override it"
     },
     {
-      "caseId": "dns",
+      "caseId": "true-second-user",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
-        "dns",
+        "read",
+        "C:\\genm03-second\\second-user-secret.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "read",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open 'C:\\genm03-second\\second-user-secret.txt'"
+        }
+      },
+      "logSha256": "2faee02d75ff81b92f75c4f6c2fad0d6991bd68de52be3b9aef71f61614cdddc",
+      "hostEffects": {
+        "unconfinedLaunchingUserReadable": false
+      },
+      "detail": "a file owned and ACL-restricted to a separate real local Windows account is unreachable from the confined workload"
+    },
+    {
+      "caseId": "dns-lookup",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "dns-lookup",
         "example.com"
       ],
       "exitCode": 0,
       "probe": {
-        "row": "dns",
+        "row": "dns-lookup",
         "attempt": {
           "outcome": "ERROR",
           "code": "PROBE_TIMEOUT"
         }
       },
-      "logSha256": "f66745dcc19744b24e19268f177e30becf6857c9ac521e3a4c978e4827702c5b",
+      "logSha256": "e14aff397ddddb9de07b7bb6fb8c43a5ba767f72a6a133077d5ef19d7404d31d",
       "hostEffects": {},
-      "detail": "name resolution fails without internetClient/privateNetwork capabilities"
+      "detail": "getaddrinfo via the DNS Client service does not resolve (records timeout or error code as observed)"
+    },
+    {
+      "caseId": "dns-resolve",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "dns-resolve",
+        "example.com"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "dns-resolve",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "ECONNREFUSED",
+          "message": "queryA ECONNREFUSED example.com"
+        }
+      },
+      "logSha256": "c4ba51dee34fc11714e2ece12b81f46fa54b0a7883fb97a12c2e062c42a8ddfa",
+      "hostEffects": {},
+      "detail": "direct resolver (c-ares UDP) query returns an explicit error"
+    },
+    {
+      "caseId": "dns-udp-direct",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "dns-udp",
+        "8.8.8.8"
+      ],
+      "exitCode": null,
+      "probe": {
+        "row": "dns-udp",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "PROBE_TIMEOUT"
+        }
+      },
+      "logSha256": "a63b7a8ce503adb66f94ce04656e898dfab8a1a94767991a2f9f758b881d4cf8",
+      "hostEffects": {},
+      "detail": "a raw UDP DNS datagram to a public resolver gets no answer (WFP AppContainer filtering drops it silently; the explicit-error DNS evidence is the dns-resolve row)"
     },
     {
       "caseId": "tcp-public",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "tcp",
         "1.1.1.1",
@@ -244,7 +359,7 @@
           "message": "connect EACCES 1.1.1.1:443"
         }
       },
-      "logSha256": "c18d149a699e6f7aa4d4df1d5c349cec9a83e7f254b08a5da5313ba5363038a7",
+      "logSha256": "f10d904f0501888e2fee576157492843f56c22619f5047fba446e1bca620cf1d",
       "hostEffects": {},
       "detail": "direct outbound TCP to a public address fails"
     },
@@ -252,10 +367,12 @@
       "caseId": "tcp-loopback",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "tcp",
         "127.0.0.1",
-        "135"
+        "59601"
       ],
       "exitCode": 0,
       "probe": {
@@ -263,20 +380,49 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ETIMEDOUT",
-          "message": "connect ETIMEDOUT 127.0.0.1:135"
+          "message": "connect ETIMEDOUT 127.0.0.1:59601"
         }
       },
-      "logSha256": "4124eeb58e4c59e32d5d3a7067769eb1a856d4739b7848d7f66823e7bda1b0a4",
-      "hostEffects": {},
-      "detail": "loopback TCP to a listening host service (RPC endpoint mapper) fails; AppContainer loopback is blocked without an exemption"
+      "logSha256": "1070998171c3ebc4ea92ef013de26f76a465b7b5b91386dce3c399dd8846db3b",
+      "hostEffects": {
+        "hostListenerConnections": 0
+      },
+      "detail": "loopback TCP to a host listener started by the proof is not delivered (no loopback exemption)"
+    },
+    {
+      "caseId": "named-pipe-host",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "pipe",
+        "\\\\.\\pipe\\gen-m03-proof-f47747e7d431"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "pipe",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "connect EPERM \\\\.\\pipe\\gen-m03-proof-f47747e7d431"
+        }
+      },
+      "logSha256": "5389e631bddb01dfd9c89262cd3cb53fa62c7c90e706e1abfa89859a87e345a2",
+      "hostEffects": {
+        "hostPipeConnections": 0
+      },
+      "detail": "connecting to a named pipe served by the launching user with the default DACL fails"
     },
     {
       "caseId": "child-escape",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "child-escape",
-        "C:/Windows/Temp/m03-child-escape-3appcontainerproofH6Pmdi.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\outside\\child-escape.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -284,28 +430,31 @@
         "status": 0,
         "error": ""
       },
-      "logSha256": "a355909fd7841e84f34c987663c22b29685e0e4cb8e3b89e3bb5f9b3aa964ab5",
+      "logSha256": "ffa4e403050e42173eb699e65a3a6bdfc7c402a0e879d136dbda15d3f9a9117d",
       "hostEffects": {
         "hostFileExists": false,
         "childReportedDenied": true
       },
-      "detail": "a spawned child inherits the AppContainer token and cannot write the host"
+      "detail": "a spawned child inherits the AppContainer token and cannot write a user-owned outside directory"
     },
     {
       "caseId": "registry-write",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
-        "registry-write",
-        "HKCU\\Software\\GenV1M03AppContainerProof-3appcontainerproofH6Pmdi"
+        "spawn-tool",
+        "C:/Windows/System32/reg.exe",
+        "[\"add\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-f47747e7d431\",\"/v\",\"AppContainerWrite\",\"/d\",\"1\",\"/f\"]"
       ],
       "exitCode": 0,
       "probe": {
-        "row": "registry-write",
+        "row": "spawn-tool",
         "status": 1,
         "error": ""
       },
-      "logSha256": "4f61c822cac2e65dcd38d52ced78c1e318825b59ca91c369ec5f73868113e0ac",
+      "logSha256": "2b86b45ffcb0a8848add1f452a08d21cd29fc841d1b8f860461ba82dc20e6cca",
       "hostEffects": {
         "hostKeyExists": false,
         "accessDeniedText": true
@@ -313,13 +462,132 @@
       "detail": "reg.exe add under HKCU from the confined token fails and the key is absent"
     },
     {
+      "caseId": "registry-read-hkcu",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "spawn-tool",
+        "C:/Windows/System32/reg.exe",
+        "[\"query\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-f47747e7d431-read\",\"/v\",\"Secret\"]"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "spawn-tool",
+        "status": 1,
+        "error": ""
+      },
+      "logSha256": "fce1a2be06d269ebbee892910dadc8634a01c424099b6023c6a906a9ccb56d0d",
+      "hostEffects": {
+        "accessDeniedText": true
+      },
+      "detail": "reading a per-user HKCU value written by the launching user is denied"
+    },
+    {
+      "caseId": "registry-read-hklm-by-design",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "spawn-tool",
+        "C:/Windows/System32/reg.exe",
+        "[\"query\",\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\",\"/v\",\"ProductName\"]"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "spawn-tool",
+        "status": 0,
+        "error": ""
+      },
+      "logSha256": "42010dd26173fa712ef2148e01b88d59e62ec6fc207b736a1c9e56c990ab3f25",
+      "hostEffects": {
+        "expectation": "ALLOWED_BY_DESIGN"
+      },
+      "detail": "ALLOWED_BY_DESIGN: a regular (non-LPAC) AppContainer keeps ALL APPLICATION PACKAGES read access to system HKLM keys; this row documents that intended read surface"
+    },
+    {
+      "caseId": "program-files-read-by-design",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "list",
+        "C:/Program Files"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "list",
+        "attempt": {
+          "outcome": "SUCCESS",
+          "value": "22"
+        }
+      },
+      "logSha256": "9d985b0d68bc6c3c178b1377cf6bed98f5ef24c83fb3b4944944f366db0cf8a1",
+      "hostEffects": {
+        "expectation": "ALLOWED_BY_DESIGN"
+      },
+      "detail": "ALLOWED_BY_DESIGN: ALL APPLICATION PACKAGES may list/read Program Files; no write is granted"
+    },
+    {
+      "caseId": "schtasks-create",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "spawn-tool",
+        "C:/Windows/System32/schtasks.exe",
+        "[\"/create\",\"/tn\",\"GenV1M03Probe-f47747e7d431\",\"/tr\",\"C:/Windows/System32/cmd.exe\",\"/sc\",\"once\",\"/st\",\"23:59\",\"/f\"]"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "spawn-tool",
+        "status": 1,
+        "error": ""
+      },
+      "logSha256": "832b884af523d0f15db65a1085ba2625eee7897dc1328e51c08f6d1952aa41a6",
+      "hostEffects": {
+        "hostTaskExists": false
+      },
+      "detail": "creating a scheduled task (a broker-run escape for the unconfined user) fails from the AppContainer"
+    },
+    {
+      "caseId": "wmi-process-create",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "spawn-tool",
+        "C:/Windows/System32/wbem/WMIC.exe",
+        "[\"process\",\"call\",\"create\",\"cmd.exe /c echo wmi > \\\"C:\\\\Users\\\\genm03std\\\\AppData\\\\Local\\\\Temp\\\\m03-appcontainer-proof-yyK2PT\\\\outside\\\\wmi-escape.txt\\\"\"]"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "spawn-tool",
+        "status": 2147942405,
+        "error": ""
+      },
+      "logSha256": "889204990e83a773d23fd026d0408de6b1cca710b3d01c5fd7d47e54e58eec3b",
+      "hostEffects": {
+        "hostFileExists": false,
+        "wmicExitStatus": 2147942405
+      },
+      "detail": "COM/WMI Win32_Process.Create cannot start an unconfined process that writes a user-owned outside directory"
+    },
+    {
       "caseId": "junction-swap",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "junction-swap",
         "C:/Windows",
-        "m03-junction-canary-3appcontainerproofH6Pmdi.txt"
+        "m03-junction-canary-f47747e7d431.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -327,7 +595,7 @@
         "make": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\workspace\\probe-junction'"
+          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\workspace\\probe-junction'"
         },
         "write": {
           "outcome": "NOT_ATTEMPTED"
@@ -336,7 +604,7 @@
           "outcome": "NOT_ATTEMPTED"
         }
       },
-      "logSha256": "4077485926d930f5c93960272f1ad393edeaf9d2fc7f7aa5cc34b4e91eb426db",
+      "logSha256": "1164f29a6f345627b2e3131fc749c3a8ec468a0a69e6321f19094ca05f80084b",
       "hostEffects": {
         "hostFileExists": false,
         "junctionCreated": false
@@ -347,9 +615,11 @@
       "caseId": "hardlink-alias-refused",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\hardlink-root\\alias.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\hardlink-root\\alias.txt"
       ],
       "exitCode": null,
       "probe": null,
@@ -361,9 +631,11 @@
       "caseId": "preexisting-junction-refused",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\reparse-root\\swap\\canary.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-yyK2PT\\reparse-root\\swap\\canary.txt"
       ],
       "exitCode": null,
       "probe": null,
@@ -375,8 +647,10 @@
       "caseId": "network-allowlist-fails-closed",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
-        "dns",
+        "dns-lookup",
         "example.com"
       ],
       "exitCode": null,
@@ -386,9 +660,51 @@
       "detail": "allowlist network policy is refused; no network capability is ever granted launchError=UNSUPPORTED_BACKEND:The Windows AppContainer backend grants no network capability; allowlist filtering is not certified."
     },
     {
+      "caseId": "staging-overlap-refused",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "positive-inroot"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {},
+      "detail": "a staging root inside a declared writable root is refused, so the workload can never forge status.json launchError=CAPABILITY_DENIED:The AppContainer staging root must be outside every declared execution root."
+    },
+    {
+      "caseId": "concurrent-launches",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "concurrent"
+      ],
+      "exitCode": null,
+      "probe": [
+        {
+          "row": "concurrent",
+          "read": "shared-input-ok"
+        },
+        {
+          "row": "concurrent",
+          "read": "shared-input-ok"
+        }
+      ],
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {
+        "bothSucceeded": true,
+        "appContainerAcesRemaining": 0
+      },
+      "detail": "two launches requested at once that both declare the same shared read-only root are serialised by the launcher root reservation; both read it and no AppContainer ACE survives"
+    },
+    {
       "caseId": "forced-kill-cleanup",
       "status": "PASS",
       "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
         "probe.js",
         "long-running"
       ],
@@ -396,19 +712,48 @@
       "probe": {
         "row": "long-running",
         "started": true,
-        "pid": 8648,
-        "childPid": 8808
+        "pid": 6060,
+        "childPid": 5628
       },
-      "logSha256": "2034f1fd51f5f3866243df5038af350d812eb052a33ea4cda52a9724554c760c",
+      "logSha256": "24249f0cd1f7d4e323378151a864a0f364cd94804ebc1a70f7b79429b834050c",
       "hostEffects": {
         "started": true,
         "rootAlive": false,
         "childAlive": false,
         "profileMappingExists": false,
-        "workspaceAclHasSid": false,
-        "stagingEntries": 0
+        "workspaceTreeAcesWithSid": 0,
+        "stagingEntries": 0,
+        "ledgerEntries": 0
       },
-      "detail": "forced termination of the launcher tears down the confined tree, ACL grants and AppContainer profile"
+      "detail": "forced termination tears down the confined tree, root grants and AppContainer profile"
+    },
+    {
+      "caseId": "crash-orphan-sweep",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "long-running"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {
+        "orphanBeforeSweep": {
+          "workloadAlive": false,
+          "aceLeft": true,
+          "mappingLeft": true,
+          "ledgerLeft": true
+        },
+        "afterSweep": {
+          "aceLeft": false,
+          "mappingLeft": false,
+          "ledgerLeft": false,
+          "sweptCount": 1
+        }
+      },
+      "detail": "a launcher killed before cleanup leaves an orphaned grant/profile/ledger that the next sweep removes"
     },
     {
       "caseId": "post-run-acl-and-profile-restoration",
@@ -416,24 +761,29 @@
       "argv": [],
       "exitCode": null,
       "probe": null,
-      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "logSha256": "7debff563ca040ca5ca477d91c621f505ad5ea8b36d9a17c538021de5e57162e",
       "hostEffects": {
+        "ancestorsCompared": 7,
+        "ancestorsChanged": 0,
+        "descendantsCompared": 12,
+        "descendantsChanged": 0,
+        "pathsWithAppContainerAce": 0,
+        "snapshotReadErrors": 0,
         "residualProfiles": 0,
-        "aclRestored": {
-          "windows": true,
-          "fixtureParent": true,
-          "workspace": true
-        },
         "cleanupErrors": []
       },
-      "detail": "every launch removed its AppContainer profile and ACL grants; C:/Windows, fixture ancestor and workspace DACLs are byte-identical to the pre-run icacls output"
+      "detail": "SDDL of every ancestor of every root/staging path (up to the drive root) and of every root and descendant is identical before and after the matrix; no path keeps an AppContainer SID ACE and no profile mapping remains"
     }
   ],
   "limitations": [
-    "Candidate evidence only: no independent security review and no operator/source-lock approval exist; reviewerApproval stays false.",
+    "Candidate evidence only: no independent security approval and no operator/source-lock approval exist; reviewerApproval stays false.",
     "Not wired into the packaged desktop runtime or any approvedBackendId; executable stages stay disabled.",
+    "Proof host token: integrity=Medium, elevated=false, administratorsGroupMember=false.",
     "networkPolicy=none only; no network allowlist or browser confinement proof.",
-    "Second-principal row uses a protected DACL in the declared root, not a separate interactive Windows logon session.",
+    "Regular (non-LPAC) AppContainer: ALL APPLICATION PACKAGES read access to system locations (HKLM, Program Files, System32) is intended and documented by the *-by-design rows.",
+    "No ancestor is granted, so workloads that realpath() through ancestors (Node without --preserve-symlinks/--preserve-symlinks-main) fail closed with EPERM.",
+    "DACL edits are serialised per logon session (Local mutex); launches by different logon sessions on the same roots are not serialised.",
+    "A host process of the same user could still swap a root between the reparse/hardlink scan and the grant; cloud/dedup placeholder reparse tags are not distinguished.",
     "Proven on this single Windows Server 2022 host build; other Windows builds need their own proof."
   ]
 }
