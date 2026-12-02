@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, classifyCustodyProblem, composeCustodyRows, composeFirewallRows, composePairRows, gitBlobOf, HOST_RUNTIME_SOURCES, hostRuntimeBlob, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
+import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, assessSecretRefRefusal, classifyAttempt, classifyCustodyProblem, composeCustodyRows, composeFirewallRows, composeLifecycleRows, composePairRows, gitBlobOf, HOST_RUNTIME_SOURCES, hostRuntimeBlob, LIFECYCLE_CASE_IDS, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, syntheticAnchorRemovedRow, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
 
 const repo = resolve(import.meta.dirname, '..');
 const error = (code: string) => ({outcome: 'ERROR', code});
@@ -231,5 +231,47 @@ describe('host runtime source binding (#3247/#3251)', () => {
     expect(hostRuntimeBlob('a', null, 'y').match).toBe(false);
     expect(hostRuntimeBlob('a', 'x', null).match).toBe(false);
     expect(hostRuntimeBlob('a', null, null)).toMatchObject({present: false, match: true});
+  });
+});
+
+describe('host-composition lifecycle rows (synthetic anchor)', () => {
+  const held = (hold: string) => ({status: 'HELD', hold, stagedLaunches: 0});
+  const live = {state: 'REVOKED', outcome: 'CONFIRMED', longTerminated: true, nextLaunch: {launched: false, code: 'APPROVAL_LAPSED'}};
+  const full = {absent: held('APPROVAL_RECORD_ABSENT'), unverified: held('APPROVAL_RECORD_UNVERIFIED'), verified: {status: 'COMPOSED', fenceState: 'CURRENT', launch: {launched: true}},
+    statementRevocation: live, restartReplay: held('APPROVAL_RECORD_UNVERIFIED'), restartFresh: {status: 'COMPOSED', stagedLaunches: 0}, anchorRemoval: {...live, state: 'UNKNOWN'},
+    epochFloor: live, epochReplay: held('APPROVAL_RECORD_UNVERIFIED'), keyRevocation: live, keyReplay: held('APPROVAL_RECORD_UNVERIFIED'), latched: {allLatched: true, states: ['REVOKED']}, storesPreserved: true};
+  const byId = (rows: {caseId: string; status: string}[]) => Object.fromEntries(rows.map(row => [row.caseId, row.status]));
+  it('passes every observed property, keeps the uninducible cleanup-UNKNOWN row BLOCKED and labels everything synthetic', () => {
+    const rows = composeLifecycleRows(full);
+    expect(rows.map(row => row.caseId)).toEqual([...LIFECYCLE_CASE_IDS]);
+    expect(Object.entries(byId(rows)).filter(([, status]) => status !== 'PASS')).toEqual([['cleanup-unknown-stays-fenced', 'BLOCKED']]);
+    for (const row of rows) expect(row.evidence).toMatchObject({synthetic: true, organizationalApproval: false});
+  });
+  it('fails a resurrected restart, a still-current fence, a launch after lapse, a staged held composition and an unlatched fence', () => {
+    const rows = byId(composeLifecycleRows({...full, restartReplay: {status: 'COMPOSED', stagedLaunches: 0}, statementRevocation: {...live, state: 'CURRENT'}, keyRevocation: {...live, nextLaunch: {launched: true}}, absent: {...held('APPROVAL_RECORD_ABSENT'), stagedLaunches: 1}, latched: {allLatched: false, states: ['CURRENT']}}));
+    expect([rows['restart-no-resurrection'], rows['live-statement-revocation'], rows['key-revocation'], rows['approval-absent-no-launch'], rows['cleanup-unknown-stays-fenced']]).toEqual(['FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL']);
+  });
+  it('never passes an unconfirmed termination, a wrong hold or a step that was not reached', () => {
+    const rows = byId(composeLifecycleRows({...full, anchorRemoval: {...live, outcome: 'UNKNOWN'}, epochFloor: {...live, longTerminated: false}, unverified: held('INSTALL_CUSTODY_UNTRUSTED')}));
+    expect([rows['anchor-removal-fences'], rows['epoch-floor-revocation'], rows['approval-unverified-no-launch']]).toEqual(['INCONCLUSIVE', 'INCONCLUSIVE', 'INCONCLUSIVE']);
+    const blocked = composeLifecycleRows({blockedReason: 'EVIDENCE_MISMATCH', absent: held('APPROVAL_RECORD_ABSENT')});
+    expect(blocked.filter(row => row.status === 'PASS').map(row => row.caseId)).toEqual(['approval-absent-no-launch']);
+    expect(blocked.find(row => row.caseId === 'key-revocation')?.detail).toContain('EVIDENCE_MISMATCH');
+  });
+  it('records synthetic anchor removal truthfully', () => {
+    expect(syntheticAnchorRemovedRow(false, undefined).status).toBe('BLOCKED');
+    expect(syntheticAnchorRemovedRow(true, {removal: {left: false}, keysRemoved: true}).status).toBe('PASS');
+    expect(syntheticAnchorRemovedRow(true, {removal: {left: true}, keysRemoved: true}).status).toBe('FAIL');
+    expect(syntheticAnchorRemovedRow(true, {removal: {left: false}, keysRemoved: false}).status).toBe('FAIL');
+    expect(syntheticAnchorRemovedRow(true, undefined).status).toBe('INCONCLUSIVE');
+  });
+});
+
+describe('secretRefs refusal row', () => {
+  it('passes only a backend refusal of the secretRefs launch next to a running control', () => {
+    expect(assessSecretRefRefusal({launched: true}, {launched: false, errorCode: 'UNSUPPORTED_BACKEND'})).toBe('PASS');
+    expect(assessSecretRefRefusal({launched: true}, {launched: true, errorCode: ''})).toBe('FAIL');
+    expect(assessSecretRefRefusal({launched: false}, {launched: false, errorCode: 'UNSUPPORTED_BACKEND'})).toBe('INCONCLUSIVE');
+    for (const errorCode of ['', 'VERIFICATION_BACKEND_FAILED', 'CLEANUP_FAILED', 'CANCELLED']) expect(assessSecretRefRefusal({launched: true}, {launched: false, errorCode})).toBe('INCONCLUSIVE');
   });
 });

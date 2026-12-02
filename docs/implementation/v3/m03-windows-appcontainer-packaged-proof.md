@@ -86,9 +86,8 @@ Harness changes:
   - `no-ambient-secret`: a marker set in the launcher's environment reaches an unconfined child but not the confined workload.
   - `environment-allowlist-delivery`: an allowlisted marker reaches only the launch that requested it.
   - `cwd-outside-roots-refused` is a pre-launch refusal.
-- **Rows recorded as BLOCKED with reasons.**
-  - `secret-ref-revocation-isolation`: the backend resolves no `secretRefs`.
-  - `restart-approval-revocation`: approval is enforced by host composition, which this harness does not drive.
+- **`secret-ref-revocation-isolation`** follows the #774 scope decision: credential delivery and revocation are deferred to `security.secretRefsV1` only if a launch carrying nonempty `secretRefs` is refused before any workload runs. The row passes only when that launch is refused with a backend refusal code while the identical launch without `secretRefs` runs. A launch that runs is `FAIL`. Until the backend fails closed on `secretRefs` (separate successor), this row is `FAIL`.
+- **`restart-approval-revocation`** stays a descriptor-only `BLOCKED` row unless the drive runs with `--lifecycle 1`. With it, the host-composition lifecycle rows below replace it.
 
 A local structure-validation run of the hardened harness (not committed, and not proof for any merged head) used the 0.6.5 package built from `00a315f11`. It produced 70 rows: 68 PASS and the 2 BLOCKED-by-design rows above. Two temporary standard users installed the package per-user; both installs exited 0 and their manifests verified. The profiles-ON run had all three profiles ON. Both negative controls came out `BLOCKED`/`CONTROL_UNREACHABLE`. The firewall was restored to OFF with 0 proof rules left.
 
@@ -118,7 +117,32 @@ This is truthful only as synthetic registry-custody evidence, for three reasons:
 - The output must be labelled `{synthetic: true, organizationalApproval: false}`.
 - Cleanup must delete the whole synthetic subtree and check that nothing remains.
 
-The packaged harness does not drive host composition or approval, so this belongs with #3247's gated synthetic E2E rather than with the packaged matrix. Nothing in this lane writes HKLM.
+The packaged lifecycle (below) uses a synthetic anchor in the standard user's own HKCU, not HKLM, so HKLM registry custody stays with the separate synthetic-HKLM validation lane and the organizational gate. Nothing in this lane writes HKLM.
+
+## Host-composition lifecycle with a synthetic anchor (`--lifecycle 1`)
+
+`drive --lifecycle 1` (needs `--trusted-layout 1`) runs `lifecycle` mode as standard user A from the trusted layout. It composes with the packaged `composeWindowsAppContainerHost`.
+
+- **Real inputs:** the operator configuration binds the trusted launcher, worker entry and Node digests, the packaged source blobs and the native proof artifact (`--native-proof`, default the committed repository proof). Install custody, digests, the verifier and the backend fence are the real ones.
+- **Synthetic anchor:** the only substitution is the trust-anchor reader. It reads a per-run anchor at `HKCU\Software\GenM03Synthetic-<id>` of user A. The administrator driver provisions it through `HKEY_USERS\<A-SID>` with `buildTrustAnchorProvisioningScript` (Administrators owner, protected DACL, read-only for users). It generates per-run throwaway Ed25519 keys and signs statements with `SYNTHETIC-NOT-A-SECURITY-REVIEW` / `SYNTHETIC-NOT-A-SOURCE-LOCK` refs.
+- **Handshake:** A writes `req-<n>.json` and the driver answers `res-<n>.json`: provision, revoke, delete keys, reprovision and cleanup.
+- **Labels and cleanup:** every row and the driver log carry `{synthetic: true, organizationalApproval: false}`. The production `HKLM\SOFTWARE\Policies\Gen\M03` path is never written. The subtree and keys are deleted after the run (`synthetic-anchor-removed`), and the temporary profile is removed with the account.
+
+| Row | PASS requires |
+| --- | --- |
+| `approval-absent-no-launch` | `HELD APPROVAL_RECORD_ABSENT`, nothing staged |
+| `approval-unverified-no-launch` | a record signed by keys not in the anchor holds `APPROVAL_RECORD_UNVERIFIED`, nothing staged |
+| `approval-verified-launch` | a fresh synthetic statement composes, fence `CURRENT`, a confined workload runs |
+| `live-statement-revocation` | statement revoked while a workload runs: fence lapses, owned launch terminated (`CONFIRMED`), next launch `APPROVAL_LAPSED` |
+| `restart-no-resurrection` | recomposing with the revoked record holds; a fresh statement composes |
+| `anchor-removal-fences` | deleting the anchor keys while a workload runs fails closed the same way |
+| `epoch-floor-revocation` | raising `MinimumEpoch` revokes live, and the old-epoch record then holds |
+| `key-revocation` | revoking the security-review key revokes live, and a new statement signed by it holds |
+| `cleanup-unknown-stays-fenced` | `BLOCKED`: an UNKNOWN cleanup cannot be induced natively without tampering with the launcher. It is `FAIL` if any lapsed fence did not stay latched |
+| `stores-preserved-after-revocation` | host-side store and history files are unchanged |
+| `synthetic-anchor-removed` | anchor subtree gone and keys deleted |
+
+Steps that are not reached, for example because composition holds `EVIDENCE_MISMATCH` before verification, are `BLOCKED` with the reason. They are never PASS. The revocation is observed with one explicit `fence.check()`, which is the same check the 60 s poll runs. The verifier used offline is the repository's `checkApprovalRecordOffline`, which the operator tooling also uses; `bind` checks that the staged verifier blob equals the repository one.
 
 ## Reproduce
 
@@ -134,10 +158,10 @@ $R='C:/m03pkg/out/desktop-release-0.6.5/win-unpacked/resources'
 # Clean clone at the packaged commit, plus this harness file:
 & "$R/node/node.exe" --experimental-transform-types scripts/prove-windows-appcontainer-packaged.ts bind --resources $R --installed "$env:LOCALAPPDATA/Programs/generative-harness-desktop/resources" --repo . --out C:/m03pkg/bind.json
 # Elevated administrator driver. It creates and deletes two temporary standard accounts:
-& "$R/node/node.exe" --experimental-transform-types scripts/prove-windows-appcontainer-packaged.ts drive --resources $R --installer C:/m03pkg/out/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe --run C:/m03pkg/run --bind C:/m03pkg/bind.json --firewall-runs 1 --trusted-layout 1 --out docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json
+& "$R/node/node.exe" --experimental-transform-types scripts/prove-windows-appcontainer-packaged.ts drive --resources $R --installer C:/m03pkg/out/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe --run C:/m03pkg/run --bind C:/m03pkg/bind.json --firewall-runs 1 --trusted-layout 1 --lifecycle 1 --out docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json
 ```
 
-The `matrix` and `pair` modes are what the driver runs as each standard user.
+The `matrix`, `lifecycle` and `pair` modes are what the driver runs as each standard user.
 
 ## Proven (on this host, candidate-only)
 
