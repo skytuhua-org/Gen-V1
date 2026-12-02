@@ -17,15 +17,18 @@ export const APPROVAL_STATEMENT_KIND = 'M03_APPCONTAINER_APPROVAL';
 export const APPROVAL_MAX_VALIDITY_MS = 30 * 24 * 60 * 60 * 1000;
 export const APPROVAL_ROLES = ['securityReview', 'operatorSourceLock'] as const;
 export type ApprovalRole = typeof APPROVAL_ROLES[number];
+/** Configurable key identifiers; the trust anchor maps each id to one role and one public key. */
+export const DEFAULT_APPROVAL_ROLE_KEY_IDS: Readonly<Record<ApprovalRole, string>> = {securityReview: 'security-review-v1', operatorSourceLock: 'operator-source-lock-v1'};
+export const approvalKeyIdLabel = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
 export type ApprovalVerificationFailure =
   | 'HOST_TOKEN_UNKNOWN' | 'HOST_TOKEN_PRIVILEGED' | 'HOST_BINDING_UNAVAILABLE'
   | 'TRUST_ANCHOR_UNAVAILABLE' | 'TRUST_ANCHOR_INVALID'
   | 'RECORD_INVALID' | 'STATEMENT_NONCANONICAL' | 'STATEMENT_INVALID' | 'BINDING_MISMATCH'
   | 'NOT_YET_VALID' | 'EXPIRED' | 'VALIDITY_TOO_LONG' | 'REVOKED'
-  | 'KEY_UNKNOWN' | 'ROLE_MISMATCH' | 'SAME_KEY_BOTH_ROLES' | 'SIGNATURE_INVALID'
+  | 'KEY_ID_NOT_CONFIGURED' | 'KEY_UNKNOWN' | 'ROLE_MISMATCH' | 'SAME_KEY_BOTH_ROLES' | 'SIGNATURE_INVALID'
   | 'LEDGER_UNAVAILABLE' | 'REPLAY';
-export type ApprovalVerification = {ok: true; statementId: string} | {ok: false; failure: ApprovalVerificationFailure; detail: string};
+export type ApprovalVerification = {ok: true; statementId: string; currentness: ApprovalCurrentness} | {ok: false; failure: ApprovalVerificationFailure; detail: string};
 
 // RFC 8785 (JCS) over the JSON subset the statement uses: no floating point.
 export function canonicalJson(value: unknown): string {
@@ -82,7 +85,7 @@ export const approvalStatementSchema = z.strictObject({
 });
 export type ApprovalStatement = z.infer<typeof approvalStatementSchema>;
 
-const signature = z.strictObject({keyId: Sha256Hex, signature: z.base64().refine(value => Buffer.from(value, 'base64').length === 64, 'Ed25519 signatures are 64 bytes')});
+const signature = z.strictObject({keyId: approvalKeyIdLabel, signature: z.base64().refine(value => Buffer.from(value, 'base64').length === 64, 'Ed25519 signatures are 64 bytes')});
 /** `statement` is the exact canonical JSON text both roles signed. */
 export const approvalRecordSchema = z.strictObject({
   statement: z.string().min(2).max(16384),
@@ -100,8 +103,9 @@ export interface ApprovalVerifierInput {
 }
 const BOUND_FIELDS = ['evidenceSha256', 'launcherSha256', 'launcherSourceBlobSha', 'backendSourceBlobSha', 'proofScriptBlobSha', 'osRelease', 'workerEntrySha256', 'nodeSha256', 'configurationSha256'] as const satisfies readonly (keyof ApprovalVerifierInput)[];
 
-/** One anchor key: raw 32-byte Ed25519 public key (hex), registered for one role.
- * keyId must be sha256(raw public key) so a key cannot alias under two ids. */
+/** One anchor key: a configurable key id, one role and a raw 32-byte Ed25519
+ * public key (hex). Ids are unique and no public key may appear under two ids.
+ * Revocation may name the id or the key fingerprint `approvalKeyId(publicKeyHex)`. */
 export interface ApprovalAnchorKey {keyId: string; role: ApprovalRole; publicKeyHex: string}
 export type ApprovalTrustAnchor =
   | {status: 'AVAILABLE'; keys: readonly ApprovalAnchorKey[]; revokedStatementIds: readonly string[]; revokedKeyIds: readonly string[]}
@@ -146,11 +150,12 @@ const fail = (failure: ApprovalVerificationFailure, detail: string): ApprovalVer
 const rawKey = /^[a-f0-9]{64}$/;
 
 function checkAnchor(anchor: Extract<ApprovalTrustAnchor, {status: 'AVAILABLE'}>): string | null {
-  const roles = new Map<string, ApprovalRole>(), material = new Map<string, ApprovalRole>();
+  const ids = new Set<string>(), material = new Set<string>();
   for (const key of anchor.keys) {
-    if (!rawKey.test(key.publicKeyHex) || approvalKeyId(key.publicKeyHex) !== key.keyId || !APPROVAL_ROLES.includes(key.role)) return 'An anchor key is malformed or its keyId is not sha256(public key).';
-    if ((roles.has(key.keyId) && roles.get(key.keyId) !== key.role) || (material.has(key.publicKeyHex) && material.get(key.publicKeyHex) !== key.role)) return 'An anchor key is registered for more than one role.';
-    roles.set(key.keyId, key.role); material.set(key.publicKeyHex, key.role);
+    if (!approvalKeyIdLabel.safeParse(key.keyId).success || !rawKey.test(key.publicKeyHex) || !APPROVAL_ROLES.includes(key.role)) return 'An anchor key has a malformed id, role or public key.';
+    if (ids.has(key.keyId)) return 'An anchor key id is registered more than once.';
+    if (material.has(key.publicKeyHex)) return 'One public key is registered under more than one id.';
+    ids.add(key.keyId); material.add(key.publicKeyHex);
   }
   return null;
 }
@@ -165,7 +170,8 @@ function ed25519Verify(publicKeyHex: string, data: Buffer, signatureBase64: stri
 /** Verifies an approval record. Host and anchor preconditions come first, then
  * structure and canonical form, bindings, validity, revocation, keys and
  * signatures; the ledger is consulted last, only for a fully verified record. */
-export function verifyWindowsAppContainerApproval(input: unknown, expected: ApprovalVerifierInput, deps: ApprovalVerifierDeps = unavailableApprovalVerifierDeps): ApprovalVerification {
+export function verifyWindowsAppContainerApproval(input: unknown, expected: ApprovalVerifierInput, deps: ApprovalVerifierDeps = unavailableApprovalVerifierDeps, roleKeyIds: Readonly<Record<ApprovalRole, string>> = DEFAULT_APPROVAL_ROLE_KEY_IDS): ApprovalVerification {
+  if (roleKeyIds.securityReview === roleKeyIds.operatorSourceLock || !APPROVAL_ROLES.every(role => approvalKeyIdLabel.safeParse(roleKeyIds[role]).success)) return fail('KEY_ID_NOT_CONFIGURED', 'The configured role key ids must be two distinct valid ids.');
   const token = deps.inspectHostToken();
   if (token.status === 'PRIVILEGED') return fail('HOST_TOKEN_PRIVILEGED', token.reason);
   if (token.status !== 'UNPRIVILEGED') return fail('HOST_TOKEN_UNKNOWN', token.reason);
@@ -194,11 +200,13 @@ export function verifyWindowsAppContainerApproval(input: unknown, expected: Appr
 
   const {securityReview, operatorSourceLock} = record.data.signatures;
   if (anchor.revokedStatementIds.includes(statement.statementId)) return fail('REVOKED', 'The statement id is revoked.');
-  if (anchor.revokedKeyIds.includes(securityReview.keyId) || anchor.revokedKeyIds.includes(operatorSourceLock.keyId)) return fail('REVOKED', 'A signing key is revoked.');
   if (securityReview.keyId === operatorSourceLock.keyId) return fail('SAME_KEY_BOTH_ROLES', 'One key signed both roles.');
   for (const role of APPROVAL_ROLES) {
-    const entry = record.data.signatures[role], key = anchor.keys.find(candidate => candidate.keyId === entry.keyId);
+    const entry = record.data.signatures[role];
+    if (entry.keyId !== roleKeyIds[role]) return fail('KEY_ID_NOT_CONFIGURED', `The ${role} signature is not by the configured key id ${roleKeyIds[role]}.`);
+    const key = anchor.keys.find(candidate => candidate.keyId === entry.keyId);
     if (!key) return fail('KEY_UNKNOWN', `The ${role} key is not in the trust anchor.`);
+    if (anchor.revokedKeyIds.includes(key.keyId) || anchor.revokedKeyIds.includes(approvalKeyId(key.publicKeyHex))) return fail('REVOKED', `The ${role} key is revoked.`);
     if (key.role !== role) return fail('ROLE_MISMATCH', `The ${role} signature uses a key registered for ${key.role}.`);
     if (!ed25519Verify(key.publicKeyHex, approvalSignedBytes(role, record.data.statement), entry.signature)) return fail('SIGNATURE_INVALID', `The ${role} signature does not verify.`);
   }
@@ -206,5 +214,50 @@ export function verifyWindowsAppContainerApproval(input: unknown, expected: Appr
   const ledger = deps.recordStatement(statement.statementId, binding, statement.configurationSha256);
   if (ledger.status === 'REPLAY') return fail('REPLAY', 'The statement id was already used with a different binding or configuration.');
   if (ledger.status !== 'ACCEPTED') return fail('LEDGER_UNAVAILABLE', ledger.reason);
-  return {ok: true, statementId: statement.statementId};
+  const keys = APPROVAL_ROLES.map(role => anchor.keys.find(candidate => candidate.keyId === record.data.signatures[role].keyId)!);
+  return {ok: true, statementId: statement.statementId, currentness: {statementId: statement.statementId, notAfter: statement.notAfter, keys}};
+}
+
+/** What must stay current for an accepted approval: its statement, its expiry and both role keys. */
+export interface ApprovalCurrentness {statementId: string; notAfter: string; keys: readonly ApprovalAnchorKey[]}
+export type ApprovalCurrentnessState = {state: 'CURRENT'} | {state: 'REVOKED' | 'UNKNOWN'; reason: string};
+
+/** REVOKED when the statement or a role key is revoked, a key is no longer in the
+ * anchor with the same role and material, or the statement expired; UNKNOWN when
+ * the anchor cannot be read. */
+export function checkApprovalCurrentness(current: ApprovalCurrentness, anchor: ApprovalTrustAnchor, now: Date): ApprovalCurrentnessState {
+  if (anchor.status !== 'AVAILABLE') return {state: 'UNKNOWN', reason: anchor.reason};
+  if (!(now.getTime() <= Date.parse(current.notAfter))) return {state: 'REVOKED', reason: 'The statement expired.'};
+  if (anchor.revokedStatementIds.includes(current.statementId)) return {state: 'REVOKED', reason: 'The statement id is revoked.'};
+  for (const key of current.keys) {
+    if (anchor.revokedKeyIds.includes(key.keyId) || anchor.revokedKeyIds.includes(approvalKeyId(key.publicKeyHex))) return {state: 'REVOKED', reason: `Key ${key.keyId} is revoked.`};
+    if (!anchor.keys.some(candidate => candidate.keyId === key.keyId && candidate.role === key.role && candidate.publicKeyHex === key.publicKeyHex)) return {state: 'REVOKED', reason: `Key ${key.keyId} is no longer in the trust anchor.`};
+  }
+  return {state: 'CURRENT'};
+}
+
+export interface ApprovalCurrentnessWatcher {readonly state: ApprovalCurrentnessState; check(): ApprovalCurrentnessState; stop(): void}
+export type CurrentnessScheduler = (tick: () => void, intervalMs: number) => {cancel(): void};
+const defaultScheduler: CurrentnessScheduler = (tick, intervalMs) => { const timer = setInterval(tick, intervalMs); timer.unref?.(); return {cancel: () => clearInterval(timer)}; };
+
+/** Re-checks currentness on every tick (and on demand). The first non-CURRENT
+ * result latches: `onLapse` runs exactly once and polling stops. The owner must
+ * then stop new dispatch and terminate only its own confined generations while
+ * keeping stores and history; UNKNOWN is handled like REVOKED. A throwing
+ * reader or clock yields UNKNOWN. */
+export function watchApprovalCurrentness(current: ApprovalCurrentness, deps: Pick<ApprovalVerifierDeps, 'readTrustAnchor' | 'now'>, onLapse: (state: Exclude<ApprovalCurrentnessState, {state: 'CURRENT'}>) => void, options: {intervalMs?: number; schedule?: CurrentnessScheduler} = {}): ApprovalCurrentnessWatcher {
+  let state: ApprovalCurrentnessState = {state: 'CURRENT'}, stopped = false;
+  const check = (): ApprovalCurrentnessState => {
+    if (state.state !== 'CURRENT' || stopped) return state;
+    let next: ApprovalCurrentnessState;
+    try { next = checkApprovalCurrentness(current, deps.readTrustAnchor(), deps.now()); }
+    catch (cause) { next = {state: 'UNKNOWN', reason: `Currentness check failed: ${(cause as Error).message}`}; }
+    if (next.state !== 'CURRENT') {
+      state = next; handle.cancel();
+      try { onLapse(next); } catch { /* latched regardless */ }
+    }
+    return state;
+  };
+  const handle = (options.schedule ?? defaultScheduler)(() => { check(); }, options.intervalMs ?? 60_000);
+  return {get state() { return state; }, check, stop: () => { stopped = true; handle.cancel(); }};
 }

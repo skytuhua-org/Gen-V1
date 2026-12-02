@@ -1,13 +1,13 @@
 import {generateKeyPairSync,sign,randomUUID,type KeyObject} from 'node:crypto';
 import {describe,expect,it} from 'vitest';
-import {approvalConfigurationSha256,approvalKeyId,approvalSignedBytes,canonicalJson,hostBindingSha256,parseCanonicalJson,unavailableApprovalVerifierDeps,verifyWindowsAppContainerApproval,type ApprovalAnchorKey,type ApprovalRole,type ApprovalVerifierDeps,type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
+import {DEFAULT_APPROVAL_ROLE_KEY_IDS,checkApprovalCurrentness,watchApprovalCurrentness,approvalConfigurationSha256,approvalKeyId,approvalSignedBytes,canonicalJson,hostBindingSha256,parseCanonicalJson,unavailableApprovalVerifierDeps,verifyWindowsAppContainerApproval,type ApprovalAnchorKey,type ApprovalRole,type ApprovalVerifierDeps,type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 
 // SYNTHETIC keys generated per test run. Nothing here is an organisational
 // approval, a real trust anchor or a real signer.
-function synthKey(role:ApprovalRole){
+function synthKey(role:ApprovalRole,keyId:string=DEFAULT_APPROVAL_ROLE_KEY_IDS[role]){
   const {publicKey,privateKey}=generateKeyPairSync('ed25519');
   const publicKeyHex=Buffer.from(publicKey.export({format:'jwk'}).x!,'base64url').toString('hex');
-  return{privateKey,anchor:{keyId:approvalKeyId(publicKeyHex),role,publicKeyHex} satisfies ApprovalAnchorKey};
+  return{privateKey,anchor:{keyId,role,publicKeyHex} satisfies ApprovalAnchorKey};
 }
 const h=(c:string)=>c.repeat(64);
 const BINDING=hostBindingSha256('S-1-5-21-1-2-3','S-1-5-21-1-2-3-1001');
@@ -91,20 +91,34 @@ describe('windows-appcontainer-v1 approval verifier (synthetic keys only)',()=>{
     expect(failure(verifyWindowsAppContainerApproval(f.record(body),EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,revokedStatementIds:[body.statementId as string]})}))).toBe('REVOKED');
     expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,revokedKeyIds:[f.lock.anchor.keyId]})}))).toBe('REVOKED');
   });
-  it('separates roles: same key, swapped roles, cross-role signatures and dual-role anchors all fail',()=>{
+  it('separates roles: configured ids, same key, swapped roles, cross-role signatures and aliased anchors all fail',()=>{
     const f=fixture(),anchor=f.deps.readTrustAnchor();
     if(anchor.status!=='AVAILABLE')throw new Error('fixture');
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement(),{operatorSourceLock:f.review}),EXPECTED,f.deps))).toBe('SAME_KEY_BOTH_ROLES');
-    expect(failure(verifyWindowsAppContainerApproval(f.record(statement(),{securityReview:f.lock,operatorSourceLock:f.review}),EXPECTED,f.deps))).toBe('ROLE_MISMATCH');
+    expect(failure(verifyWindowsAppContainerApproval(f.record(statement(),{securityReview:f.lock,operatorSourceLock:f.review}),EXPECTED,f.deps))).toBe('KEY_ID_NOT_CONFIGURED');
+    const misregistered={...anchor,keys:[{...f.review.anchor,role:'operatorSourceLock' as const},f.lock.anchor]};
+    expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,readTrustAnchor:()=>misregistered}))).toBe('ROLE_MISMATCH');
     const text=canonicalJson(statement()),good=f.record(undefined,{},text);
     const crossRole={...good,signatures:{...good.signatures,operatorSourceLock:{keyId:f.lock.anchor.keyId,signature:f.signWith('securityReview',text,f.lock.privateKey)}}};
     expect(failure(verifyWindowsAppContainerApproval(crossRole,EXPECTED,f.deps))).toBe('SIGNATURE_INVALID');
-    const dual={...anchor,keys:[...anchor.keys,{...f.review.anchor,role:'operatorSourceLock' as const}]};
-    expect(failure(verifyWindowsAppContainerApproval(good,EXPECTED,{...f.deps,readTrustAnchor:()=>dual}))).toBe('TRUST_ANCHOR_INVALID');
-    const aliased={...anchor,keys:[...anchor.keys,{...f.review.anchor,keyId:h('a')}]};
+    const duplicateId={...anchor,keys:[...anchor.keys,{...synthKey('operatorSourceLock').anchor,keyId:f.review.anchor.keyId}]};
+    expect(failure(verifyWindowsAppContainerApproval(good,EXPECTED,{...f.deps,readTrustAnchor:()=>duplicateId}))).toBe('TRUST_ANCHOR_INVALID');
+    const aliased={...anchor,keys:[...anchor.keys,{...f.review.anchor,keyId:'security-review-v2'}]};
     expect(failure(verifyWindowsAppContainerApproval(good,EXPECTED,{...f.deps,readTrustAnchor:()=>aliased}))).toBe('TRUST_ANCHOR_INVALID');
-    const stranger=synthKey('securityReview');
-    expect(failure(verifyWindowsAppContainerApproval(f.record(statement(),{securityReview:stranger}),EXPECTED,f.deps))).toBe('KEY_UNKNOWN');
+    const impostor=synthKey('securityReview');
+    expect(failure(verifyWindowsAppContainerApproval(f.record(statement(),{securityReview:impostor}),EXPECTED,f.deps))).toBe('SIGNATURE_INVALID');
+    expect(failure(verifyWindowsAppContainerApproval(good,EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,keys:[f.lock.anchor]})}))).toBe('KEY_UNKNOWN');
+    expect(failure(verifyWindowsAppContainerApproval(f.record(statement(),{securityReview:synthKey('securityReview','other-review')}),EXPECTED,f.deps))).toBe('KEY_ID_NOT_CONFIGURED');
+    const custom={securityReview:'review-2027',operatorSourceLock:'lock-2027'};
+    const r2=synthKey('securityReview',custom.securityReview),l2=synthKey('operatorSourceLock',custom.operatorSourceLock);
+    const customDeps={...f.deps,readTrustAnchor:()=>({...anchor,keys:[r2.anchor,l2.anchor]})};
+    expect(verifyWindowsAppContainerApproval(f.record(statement(),{securityReview:r2,operatorSourceLock:l2}),EXPECTED,customDeps,custom)).toMatchObject({ok:true});
+    expect(failure(verifyWindowsAppContainerApproval(good,EXPECTED,f.deps,{securityReview:'same',operatorSourceLock:'same'}))).toBe('KEY_ID_NOT_CONFIGURED');
+  });
+  it('revokes a key by id or by public-key fingerprint',()=>{
+    const f=fixture(),anchor=f.deps.readTrustAnchor();
+    if(anchor.status!=='AVAILABLE')throw new Error('fixture');
+    expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,revokedKeyIds:[approvalKeyId(f.review.anchor.publicKeyHex)]})}))).toBe('REVOKED');
   });
   it('rejects tampered, non-canonical, unknown-field and malformed records',()=>{
     const f=fixture(),body=statement(),good=f.record(body);
@@ -133,5 +147,42 @@ describe('windows-appcontainer-v1 approval verifier (synthetic keys only)',()=>{
   it('digests the operator config canonically without its approvalRecord',()=>{
     expect(approvalConfigurationSha256({b:1,a:2,approvalRecord:{x:1}})).toBe(approvalConfigurationSha256({a:2,b:1}));
     expect(approvalConfigurationSha256({a:2,b:1})).not.toBe(approvalConfigurationSha256({a:2,b:2}));
+  });
+});
+
+describe('live approval currentness (synthetic anchor)',()=>{
+  function accepted(){
+    const f=fixture(),result=verifyWindowsAppContainerApproval(f.record(),EXPECTED,f.deps);
+    if(!result.ok)throw new Error(result.detail);
+    const anchor=f.deps.readTrustAnchor();if(anchor.status!=='AVAILABLE')throw new Error('fixture');
+    return{f,anchor,current:result.currentness};
+  }
+  const manual=()=>{let tick=()=>{};let cancelled=0;return{schedule:(t:()=>void)=>{tick=t;return{cancel:()=>{cancelled++;}};},tick:()=>tick(),cancelled:()=>cancelled};};
+  it('stays CURRENT while nothing changes and reports both role keys',()=>{
+    const {f,anchor,current}=accepted();
+    expect(current.keys.map(k=>k.role)).toEqual(['securityReview','operatorSourceLock']);
+    expect(checkApprovalCurrentness(current,anchor,f.deps.now())).toEqual({state:'CURRENT'});
+  });
+  it('lapses on statement revocation, key revocation by id or fingerprint, key removal, rotation and expiry',()=>{
+    const {f,anchor,current}=accepted(),now=f.deps.now(),k=current.keys[0]!;
+    expect(checkApprovalCurrentness(current,{...anchor,revokedStatementIds:[current.statementId]},now).state).toBe('REVOKED');
+    expect(checkApprovalCurrentness(current,{...anchor,revokedKeyIds:[k.keyId]},now).state).toBe('REVOKED');
+    expect(checkApprovalCurrentness(current,{...anchor,revokedKeyIds:[approvalKeyId(k.publicKeyHex)]},now).state).toBe('REVOKED');
+    expect(checkApprovalCurrentness(current,{...anchor,keys:anchor.keys.filter(x=>x.keyId!==k.keyId)},now).state).toBe('REVOKED');
+    expect(checkApprovalCurrentness(current,{...anchor,keys:anchor.keys.map(x=>x.keyId===k.keyId?{...x,publicKeyHex:'00'.repeat(32)}:x)},now).state).toBe('REVOKED');
+    expect(checkApprovalCurrentness(current,anchor,new Date(Date.parse(current.notAfter)+1)).state).toBe('REVOKED');
+    expect(checkApprovalCurrentness(current,{status:'UNAVAILABLE',reason:'gone'},now)).toEqual({state:'UNKNOWN',reason:'gone'});
+  });
+  it('watcher latches the first lapse, calls onLapse once and stops polling',()=>{
+    const {f,anchor,current}=accepted(),s=manual(),lapses:unknown[]=[];let a=anchor as typeof anchor;
+    const w=watchApprovalCurrentness(current,{readTrustAnchor:()=>a,now:f.deps.now},x=>lapses.push(x),{schedule:s.schedule});
+    s.tick();expect(w.state).toEqual({state:'CURRENT'});
+    a={...anchor,revokedStatementIds:[current.statementId]};s.tick();a=anchor;s.tick();
+    expect(w.state.state).toBe('REVOKED');expect(lapses).toHaveLength(1);expect(s.cancelled()).toBe(1);
+  });
+  it('watcher reports UNKNOWN when the reader throws, even if onLapse throws',()=>{
+    const {f,current}=accepted(),s=manual();let calls=0;
+    const w=watchApprovalCurrentness(current,{readTrustAnchor:()=>{throw new Error('registry gone');},now:f.deps.now},()=>{calls++;throw new Error('owner failed');},{schedule:s.schedule});
+    expect(w.check()).toMatchObject({state:'UNKNOWN'});s.tick();expect(calls).toBe(1);
   });
 });

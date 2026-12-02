@@ -1,9 +1,9 @@
 # M03 windows-appcontainer-v1 approval verifier: design
 
-Status: **V1 mechanics implemented with synthetic keys only; not wired.**
+Status: **V1 mechanics and V2 host infrastructure implemented; no keys, not wired.**
 Nothing in this document approves anything.
-- There is no trust anchor, no signer and no approval. See V1 implementation
-  status below.
+- There is no trust anchor, no signer and no approval. See the V1 and V2
+  status sections below.
 - `defaultWindowsAppContainerHostIo.verifyApproval` returns `false`, so
   production composition always holds with `APPROVAL_RECORD_ABSENT` or
   `APPROVAL_RECORD_UNVERIFIED`.
@@ -179,8 +179,8 @@ organizational approval.
 - `verifyWindowsAppContainerApproval` checks, in order:
   1. host token
   2. host binding
-  3. trust anchor, where each key's id must be `sha256(public key)` and each
-     key has exactly one role
+  3. trust anchor, where each key id maps to one role and one public key (V2:
+     configurable ids replaced the V1 `sha256(public key)` id rule)
   4. exact record and statement schemas
   5. canonical form
   6. every bound field against the host-recomputed `ApprovalVerifierInput`,
@@ -198,9 +198,9 @@ organizational approval.
 - `hostBinding` and `now` come from the injected dependencies, not from
   `ApprovalVerifierInput`.
 
-**Blocked: these need administrator infrastructure.** Each is an injected
-interface whose default in `unavailableApprovalVerifierDeps` refuses, so the
-default verifier can never succeed:
+**Defaults refuse.** Each dependency is an injected interface whose default in
+`unavailableApprovalVerifierDeps` refuses, so the default verifier can never
+succeed. V2 below implements Windows versions of all four:
 
 | Interface | Default result | Missing |
 | --- | --- | --- |
@@ -212,3 +212,148 @@ default verifier can never succeed:
 Wiring the verifier into composition (with `ApprovalVerifierInput` recomputed
 from the composed backend) is a separate task after V2. It must not use the
 synthetic-test dependencies.
+
+## V2 host infrastructure status (no keys, not wired)
+
+`packages/core/windows-appcontainer-approval-host.ts` implements the Windows
+dependencies. `createWindowsApprovalVerifierDeps()` returns them on Windows and
+`unavailableApprovalVerifierDeps` elsewhere. It is still **not wired** into
+composition, and it provisions nothing: no key, no policy, no ledger
+directory. On a host without administrator-provisioned policy every path
+fails closed.
+
+**Role key ids** are configurable. `verifyWindowsAppContainerApproval` takes a
+`roleKeyIds` argument that defaults to `DEFAULT_APPROVAL_ROLE_KEY_IDS`
+(`security-review-v1`, `operator-source-lock-v1`). Each role's signature must
+use its configured id (`KEY_ID_NOT_CONFIGURED` otherwise), the two ids must
+differ, and the anchor must map each id to exactly one role and one public key.
+No public key may appear under two ids. Revocation may name the id or the key
+fingerprint (sha256 of the raw public key). This replaces V1's "key id must be
+sha256(public key)" rule. Who holds these keys remains an organizational input.
+
+**Trust anchor reader** (`readWindowsTrustAnchor`):
+- Reads `HKLM\SOFTWARE\Policies\Gen\M03\AppContainerApprovalKeys\<keyId>`
+  (`Role` and `PublicKey`, both REG_SZ) and
+  `HKLM\SOFTWARE\Policies\Gen\M03\AppContainerApprovalRevocations`
+  (`StatementIds` and `KeyIds`, both REG_MULTI_SZ; empty means nothing
+  revoked, but the values must exist).
+- `Policies`, `Gen`, `M03`, both keys and every key subkey must be owned by
+  SYSTEM, Administrators or TrustedInstaller. Any allow ACE for another
+  principal may grant only KEY_READ. Any other value kind, a malformed id,
+  role or key, a missing revocation key, or a read error gives
+  `TRUST_ANCHOR_UNAVAILABLE`.
+
+**Privileged-token refusal** (`inspectWindowsHostToken`, from `whoami /user /groups`):
+- `PRIVILEGED` for SYSTEM, any Administrators (S-1-5-32-544), local admin
+  account (S-1-5-114) or Domain/Enterprise Admins group, including deny-only
+  membership, and for High or System integrity.
+- `UNPRIVILEGED` only for a single Medium label (S-1-16-8192).
+- Anything else, including Low integrity or an unreadable token, is `UNKNOWN`.
+
+**Host binding** (`windowsHostBinding`): `hostBindingSha256(machineSid,
+userSid)`. The machine SID is the account domain of the built-in RID-500
+account and the user SID comes from the token. A malformed value gives null,
+and the verifier returns `HOST_BINDING_UNAVAILABLE`.
+
+### Ledger: service-less, administrator-provisioned
+
+No service is installed. An administrator provisions
+`%ProgramData%\Gen\M03\approval-ledger` with:
+
+| Path | Owner | Non-admin access |
+| --- | --- | --- |
+| `Gen`, `M03` | Administrators | read and execute only; inheritance removed |
+| `approval-ledger` | Administrators | Authenticated Users: read and add-file on the directory itself; read (inherit-only) on files |
+
+The host checks those three directories on every call. It rejects a non-admin
+owner, a reparse point, any CREATOR OWNER ACE, and any non-admin right beyond
+read, except add-file on the ledger directory itself.
+
+`recordStatement(id, binding, config)` then:
+1. Creates `<id>.json` exclusively, containing the canonical
+   `{configurationSha256, hostBinding, statementId}`.
+2. Locks the new file with a protected DACL: SYSTEM and Administrators full,
+   Authenticated Users and OWNER RIGHTS (S-1-3-4) read. The OWNER RIGHTS ACE
+   removes the creator's implicit WRITE_DAC and READ_CONTROL-owner rights.
+3. Requires a regular file with exactly one link, the locked DACL and no
+   non-admin writer. Otherwise it returns `LEDGER_UNAVAILABLE`.
+4. Returns `ACCEPTED` for identical content and `REPLAY` for anything else.
+
+**Standard-user evidence.** This was a manual run on Windows Server 2022, not CI.
+- Setup: a temporary Users-group account, profile loaded via seclogon, running
+  this module bundled with esbuild against a provisioned
+  `C:\ProgramData\GenLedgerProof\Gen\M03\approval-ledger`. The account,
+  profile and directory were deleted afterwards.
+- Token and anchor: the token check reported `UNPRIVILEGED`, the binding
+  resolved, and the absent HKLM anchor gave `UNAVAILABLE`.
+- Ledger results: the first record was `ACCEPTED`, a repeat was `ACCEPTED`,
+  and a different configuration gave `REPLAY`.
+- Tampering: against the locked entry, overwrite, append, delete, rename and
+  chmod all failed with EPERM. `icacls /grant`, `/reset` and `/setowner`
+  were denied (exit 5), and `takeown` failed. Creating a subdirectory failed
+  with EPERM. The entry's content was unchanged and still `ACCEPTED`.
+- Planting: the user could plant an unlocked entry and a hard link to a
+  user-owned file. Both were rejected as `UNAVAILABLE`.
+
+**Threat analysis.**
+
+| Attack by the host user | Result |
+| --- | --- |
+| Replay a statement under another binding or configuration | `REPLAY`. Entries cannot be deleted or rewritten. |
+| Rewrite, delete, re-permission or take ownership of an entry | Denied (see the evidence above). |
+| Hard link or plant an entry before first use | `LEDGER_UNAVAILABLE`, so it holds (denial of service only). |
+| Plant and lock an entry with wrong content for a future id | `REPLAY`, so it holds (denial of service only). Planting the correct content is identical to the honest write. |
+| Fill the volume | Holds (denial of service only). |
+| Weaken the directory ACL | Requires administrator rights; detected on every call. |
+
+**Residuals:**
+- The ledger cannot authorize anything; at worst it refuses.
+- It protects against replay by the unmodified, administrator-installed host
+  binary. A user who can replace or debug the host process is outside this
+  model, as with every check in this design.
+- Provisioning instructions and a signed provisioning script are not written.
+  Until an administrator provisions the directory, `LEDGER_UNAVAILABLE`.
+
+### Live revocation: mechanism implemented, integration is a blocking gate
+
+Restart-only revocation is **not sufficient for M03**. #774 requires
+rollback/profile revocation to prevent new launches and terminate only owned
+children, and T05 requires no owned-child leak and no new dispatch after
+revoke.
+
+Implemented in the verifier module:
+- An accepted verification returns `currentness` (statement id, `notAfter`,
+  both role keys).
+- `checkApprovalCurrentness` returns `REVOKED` when:
+  - the statement is revoked;
+  - a key is revoked, by id or by fingerprint;
+  - a key is removed or rotated;
+  - the statement has expired.
+  It returns `UNKNOWN` when the anchor cannot be read.
+- `watchApprovalCurrentness` polls (60 s by default; the scheduler can be
+  injected). The first lapse latches, `onLapse` runs once and polling stops.
+  A throwing reader gives `UNKNOWN`, which is treated like `REVOKED`.
+
+**Not implemented (blocking gate for M03 acceptance):**
+- Connecting `onLapse` to the composed host, so that:
+  - new dispatch stops;
+  - only owned confined generations are terminated through the existing
+    `terminateOnce` cleanup;
+  - stores and history are kept;
+  - the host reports `UNKNOWN` when the watcher fails.
+- Native evidence for that path.
+- Registry change notification. Polling bounds revocation latency at one
+  interval.
+
+This needs composition wiring, which is not claimed here. Until it lands,
+revocation is restart-only and M03 lifecycle/revocation must not be marked
+complete.
+
+### Still blocked
+
+- Organizational signer and key custody, and real HKLM provisioning.
+- Administrator ledger provisioning.
+- Wiring the verifier and watcher into `composeWindowsAppContainerHost`.
+- Independent security review.
+- Operator source-lock approval.
+- Packaged evidence.
