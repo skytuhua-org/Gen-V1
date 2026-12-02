@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M13-isolated-reversible-extension-lifecycle",
   "baseSha": "f11e31d2259f19cfedb139cf5a5d967dd75c778c",
-  "sourceLockDigest": "ed63899b2e72ba61dc0cda75a17d5b8ce96425c968ff420f619281fba96dfc41",
+  "sourceLockDigest": "92574a7c351ca39c5c0625f15f68eadf31d4248fe24793a90642a7168795ca5d",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -70,13 +70,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T04:35:38.068Z",
-          "endedAt": "2026-12-02T04:35:39.530Z",
+          "startedAt": "2026-12-02T05:04:01.193Z",
+          "endedAt": "2026-12-02T05:04:02.768Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/typecheck.log",
-          "logDigest": "418037f6af6397a7cde995bc2d06985e2125bfa7289b54e6b2b220d5ca463fb4"
+          "logDigest": "d55dd3ce9d4c41314db1cf66976855d5ed66b019a5917854bba3502f952f9680"
         },
         {
           "argv": [
@@ -88,13 +88,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T04:35:39.589Z",
-          "endedAt": "2026-12-02T04:35:41.543Z",
+          "startedAt": "2026-12-02T05:03:27.220Z",
+          "endedAt": "2026-12-02T05:03:29.265Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/vitest-plugin-worker.log",
-          "logDigest": "aeefefd05f764ecf4183094ea7c86055b568cd25bf70f25fcb54fa270a9c2259"
+          "logDigest": "b0219b893acce1c46cccb759f3d476278f364cc54d6e3df052bc560850c2cee7"
         },
         {
           "argv": [
@@ -106,13 +106,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T04:35:41.594Z",
-          "endedAt": "2026-12-02T04:35:43.918Z",
+          "startedAt": "2026-12-02T05:03:29.320Z",
+          "endedAt": "2026-12-02T05:03:31.659Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/vitest-plugin-lifecycle.log",
-          "logDigest": "f62bea27b788fb9b0ea5cd377301ec0189deb62a6756bc8aec4f55bf19e90d93"
+          "logDigest": "6dad018a8ed200d7eeb26e1b5d32bcde99cdaf14d272d112385c87d50bb764d1"
         }
       ],
       "artifactRefs": [
@@ -317,8 +317,8 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T04:58:41.015Z",
-          "endedAt": "2026-12-02T04:58:42.240Z",
+          "startedAt": "2026-12-02T05:04:02.822Z",
+          "endedAt": "2026-12-02T05:04:04.061Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -352,13 +352,13 @@
           ],
           "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T04:58:22.892Z",
-          "endedAt": "2026-12-02T04:58:33.439Z",
+          "startedAt": "2026-12-02T05:03:31.713Z",
+          "endedAt": "2026-12-02T05:03:42.015Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/pnpm-build.log",
-          "logDigest": "721b9ba9d98585b13b16a4c9fed44a3a68d9c4d6bbc87089b59d864c5af01521"
+          "logDigest": "c36a2c8802e883cd6d025867d29e166024604b44077083ddff07228dd8e5ffc3"
         }
       ],
       "artifactRefs": [
@@ -412,8 +412,11 @@
     "apps/server/host.ts",
     "docs/implementation/v3/M13-source-lock.json",
     "docs/implementation/v3/M13-verification.json",
+    "docs/implementation/v3/M13/logs/direct-regression-tests.log",
+    "docs/implementation/v3/M13/logs/loader-smoke.log",
     "docs/implementation/v3/M13/logs/m03-proof.log",
     "docs/implementation/v3/M13/logs/m13-proof.log",
+    "docs/implementation/v3/M13/logs/m13-regression-tests.log",
     "docs/implementation/v3/M13/logs/pnpm-build.log",
     "docs/implementation/v3/M13/logs/pnpm-test.log",
     "docs/implementation/v3/M13/logs/typecheck.log",
@@ -457,7 +460,7 @@
     },
     {
       "name": "packages/plugins/installation.ts",
-      "version": "4cbf2e92478ffb7fafc4ebfd0c39b89d614a3f4a",
+      "version": "9d9e9af9bb991fcc54488dfa5b2e4d102ead0c42",
       "testIds": [
         "tests/plugin-lifecycle-v3.test.ts"
       ]
@@ -489,7 +492,7 @@
     },
     {
       "name": "packages/core/capability-flags.ts",
-      "version": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
+      "version": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8",
       "testIds": [
         "tests/plugin-lifecycle-v3.test.ts"
       ]

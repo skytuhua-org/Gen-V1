@@ -33,7 +33,7 @@
     },
     {
       "path": "packages/core/capability-flags.ts",
-      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+      "blobSha": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8"
     },
     {
       "path": "packages/core/execution-policy.ts",
@@ -61,7 +61,7 @@
     },
     {
       "path": "packages/plugins/installation.ts",
-      "blobSha": "4cbf2e92478ffb7fafc4ebfd0c39b89d614a3f4a"
+      "blobSha": "9d9e9af9bb991fcc54488dfa5b2e4d102ead0c42"
     },
     {
       "path": "packages/plugins/lifecycle.ts",
@@ -81,7 +81,7 @@
     },
     {
       "path": "packages/workspace/managed-child.ts",
-      "blobSha": "f340a5908747c20600b3c793e4f2354e4eabaa5b"
+      "blobSha": "19b4f322d2644f5d5b9fed72b59c83b5ed2f429a"
     },
     {
       "path": "apps/server/plugin-routes.ts",
@@ -184,7 +184,7 @@
     },
     {
       "name": "packages/plugins/installation.ts",
-      "version": "4cbf2e92478ffb7fafc4ebfd0c39b89d614a3f4a",
+      "version": "9d9e9af9bb991fcc54488dfa5b2e4d102ead0c42",
       "testIds": [
         "tests/plugin-lifecycle-v3.test.ts"
       ]
@@ -216,7 +216,7 @@
     },
     {
       "name": "packages/core/capability-flags.ts",
-      "version": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
+      "version": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8",
       "testIds": [
         "tests/plugin-lifecycle-v3.test.ts"
       ]
