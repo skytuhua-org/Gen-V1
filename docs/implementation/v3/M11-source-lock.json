@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
+  "executionBaseSha": "cea34ab9d69563cd723ec7b52c9f8271bbb9da8b",
   "inspectedPaths": [
     {
       "path": "package.json",
@@ -17,7 +17,7 @@
     },
     {
       "path": "scripts/public-source-files.json",
-      "blobSha": "6bb9799b82b753fb03d98e2e7c28ba8dcf100476"
+      "blobSha": "ee658e7f072f8dcb5f0711471581eae7db3af9e3"
     },
     {
       "path": "packages/contracts/index.ts",
@@ -33,7 +33,7 @@
     },
     {
       "path": "packages/core/capability-flags.ts",
-      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+      "blobSha": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8"
     },
     {
       "path": "packages/runtime/index.ts",
@@ -77,7 +77,7 @@
     },
     {
       "path": "apps/web/src/App.tsx",
-      "blobSha": "9adcf17edb66ab44ea3839715c1862350d610ce6"
+      "blobSha": "1827f9c5377de99d0bb3d6ba8b72845954982acb"
     },
     {
       "path": "apps/web/src/ModelPicker.tsx",

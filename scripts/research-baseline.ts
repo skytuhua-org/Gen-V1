@@ -438,15 +438,15 @@ export function benchmarkReportHtml(records: readonly BenchmarkRecord[]): string
     } };
     const m = run.measurement;
     return `<tr class="${run.status.toLowerCase()}"><td>${escapeHtml(record.fixture)}</td><td>${escapeHtml(record.config)}</td><td>${record.model ? escapeHtml(record.model) : 'unavailable'}</td><td>${run.role}</td><td class="status">${run.status}</td><td>${record.seed}</td>`
-      + cell(m.elapsedMs, ' ms') + cell(m.coldStartMs, ' ms') + cell(m.firstPublicResponseMs, ' ms') + cell(m.requests)
+      + cell(m.elapsedMs, ' ms') + cell(m.elapsedMs, ' ms') + cell(m.coldStartMs, ' ms') + cell(m.firstPublicResponseMs, ' ms') + cell(m.firstPublicResponseMs, ' ms') + cell(m.requests)
       + cell(m.inputBytes, ' B') + cell(m.outputBytes, ' B') + cell(m.cacheInputBytes, ' B') + cell(m.cacheOutputBytes, ' B')
       + cell(m.totalCostBytes, ' B') + cell(m.backgroundCostBytes, ' B') + cell(m.completionQuality)
       + `<td>${record.notes.map(escapeHtml).join('; ') || ''}</td></tr>`;
   }));
   return `<!doctype html><meta charset="utf-8"><title>Benchmark report</title>
 <style>body{font:14px/1.4 system-ui;margin:2rem}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px;text-align:left}.pass{background:#e7f6e7}.fail,.setup_failed{background:#fbe4e4}.unavailable{background:#f3f3f3;color:#777}.expected_negative{background:#fff3cd}</style>
-<h1>Paired benchmark report</h1><p>Local development artifact. All sizes and costs are byte budgets, labelled in bytes. Unmeasured fields are "unavailable", never fabricated.</p>
-<table><thead><tr><th>fixture</th><th>config</th><th>model</th><th>role</th><th>status</th><th>seed</th><th>elapsed</th><th>cold start</th><th>first public response</th><th>requests</th><th>input</th><th>output</th><th>cache read</th><th>cache write</th><th>total cost</th><th>background cost</th><th>quality</th><th>notes</th></tr></thead><tbody>
+<h1>Paired benchmark report</h1><p>Local development artifact. Baseline and candidate rows in each record use the same recorded fixture, model and config. All sizes and costs are byte budgets, labelled in bytes. Unmeasured fields are "unavailable", never fabricated.</p><p><strong>Exploratory small sample:</strong> the current evidence schema stores one measured execution per arm, so the elapsed and first-public-response p50/p95 columns are point estimates from that single observation rather than stable distribution percentiles.</p>
+<table><thead><tr><th>fixture</th><th>config</th><th>model</th><th>role</th><th>status</th><th>seed</th><th>elapsed p50</th><th>elapsed p95</th><th>cold start</th><th>first public p50</th><th>first public p95</th><th>requests</th><th>input</th><th>output</th><th>cache read</th><th>cache write</th><th>total spend</th><th>background cost</th><th>quality</th><th>notes</th></tr></thead><tbody>
 ${rows.join('\n')}
 </tbody></table>`;
 }

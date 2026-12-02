@@ -25,8 +25,8 @@ function expectUnavailable(row: string[] | undefined, role: 'baseline' | 'candid
   expect(row!.slice(0, 6)).toEqual([
     'unexecuted paired fixture', 'No provider configured', 'unavailable', role, 'UNAVAILABLE', '42',
   ]);
-  expect(row!.slice(6, 17)).toEqual(Array(11).fill('unavailable'));
-  expect(row![17]).toContain('no model workload executed');
+  expect(row!.slice(6, 19)).toEqual(Array(13).fill('unavailable'));
+  expect(row![19]).toContain('no model workload executed');
 }
 
 describe('M01 unavailable paired benchmark evidence', () => {
@@ -35,6 +35,19 @@ describe('M01 unavailable paired benchmark evidence', () => {
     expect(result).toHaveLength(2);
     expectUnavailable(result[0], 'baseline');
     expectUnavailable(result[1], 'candidate');
+  });
+
+  it('labels percentile latency and the small sample as exploratory without hiding quality or spend', () => {
+    const baseline: BenchmarkRun = { role: 'baseline', status: 'PASS', measurement: { ...unavailable, elapsedMs: 10, firstPublicResponseMs: 8, totalCostBytes: 20, completionQuality: 1 } };
+    const html = benchmarkReportHtml([record(baseline, null)]), result = rows(html);
+    expect(html).toContain('Exploratory small sample');
+    expect(html).toContain('same recorded fixture, model and config');
+    expect(html).toContain('<th>elapsed p50</th><th>elapsed p95</th>');
+    expect(html).toContain('<th>first public p50</th><th>first public p95</th>');
+    expect(result[0]!.slice(6, 10)).toEqual(['10 ms', '10 ms', 'unavailable', '8 ms']);
+    expect(result[0]![10]).toBe('8 ms');
+    expect(result[0]![16]).toBe('20 B');
+    expect(result[0]![18]).toBe('1');
   });
 
   it.each(['open', 'close'])('removes owned review directories when review host %s fails', async phase => {
@@ -76,7 +89,7 @@ describe('M01 unavailable paired benchmark evidence', () => {
     expect(result).toHaveLength(2);
     expect(result[0]![3]).toBe('baseline');
     expect(result[0]![4]).toBe('PASS');
-    expect(result[0]![10]).toBe('123 B');
+    expect(result[0]![12]).toBe('123 B');
     expectUnavailable(result[1], 'candidate');
   });
 
@@ -94,7 +107,7 @@ describe('M01 unavailable paired benchmark evidence', () => {
     const candidate: BenchmarkRun = { role: 'candidate', status: 'EXPECTED_NEGATIVE', measurement: unavailable };
     const result = rows(benchmarkReportHtml([record(baseline, candidate)]));
     expect(result.map(row => row[4])).toEqual(['SETUP_FAILED', 'EXPECTED_NEGATIVE']);
-    for (const row of result) expect(row.slice(6, 17)).toEqual(Array(11).fill('unavailable'));
+    for (const row of result) expect(row.slice(6, 19)).toEqual(Array(13).fill('unavailable'));
   });
 });
 
