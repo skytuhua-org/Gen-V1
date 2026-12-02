@@ -1047,6 +1047,8 @@ async function driveMode(args: Record<string, string>) {
     const [accountsLeft, profilesLeft] = (removed.stdout ?? '').trim().split(',').map(Number);
     if (trustedDir) { spawnSync('cmd', ['/c', 'rd', '/s', '/q', BS + BS + '?' + BS + trustedDir], {windowsHide: true, timeout: 600_000}); log.trustedLayoutRemoval = {dirLeft: existsSync(trustedDir)}; }
     if (seclogonBefore !== 'RUNNING') tool('sc', ['stop', 'seclogon']);
+    // The second-user fixture is intentionally ACLed away from the driver; use the same Windows removal path as trusted-layout cleanup.
+    spawnSync('cmd', ['/c', 'rd', '/s', '/q', BS + BS + '?' + BS + runDir], {windowsHide: true, timeout: 600_000});
     await rm(runDir, {recursive: true, force: true}).catch(() => {});
     log.cleanup = {accountsLeft, profilesLeft, runDirRemoved: !existsSync(runDir), seclogonRestoredTo: seclogonBefore};
   }
