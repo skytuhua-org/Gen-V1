@@ -1,4 +1,5 @@
 import {spawn,type ChildProcess} from 'node:child_process';
+import type {Readable,Writable} from 'node:stream';
 import {copyFile,lstat,mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {createReadStream,existsSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
@@ -108,15 +109,17 @@ export async function probeWindowsAppContainerBackend(launcherPath:string):Promi
 }
 
 interface LauncherRun{child:ChildProcess;exit:Promise<number|null>;log:()=>{text:string;truncated:boolean}}
-function startLauncher(file:string,args:readonly string[]):LauncherRun{
-  const child=spawn(file,[...args],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+function startLauncher(file:string,args:readonly string[],interactive=false):LauncherRun{
+  const child=spawn(file,[...args],{windowsHide:true,stdio:[interactive?'pipe':'ignore','pipe','pipe']});
   const chunks:Buffer[]=[];let bytes=0,truncated=false;
   const append=(chunk:Buffer)=>{
     const remaining=MAX_LOG_BYTES-bytes;
     if(chunk.length>remaining){truncated=true;if(remaining>0)chunks.push(chunk.subarray(0,remaining));bytes=MAX_LOG_BYTES;return;}
     chunks.push(chunk);bytes+=chunk.length;
   };
-  child.stdout!.on('data',append);child.stderr!.on('data',append);
+  // In interactive mode stdout is the workload's frame channel and is left to the caller.
+  if(!interactive)child.stdout!.on('data',append);
+  child.stderr!.on('data',append);
   const exit=new Promise<number|null>((accept,reject)=>{child.on('error',reject);child.on('close',code=>accept(code));});
   void exit.catch(()=>{});
   return{child,exit,log:()=>({text:new TextDecoder('utf-8').decode(Buffer.concat(chunks)),truncated})};
@@ -154,7 +157,13 @@ export async function sweepWindowsAppContainerOrphans(launcherPath:string,stagin
   return{swept:await sweepOrphans(launcherPath,join(resolve(stagingRoot),'ledger'))};
 }
 
-export function createWindowsAppContainerBackend(options:WindowsAppContainerBackendOptions):ObservedVerificationBackend{
+/** The interactive variant forwards the launcher's stdin to the confined
+ * process and hands its stdout to the caller (e.g. a framed worker channel);
+ * launcher diagnostics stay on stderr, which log() captures. */
+export interface WindowsAppContainerBackend extends ObservedVerificationBackend{
+  launchInteractive(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<{launched:LaunchedProcess;stdin:Writable;stdout:Readable}>;
+}
+export function createWindowsAppContainerBackend(options:WindowsAppContainerBackendOptions):WindowsAppContainerBackend{
   const approvedConfiguration=assertApprovedConfiguration(options);
   const configurationSha256=windowsAppContainerConfigurationSha256(approvedConfiguration);
   if(!options.stagingRoot||!resolve(options.stagingRoot))backendError('INVALID_INPUT','The AppContainer staging root is invalid.');
@@ -168,6 +177,9 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
   };
 
   async function launchObserved(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<LaunchedProcess>{
+    return (await launchInternal(request,false)).launched;
+  }
+  async function launchInternal(request:Parameters<ObservedVerificationBackend['launchObserved']>[0],interactive:boolean):Promise<{launched:LaunchedProcess;run:LauncherRun}>{
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
     if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
@@ -222,10 +234,10 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
-      const args=['run','--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
+      const args=['run',...(interactive?['--stdin']:[]),'--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
         ...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root]),'--',executable,...request.argv];
       launched=true;
-      const run=startLauncher(launcherPath,args);
+      const run=startLauncher(launcherPath,args,interactive);
       let status:LauncherStatus|null=null,exited=false;
       void run.exit.then(()=>{exited=true;},()=>{exited=true;});
       // The launcher may wait up to 60 s for a live launch on an overlapping root.
@@ -238,7 +250,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         await run.exit.catch(()=>null);
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not start a confined process.',{log:run.log().text.slice(0,2000)});
       }
-      return observe(run,status,statusFile,cleanup,request.signal);
+      return{launched:observe(run,status,statusFile,cleanup,request.signal),run};
     }catch(error){
       let cleanupFailure:unknown=null;
       try{await cleanup();}catch(failure){cleanupFailure=failure;}
@@ -280,7 +292,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     };
   }
 
-  const backend:ObservedVerificationBackend={
+  const backend:WindowsAppContainerBackend={
     backendId:options.backendId,
     platform:'win32',
     installed:options.installed===true,
@@ -293,6 +305,10 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       return{id:`windows-appcontainer-${launched.pid}`,terminate:launched.terminate};
     },
     launchObserved,
+    launchInteractive:async request=>{
+      const {launched,run}=await launchInternal(request,true);
+      return{launched,stdin:run.child.stdin!,stdout:run.child.stdout!};
+    },
   };
   return Object.freeze(backend);
 }

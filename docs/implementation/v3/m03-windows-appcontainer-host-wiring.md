@@ -1,0 +1,91 @@
+# M03 windows-appcontainer-v1 host wiring (candidate, not activated)
+
+Status: candidate wiring only. `reviewerApproval` stays `false`. No independent
+security review or operator/source-lock approval exists. Nothing here enables a
+capability flag or selects a backend by default.
+
+## What the host does
+
+`readHostOptions(env)` calls `composeWindowsAppContainerHost(env)`
+(`packages/core/windows-appcontainer-host-config.ts`). It constructs **at most
+one** backend, and only when every operator input below is present and matches.
+The result goes through the existing `HostOptions.approvedBackendId` /
+`isolationBackends` into `launchHost`, `createProtectedHermesService` and
+`IsolatedExtensionHost`. If any input is missing or mismatched, the host gets no
+backend id and no backend, and keeps the recorded hold
+(`HostOptions.appContainerComposition`). The hold codes are `NOT_CONFIGURED`,
+`APPROVED_ID_MISMATCH`, `CONFIG_UNREADABLE`, `CONFIG_INVALID`,
+`UNSUPPORTED_PLATFORM`, `LAUNCHER_MISSING`, `LAUNCHER_DIGEST_MISMATCH`,
+`OS_RELEASE_MISMATCH`, `PROOF_BINDING_MISMATCH`, `WORKER_DIGEST_MISMATCH` and
+`BACKEND_REJECTED`.
+
+The isolated plug-in lane gets a production launcher only for the exact composed
+backend instance, and only when a `worker` binding is configured
+(`packages/plugins/appcontainer-worker-launcher.ts`). Otherwise the lane keeps
+`HOLD_BACKEND_LAUNCH_BINDING`. It never falls back to the development
+direct-spawn launcher.
+
+## Operator input still required
+
+1. `HARNESS_APPROVED_BACKEND_ID=windows-appcontainer-v1`.
+2. `HARNESS_M03_APPCONTAINER_CONFIG=<absolute path>`. This must be an
+   operator-owned JSON file outside the repository, with exactly these fields
+   (strict schema; unknown fields are rejected):
+   - `version: 1`
+   - `approved: true`: the operator's explicit approval decision
+   - `stagingRoot`: an absolute path that must not overlap any declared root
+   - `approvedConfiguration`:
+     - `backendId`
+     - `launcherPath`
+     - `launcherSha256`: must equal the installed launcher bytes
+     - `launcherSourceBlobSha`
+     - `backendSourceBlobSha`
+     - `proofScriptBlobSha`
+     - `osRelease`: must equal `os.release()`
+     - `platformProofRef`
+   - `proof`: a PASS platform proof that the operator accepted, with:
+     - `platformProofRef`
+     - `platform: "win32"`
+     - `status: "PASS"`
+     - `recordedAt`
+     - `backendId`
+     - `backendConfigurationSha256`: must equal
+       `windowsAppContainerConfigurationSha256(approvedConfiguration)`
+     - `backendSourceBlobSha`
+     - `proofScriptBlobSha`
+     - optional `evidenceRef`
+   - optional `worker`: a self-contained worker bundle plus Node runtime, with
+     - `entryPath`
+     - `entrySha256`
+     - `nodePath`
+     - `nodeSha256`
+
+     The bundle must sit in its own directory with no hardlinks or reparse
+     points. A pnpm `node_modules` tree is refused.
+3. The `plugins.isolatedV1` capability flag, set separately by the operator.
+4. The existing executable-stage approvals.
+
+No repository artifact supplies any of these values.
+
+## Launcher change and proof currency
+
+The confined worker needs interactive stdin. The launcher therefore gains
+`--stdin`, which forwards the launcher's standard-input handle to the confined
+process. Launcher status lines (`GEN_APPC_CLEANUP_OK`, `GEN_APPC_SWEEP_OK`) move
+to stderr, so stdout carries only the workload's frames.
+
+This changes the launcher source. The committed native proof
+(`m03-windows-appcontainer-native-proof.json`, launcher `2cfc1f70…`, source
+`7323349a0`) does **not** cover the launcher at this branch. Before the operator
+approves it, a fresh standard-user native proof must be regenerated at the
+merged head and bound to the new launcher digest.
+
+## Unsupported (truthful holds)
+
+- `networkPolicy` other than `none`: the backend rejects allowlists before any
+  launch.
+- Browser proof: unsupported.
+- Managed-child workspaces (`packages/workspace/managed-child.ts`): these remain
+  Docker-only (`windows-docker-container-v1`, `C:\m03` container layout).
+  `windows-appcontainer-v1` selects nothing there until it has its own
+  managed-child proof.
