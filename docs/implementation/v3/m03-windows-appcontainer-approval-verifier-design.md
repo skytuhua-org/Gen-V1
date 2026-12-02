@@ -1,7 +1,9 @@
-# M03 windows-appcontainer-v1 approval verifier: design (not implemented)
+# M03 windows-appcontainer-v1 approval verifier: design
 
-Status: **plan only.** Nothing in this document approves anything.
-- There is no verifier, no trust anchor, no signer and no approval.
+Status: **V1 mechanics implemented with synthetic keys only; not wired.**
+Nothing in this document approves anything.
+- There is no trust anchor, no signer and no approval. See V1 implementation
+  status below.
 - `defaultWindowsAppContainerHostIo.verifyApproval` returns `false`, so
   production composition always holds with `APPROVAL_RECORD_ABSENT` or
   `APPROVAL_RECORD_UNVERIFIED`.
@@ -157,3 +159,56 @@ One party writes the operator config (`HARNESS_M03_APPCONTAINER_CONFIG`).
   privileged-token refusal.
 - **V3:** packaged-runtime evidence that a real signed record composes a
   backend and that revocation removes it on restart.
+
+## V1 implementation status (synthetic keys only)
+
+`packages/core/windows-appcontainer-approval-verifier.ts` implements the V1
+mechanics. It is **not wired** into `composeWindowsAppContainerHost`:
+`defaultWindowsAppContainerHostIo.verifyApproval` still returns `false`. No
+real key, trust anchor, signer or approval exists. Tests in
+`tests/windows-appcontainer-approval-verifier.test.ts` generate throwaway
+Ed25519 keys per run. A passing synthetic verification is not an
+organizational approval.
+
+**Implemented:**
+- `canonicalJson`: RFC 8785 for the statement's JSON subset. Floating point,
+  unsafe integers and non-plain values are rejected.
+- `parseCanonicalJson`: re-encodes the input and requires byte equality. This
+  rejects duplicate keys, whitespace, key order, escapes, a BOM and invalid
+  UTF-8.
+- `verifyWindowsAppContainerApproval` checks, in order:
+  1. host token
+  2. host binding
+  3. trust anchor, where each key's id must be `sha256(public key)` and each
+     key has exactly one role
+  4. exact record and statement schemas
+  5. canonical form
+  6. every bound field against the host-recomputed `ApprovalVerifierInput`,
+     and `hostBinding`
+  7. validity window, at most 30 days
+  8. statement and key revocation
+  9. distinct role keys
+  10. Ed25519 signatures with per-role domain prefixes
+  11. the statement ledger, called only after everything else verifies
+- `approvalConfigurationSha256` and `hostBindingSha256` helpers.
+
+**Deviations from the interface sketch in 3:**
+- `ApprovalRecord.statement` is the exact canonical JSON text both roles
+  signed, not a parsed object. This lets the verifier require byte equality.
+- `hostBinding` and `now` come from the injected dependencies, not from
+  `ApprovalVerifierInput`.
+
+**Blocked: these need administrator infrastructure.** Each is an injected
+interface whose default in `unavailableApprovalVerifierDeps` refuses, so the
+default verifier can never succeed:
+
+| Interface | Default result | Missing |
+| --- | --- | --- |
+| `inspectHostToken` | `HOST_TOKEN_UNKNOWN` | privileged-token inspection (V2) |
+| `hostBinding` | `HOST_BINDING_UNAVAILABLE` | machine/user SID reader |
+| `readTrustAnchor` | `TRUST_ANCHOR_UNAVAILABLE` | HKLM reader with owner/DACL checks (V2) |
+| `recordStatement` | `LEDGER_UNAVAILABLE` | administrator-owned ledger broker |
+
+Wiring the verifier into composition (with `ApprovalVerifierInput` recomputed
+from the composed backend) is a separate task after V2. It must not use the
+synthetic-test dependencies.
