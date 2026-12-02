@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync} from 'node:fs';
 import {release} from 'node:os';
-import {isAbsolute} from 'node:path';
+import {win32} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
+import {Sha256Hex} from '../contracts/hashing.ts';
 import type {PlatformProof} from './execution-policy.ts';
 import {createWindowsAppContainerBackend, windowsAppContainerConfigurationSha256, WINDOWS_APPCONTAINER_BACKEND_ID, type WindowsAppContainerBackend} from './windows-appcontainer-backend.ts';
 
@@ -23,9 +24,9 @@ import {createWindowsAppContainerBackend, windowsAppContainerConfigurationSha256
  * artifact is content-checked, not signature-verified. networkPolicy stays `none`; allowlists fail closed in the
  * backend itself. */
 
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 const gitObject = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
-const absolutePath = z.string().min(3).max(1024).refine(value => isAbsolute(value) && !value.includes('\0'), 'must be an absolute path');
+const absolutePath = z.string().min(3).max(1024).refine(value => win32.isAbsolute(value) && !value.includes('\0'), 'must be an absolute path');
 
 export const windowsAppContainerHostConfigSchema = z.strictObject({
   version: z.literal(1),
@@ -138,7 +139,7 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   if (!configPath && !approvedId) return held('NOT_CONFIGURED', 'No operator AppContainer backend configuration was supplied; executable stages stay disabled.');
   if (approvedId !== WINDOWS_APPCONTAINER_BACKEND_ID || !configPath) return held('APPROVED_ID_MISMATCH', 'HARNESS_APPROVED_BACKEND_ID and HARNESS_M03_APPCONTAINER_CONFIG must both name the windows-appcontainer-v1 backend.');
   if (io.platform() !== 'win32') return held('UNSUPPORTED_PLATFORM', 'The AppContainer backend only exists on Windows.');
-  if (!isAbsolute(configPath)) return held('CONFIG_INVALID', 'HARNESS_M03_APPCONTAINER_CONFIG must be an absolute path.');
+  if (!win32.isAbsolute(configPath)) return held('CONFIG_INVALID', 'HARNESS_M03_APPCONTAINER_CONFIG must be an absolute path.');
   let raw: unknown;
   try { raw = JSON.parse(io.readConfig(configPath)); } catch { return held('CONFIG_UNREADABLE', 'The operator AppContainer configuration could not be read as JSON.'); }
   const parsed = windowsAppContainerHostConfigSchema.safeParse(raw);
