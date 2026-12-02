@@ -31,7 +31,11 @@ const formatError = (reason: string, detail: string) =>
   error('IMPORT_FORMAT_ERROR', `ArchiveV1 import rejected: ${detail}`, { reason });
 
 export interface ImportOwner { threadId: string; projectId: string | null }
-const importOwnerKey = (owner: ImportOwner): string => owner.projectId ?? `thread:${owner.threadId}`;
+// The durable owner is the exact destination thread plus its project at
+// commit time. Hashing the pair keeps ownerKey bounded for every schema-valid
+// thread/project id and prevents same-project threads from observing or
+// reusing one another's receipts.
+const importOwnerKey = (owner: ImportOwner): string => digest(['archive-owner-v1', owner.threadId, owner.projectId]);
 const receiptIdFor = (ownerKey: string, contentDigest: string) => `${ownerKey}:${contentDigest}`;
 
 /* ------------------------------------------------------------------ */

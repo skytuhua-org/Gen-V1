@@ -1,5 +1,31 @@
 # M14 v6 handoff — Branchable sessions and inert history imports
 
+## 2026-12-02 final repair addendum
+
+The earlier v6 handoff below is historical. The final audit against current
+`origin/main` (`5c0ecfc4276be915d9fce907a27b12e0562226b7`) found three residual
+integration gaps and repaired them on `agent/m14-v3-final`:
+
+- `START_NEW_WITH_QUOTE` excerpts are now visible in immutable lineage and are
+  delivered only with the first runtime request as explicitly labeled reference
+  data; they are not messages, instructions, approvals or native continuation.
+- Archive digest dedup ownership is now the exact destination thread plus its
+  project, so same-project sibling threads cannot observe or reuse each other's
+  receipts.
+- The History menu exposes `Restore files separately…` only when both M08
+  checkpoint availability and restore capability are present. The action opens
+  the existing checkpoint review surface; restore remains a separate M08 approval
+  and never rewinds conversation history.
+
+Current receipts: targeted M14 suites 68/68 PASS; dependency/contract suites
+312 passed and 3 skipped across 11 files; `pnpm typecheck`, `pnpm lint` and
+`pnpm build` PASS; real Chromium `history-menu` suite 5/5 PASS. Full `pnpm test`
+remains exit 1 only for unrelated desktop/Hermes/integration/provisioning
+baseline failures (9 failed files, 16 failed tests; 9,924 tests passed); no
+M14-owned suite failed. Canonical evidence is `docs/implementation/v3/M14-verification.json`
+with redacted bounded logs under `docs/implementation/v3/m14/logs/repair-*.log`.
+
+
 Status: computed `bundleStatus` is **FAIL** — two phases carry FAIL
 status (`CORE.existing-contract-tests`, `INTEGRATION.direct-unit-baseline`),
 driven entirely by pre-existing environmental denials on this aarch64

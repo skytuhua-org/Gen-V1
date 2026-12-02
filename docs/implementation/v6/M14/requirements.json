@@ -97,13 +97,15 @@
       "disposition": "VERIFIED",
       "sourcePaths": [
         "packages/core/session-branches.ts",
+        "packages/core/service.ts",
         "apps/web/src/SessionBranchMenu.tsx"
       ],
       "testIds": [
         "tests/session-branch-v3.test.ts",
+        "tests/session-branch-menu.test.ts",
         "tests/history-import-decisions-v6.test.ts"
       ],
-      "reason": "START_NEW_WITH_QUOTE creates an ordinary new thread titled 'New task (quoted context)' with quoted excerpts stored as immutable lineage; the UI labels it a new task and explains files do not change."
+      "reason": "START_NEW_WITH_QUOTE creates an ordinary new thread titled 'New task (quoted context)' with quoted excerpts stored as immutable lineage, rendered in the branch header, and delivered only to the first runtime request as explicitly labeled reference data; it is never an exact replay or native-history rewrite."
     },
     {
       "id": "M14-S05",
@@ -125,12 +127,15 @@
       "disposition": "PRESERVE_EXISTING",
       "sourcePaths": [
         "packages/contracts/session-branch.ts",
-        "apps/web/src/SessionBranchMenu.tsx"
+        "apps/web/src/SessionBranchMenu.tsx",
+        "apps/web/src/file-checkpoint-api.ts",
+        "apps/web/src/App.tsx"
       ],
       "testIds": [
-        "tests/session-branch-v3.test.ts"
+        "tests/session-branch-v3.test.ts",
+        "tests/e2e/history-menu.spec.ts"
       ],
-      "reason": "Session-branch contracts and UI carry no restore-files path; the menu renders Restore files as a distinct control only when the file-checkpoint capability is present. M08 keeps its own approval flow unchanged."
+      "reason": "Session-branch contracts and UI carry no restore-files path; the menu renders Restore files as a distinct control only when both checkpoint availability and restore capability are present, and that control opens the existing M08 checkpoint review surface whose approval flow remains unchanged."
     },
     {
       "id": "M14-S07",
@@ -184,7 +189,7 @@
         "tests/history-import-v3.test.ts",
         "tests/history-import-decisions-v6.test.ts"
       ],
-      "reason": "the deterministic whole-document content digest dedupes per owner scope inside one Store transaction; cancel removes only the staging importId pre-commit and returns the committed receipt post-commit. D03 asserts both branches."
+      "reason": "the deterministic whole-document content digest dedupes per exact destination thread plus project owner scope inside one Store transaction; cancel removes only the staging importId pre-commit and returns the committed receipt post-commit. D03 asserts both branches."
     },
     {
       "id": "M14-S11",
@@ -299,7 +304,7 @@
         "tests/history-import-v3.test.ts",
         "tests/history-import-decisions-v6.test.ts"
       ],
-      "reason": "D03 covers cancel-before/after-commit; dedup test asserts identical digest returns the same receipt; D04 asserts zero memory writes."
+      "reason": "D03 covers cancel-before/after-commit; dedup tests assert identical digest returns the same receipt for the same exact destination owner and does not leak or reuse receipts across same-project threads; D04 asserts zero memory writes."
     },
     {
       "id": "M14-T06",
