@@ -95,7 +95,7 @@ function AccountPicker({ connection, accounts, selectedAccountId, selectedMethod
   </div>;
 }
 
-export function Connections({ snapshot, refresh, loadModels, onAuthChanged, providerId, onProviderChange }: { snapshot: Pick<Snapshot, 'settings' | 'accounts'>; refresh: () => Promise<void>; loadModels: (refresh?: boolean) => Promise<void>; onAuthChanged:AccountAuthChanged; providerId:string; onProviderChange:(id:string)=>void }) {
+export function Connections({ snapshot, refresh, loadModels, onAuthChanged, providerId, onProviderChange }: { snapshot: Pick<Snapshot, 'settings' | 'accounts'>; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>; onAuthChanged:AccountAuthChanged; providerId:string; onProviderChange:(id:string)=>void }) {
   const desktop = useDesktop();
   const [busy, setBusy] = useState(''), [notice, setNotice] = useState(''), [error, setError] = useState('');
   const pending = useRef(false);
@@ -111,7 +111,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, prov
   const run: AccountAction = async (type, payload) => {
     if (pending.current) return false;
     pending.current = true; setBusy(type); setError(''); setNotice('');
-    try { await settingsOperation(async () => {await command(type, payload); await refresh(); if (type === 'account.select') await loadModels(true);}); return true; }
+    try { await settingsOperation(async () => {await command(type, payload); await refresh(); if (type === 'account.select') await loadModels(true, {providerId: payload.providerId as AccountAuthTarget['providerId'], accountId: payload.accountId as string | null});}); return true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'The account could not be updated. Try again.'); return false; }
     finally { pending.current = false; setBusy(''); }
   };
