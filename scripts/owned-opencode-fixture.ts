@@ -98,8 +98,12 @@ export async function startOwnedProviderFixture(directory: string, responses: {f
     close: async () => {
       if (closed) return;
       closed = true;
+      releaseFirst();
       try { await writeFile(hostsPath, originalHosts, 'utf8'); }
-      finally { await new Promise<void>(accept => server.close(() => accept())); }
+      finally {
+        server.closeAllConnections();
+        await new Promise<void>(accept => server.close(() => accept()));
+      }
     },
     receipt: () => ({
       kind: 'owned-opencode-go-plan-key-fixture',
