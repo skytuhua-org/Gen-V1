@@ -416,7 +416,7 @@ export class AgentWorkCoordinator {
       throw new HarnessError('MODEL_PROFILE_UNAVAILABLE', `The approved model for ${spec.role} does not belong to ${profile.providerId}.`);
     const childModelId = profile?.modelId ?? parent.modelId;
     const childAccountId = profile ? profile.accountId : parent.accountId;
-    const bindingDigest = digest({modelId: childModelId, accountId: childAccountId ?? null, projectId: parent.projectId, workspaceId: parent.workspaceId});
+    const bindingDigest = digest({modelId: parent.modelId, accountId: parent.accountId ?? null, projectId: parent.projectId, workspaceId: parent.workspaceId});
     const childThread: Thread = {
       id: spec.childThreadId, title: `agent-work:${spec.workId}`, projectName: parent.projectName,
       createdAt: now, updatedAt: now, status: 'working', epoch: 1, runId: null,
@@ -462,8 +462,11 @@ export class AgentWorkCoordinator {
     try {
       // No typed runtime registered => nothing can receive START. Record an
       // honest FAILED instead of minting a phantom RUNNING behind a no-op.
+      if (!work.parentOwner.runId) throw new HarnessError('CANCELLED_RUN', 'Parent run authority is unavailable.');
+      const parentRun = {threadId: work.parentOwner.threadId, runId: work.parentOwner.runId, epoch: work.parentOwner.epoch};
       const opening = Promise.resolve().then(() => {
         this.assertOpen();
+        this.hooks.assertRun(parentRun);
         const factory = this.hooks.runtimeFactory;
         if (!factory) throw new HarnessError('RUNTIME_FAILURE', 'No typed agent-work runtime is registered on this host; the admission cannot record RUNNING');
         return factory(work, {prompt: spec.prompt, grants, allowSpawn: false,
@@ -478,6 +481,7 @@ export class AgentWorkCoordinator {
       try { child = await opening; } finally { this.starting.delete(workId); }
       // A stop/revocation landing while the runtime started cancels the work;
       // a late startup must never overwrite that terminal state or send START.
+      this.hooks.assertRun(parentRun);
       const current = this.stored(workId);
       if (this.closed || !current || current.state !== 'QUEUED' || current.childOwner.epoch !== work.childOwner.epoch) {
         this.closeChild(workId, child, false);
@@ -496,6 +500,8 @@ export class AgentWorkCoordinator {
         if (usage) this.putUsageEpoch(workId, {...usage, childOwner: running.childOwner});
       });
       if (this.live.get(workId) !== live) return this.stored(workId) ?? running;
+      this.assertOpen();
+      this.hooks.assertRun(parentRun);
       const startInput = {inputId: `start:${work.workId}`, kind: 'START', text: spec.prompt, owner: {threadId: current.childOwner.threadId, runId, epoch: current.childOwner.epoch}};
       try {
         const receipt = await child.send(startInput);
