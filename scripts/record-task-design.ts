@@ -88,7 +88,8 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
    (scene.id==='review-patch'&&actionId==='sendReview')||
    (scene.id==='time-visits'&&actionId==='propose')||
    (scene.id==='image-work'&&actionId==='prepareExport')||
-   (scene.id==='measurements'&&actionId==='choose')){await recordWait(stills,480);}
+   (scene.id==='measurements'&&actionId==='choose')||
+   (scene.id==='log-incident'&&actionId==='investigateEvent')){await recordWait(stills,480);}
   else if(scene.id==='questions'&&actionId==='answer'){
    host.setInput('retry',{status:'pending'});await publish();await recordWait(stills,600);
    host.setInput('retry',{status:'ready',answer:'Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.',followupsPending:true});await publish();await recordWait(stills,500);
@@ -221,12 +222,28 @@ async function actions(c:Context){
   await click(page.getByRole('option',{name:'error: Quantity assertion failed',exact:true}),'Inspect the correlated failure');
   const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
   const related=page.getByRole('region',{name:'Correlated events',exact:true});
+  const relatedToggle=page.getByRole('button',{name:'Correlated events',exact:true});
   await expect(evidence).toContainText('checkout-17');
+  check('LogExplorer','The exact supplied failure and its known correlation remain inspectable.');
+  await chapter('Selected failure and its raw assertion');
+  if(await relatedToggle.count())await click(relatedToggle,'Inspect the exact correlated events');
+  else await mark('Inspect the exact correlated events',related,()=>related.scrollIntoViewIfNeeded());
   await expect(related).toContainText('Checkout request accepted');
   await expect(related).not.toContainText('Imported diagnostic note');
-  check('LogExplorer','The supplied correlation ID links related records without inventing timing.');
-  await chapter('Read the selected failure and its correlated events');
-  await recordedAction(button('Investigate event'));
+  const search=page.getByRole('searchbox',{name:'Search logs',exact:true});
+  await mark('Filter the timeline while keeping the evidence',search,()=>search.fill('quantity'));
+  await expect(page.getByRole('listbox',{name:'Log events',exact:true}).getByRole('option')).toHaveCount(1);
+  await expect(related).toContainText('Checkout request accepted');
+  await chapter('Filtered timeline and exact correlated events');
+  await recordedAction(button('Investigate event'),'Request investigation for the supplied failure');
+  const submitted=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+  expect(submitted).toEqual([{actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'}}]);
+  await chapter('After requesting investigation');
+  if(await relatedToggle.count()){
+   await click(relatedToggle,'Return to the selected failure');
+   await expect(related).toBeHidden();
+  }else await mark('Return to the selected failure',evidence,()=>evidence.scrollIntoViewIfNeeded());
+  await chapter('Return to the selected failure');
  }else if(scene.id.startsWith('review-')){
   const comment='State which callers were checked.',accept=page.getByRole('radio',{name:'Accept',exact:true});
   await expect(page.getByText('Checkout totals now include item quantity. Existing callers keep the same total(items) signature.',{exact:true})).toBeVisible();

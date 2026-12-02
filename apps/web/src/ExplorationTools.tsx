@@ -8,7 +8,8 @@ import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,LinkedVisit,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {ImageFeedbackTarget} from './ImageCompare';
-import {animateTask} from './task-motion';
+import {animateTask,MotionRegion} from './task-motion';
+import {useSecureArtifact} from './secure-artifact-context';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {Select} from '../../../packages/ui-shell/Select';
 import './exploration-tools.css';
@@ -211,26 +212,28 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
 
 const levels=['error','warning','info','debug','unknown'] as const;
 type LogEvent=LogData['events'][number];
-function IncidentEvidence({event,outsideFilters,hadSelection}:{event:LogEvent|undefined;outsideFilters:boolean;hadSelection:boolean}){
+function IncidentEvidence({event,outsideFilters,hadSelection,compact,headingId}:{event:LogEvent|undefined;outsideFilters:boolean;hadSelection:boolean;compact:boolean;headingId:string}){
  if(!event)return <p className="log-incident-empty">{hadSelection?'The selected event is no longer supplied.':'Select a supplied event to inspect its evidence.'}</p>;
+ const rawDetail=event.detail&&<pre className="log-incident-detail">{event.detail}</pre>;
  return <>
   <header className="log-incident-heading">
    <span className={`log-event-level log-incident-level is-${event.level}`}>{event.level}</span>
-   <h4>{event.message}</h4>
+   <h4 id={headingId}>{event.message}</h4>
    {outsideFilters&&<p>Selected event is outside the current filters.</p>}
   </header>
+  {compact&&rawDetail}
   <dl className="log-incident-facts">
    <div><dt>Event ID</dt><dd><code>{event.id}</code></dd></div>
    <div><dt>Stream</dt><dd>{event.stream||'Unavailable'}</dd></div>
    <div><dt>Time</dt><dd>{event.timestamp?<time dateTime={event.timestamp} title={new Date(event.timestamp).toISOString()}>{logTimeFormat.format(new Date(event.timestamp))} UTC<span className="log-incident-date">{new Date(event.timestamp).toISOString().slice(0,10)}</span></time>:'Unavailable'}</dd></div>
    <div><dt>Correlation</dt><dd>{event.correlationId?<code>{event.correlationId}</code>:'Unavailable'}</dd></div>
   </dl>
-  {event.detail&&<pre className="log-incident-detail">{event.detail}</pre>}
+  {!compact&&rawDetail}
   </>;
 }
-function IncidentNeighbors({event,neighbors}:{event:LogEvent;neighbors:LogEvent[]}){
+function IncidentNeighbors({event,neighbors,showHeading=true}:{event:LogEvent;neighbors:LogEvent[];showHeading?:boolean}){
  return <section className="log-incident-neighbors" aria-label="Correlated events">
-   <h5>Correlated events</h5>
+   {showHeading&&<h5>Correlated events</h5>}
    {neighbors.length?<ol>{neighbors.map(neighbor=><li key={neighbor.id}>
     <span className={`log-event-level log-incident-level is-${neighbor.level}`}>{neighbor.level}</span>
     <strong>{neighbor.message}</strong>
@@ -240,10 +243,14 @@ function IncidentNeighbors({event,neighbors}:{event:LogEvent;neighbors:LogEvent[
 }
 
 export function LogExplorer({element:{props}}:ComponentRenderProps){
- const inline=useContext(ArtifactInline);
- const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
+ const inline=useContext(ArtifactInline),artifact=useSecureArtifact();
+ const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
  const incident=p.presentation==='incident',evidence=useRef<HTMLDivElement>(null),evidenceMotion=useRef<Animation|undefined>(undefined);
+ const agentIncident=incident&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
+ const incidentScope=agentIncident?JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.actionId,p.dataBinding,p.stateKey]):undefined;
+ const action=useTaskAction(incidentScope);
+ const [relatedOpen,setRelatedOpen]=useState(false),relatedId=useId(),relatedCountId=useId(),evidenceHeadingId=useId();
  const [submittedIdentity,setSubmittedIdentity]=useState<string>(),[acceptedIncident,setAcceptedIncident]=useState<string>();
  const incidentReceipt=useRef<HTMLSpanElement>(null);
 
@@ -251,6 +258,7 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
  const stream=incident&&typeof saved.stream==='string'?saved.stream.slice(0,160):'';
  const activeLevels=useMemo(()=>Array.isArray(saved.levels)?levels.filter(level=>saved.levels instanceof Array&&saved.levels.includes(level)):[...levels],[saved.levels]);
  const events=useMemo(()=>data?.events??[],[data]);
+ const compactIncident=agentIncident&&events.length>0&&events.length<=4;
  const streams=useMemo(()=>[...new Set(events.flatMap(event=>event.stream?[event.stream]:[]))],[events]);
  const filtered=useMemo(()=>{const needle=query.toLowerCase();return events.filter(event=>activeLevels.includes(event.level)&&(!stream||event.stream===stream)&&(!needle||[event.message,event.detail,event.stream,event.correlationId].some(value=>value?.toLowerCase().includes(needle))));},[events,activeLevels,query,stream]);
  const correlations=useMemo(()=>{const counts=new Map<string,number>();for(const event of events)if(event.correlationId)counts.set(event.correlationId,(counts.get(event.correlationId)??0)+1);return counts;},[events]);
@@ -258,8 +266,16 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
  const detail=useSelectionMotion(incident?undefined:selected?.id);
  const selectedInList=Boolean(selected&&filtered.includes(selected));
  const neighbors=incident&&selected?.correlationId?events.filter(event=>event.id!==selected.id&&event.correlationId===selected.correlationId):[];
- const actionIdentity=(event:LogEvent)=>JSON.stringify([p.actionId,p.dataBinding,p.stateKey,event]);
- const investigationSent=Boolean(incident&&selected&&acceptedIncident===actionIdentity(selected));
+ const actionIdentity=(event:LogEvent)=>JSON.stringify([incidentScope,p.actionId,p.dataBinding,p.stateKey,event]);
+ const selectedIdentity=selected?actionIdentity(selected):undefined;
+ const activeIncident=useRef(selectedIdentity),incidentGeneration=useRef(0);
+ useLayoutEffect(()=>{
+  if(activeIncident.current===selectedIdentity)return;
+  activeIncident.current=selectedIdentity;
+  incidentGeneration.current++;
+  if(agentIncident){setAcceptedIncident(undefined);setSubmittedIdentity(undefined);}
+ },[agentIncident,selectedIdentity]);
+ const investigationSent=Boolean(incident&&selectedIdentity&&acceptedIncident===selectedIdentity);
  useEffect(()=>{
   if(!investigationSent)return;
   const motion=animateTask(incidentReceipt.current,[{opacity:.52},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
@@ -298,17 +314,27 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
   const current=latest?.success?latest.data.events.find(event=>event.id===target):null;
   if(!current){setSelectionError('This event is no longer supplied. Select another event.');return;}
   if(incident&&actionIdentity(current)!==actionIdentity(selected)){setSelectionError('The selected event changed. Review the updated evidence before sending.');return;}
-   const identity=actionIdentity(current);
+  const identity=actionIdentity(current),generation=incidentGeneration.current;
   if(incident)setSubmittedIdentity(identity);
   void action.run(p.actionId,{eventId:current.id,...(current.correlationId?{correlationId:current.correlationId}:{})})
-   .then(accepted=>{if(incident&&accepted)setAcceptedIncident(identity);});
+   .then(accepted=>{
+    if(incident&&accepted&&(!agentIncident||generation===incidentGeneration.current&&identity===activeIncident.current))setAcceptedIncident(identity);
+   });
  };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;event.preventDefault();select(event.key==='Home'?0:event.key==='End'?filtered.length-1:Math.max(0,Math.min(filtered.length-1,index+(event.key==='ArrowDown'?1:-1))),true);};
- const error=selectionError||(!incident||selected&&submittedIdentity===actionIdentity(selected)?action.error:'');
- const controls=<>{p.actionId&&<footer className={incident?'exploration-footer log-action':'exploration-footer'}>{incident&&selected&&(investigationSent
+ const error=selectionError||(!incident||selectedIdentity&&submittedIdentity===selectedIdentity?action.error:'');
+ const investigationLabels={ready:p.actionLabel??'Investigate event',sending:'Sending…',sent:'Investigation requested'};
+ const investigationPhase=action.busy?'sending':investigationSent?'sent':'ready';
+ const controls=<>{p.actionId&&<footer className={incident?'exploration-footer log-action':'exploration-footer'}>{agentIncident?<>
+  <button type="button" className="primary log-incident-action" aria-label={investigationLabels[investigationPhase]} aria-describedby={selected?evidenceHeadingId:undefined}
+   aria-disabled={!selected||investigationPhase!=='ready'||undefined} aria-busy={action.busy||undefined} data-phase={investigationPhase} onClick={submit}>
+   {Object.entries(investigationLabels).map(([phase,label])=><span key={phase} ref={phase==='sent'?incidentReceipt:undefined} data-active={phase===investigationPhase||undefined} aria-hidden="true">{label}</span>)}
+  </button>
+  <span className="sr-only" role="status">{investigationSent?'Investigation requested':''}</span>
+ </>:<>{incident&&selected&&(investigationSent
   ?<p><span className="log-incident-receipt" ref={incidentReceipt} role="status"><Check size={13} aria-hidden="true"/>Investigation requested</span></p>
   :<p className="log-action-selection"><strong>Selected for investigation</strong><span className="log-action-target">{selected.message}</span></p>)}
-  <button type="button" className="primary" disabled={action.busy||!selected||investigationSent} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{error&&<p role="status" className="error-text">{error}</p>}</>;
+  <button type="button" className="primary" disabled={action.busy||!selected||investigationSent} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></>}</footer>}{error&&<p role="status" className="error-text">{error}</p>}</>;
  const history=<div ref={scroll} className="log-events" role="listbox" aria-label="Log events" onScroll={event=>{const node=event.currentTarget;if(follow&&node.scrollHeight-node.scrollTop-node.clientHeight>12)save({followTail:false});}} onWheel={()=>{if(follow)save({followTail:false});}} onTouchStart={()=>{if(follow)save({followTail:false});}}>{!filtered.length?<p className="exploration-empty">{events.length?'No events match these filters.':'No log events were supplied.'}</p>:filtered.map((event,index)=>{
    const chosen=selected?.id===event.id,related=Boolean(selected?.correlationId&&event.correlationId===selected.correlationId),relatedCount=event.correlationId?correlations.get(event.correlationId)??0:0;
    return <div className={`log-entry${related?' is-related':''}`} key={event.id} role="presentation">
@@ -316,22 +342,37 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
     {!incident&&chosen&&<div className="log-selection" ref={detail}><div className="log-selected-heading">{event.stream&&<strong>{event.stream}</strong>}{relatedCount>1&&<span>{relatedCount} related events</span>}</div><dl><div><dt>Time</dt><dd>{event.timestamp?`${new Date(event.timestamp).toISOString()} (UTC)`:'Unavailable'}</dd></div>{event.correlationId&&<div><dt>Correlation</dt><dd>{event.correlationId}</dd></div>}</dl>{event.detail&&<details className="log-event-details"><summary>Event details</summary><pre>{event.detail}</pre></details>}</div>}
    </div>;
   })}</div>;
- return <section className="exploration-tools log-explorer" data-presentation={p.presentation} aria-label={data.title??'Log explorer'}><Heading title={data.title} detail={`${filtered.length} / ${events.length} events`}/>
+ const eventsLabel=compactIncident&&filtered.length===events.length?`${events.length} ${events.length===1?'event':'events'}`:`${filtered.length} / ${events.length} events`;
+ const hiddenNeighbors=compactIncident?neighbors.filter(event=>!filtered.includes(event)).length:0;
+ return <section className="exploration-tools log-explorer" data-presentation={p.presentation} data-compact-incident={compactIncident||undefined} data-agent-incident={agentIncident||undefined}
+  aria-label={data.title??'Log explorer'}><Heading title={data.title} detail={eventsLabel}/>
   <div className="log-toolbar">
-   <label className="log-search"><Search size={14}/><input aria-label="Search logs" type="search" maxLength={200} placeholder="Search messages, streams, details…" value={query} onChange={event=>save({query:event.target.value})}/></label>
+   <label className="log-search"><Search size={14}/><input aria-label="Search logs" type="search" maxLength={200} placeholder={compactIncident?'Search logs':'Search messages, streams, details…'} value={query} onChange={event=>save({query:event.target.value})}/></label>
    {incident&&<div className="log-stream-filter"><Select aria-label="Log stream" value={stream} onValueChange={value=>save({stream:value})} options={[{value:'',label:'All streams'},...streams.map(value=>({value,label:value})),...(stream&&!streams.includes(stream)?[{value:stream,label:`${stream} (unavailable)`}]:[])]}/></div>}
    {!inline&&<button type="button" className="quiet" aria-pressed={follow} onClick={()=>save({followTail:!follow})}><ArrowDown size={13}/>{follow?'Following':'Follow latest'}</button>}
   </div>
   <fieldset className="log-levels"><legend><Filter size={12}/>Levels</legend>{levels.map(level=><label key={level} className={`log-level is-${level}`}><input type="checkbox" checked={activeLevels.includes(level)} onChange={()=>save({levels:activeLevels.includes(level)?activeLevels.filter(item=>item!==level):[...activeLevels,level]})}/>{level[0].toUpperCase()+level.slice(1)}</label>)}</fieldset>
   <div className="log-content">{incident?<><div className="log-incident-history">
-   {history}{selected&&<IncidentNeighbors event={selected} neighbors={neighbors}/>}
+   {history}{compactIncident?<div className="log-incident-related">
+    <div className="log-incident-related-bar">
+     {selected&&<button type="button" className="log-incident-related-toggle" aria-label="Correlated events" aria-describedby={relatedCountId}
+      aria-expanded={relatedOpen} aria-controls={relatedId} onClick={()=>setRelatedOpen(open=>!open)}>
+      <ChevronRight size={13} aria-hidden="true"/><span>Correlated events</span>
+      <span className="log-incident-related-count" id={relatedCountId}>{neighbors.length}{hiddenNeighbors===neighbors.length&&hiddenNeighbors>0?' outside filters':hiddenNeighbors>0?` · ${hiddenNeighbors} outside filters`:''}</span>
+     </button>}
+     <Source text={data.source}/>
+    </div>
+    <MotionRegion open={Boolean(selected&&relatedOpen)} id={relatedId} className="log-incident-related-region">
+     {selected&&<IncidentNeighbors event={selected} neighbors={neighbors} showHeading={false}/>}
+    </MotionRegion>
+   </div>:selected&&<IncidentNeighbors event={selected} neighbors={neighbors}/>}
   </div><div className="log-incident-inspector">
    <section className="log-incident-evidence" aria-label="Selected event evidence">
-    <div ref={evidence}><IncidentEvidence event={selected} outsideFilters={!selectedInList} hadSelection={Boolean(saved.selectedId)}/></div>
+    <div ref={evidence}><IncidentEvidence event={selected} outsideFilters={!selectedInList} hadSelection={Boolean(saved.selectedId)} compact={compactIncident} headingId={evidenceHeadingId}/></div>
    </section>
    {controls}
   </div></>:history}</div>
-  {!incident&&controls}<Source text={data.source}/>
+  {!incident&&controls}{!compactIncident&&<Source text={data.source}/>}
  </section>;
 }
 export const EXPLORATION_REGISTRY:ComponentRegistry={ImageAnnotator,SchedulePicker,LogExplorer};

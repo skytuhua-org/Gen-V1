@@ -1,6 +1,8 @@
 import {test,expect,type Page} from '@playwright/test';
 import {taskFixture,serveTaskFixture,type TaskSpec} from './task-interface-fixture';
 import {createHash} from 'node:crypto';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
+import type {LogData} from '../../packages/ui-catalog/exploration';
 
 type AnnotatorView = { annotations: { text?: string; x?: number; y?: number }[]; previous?: { annotations: { text?: string }[] } };
 export const suppliedSlots={title:'Review windows',timeZone:'America/New_York',slots:[{id:'a',start:'2026-11-03T10:00:00-05:00',end:'2026-11-03T10:30:00-05:00',label:'Design review',availability:'available',detail:'Review the supplied screens together.'},{id:'b',start:'2026-11-03T11:00:00-05:00',end:'2026-11-03T11:30:00-05:00',label:'Already occupied',availability:'unavailable'},{id:'c',start:'2026-11-04T14:00:00-05:00',end:'2026-11-04T14:45:00-05:00',label:'Alternate review',availability:'tentative'}],source:'Synthetic supplied windows; no calendar is connected.'};
@@ -60,12 +62,254 @@ test('log filters, exact event details and selection survive source appends and 
  await page.getByRole('searchbox',{name:'Search logs',exact:true}).fill('payment');await expect(page.getByRole('listbox',{name:'Log events',exact:true}).getByRole('option')).toHaveCount(1);await page.reload();await expect(page.getByRole('searchbox',{name:'Search logs',exact:true})).toHaveValue('payment');await expect(page.getByRole('option',{name:'error: The payment worker exited',exact:true})).toHaveAttribute('aria-selected','true');
  host.setInput('data',{...suppliedLogs,events:[...suppliedLogs.events,{id:'four',level:'info',message:'Payment retry queued',stream:'payments'}]});await host.publish();await expect(page.getByRole('listbox',{name:'Log events',exact:true}).getByRole('option')).toHaveCount(2);await expect(page.getByRole('option',{name:'error: The payment worker exited',exact:true})).toHaveAttribute('aria-selected','true');await page.getByRole('button',{name:'Investigate event',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({eventId:'three',correlationId:'request-17'});
 });
+function authoredIncidentSnapshot(){
+ const scene=taskDesignScenes().find(item=>item.id==='log-incident')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.artifacts[0].actions.investigateEvent={kind:'agent'};
+ snapshot.messages[0].role='user';
+ snapshot.messages[0].content=scene.request;
+ snapshot.threads[0].title=scene.threadTitle??scene.title;
+ snapshot.threads[0].projectName='Task-specific interface review';
+ snapshot.settings.theme='dark';
+ return snapshot;
+}
+
+async function openDesktopIncident(page:Page){
+ await page.setViewportSize({width:1920,height:1080});
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ await page.goto('/');
+ const incident=page.getByRole('region',{name:'Checkout investigation',exact:true});
+ await expect(incident).toBeVisible();
+ expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+ return incident;
+}
+
+type IncidentMotion={partial:string[];evidence:number[];receipts:{inAction:boolean;duration:number;frames:Keyframe[]}[]};
+
+for(const reducedMotion of ['no-preference','reduce'] as const)test(`desktop saved checkout incident keeps its evidence and investigation together (${reducedMotion})`,async({page})=>{
+ const snapshot=authoredIncidentSnapshot();
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{await held;return {accepted:true};});
+ await page.emulateMedia({reducedMotion});
+ await page.addInitScript(()=>{
+  const samples:IncidentMotion={partial:[],evidence:[],receipts:[]};
+  Object.assign(window,{incidentMotion:samples});
+  new MutationObserver(records=>{
+   for(const {target} of records){
+    if(!(target instanceof HTMLElement)||!target.matches('.log-incident-related-region'))continue;
+    const phase=target.dataset.motionPhase;
+    if((phase!=='opening'&&phase!=='closing')||samples.partial.includes(phase))continue;
+    const height=target.getBoundingClientRect().height;
+    const contentHeight=target.firstElementChild?.getBoundingClientRect().height??0;
+    if(height>1&&height<contentHeight-1)samples.partial.push(phase);
+   }
+  }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-motion-phase','style']});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   const duration=Number(animation.effect?.getTiming().duration);
+   if(this.closest('.log-incident-evidence'))samples.evidence.push(duration);
+   if(Array.isArray(frames)&&this.closest('.log-action')&&this.textContent?.trim()==='Investigation requested'){
+    samples.receipts.push({inAction:Boolean(this.closest('button')),duration,frames});
+   }
+   return animation;
+  };
+ });
+ try{
+  const incident=await openDesktopIncident(page);
+  const timeline=incident.getByRole('listbox',{name:'Log events',exact:true});
+  const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
+  const related=incident.getByRole('region',{name:'Correlated events',exact:true});
+  const toggle=incident.getByRole('button',{name:'Correlated events',exact:true});
+  const region=incident.locator('.log-incident-related-region');
+  const source=incident.getByText('Source',{exact:true});
+  const action=incident.locator('.log-action button');
+  const status=incident.getByRole('status');
+  expect.soft(await incident.getByText('4 events',{exact:true}).count(),'Show one total for the unfiltered list').toBe(1);
+  expect.soft(await toggle.count(),'Exact correlations stay in one local disclosure').toBe(1);
+  expect.soft(await related.count(),'The duplicate list is collapsed on opening').toBe(0);
+  const hasToggle=await toggle.count()>0;
+  if(hasToggle){
+   await expect(toggle).toHaveAttribute('aria-expanded','false');
+   expect(await toggle.getAttribute('aria-controls')).toBe(await region.getAttribute('id'));
+   await expect(region).toHaveAttribute('data-motion-phase','closed');
+   expect((await region.boundingBox())?.height).toBe(0);
+  }
+
+  const first=timeline.getByRole('option',{name:'info: Checkout request accepted',exact:true});
+  const unknown=timeline.getByRole('option',{name:'unknown: Imported diagnostic note',exact:true});
+  const failure=timeline.getByRole('option',{name:'error: Quantity assertion failed',exact:true});
+  await first.press('End');
+  await expect(unknown).toBeFocused();
+  await expect(evidence.getByText('Unavailable',{exact:true})).toHaveCount(3);
+  await expect(evidence.getByText('The source did not include a timestamp or severity.',{exact:true})).toBeVisible();
+  await unknown.press('ArrowUp');
+  await expect(failure).toBeFocused();
+  await expect(failure).toHaveAttribute('aria-selected','true');
+  await expect(evidence).toContainText('checkout-17');
+  await expect(evidence.getByText('Expected total 24; received 12. The supplied test contains two items at 12 each.',{exact:true})).toBeVisible();
+  await expect(evidence.locator('time')).toHaveAttribute('datetime','2026-10-30T16:42:02Z');
+  const detailBox=await evidence.locator('pre').boundingBox();
+  const factsBox=await evidence.locator('dl').boundingBox();
+  expect.soft(detailBox!.y+detailBox!.height,'Read the raw failure before the metadata').toBeLessThanOrEqual(factsBox!.y);
+  if(hasToggle){
+   expect((await toggle.innerText()).trim()).toMatch(/\b2\b/);
+   const sourceScope=incident.locator('.log-incident-related-bar');
+   await expect(sourceScope.getByText('Source',{exact:true})).toBeVisible();
+   await expect(sourceScope.getByRole('button',{name:'Correlated events',exact:true})).toBeVisible();
+   const toggleBox=(await toggle.boundingBox())!,sourceBox=(await source.boundingBox())!;
+   expect(Math.abs(toggleBox.y+toggleBox.height/2-sourceBox.y-sourceBox.height/2)).toBeLessThanOrEqual(2);
+   expect(toggleBox.x+toggleBox.width).toBeLessThanOrEqual(sourceBox.x);
+   await toggle.press('Enter');
+   await expect(toggle).toBeFocused();
+   await expect(toggle).toHaveAttribute('aria-expanded','true');
+   await expect(region).toHaveAttribute('data-motion-phase','open');
+  }
+  expect(await related.locator('li strong').allTextContents()).toEqual(['Checkout request accepted','Cached price was unavailable']);
+  await expect(related.locator('time').first()).toHaveAttribute('datetime','2026-10-30T16:42:00Z');
+  const search=incident.getByRole('searchbox',{name:'Search logs',exact:true});
+  await search.fill('assertion');
+  await expect(timeline.getByRole('option')).toHaveCount(1);
+  await expect(related).toContainText('Checkout request accepted');
+  await expect(related).not.toContainText('Imported diagnostic note');
+  await search.clear();
+  if(hasToggle){
+   await toggle.press('Enter');
+   await expect(region).toHaveAttribute('data-motion-phase','closed');
+   await expect(related).toBeHidden();
+   await expect(toggle).toBeFocused();
+  }
+  await source.press('Enter');
+  await expect(incident.getByText('Supplied illustrative diagnostic records; no terminal or service is connected.',{exact:true})).toBeVisible();
+  await source.press('Enter');
+
+  const ready=await action.boundingBox();
+  const original=await action.elementHandle();
+  const live=await status.count()?await status.elementHandle():null;
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Sending…');
+  expect.soft(await action.boundingBox(),'The pending phase keeps its native action rectangle').toEqual(ready);
+  expect.soft(await action.evaluate(node=>node===document.activeElement),'The pending phase keeps keyboard focus').toBe(true);
+  await page.keyboard.press('Enter');
+  release();
+  await expect(incident.getByText('Investigation requested',{exact:true}).first()).toBeVisible();
+  expect.soft(await incident.getByRole('button',{name:'Investigation requested',exact:true}).count(),'Acceptance is shown on the original control').toBe(1);
+  expect.soft(await action.evaluate((node,prior)=>node===prior&&node===document.activeElement,original),'Acceptance preserves the mounted focused action').toBe(true);
+  expect(await action.boundingBox()).toEqual(ready);
+  await expect(action).toBeDisabled();
+  expect.soft(Boolean(live),'One clipped status persists from before submission').toBe(true);
+  if(live){
+   await expect(status).toHaveCount(1);
+   await expect(status).toHaveText('Investigation requested');
+   expect(await status.evaluate((node,prior)=>node===prior&&node.classList.contains('sr-only'),live)).toBe(true);
+  }
+  await page.keyboard.press('Enter');
+  const refresh=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/snapshot');
+  await host.publish();
+  await refresh;
+  expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}))).toEqual([
+   {actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'}},
+  ]);
+  const samples=await page.evaluate(()=>(window as unknown as {incidentMotion:IncidentMotion}).incidentMotion);
+  expect.soft(samples.partial).toEqual(reducedMotion==='reduce'?[]:['opening','closing']);
+  expect(samples.evidence).toEqual(reducedMotion==='reduce'?[]:[160,160]);
+  expect.soft(samples.receipts).toEqual([{inAction:true,duration:reducedMotion==='reduce'?80:160,frames:[{opacity:.52},{opacity:1}]}]);
+ }finally{release();}
+});
+
+test('desktop checkout incident ignores old success after revised evidence is restored and retries a rejected request',async({page})=>{
+ const snapshot=authoredIncidentSnapshot();
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ let attempts=0;
+ const host=await serveTaskFixture(page,snapshot,async()=>{
+  attempts+=1;
+  if(attempts===1)await held;
+  if(attempts===2)throw new Error('The investigation host rejected this request.');
+  return {accepted:true};
+ });
+ try{
+  const incident=await openDesktopIncident(page);
+  const action=incident.locator('.log-action button');
+  const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
+  await incident.getByRole('option',{name:'error: Quantity assertion failed',exact:true}).click();
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Sending…');
+  await expect.poll(()=>attempts).toBe(1);
+  const original=snapshot.data.find(row=>row.id==='input-logs')!.value as LogData;
+  host.setInput('logs',{...original,events:original.events.map(event=>event.id==='failure'?{...event,detail:'New supplied assertion details.'}:event)});
+  await host.publish();
+  await expect(evidence.getByText('New supplied assertion details.',{exact:true})).toBeVisible();
+  const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/commands'&&res.request().postDataJSON().type==='action.submit');
+  release();
+  await response;
+  await expect(action).toHaveAccessibleName('Investigate event');
+  host.setInput('logs',original);
+  await host.publish();
+  await expect(evidence.getByText(/^Expected total 24; received 12/)).toBeVisible();
+  await expect(action).toHaveAccessibleName('Investigate event');
+  await expect(action).toBeEnabled();
+  await expect(action).toBeFocused();
+  await action.press('Enter');
+  await expect(incident.getByText('The investigation host rejected this request.',{exact:true})).toBeVisible();
+  await expect(action).toBeFocused();
+  await expect(action).toBeEnabled();
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Investigation requested');
+  await expect(action).toBeFocused();
+  await expect(action).toBeDisabled();
+  await expect(incident.getByText('The investigation host rejected this request.',{exact:true})).toHaveCount(0);
+  expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload,revision:(payload.dataRevisions as Record<string,number>)['input-logs']}))).toEqual([
+   {actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'},revision:1},
+   {actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'},revision:3},
+   {actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'},revision:3},
+  ]);
+ }finally{release();}
+});
+
+for(const layout of ['five supplied events','native operation','no action'] as const)test(`desktop incident keeps its open evidence with ${layout}`,async({page})=>{
+ const snapshot=authoredIncidentSnapshot();
+ const artifact=snapshot.artifacts[0];
+ if(layout==='five supplied events'){
+  const source=snapshot.data.find(row=>row.id==='input-logs')!;
+  const logs=source.value as LogData;
+  source.value={...logs,events:[...logs.events,{id:'more',level:'info',message:'Unrelated exact-case record',correlationId:'CHECKOUT-17'}]};
+ }else if(layout==='native operation'){
+  artifact.actions.investigateEvent={kind:'operation',operationId:'synthetic-investigation'};
+ }else{
+  delete artifact.spec!.elements.incident.props.actionId;
+  delete artifact.actions.investigateEvent;
+ }
+ const host=await serveTaskFixture(page,snapshot);
+ const incident=await openDesktopIncident(page);
+ await incident.getByRole('option',{name:'error: Quantity assertion failed',exact:true}).click();
+ await expect(incident.getByRole('button',{name:'Correlated events',exact:true})).toHaveCount(0);
+ const related=incident.getByRole('region',{name:'Correlated events',exact:true});
+ await expect(related).toBeVisible();
+ expect(await related.locator('li strong').allTextContents()).toEqual(['Checkout request accepted','Cached price was unavailable']);
+ const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
+ await expect(evidence).toContainText('Expected total 24; received 12.');
+ const send=incident.getByRole('button',{name:'Investigate event',exact:true});
+ if(layout==='five supplied events'){
+  await send.press('Enter');
+  await expect(incident.getByRole('button',{name:'Investigation requested',exact:true})).toBeFocused();
+  expect(host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload)).toEqual([{eventId:'failure',correlationId:'checkout-17'}]);
+ }else if(layout==='native operation'){
+  await expect(send).toBeVisible();
+  await expect(incident.locator('.log-incident-action')).toHaveCount(0);
+ }else{
+  await expect(send).toHaveCount(0);
+ }
+});
+
 function incidentFixture(events:unknown[]){
  return taskFixture({root:'incident',elements:{incident:{type:'LogExplorer',props:{dataBinding:'logs',stateKey:'view',actionId:'ask',presentation:'incident'}}}},{logs:{...suppliedLogs,events}});
 }
 test('desktop incident groups correlated events and investigation at their sources',async({page})=>{
  const host=await serveTaskFixture(page,incidentFixture(suppliedLogs.events));
- await page.goto('/');
+ const incident=await openDesktopIncident(page);
  const log=page.getByRole('listbox',{name:'Log events',exact:true});
  const event=log.getByRole('option',{name:'error: The payment worker exited',exact:true});
  const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
@@ -73,22 +317,26 @@ test('desktop incident groups correlated events and investigation at their sourc
  const send=page.getByRole('button',{name:'Investigate event',exact:true});
  await event.click();
  await expect(evidence).toContainText('checkout.mjs:42');
+ const toggle=incident.getByRole('button',{name:'Correlated events',exact:true});
+ await toggle.press('Enter');
+ await expect(incident.locator('.log-incident-related-region')).toHaveAttribute('data-motion-phase','open');
  await expect(related).toContainText('Request accepted');
- const [logBox,relatedBox,evidenceBox,actionBox]=await Promise.all([log.boundingBox(),related.boundingBox(),evidence.boundingBox(),send.boundingBox()]);
+ const [logBox,barBox,relatedBox,evidenceBox,actionBox]=await Promise.all([log.boundingBox(),incident.locator('.log-incident-related-bar').boundingBox(),related.boundingBox(),evidence.boundingBox(),send.boundingBox()]);
  expect(relatedBox!.x).toBe(logBox!.x);
  expect(relatedBox!.width).toBe(logBox!.width);
- expect(relatedBox!.y-logBox!.y-logBox!.height).toBeLessThanOrEqual(12);
+ expect(barBox!.y-logBox!.y-logBox!.height).toBeLessThanOrEqual(12);
+ expect(relatedBox!.y).toBeGreaterThanOrEqual(barBox!.y+barBox!.height);
  expect(actionBox!.x).toBeGreaterThan(evidenceBox!.x);
  expect(actionBox!.y-evidenceBox!.y-evidenceBox!.height).toBeLessThanOrEqual(12);
- await expect(page.getByText('Selected for investigation',{exact:true})).toBeHidden();
+ await expect(page.getByText('Selected for investigation',{exact:true})).toHaveCount(0);
  await send.click();
- await expect(page.getByText('Investigation requested',{exact:true})).toBeVisible();
+ await expect(incident.getByRole('button',{name:'Investigation requested',exact:true})).toBeVisible();
  expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({eventId:'three',correlationId:'request-17'});
 });
 test('incident filters retain selected evidence and only group exact source correlations',async({page})=>{
  const events=[...suppliedLogs.events,{id:'similar',timestamp:'2026-11-03T15:00:01Z',level:'warning',message:'Unrelated checkout timeout',stream:'checkout',correlationId:'request-170'}];
  const host=await serveTaskFixture(page,incidentFixture(events));
- await page.goto('/');
+ const incident=await openDesktopIncident(page);
  const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
  const neighbors=page.getByRole('region',{name:'Correlated events',exact:true});
  const stream=page.getByRole('combobox',{name:'Log stream',exact:true});
@@ -99,6 +347,8 @@ test('incident filters retain selected evidence and only group exact source corr
  await expect(evidence).toContainText('The payment worker exited');
  await expect(evidence).toContainText('checkout.mjs:42');
  await expect(evidence).toContainText('Unavailable');
+ const toggle=incident.getByRole('button',{name:'Correlated events',exact:true});
+ await toggle.press('Enter');
  await expect(neighbors).toContainText('Request accepted');
  await expect(neighbors).toContainText('Retry budget is nearly exhausted');
  await expect(neighbors).not.toContainText('Unrelated checkout timeout');
@@ -116,9 +366,12 @@ test('incident filters retain selected evidence and only group exact source corr
  await expect(page.getByRole('searchbox',{name:'Search logs',exact:true})).toHaveValue('budget');
  await expect(evidence).toContainText('The payment worker exited');
  await expect(page.getByRole('button',{name:'Investigate event',exact:true})).toBeEnabled();
- await page.setViewportSize({width:390,height:844});
- await page.emulateMedia({reducedMotion:'reduce'});
- await expect(evidence).toBeVisible();
+ await expect(toggle).toHaveAttribute('aria-expanded','false');
+ await toggle.press('Enter');
+ await expect(neighbors).toContainText('Request accepted');
+ await expect(neighbors).not.toContainText('Unrelated checkout timeout');
+ await incident.getByText('Source',{exact:true}).press('Enter');
+ await expect(incident.getByText(suppliedLogs.source,{exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 test('incident actions keep their original event when selection and source change during submission',async({page})=>{
@@ -131,7 +384,7 @@ test('incident actions keep their original event when selection and source chang
   return {};
  });
  try{
-  await page.goto('/');
+  const incident=await openDesktopIncident(page);
   const send=page.getByRole('button',{name:'Investigate event',exact:true});
   const evidence=page.getByRole('region',{name:'Selected event evidence',exact:true});
   await page.getByRole('option',{name:'info: Request accepted',exact:true}).click();
@@ -140,17 +393,18 @@ test('incident actions keep their original event when selection and source chang
   await page.getByRole('option',{name:'unknown: Imported text without metadata',exact:true}).click();
   await expect(evidence).toContainText('Imported text without metadata');
   await expect(evidence.getByText('Unavailable',{exact:true})).toHaveCount(3);
+  await incident.getByRole('button',{name:'Correlated events',exact:true}).press('Enter');
   await expect(page.getByRole('region',{name:'Correlated events',exact:true})).not.toContainText('Retry budget');
   release();
   await expect(send).toBeEnabled();
   await expect(page.getByText('Original request failed',{exact:true})).toHaveCount(0);
   await send.click();
   await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload)).toEqual([{eventId:'one',correlationId:'request-17'},{eventId:'unknown'}]);
-  await expect(page.getByText('Investigation requested',{exact:true})).toBeVisible();
+  await expect(incident.getByRole('button',{name:'Investigation requested',exact:true})).toBeVisible();
   host.setInput('logs',{...suppliedLogs,events:suppliedLogs.events});await host.publish();
   await expect(send).toBeDisabled();
   await expect(evidence).not.toContainText('Imported text without metadata');
-  await expect(page.getByText('Investigation requested',{exact:true})).toHaveCount(0);
+  await expect(incident.getByRole('button',{name:'Investigation requested',exact:true})).toHaveCount(0);
  }finally{release();}
 });
 test('explicitly expanded logs follow locally until manual scrolling and retain keyboard selection',async({page})=>{
