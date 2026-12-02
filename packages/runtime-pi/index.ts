@@ -1,10 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { networkProxyChildEnv } from '../core/network-proxy-transport.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, open } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { z } from 'zod';
 import { HarnessError, type ModelInfo, type RunContext, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from "../contracts/index.ts";
+import { attemptUsageInputV1Schema } from '../contracts/token-efficiency.ts';
 import { messageInputIds } from "./input-envelope.ts";
 import { routeToolCall, sameContext, type ToolRequest } from "./ipc.ts";
 import { safeError } from "./sdk.ts";
@@ -23,8 +26,11 @@ interface Worker {
 }
 interface RunAuthority { ctx: RunContext; revoked: boolean; settled?: boolean; worker?: Worker }
 const failedTransport = () => new HarnessError("PI_WORKER_TRANSPORT_FAILED", "Pi worker transport failed before completing the request.");
+const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
+  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, measurementRef: true,
+}).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
-export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }): RuntimeAdapter {
+export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean }): RuntimeAdapter {
   const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
@@ -45,6 +51,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
     void next.finally(() => { if (locks.get(key) === next) locks.delete(key); }).catch(() => {});
     return next;
   }
+  // An observer cannot change confirmed native teardown or veto the next notification.
+  const notifyLifecycle = (notify: () => void) => { try { notify(); } catch { /* Lifecycle observers are independent. */ } };
   const ownsRun = (worker: Worker) => !disposed && !worker.stopping && !worker.authority?.revoked && (!worker.ctx || runs.get(worker.ctx.threadId) === worker);
   const current = (worker: Worker) => ownsRun(worker) && !worker.transportFailed;
   function emit(worker: Worker, type: string, message: string) {
@@ -66,6 +74,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
   function workerEnvironment(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: "1", PI_OFFLINE: "1" };
     for (const name of WORKER_ENV) if (process.env[name] !== undefined) env[name] = process.env[name];
+    Object.assign(env, networkProxyChildEnv()); // #1531 T03: profile policy wins over inherited env
     return env;
   }
   async function spawnWorker(authority?: RunAuthority): Promise<Worker> {
@@ -98,6 +107,15 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
           if (worker.authority) { worker.authority.settled = true; worker.authority.revoked = true; }
         }
         callbacks?.onEvent(message.event);
+      } else if (message.type === 'usage.attempt' && worker.ctx && worker.input && worker.active && current(worker) && sameContext(message.ctx, worker.ctx)) {
+        const observe = callbacks?.onNativeAttemptUsage;
+        if (!observe) return;
+        const parsed = piAttemptUsageSchema.safeParse(message.attemptUsage);
+        if (!parsed.success) return;
+        const { providerId, modelId, ...receipt } = parsed.data;
+        if (modelId !== worker.input.modelId || providerId !== worker.input.modelId.split('/')[0]) return;
+        try { void Promise.resolve(observe({ ...worker.ctx }, receipt)).catch(() => {}); }
+        catch { /* A private diagnostic observer cannot affect the owning worker. */ }
       } else if(message.type==='memory.checkpoint'&&worker.ctx&&current(worker)){
         const request=message.request;
         let expired = false;
@@ -123,8 +141,6 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         );
       }
     });
-    // A lifecycle observer cannot veto worker cleanup or the next notification.
-    const notifyExit = (notify: () => void) => { try { notify(); } catch { /* The native worker still needs to be released. */ } };
     const rejectPending = (error: Error) => {
       for (const pending of worker.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
       worker.pending.clear();
@@ -135,9 +151,9 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
       didEnd = true;
       rejectPending(new HarnessError("PI_WORKER_EXITED", "Pi worker exited before completing the request. Run pnpm install if the SDK cannot load; retry or sign in with pnpm agent:login."));
       if (worker.active && !worker.stopping) {
-        notifyExit(() => emit(worker, "error", "Pi worker exited unexpectedly. Persisted history will determine which inputs were delivered."));
+        notifyLifecycle(() => emit(worker, "error", "Pi worker exited unexpectedly. Persisted history will determine which inputs were delivered."));
         const ctx = worker.ctx;
-        if (ctx && ownsRun(worker)) notifyExit(() => callbacks?.onEvent({ ...ctx, type: "settled", aborted: true }));
+        if (ctx && ownsRun(worker)) notifyLifecycle(() => callbacks?.onEvent({ ...ctx, type: "settled", aborted: true }));
       }
       worker.active = false;
       if (worker.authority) { worker.authority.settled = true; worker.authority.revoked = true; }
@@ -153,14 +169,14 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
       // IPC can fail while a spawned process is still running. Reject pending
       // replies without treating the transport failure as confirmed native exit.
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
-        notifyExit(() => emit(worker, "error", safeError(error)));
+        notifyLifecycle(() => emit(worker, "error", safeError(error)));
         ended();
         return;
       }
       const report = current(worker);
       worker.transportFailed = true;
       rejectPending(failedTransport());
-      if (report && ctx) notifyExit(() => callbacks?.onEvent({ ...ctx, type: "error", message: safeError(error) }));
+      if (report && ctx) notifyLifecycle(() => callbacks?.onEvent({ ...ctx, type: "error", message: safeError(error) }));
     });
     return worker;
   }
@@ -177,7 +193,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         reject(error);
       };
       try {
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...args }, error => {
+        const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }
@@ -226,7 +243,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         const worker = await prepare(authority);
         worker.input=original;worker.sessionPath=original.sessionPath??undefined;
         assertAuthority(authority);
-        await request(worker, command, { input: original }, timeoutMs);
+        await request(worker, command, { input: original, ...(modelOnly && projectSemanticInput === true && command === "start" ? { projectSemanticInput: true } : {}) }, timeoutMs);
         if (authority.settled) return;
         assertAuthority(authority);
       } catch (error) {
@@ -283,8 +300,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
       for (const authority of matching) authority.revoked = true;
       await Promise.all(matching.flatMap(authority => authority.worker ? [terminate(authority.worker)] : []));
       if (!disposed) {
-        callbacks?.onEvent({ ...matching[0].ctx, type: "usage", usage: { activity: "idle" } });
-        callbacks?.onEvent({ ...matching[0].ctx, type: "settled", aborted: true });
+        notifyLifecycle(() => callbacks?.onEvent({ ...matching[0].ctx, type: "usage", usage: { activity: "idle" } }));
+        notifyLifecycle(() => callbacks?.onEvent({ ...matching[0].ctx, type: "settled", aborted: true }));
       }
     },
     compact(ctx, sessionPath, modelId,accountId,memoryCheckpoint) {
@@ -298,9 +315,9 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
       if(purpose==='prediction')throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot read conversations.');
       const file = await validateSessionPath(storage, sessionPath);
       const absent = (error: unknown): never => { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("PI_SESSION_MISSING", "Pi session history is missing or moved. Restore the session file or start a new session."); throw error; };
-      // Stream line by line: memory stays bounded on arbitrarily large
-      // transcripts, a torn final append is still skipped, and a single
-      // record over the limit fails closed instead of blocking resume.
+      // Stream line by line: memory stays bounded, a torn final append is
+      // still skipped, and total or per-record overruns fail closed instead
+      // of blocking resume.
       const handle = await open(file, "r").catch(absent);
       try {
         const ids = new Set<string>(), decoder = new TextDecoder("utf-8"), buffer = Buffer.alloc(1024 * 1024);
@@ -310,6 +327,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
           const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
           if (!bytesRead) break;
           position += bytesRead;
+          if (position > 32 * 1024 * 1024) throw new HarnessError("PI_HISTORY_LIMIT", "Pi session history exceeds the bounded reader limit.");
           pending += decoder.decode(buffer.subarray(0, bytesRead), { stream: true });
           let newline: number;
           while ((newline = pending.indexOf("\n")) >= 0) { const line = pending.slice(0, newline); pending = pending.slice(newline + 1); if (line.length > 32 * 1024 * 1024) throw new HarnessError("PI_HISTORY_LIMIT", "Pi session history entry exceeds the bounded reader limit."); record(line); }

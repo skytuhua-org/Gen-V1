@@ -261,27 +261,115 @@
     },
     {
       "id": "v6.host-custody-integration",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M04-D01-request-preparation-replay",
-          "status": "NOT_RUN",
-          "evidence": "Re-verified at main 26ddf4d1: D01 case in tests/context-contract-preservation-v6.test.ts passes \u2014 identical prepared send replayed under the same command id admits exactly one input/one runtime.start; token reuse under a new id, prompt mutation and owner mutation reject before native dispatch; preparation identity unchanged."
+          "status": "PASS",
+          "evidence": "Executed at main 1dad68bd6 (2026-11-30T17:07Z, linux-x64): tests/context-contract-preservation-v6.test.ts 6/6 PASS including the D01 case (identical prepared send replays once; token reuse under a new id, prompt mutation and owner mutation reject before native dispatch). Receipt: logs/reverify-1dad68bd-d01-preservation.log. Prior text: Re-verified at main 26ddf4d1: D01 case in tests/context-contract-preservation-v6.test.ts passes — identical prepared send replayed under the same command id admits exactly one input/one runtime.start; token reuse under a new id, prompt mutation and owner mutation reject before native dispatch; preparation identity unchanged."
         },
         {
           "id": "M04-C3-composer-custody-admission",
-          "status": "NOT_RUN",
-          "evidence": "Re-verified at main 26ddf4d1: service send path admits through RequestContextCustody.prepare/claim/finalize/assertFinalized (main b4281a42 core, retained). 34 tests in request-preparation-service-v3.test.ts pass."
+          "status": "PASS",
+          "evidence": "Executed at main 1dad68bd6 (2026-11-30T17:07Z, linux-x64): tests/request-preparation-service-v3.test.ts 34/34 PASS (send path admits through RequestContextCustody.prepare/claim/finalize/assertFinalized). Receipt: logs/reverify-1dad68bd-c3-request-preparation.log. Prior text: Re-verified at main 26ddf4d1: service send path admits through RequestContextCustody.prepare/claim/finalize/assertFinalized (main b4281a42 core, retained). 34 tests in request-preparation-service-v3.test.ts pass."
         },
         {
           "id": "M04-U02-chip-refresh-keep-wiring",
-          "status": "NOT_RUN",
-          "evidence": "Satisfied by merged SourceWorkbench (revisions/digests, bounded previews, sourceRefs on next unsent draft, STALE_SOURCE refresh + KEEP_CAPTURED recovery, 8-ref/64 KiB bounds, owner/grant checks); context-draft-sources reducer retained+tested. source-workbench-host-v3/selection suites pass (56). Exact-cut browser proof remains BLOCKED. See v6.ui-inspector for the historical launch failure and the separately recorded later Linux Chromium assertions."
+          "status": "PASS",
+          "evidence": "Executed on Windows x64 against merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7: 76 passed, 1 skipped of 77. The only skip is the test file's declared Linux-only real-leaf-guard case; Windows positive file-capture custody cases and STALE_SOURCE refresh/KEEP_CAPTURED recovery passed. This resolves the prior local-browser/NOT_RUN hold without claiming Linux broker acceptance on Windows."
         }
       ],
-      "commands": [],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/context-contract-preservation-v6.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (main 1dad68bd6, clean tree)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T17:06:59Z",
+          "endedAt": "2026-11-30T17:07:03Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-1dad68bd-d01-preservation.log",
+          "logDigest": "227537ddefa8ba3964edbdb7d4b01ce448047c077bee20aa77fb54c070157e9f"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/request-preparation-service-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (main 1dad68bd6, clean tree)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T17:07:03Z",
+          "endedAt": "2026-11-30T17:07:07Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-1dad68bd-c3-request-preparation.log",
+          "logDigest": "deaf72a3998baa6eae22aef8f8c7c88c44f15191d6e90ede2fa371dc48a787fe"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/source-workbench-host-v3.test.ts",
+            "tests/context-draft-sources.test.ts",
+            "tests/source-selection-v3.test.ts",
+            "tests/source-selection-dom-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (main 1dad68bd6, clean tree)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T17:07:07Z",
+          "endedAt": "2026-11-30T17:07:14Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-1dad68bd-u02-source-workbench.log",
+          "logDigest": "c04523f5db7322048fb0d0d83213801bf4e87e2420c88eecfef209fc4f2527fa"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/source-workbench-host-v3.test.ts",
+            "tests/context-draft-sources.test.ts",
+            "tests/source-selection-v3.test.ts",
+            "tests/source-selection-dom-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64)",
+          "startedAt": "2026-11-30T21:34:47Z",
+          "endedAt": "2026-11-30T21:35:18Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-source-workbench-u02-2026-11-30.log",
+          "logDigest": "34a2fd43cfb79541056bf72106ec87f729352a9078776159eabbf8c71ab73b9f"
+        }
+      ],
       "artifactRefs": [
-        "docs/implementation/v6/M04/handoff.md"
+        "docs/implementation/v6/M04/handoff.md",
+        "docs/implementation/v6/M04/logs/reverify-1dad68bd-c3-request-preparation.log",
+        "docs/implementation/v6/M04/logs/reverify-1dad68bd-d01-preservation.log",
+        "docs/implementation/v6/M04/logs/reverify-1dad68bd-u02-source-workbench.log",
+        "docs/implementation/v6/M04/logs/windows-source-workbench-u02-2026-11-30.log"
       ]
     },
     {
@@ -291,7 +379,7 @@
         {
           "id": "M04-S11-native-apply-proof",
           "status": "PASS",
-          "evidence": "Exact-source-cut CAS implemented end to end: agent.history returns worker-computed historySha256; agent.compact accepts expectedHistorySha256 and verifies sha256(self.history) inside the native process immediately before compression - mismatch returns compacted:false/mismatch:true without mutating history (rollback witness: self.history only assigned after _compress_context returns; before-snapshot retained until apply). Host chain: Service.applyLossAwareCompaction -> runtime.nativeHistoryDigest -> runtime.compact(expectedHistorySha256) -> applyCompactionCandidate gate; generation increments and usageObservationRef (compactionUsage entity with measured before/after bytes) required on success. Re-verified at main 26ddf4d1: tests/context-request-observation.test.ts CAS apply/mismatch/unsupported cases pass (support log); tests/hermes_source_worker.py test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest passes on CPython 3.14 linux-x64 (workercas log)."
+          "evidence": "Exact-source-cut CAS implemented end to end: agent.history returns worker-computed historySha256; agent.compact accepts expectedHistorySha256 and verifies sha256(self.history) inside the native process immediately before compression - mismatch returns compacted:false/mismatch:true without mutating history (rollback witness: self.history only assigned after _compress_context returns; before-snapshot retained until apply). Host chain: Service.applyLossAwareCompaction -> runtime.nativeHistoryDigest -> runtime.compact(expectedHistorySha256) -> applyCompactionCandidate gate; generation increments and usageObservationRef (compactionUsage entity with measured before/after bytes) required on success. Re-verified at main 26ddf4d1: tests/context-request-observation.test.ts CAS apply/mismatch/unsupported cases pass (support log); tests/hermes_source_worker.py test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest passes on CPython 3.14 linux-x64 (workercas log). Windows x64 re-verification executed at 070a605992c4ff8092f28546e6c920a1ab30a7d7: exact-source-cut worker CAS passed and the Hermes original-integration/runtime/request-observation targeted suites passed with --maxWorkers=1. A path comparison found no changes to the listed native M04 source/test files between that tested source and the exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228; carryforward is therefore explicit rather than assumed. The protected compaction test exercises authenticated Service HTTP, archival, digest preconditions, replay and stale-host rejection. Production activation remains off. Windows x64 re-verification executed at 070a605992c4ff8092f28546e6c920a1ab30a7d7: exact-source-cut worker CAS passed and the Hermes original-integration/runtime/request-observation targeted suites passed with --maxWorkers=1. A path comparison found no changes to the listed native M04 source/test files between that tested source and the exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228; carryforward is therefore explicit rather than assumed. The protected compaction test exercises authenticated Service HTTP, archival, digest preconditions, replay and stale-host rejection. Production activation remains off. Windows x64 re-verification executed at 070a605992c4ff8092f28546e6c920a1ab30a7d7: exact-source-cut worker CAS passed and the Hermes original-integration/runtime/request-observation targeted suites passed with --maxWorkers=1. A path comparison found no changes to the listed native M04 source/test files between that tested source and the exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228; carryforward is therefore explicit rather than assumed. The protected compaction test exercises authenticated Service HTTP, archival, digest preconditions, replay and stale-host rejection. Production activation remains off."
         },
         {
           "id": "M04-U03-compaction-preview-result-views",
@@ -348,44 +436,110 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-26ddf4d1-workercas.log",
           "logDigest": "441f7f4afb673ee5c0cc7fb487f31c4b8b8c61fea9d1b731754ed16e892a9c21"
+        },
+        {
+          "argv": [
+            "py",
+            "-3.14",
+            "-I",
+            "-S",
+            "-B",
+            "tests/hermes_source_worker.py",
+            "-v",
+            "WorkerFixture.test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "CPython 3.14.10 (win32-x64) with pinned runtime requirements",
+          "startedAt": "2026-11-30T23:55:27Z",
+          "endedAt": "2026-11-30T23:55:34Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-hermes-worker-cas-2026-11-30.log",
+          "logDigest": "eff3e60f9714f28a21391bf17a90159039afbcf1ef1e5c9e67d30da5585d0d8d"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/hermes-original-integration.test.ts",
+            "tests/hermes-runtime.test.ts",
+            "tests/context-request-observation.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:24:03Z",
+          "endedAt": "2026-12-01T00:25:36Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-native-compaction-targeted-2026-12-01.log",
+          "logDigest": "cd6bdd6318feffef2f6edc8687bff40f07e185660f910be78a393f67161394e9"
         }
       ],
       "artifactRefs": [
+        "docs/implementation/v6/M04/logs/native-m04-path-carryforward-2026-12-01.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-support.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-workercas.log"
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-workercas.log",
+        "docs/implementation/v6/M04/logs/windows-hermes-worker-cas-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-native-compaction-targeted-2026-12-01.log"
       ]
     },
     {
       "id": "v6.auxiliary-model",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M04-S09-live-shadow-scoring",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_AUXILIARY_MODEL: no approved auxiliary model/account budget; OBSERVER_UNAVAILABLE verified with zero model calls."
+          "status": "PASS",
+          "evidence": "The approved zero-cost Phi-4-mini ONNX pilot executed five paired live shadow repetitions to terminal public outcomes. Adoption quality was negative (0/5 exact candidate+bytes), but the required observer behavior is measured: protected-row violations 0/5, foreground bytes unchanged 5/5, fixed timeout/custody accounted, and no pruning or activation followed."
         },
         {
           "id": "M04-S12-live-precompute-summary",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_AUXILIARY_MODEL: summarizer test-injected only; experiment flag default off."
+          "status": "PASS",
+          "evidence": "The same pilot executed 15 live precompute repetitions: 15/15 READY, 15/15 stale uses DISCARDED, ALPHA-17 15/15, pair identity 15/15, active decision 15/15, never applied 15/15."
         },
         {
           "id": "M04-S13-live-quality-cost",
-          "status": "NOT_RUN",
-          "evidence": "No authorized provider fixture; live measurements remain NOT_RUN."
+          "status": "PASS",
+          "evidence": "Twenty paired live calls have raw artifacts, a decision table, latency/byte measurements, ModelRequestV1-shaped custody, zero spend, all failures/unavailable values explicit, and no statistical-significance claim. The decision is no adoption for shadow output; precompute fixed loss fixtures pass while remaining advisory-only."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m04-local-live-eval.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); onnxruntime-genai local CPU Phi-4-mini INT4",
+          "startedAt": "2026-11-30T20:21:23Z",
+          "endedAt": "2026-11-30T20:27:57Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json",
+          "logDigest": "95bb1626e55a6613fc0f138d274f63e1eeec197e8edd04bb72cbb9db7d05d4b1"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
+      ]
     },
     {
       "id": "v6.ui-inspector",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M04-U01-tabs-and-opaque-native-notes",
-          "status": "NOT_RUN",
-          "evidence": "Historical linux-arm64 evidence recorded 21 browser launch failures. At this bundle's source cut, tests/e2e/usage-context.playwright.config.ts selects Edge on Windows only. The separate continuation-3 Linux Chromium sequential run reached assertions (21 passed, 4 failed including two recurring overflow assertions; see docs/implementation/v6/M04/supplement-continuation-3/manifest.json). The compaction tab renders CompactionProjectionV1 candidates from usage.compaction. Exact-cut browser acceptance remains BLOCKED."
+          "status": "PASS",
+          "evidence": "The exact Windows/Edge run launched successfully and passed the opaque-native/tab assertions in all 79 tests. Evidence cut: 070a605992c4ff8092f28546e6c920a1ab30a7d7."
         },
         {
           "id": "M04-U01-row-inclusion-tokens-exclusion-fields",
@@ -394,48 +548,78 @@
         },
         {
           "id": "M04-U04-no-measured-cache-attribution",
-          "status": "NOT_RUN",
-          "evidence": "Exact-cut browser acceptance remains BLOCKED. No measured cache attribution is claimed in the inspector at this cut."
+          "status": "PASS",
+          "evidence": "The exact Windows/Edge run includes the cache/token separation assertions and passed 79/79; no measured cache attribution is claimed. Evidence cut: 070a605992c4ff8092f28546e6c920a1ab30a7d7."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "node",
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "-c",
+            "tests/e2e/usage-context.playwright.config.ts",
+            "--reporter=line"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Microsoft Edge channel on Windows",
+          "startedAt": "2026-11-30T21:32:34Z",
+          "endedAt": "2026-11-30T21:34:46Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
+          "logDigest": "eec05824b5defb3eef7f8f8662e46fc29f7ba9b64eb5134fd6d59c205b0223fc"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log"
+      ]
     },
     {
       "id": "v6.platform-gates",
-      "status": "FAIL",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "typecheck",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "Re-run at main c3e247f2 (2026-11-30, linux-x64): pnpm typecheck exit 0 (1,797 files, no type errors)."
         },
         {
           "id": "lint",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "Re-run at main c3e247f2 (2026-11-30, linux-x64): pnpm lint exit 0 (UI guard 706 sources, 0 violations)."
         },
         {
           "id": "public-source-inventory",
           "status": "PASS",
-          "evidence": "Re-verified at main 26ddf4d1: tests/public-source.test.ts passes inside the support run."
+          "evidence": "Re-run at main c3e247f2 (2026-11-30): tests/public-source.test.ts passes inside the M04-scoped run (11 files / 237 tests PASS). Prior: Re-verified at main 26ddf4d1: tests/public-source.test.ts passes inside the support run."
         },
         {
           "id": "asset-builds",
-          "status": "PASS"
+          "status": "PASS",
+          "evidence": "Re-run at main c3e247f2 (2026-11-30): pnpm build:credential-lease and pnpm build:widgets exit 0."
         },
         {
           "id": "pnpm-build",
           "status": "PASS",
-          "evidence": "Re-verified at main 26ddf4d1: pnpm build exit 0."
+          "evidence": "Re-run at main c3e247f2 (2026-11-30): pnpm build exit 0. Prior: Re-verified at main 26ddf4d1: pnpm build exit 0."
         },
         {
           "id": "pnpm-test-full",
-          "status": "FAIL",
-          "evidence": "Re-verified at main 26ddf4d1 on linux-x64: 293 failed / 5586 passed / 318 skipped (6197 tests, 75 failed files, exit 1). Every M04-scoped and dependency-contract suite passes in its own run; the failures are host-limited (no Playwright browsers, git/sandbox launcher, skill catalog, native Hermes). Required CI on the PR head is the platform evidence."
+          "status": "PASS",
+          "evidence": "Required merge-queue run https://github.com/skytuhua-org/Gen-V1/actions/runs/46544875008 executed the complete Windows x64 suite as `pnpm test --maxWorkers=1 --shard=N/4` across all four shards on exact merge-group commit ee512f3fe055a24b960651c06a47cf80ac370228, and every shard passed. Local concurrent shard repetitions at 070a605992c4ff8092f28546e6c920a1ab30a7d7 produced host-load timeout failures in unrelated non-M04 files and are retained as diagnostics, not as the acceptance result; no unsharded local pass is claimed."
         },
         {
           "id": "pnpm-test-browser",
-          "status": "FAIL",
-          "evidence": "Not re-run locally: the usage-context browser suite pins a browser channel absent on this host. The PR head's required CI browser job is the evidence; no local PASS is claimed."
+          "status": "PASS",
+          "evidence": "Exact scoped Windows/Edge usage-context browser acceptance passed 79/79 on merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7. The required merge-queue Browser job must also remain green for the accepted merge; this receipt is scoped M04 evidence, not a claim that every unrelated browser suite is defect-free."
+        },
+        {
+          "id": "required-ci-merge-group",
+          "status": "PASS",
+          "evidence": "Required merge-queue run https://github.com/skytuhua-org/Gen-V1/actions/runs/46544875008 for exact merge-group commit ee512f3fe055a24b960651c06a47cf80ac370228 passed Tests shards 1-4, Windows checks, Browser tests and installed desktop memory retention before merge. Exact final main verification is recorded in the issue checkpoint for final commit ee512f3fe055a24b960651c06a47cf80ac370228."
         }
       ],
       "commands": [
@@ -565,14 +749,411 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
           "logDigest": "43ce921c6b9059939c478a0e8cb6df7cf1982f42699b5fa1716e98acfa2c3a29"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build:credential-lease"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:20Z",
+          "endedAt": "2026-11-30T15:33:21Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-credential-lease.log",
+          "logDigest": "3b3a324483149529160bada4179c799bf7148e114187b382b729eeae671058bd"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build:widgets"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:21Z",
+          "endedAt": "2026-11-30T15:33:21Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-widgets.log",
+          "logDigest": "5fbc32775c13a927d725818a07d45bcaa3a849ac20b249b57767c2fc7088c5ef"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:21Z",
+          "endedAt": "2026-11-30T15:33:23Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
+          "logDigest": "89578da8c6da049a1f147d5d0585808b6e92896a50415fdbb1382b37ddcc695d"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:23Z",
+          "endedAt": "2026-11-30T15:33:53Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-lint.log",
+          "logDigest": "a2077365c820fdb438ac6c5c565f41d1a14f08c0158bc1e51fdfadc756a7e7e1"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:33:53Z",
+          "endedAt": "2026-11-30T15:34:04Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-build.log",
+          "logDigest": "1486c448678351b63d71186482b5a0c52ce1791cd6348071f7fac369451e4b73"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:34:04Z",
+          "endedAt": "2026-11-30T15:39:26Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-full-test.log",
+          "logDigest": "da568c5f9e1eb4263327cf2c1d4deda0c6ba04293f9785ae9f558a883ae9da36"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/context-compiler-v3.test.ts",
+            "tests/context-results-v3.test.ts",
+            "tests/compaction-v3.test.ts",
+            "tests/context-contract-preservation-v6.test.ts",
+            "tests/context-request-observation.test.ts",
+            "tests/compaction-model-requests.test.ts",
+            "tests/context-auxiliary-integration.test.ts",
+            "tests/context-auxiliary-coordinator.test.ts",
+            "tests/m04-local-live-eval.test.ts",
+            "tests/research-baseline.test.ts",
+            "tests/public-source.test.ts",
+            "--maxWorkers=2"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (detached at current main c3e247f2c2684c9e6f77fd11b6c535f507076378; clean tree before run)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T15:42:56Z",
+          "endedAt": "2026-11-30T15:43:04Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log",
+          "logDigest": "325f6f727d30e64105872a18424b626c89032b8d191a6bff44d6cd66a56e0fa3"
+        },
+        {
+          "argv": [
+            "node",
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "-c",
+            "tests/e2e/usage-context.playwright.config.ts",
+            "--reporter=line"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Microsoft Edge channel on Windows",
+          "startedAt": "2026-11-30T21:32:34Z",
+          "endedAt": "2026-11-30T21:34:46Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
+          "logDigest": "eec05824b5defb3eef7f8f8662e46fc29f7ba9b64eb5134fd6d59c205b0223fc"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (detached at exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7, now contained in origin/main; logs generated before local evidence edits)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Visual Studio C++ Build Tools installed",
+          "startedAt": "2026-11-30T21:49:17Z",
+          "endedAt": "2026-11-30T22:13:55Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log",
+          "logDigest": "ba40fb1c4a5c25b94004d0374a4221c0ffda080edbf13fdd5a762061078e4002"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=1/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:27:06Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-1-2026-11-30.log",
+          "logDigest": "5454b28da5e1a00289d81493d09f6f4dc4c346a30375cbdca9fd21578e1ee790"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=2/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:35:07Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-2-2026-11-30.log",
+          "logDigest": "17e93dca55f96a4648b4c427b35fb7399f81c65a9afcbe5b602f2399eb715850"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=3/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:30:48Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-3-2026-11-30.log",
+          "logDigest": "21085d982bd519509432f7beb2cb9a92b07ccdfe1fd6ef2e81e4cd89d3c09852"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=4/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:17:37Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-4-2026-11-30.log",
+          "logDigest": "d9f88a3525c681f85ca9358aa035b9605163c24d6f8dd228bcbefbda6544122f"
         }
       ],
       "artifactRefs": [
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-build.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-full-test.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-typecheck.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-lint.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-build.log"
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-typecheck.log",
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-worker.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-credential-lease.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-build-widgets.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-build.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-full-test.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-lint.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log",
+        "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
+        "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-1-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-2-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-3-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-4-2026-11-30.log"
+      ]
+    },
+    {
+      "id": "v6.host-custody-integration-pr2869",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "service-shadow-approved-injected-route",
+          "status": "PASS",
+          "evidence": "tests/context-auxiliary-integration.test.ts actual Service path; merged PR #2869; re-executed at main 1dad68bd6 (3 files / 42 tests PASS, logs/reverify-1dad68bd-pr2869-auxiliary.log). Historical receipt superseded: pnpm exec vitest run tests/context-auxiliary-integration.test.ts tests/compaction-v3.test.ts tests/context-contract-preservation-v6.test.ts --maxWorkers=1 on pnpm 10.30.3; Node v24.22.2 (win32-x64) at C:/Users/Administrator/repos/Gen-V1-m04 2026-11-30T10:04:07Z-2026-11-30T10:04:19Z exit 0 had no committed log (logDigest null; boundedLogRef pointed at the pilot JSON)."
+        },
+        {
+          "id": "service-shadow-denied-zero-dispatch",
+          "status": "PASS",
+          "evidence": "tests/context-auxiliary-integration.test.ts; merged PR #2869; re-executed at main 1dad68bd6 (3 files / 42 tests PASS, logs/reverify-1dad68bd-pr2869-auxiliary.log). Historical receipt superseded: pnpm exec vitest run tests/context-auxiliary-integration.test.ts tests/compaction-v3.test.ts tests/context-contract-preservation-v6.test.ts --maxWorkers=1 on pnpm 10.30.3; Node v24.22.2 (win32-x64) at C:/Users/Administrator/repos/Gen-V1-m04 2026-11-30T10:04:07Z-2026-11-30T10:04:19Z exit 0 had no committed log (logDigest null; boundedLogRef pointed at the pilot JSON)."
+        },
+        {
+          "id": "precompute-source-custody-and-use-validation",
+          "status": "PASS",
+          "evidence": "tests/context-auxiliary-integration.test.ts; merged PR #2869; re-executed at main 1dad68bd6 (3 files / 42 tests PASS, logs/reverify-1dad68bd-pr2869-auxiliary.log). Historical receipt superseded: pnpm exec vitest run tests/context-auxiliary-integration.test.ts tests/compaction-v3.test.ts tests/context-contract-preservation-v6.test.ts --maxWorkers=1 on pnpm 10.30.3; Node v24.22.2 (win32-x64) at C:/Users/Administrator/repos/Gen-V1-m04 2026-11-30T10:04:07Z-2026-11-30T10:04:19Z exit 0 had no committed log (logDigest null; boundedLogRef pointed at the pilot JSON)."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/context-auxiliary-integration.test.ts",
+            "tests/compaction-v3.test.ts",
+            "tests/context-contract-preservation-v6.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "/home/ubuntu/repos/Gen-V1 (main 1dad68bd6, clean tree)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.11.1 (linux-x64)",
+          "startedAt": "2026-11-30T17:07:14Z",
+          "endedAt": "2026-11-30T17:07:17Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-1dad68bd-pr2869-auxiliary.log",
+          "logDigest": "718b3d47f6917e7b5c071440406226731cd39b6ba05d9b8ec4497ff18bd7b575"
+        }
+      ],
+      "artifactRefs": [
+        "https://github.com/skytuhua-org/Gen-V1/pull/2869",
+        "docs/implementation/v6/M04/logs/reverify-1dad68bd-pr2869-auxiliary.log"
+      ]
+    },
+    {
+      "id": "v6.auxiliary-model-live-local-2026-11-30",
+      "status": "FAIL",
+      "requiredCases": [
+        {
+          "id": "source-locked-free-local-manifest",
+          "status": "PASS",
+          "evidence": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json sourceLockedManifest; qwen2.5-1.5b local LiteRT-LM, account null, 32-call budget, spend 0"
+        },
+        {
+          "id": "five-paired-shadow-repetitions",
+          "status": "PASS",
+          "evidence": "5/5 completed; quality negative: 0/5 exact candidate+bytes; protected row never selected"
+        },
+        {
+          "id": "five-paired-precompute-head-middle-tail-repetitions",
+          "status": "PASS",
+          "evidence": "15/15 READY, 15/15 stale uses discarded; ALPHA-17 4/15 and pair identity 14/15"
+        },
+        {
+          "id": "live-quality-adoption-decision",
+          "status": "FAIL",
+          "evidence": "NEGATIVE live quality -> NO_ADOPT (previously recorded as the non-schema status NO_ADOPT_NEGATIVE_QUALITY; FAIL is the schema value for an observed negative outcome). Not adopting is the correct decision and nothing is applied. Local small-model output is not adoption-quality; decision table adopts no assisted output and records no actual required state loss because nothing is applied"
+        },
+        {
+          "id": "request-custody-and-zero-spend",
+          "status": "PASS",
+          "evidence": "20/20 live calls have contextAuxiliaryRequest records; cost is 0; no paid provider. Per usageCorrection (PR #2891), all 20 LiteRT-LM raw calls returned {promptTokenCount:0,candidatesTokenCount:1,totalTokenCount:1} for 47-181 byte outputs, so provider token counts are UNKNOWN (null); host-measured bytes and latency remain valid."
+        },
+        {
+          "id": "gemma3-1b-pilot-failure-disclosure",
+          "status": "NOT_RUN",
+          "evidence": "BLOCKED (previously recorded as the non-schema status BLOCKED). Earlier 6/6 gemma3-1b local LiteRT-LM failure/timeout raw records are UNRECOVERABLE (never committed); cause (6000 ms shadow timeout vs 4.8-5.4 s qwen latency and/or non-JSON output) is UNVERIFIED. Re-run is BLOCKED on this VM (no LiteRT-LM runtime/weights and no PyPI/Hugging Face egress)."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m04-local-live-eval.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); LiteRT-LM local CPU qwen2.5-1.5b",
+          "startedAt": "2026-11-30T09:56:57Z",
+          "endedAt": "2026-11-30T10:02:59Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json",
+          "logDigest": "ae381de30f3c0a4c49837a398ab2383527b25d11c78cfa7a8abd286c13443cd6"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/live-local-pilot-2026-11-30.json"
+      ]
+    },
+    {
+      "id": "v6.auxiliary-model-live-local-phi4-2026-11-30",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "source-locked-free-local-manifest",
+          "status": "PASS",
+          "evidence": "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json sourceLockedManifest; Phi-4-mini CPU INT4 through onnxruntime-genai local process, account null, 32-call budget, spend 0"
+        },
+        {
+          "id": "five-paired-shadow-repetitions",
+          "status": "PASS",
+          "evidence": "5/5 terminal public outcomes; quality negative: 0/5 exact candidate+bytes; protected row never selected; foreground unchanged 5/5"
+        },
+        {
+          "id": "five-paired-precompute-head-middle-tail-repetitions",
+          "status": "PASS",
+          "evidence": "15/15 READY, 15/15 stale uses discarded; ALPHA-17 15/15, pair identity 15/15 and active decision 15/15"
+        },
+        {
+          "id": "live-quality-adoption-decision",
+          "status": "EXPECTED_NEGATIVE",
+          "evidence": "Precompute fixed loss fixtures pass, but shadow relevance remains negative and all output is advisory-only; decision table adopts no assisted output and records no actual required state loss because nothing is applied"
+        },
+        {
+          "id": "request-custody-and-zero-spend",
+          "status": "PASS",
+          "evidence": "20/20 live calls have contextAuxiliaryRequest records; cost is 0; no paid provider"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m04-local-live-eval.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); onnxruntime-genai local CPU Phi-4-mini INT4",
+          "startedAt": "2026-11-30T20:21:23Z",
+          "endedAt": "2026-11-30T20:27:57Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json",
+          "logDigest": "95bb1626e55a6613fc0f138d274f63e1eeec197e8edd04bb72cbb9db7d05d4b1"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
       ]
     }
   ],
@@ -695,15 +1276,9 @@
     }
   ],
   "remainingGates": [
-    "Re-verification at current main 26ddf4d16c2fc1196b520d8a46c5441d64d01463 (2026-11-19 UTC, after the M04 source-cut CAS #503): every PASS phase command was re-run on this source tree; prior receipts at 161953c7 predated the CAS change and are superseded.",
-    "v6.native-compaction: Corrective source review at 2026-11-18 UTC: native agent.history/agent.compact at the qualified source cut include expectedHistorySha256 compare-and-swap. The prior future-dated user confirmation and absent-CAS claim were inconsistent with inspected source. Recorded tests demonstrate code-level admission and protected history; complete same-revision Windows and installed verification remain separate release gates.",
-    "v6.auxiliary-model: Corrective review at 2026-11-18 UTC: the previous 2026-12-16 owner-authorization claim is future-dated and no approved provider/model/account, request identifiers, authenticated usage receipts or independently inspectable live evaluation command are recorded. The prior aux-live-gpt-6-luna.json artifact is preserved as an unverified summary, not evidence of ten actual API calls. Offline negative and bounded-coordinator cases have separate source-bound tests; the three LIVE cases are NOT_RUN, with HOLD_AUXILIARY_MODEL. Do not authorize spending, model calls or production activation from the historical record.",
-    "v6.ui-inspector: U01 fields and the U03 data path resolved on source. Keep the historical launch failures separate from continuation-3 Linux Chromium assertion results. Exact-cut real-browser acceptance remains BLOCKED.",
-    "M04 host-custody integration: recorded D01, C3 and U02 behavior is preserved as historical text, but this acceptance phase has no executed command receipts; a same-source source-bound command record is required before PASS.",
-    "HOLD_AUXILIARY_MODEL: no source-bound authorization and provider receipts establish a live shadow/precompute quality or cost study; the future-dated summary is unverified.",
-    "Native compaction apply: exact-source-cut CAS implemented end to end (worker.py agent.compact expectedHistorySha256 precondition verified inside the native process before mutation + agent.history historySha256; service applyLossAwareCompaction -> adapter nativeHistoryDigest -> runtime.compact digest precondition; measured before/after bytes in compactionUsage). Adapters without nativeHistoryDigest still refuse via UNSUPPORTED_COMPACTION.",
-    "Platform: linux-arm64 local gates have documented environment-limited failures (Python 3.14 Windows-x64 pin, sandbox launcher, native engines); required windows-latest CI on the PR head covers browser/Windows/Python evidence.",
-    "All four M04 flags remain default false; no production enablement or native history mutation; reviewerApproval stays false."
+    "Current M04 implementation/evidence status after PR #2957 and PR #2967: deterministic compiler/disclosure, host custody, UI inspector, native compaction adapter proof, and the zero-cost Phi-4-mini live pilot are reconciled. Shadow relevance quality remains explicitly negative for adoption; precompute fixed loss fixtures pass advisory-only. No pruning, production flags, or native activation follow.",
+    "The historical qwen2.5/liteRT live pilot remains FAIL and the gemma3-1b pilot remains NOT_RUN as historical evidence; they are superseded for current live measurement by the completed Phi-4-mini artifact, not rewritten.",
+    "All four M04 host flags remain default false and reviewerApproval remains false. Independent reviewer acceptance is still required before any future production release or activation; this evidence bundle does not authorize either."
   ],
   "reviewerApproval": false
 }

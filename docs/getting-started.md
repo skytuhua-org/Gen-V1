@@ -95,7 +95,7 @@ Do not pass secrets as command arguments. A local account label is not authentic
 
 Each saved account has a separate app profile. Gen V1 does not automatically adopt an existing external CLI login. Changing the default affects new tasks; existing tasks retain their account. Bound Claude profiles currently require a new local account for reconnect because staged reconnect is unsupported. Pi/Gemini identity and Claude immutable-subject information are unavailable through the installed APIs.
 
-Only OpenAI has genuine live acceptance recorded for the preceding milestone. [The connection reference](subscription-connections.md) contains provider-specific constraints and earlier evidence; [the acceptance report](2026-11-01-product-completion.md) separates live and scripted checks.
+Only OpenAI has genuine live acceptance recorded for the preceding milestone. [The connection reference](subscription-connections.md) contains provider-specific constraints and earlier evidence; [the acceptance report](archive/2026-11-01-product-completion.md) separates live and scripted checks.
 
 ## Data and profiles
 
@@ -207,6 +207,17 @@ executed receipts.
 
 Check [the Gen V1 beta release](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1) for available assets and verification notes. Source builds do not imply that an installer upgrade or every provider account has been tested.
 
+## Debug in VS Code
+
+The repo ships `.vscode/launch.json` with ready-made configurations:
+
+- **Debug host (tsx)** — launches `apps/server/main.ts` through `tsx` with `HARNESS_DEV=1` (the same command `pnpm dev` uses for the backend, without Vite).
+- **Debug current Vitest file** — runs `vitest run` on the open file in a single fork so breakpoints in tests and source resolve.
+- **Chrome: Vite dev server** / **Edge: Vite dev server** — opens `http://127.0.0.1:5173` with source maps; start `pnpm dev` first.
+- **Electron: desktop main** — launches `scripts/run-desktop.ts` through `tsx`; the script supplies the development host root and Node path before starting the built shell. Run `pnpm build && pnpm desktop:build` first so `dist/desktop-app/main.mjs` exists.
+
+`.vscode/extensions.json` recommends the Vitest and Playwright extensions the repo's test tooling uses.
+
 ## Run the checks
 
 The full regression suite needs local runtime inputs beyond `pnpm install`.
@@ -246,6 +257,22 @@ The selected configurations retain their browser channels, viewports and
 deadlines. Install the browser required by each configuration before running it.
 The suite list in `scripts/browser-suites.ts` is checked against every spec file;
 adding a spec requires assigning its fixture configuration there.
+
+### Environment-dependent test failures
+
+Use these symptoms to check whether a test failure is related to local setup.
+Run `pnpm exec vitest run <file>` to isolate the affected test file. Compare the
+result before and after the relevant setup step to help diagnose the cause.
+
+| Symptom | Evidence and likely cause | What to check |
+| --- | --- | --- |
+| `Error: Trusted widget receiver is missing. Run pnpm build:widgets before starting the application or tests.` | Reproduced by running `pnpm exec vitest run tests/server.test.ts` with `dist/` absent. Importing `apps/server` requires `dist/widget-runtime/receiver.js`. | Run `pnpm build:widgets` and rerun the affected file. |
+| Error code `PI_CREDENTIAL_LEASE_UNAVAILABLE` with `Cannot find module './windows-credential-lease.node'` | Reproduced on Windows by invoking the [Windows lease loader](../packages/core/windows-credential-lease.ts) before `pnpm build:credential-lease` in a source checkout without the addon. `pnpm test:no-lease` skips the addon build step. | Run `pnpm build:credential-lease`; if the native build cannot find a compiler, install the Visual Studio **Desktop development with C++** workload first. |
+| `gyp ERR! find VS` or `Could not find any Visual Studio installation to use` while building `node-pty` | The [Windows CI log](https://github.com/skytuhua-org/Gen-V1/actions/runs/44728205681/job/136260918679) records both diagnostics during the node-pty install. The job could not find a usable Visual Studio C++ installation. | Install the Visual Studio **Desktop development with C++** workload, then run `pnpm rebuild node-pty`. |
+| Message `The pinned Python 3.14 runtime could not start.` with error code `HERMES_START_FAILED` | Source-derived from the [Hermes client](../packages/runtime-hermes/client.ts) when launching Python fails. An absent dependency is a separate setup problem. | Install CPython 3.14 or point `HARNESS_HERMES_PYTHON` to a working Python 3.14 executable. Install the pinned Hermes requirements in `.harness-hermes-python-deps/`. Tests that require the integration wheels also need `.harness-integrations-python-deps/`, using **Install pinned Python test dependencies** above. |
+| `Error: EBUSY: resource busy or locked, rmdir` for a Windows temporary directory | Observed during cleanup in `tests/workspace-action-outcomes.test.ts` in the [Windows test log](implementation/v3/logs/m09-test-no-lease.log). The log identifies the failed removal. | Rerun the affected file and retain the failing test, path and cleanup error if it recurs. |
+
+For application startup symptoms, see the next section.
 
 ## Common startup issues
 

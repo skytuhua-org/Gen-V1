@@ -1,13 +1,15 @@
 import {expect,test,type Page} from '@playwright/test';
 import {mkdir} from 'node:fs/promises';
 import {EMPTY_USAGE} from '../../packages/contracts';
+import {getPreferences,mergePreferences,type UiPreferences} from '../../packages/contracts/preferences';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
 import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {serveTaskSplitLayout} from './task-interface-fixture';
 
-async function host(page:Page){
+async function host(page:Page,legacyTitle?:string){
  const snapshot=shellSnapshot(),commands:{type:string;threadId:string;payload:{content?:string}}[]=[],unexpected:string[]=[];
  const workingCopy={id:'copy-one',path:'/synthetic/copy-one'};
+ if(legacyTitle!==undefined)snapshot.threads[0].title=legacyTitle;
  snapshot.threads[0].projectId='capture-project';snapshot.threads[0].projectName='Audit project';
  snapshot.messages=Array.from({length:125},(_,i)=>({...snapshot.messages[0],id:'message-'+i,content:'Workspace integration evidence '+i}));
  snapshot.memory=[{id:'note',threadId:'one',key:'decision',content:'Keep this owner note.',revision:1,author:'user',updatedAt:'2026-11-10T00:00:00Z'}];
@@ -51,10 +53,10 @@ async function host(page:Page){
 async function panel(page:Page,name:string){
  const open=page.getByRole('button',{name:'Open workspace panel',exact:true});if(await open.count())await open.click();
  const target=page.getByRole('tab',{name,exact:true});
- if(!await target.count()){await page.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();}
+ if(!await target.count()){await page.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name,exact:true}).click();}
  await target.click();
 }
-for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes and Notes owners at ${width}`,async({page},info)=>{
+for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes and Memory owners at ${width}`,async({page},info)=>{
  await page.setViewportSize({width,height:1000});const h=await host(page);
  const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep my unsent integration draft');await draft.focus();await page.keyboard.press('Control+f');
  await page.getByRole('textbox',{name:'Find phrase'}).fill('workspace');await expect(page.getByRole('search')).toContainText('1 of 100');
@@ -63,14 +65,50 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await panel(page,'Files');await page.getByRole('button',{name:'capture.txt',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
  await page.getByRole('button',{name:'Inspect changes',exact:true}).click();await expect(page.locator('.live-diff')).toContainText('Live same-owner diff');
  await page.getByRole('tab',{name:'Recorded',exact:true}).click();await expect(page.locator('.workspace-diffs')).toContainText('Recorded comparison');
- await page.getByRole('tab',{name:'History',exact:true}).click();await expect(page.getByRole('tabpanel').last()).toContainText('Checkpoint history unavailable.');
+ await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
- await panel(page,'Notes');const note=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
- await panel(page,'Output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
- await panel(page,'Notes');await expect(note).toHaveValue('Retain this unsaved owner note.');
+ await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
+ await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
+ await panel(page,'Memory');await expect(note).toHaveValue('Retain this unsaved owner note.');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});await page.screenshot({path:`${out}/notes-${width}.png`,fullPage:true});
 });
+test('Changes waits for checkpoint support and skips unavailable History',async({page})=>{
+ await host(page);
+ let finishProbe!:()=>void;
+ const probe=new Promise<void>(resolve=>{finishProbe=resolve;});
+ await page.route('**/checkpoints/capability?*',async route=>{
+  await probe;
+  await route.fulfill({json:{available:false,restore:false}});
+ });
+ await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ const source=page.getByRole('tablist',{name:'Changes source'});
+ const current=source.getByRole('tab',{name:'Current',exact:true});
+ const recorded=source.getByRole('tab',{name:'Recorded',exact:true});
+ const history=source.getByRole('tab',{name:'History',exact:true});
+ const gitHistory=source.getByRole('tab',{name:'Git history',exact:true});
+ await expect(history).toBeEnabled();
+ await history.click();
+ await expect(page.getByRole('tabpanel',{name:'History',exact:true})).toHaveText('Checking checkpoint support…');
+ const historyPanelId=await history.getAttribute('aria-controls');
+ finishProbe();
+ await expect(history).toBeDisabled();
+ await expect(history).toHaveAttribute('title','Checkpoint history is unavailable: no checkpoint service is connected');
+ await expect(history).toHaveAttribute('aria-disabled','true');
+ await expect(history).not.toHaveAttribute('aria-controls');
+ await expect(page.locator(`[id="${historyPanelId}"]`)).toHaveCount(0);
+ await expect(recorded).toHaveAttribute('aria-selected','true');
+ await expect(recorded).toBeFocused();
+ await page.keyboard.press('ArrowRight');
+ await expect(gitHistory).toBeFocused();
+ await page.keyboard.press('ArrowLeft');
+ await expect(recorded).toBeFocused();
+ await page.keyboard.press('Home');
+ await expect(current).toBeFocused();
+ await page.keyboard.press('End');
+ await expect(gitHistory).toBeFocused();
+});
+
 test('actual terminal selection reaches the same unsent composer and is serialized once by normal Send',async({page})=>{
  const h=await host(page);await panel(page,'Terminal');await expect(page.locator('.xterm-screen')).toBeVisible();
  await page.locator('.xterm-helper-textarea').focus();await page.keyboard.press('Control+Shift+a');
@@ -80,6 +118,48 @@ test('actual terminal selection reaches the same unsent composer and is serializ
  await page.getByRole('button',{name:'Send message',exact:true}).click();await expect.poll(()=>h.commands.filter(c=>c.type==='message.send').length).toBe(1);
  const sent=h.commands.find(c=>c.type==='message.send')!;expect(sent.threadId).toBe('one');expect(sent.payload.content?.match(/Reviewed failure output/g)).toHaveLength(1);await expect(chip).toHaveCount(0);expect(h.unexpected).toEqual([]);
 });
+test('Settings Escape cancels shortcut capture and only records it for Stop',async({page})=>{
+ const h=await host(page);
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON();
+  if(command.type!=='settings.update')return route.fallback();
+  const preferences:Partial<UiPreferences>=command.payload.preferences??{};
+  h.commands.push(command);
+  h.snapshot.settings.preferences=mergePreferences(getPreferences(h.snapshot.settings),preferences);
+  return route.fulfill({json:{commandId:command.id,eventSeq:++h.snapshot.seq,result:{}}});
+ });
+ const opener=page.getByRole('button',{name:'Settings',exact:true});
+ await opener.click();
+ const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+ await dialog.getByRole('tab',{name:'Keyboard Shortcuts',exact:true}).click();
+ const capture=dialog.getByRole('textbox',{name:'Toggle sidebar shortcut',exact:true});
+ const row=dialog.locator('[data-setting-id="harness-keybinding-toggleSidebar"]');
+ const original=await capture.inputValue();
+ await capture.focus();
+ await page.keyboard.press('Escape');
+ await expect(dialog).toBeVisible();
+ await expect(row).toBeFocused();
+ await expect(capture).toHaveValue(original);
+ expect(h.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
+ await capture.focus();
+ expect(await dialog.evaluate(element=>element.dispatchEvent(new Event('cancel',{cancelable:true})))).toBe(false);
+ await expect(row).toBeFocused();
+ await expect(dialog).toBeVisible();
+
+ const stop=dialog.getByRole('textbox',{name:'Stop active run shortcut',exact:true});
+ await stop.focus();
+ await page.keyboard.press('Alt+s');
+ await expect(stop).toHaveValue('Alt+S');
+ await stop.focus();
+ await page.keyboard.press('Escape');
+ await expect(stop).toHaveValue('Escape');
+ expect(h.commands.at(-1)).toMatchObject({type:'settings.update',payload:{preferences:{keybindings:{stop:'Escape'}}}});
+ await expect(dialog).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ await expect(opener).toBeFocused();
+});
+
 test('production overview and compact usage retain their exact destinations under reduced motion and light zoom',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});const h=await host(page);
  await page.evaluate(()=>{document.documentElement.dataset.theme='light';document.documentElement.dataset.motion='off';document.documentElement.style.zoom='1.5';});
@@ -112,6 +192,72 @@ test('QA r1 actual App fences named libraries by thread account and working copy
  h.workingCopy.id='copy-one';h.snapshot.threads[0].accountId='other-account';await page.reload();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');await page.keyboard.press('Escape');
  h.snapshot.threads[0].accountId=null;await page.reload();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Owner library');await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Review keyboard navigation Ready',exact:true}).click();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');expect(h.commands.filter(command=>command.type==='message.send')).toEqual([]);expect(h.unexpected).toEqual([]);
+});
+
+test('legacy thread title is a single line in navigation, the conversation and Rename',async({page})=>{
+ const title='Legacy conversation with a multiline title';
+ await host(page,'  Legacy conversation\nwith a\t multiline   title  ');
+ const row=page.getByRole('button',{name:new RegExp('^'+title)});
+ await expect(row).toHaveAttribute('aria-label',new RegExp('^'+title));
+ const header=page.locator('.chat-view-header:visible').first();
+ await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
+ await expect(header.locator('.breadcrumb strong')).toHaveCount(0);
+ await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
+ const options=page.getByRole('button',{name:'Options for '+title,exact:true});
+ await page.locator('.sidebar-thread-row',{has:options}).hover();
+ await options.click();
+ await page.getByRole('menuitem',{name:'Rename thread',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Rename thread'}).getByRole('textbox')).toHaveValue(title);
+});
+
+test('project breadcrumb stays visible at actual embedded split pane widths',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const title='Conversation title with enough words to exceed the available pane width';
+ await host(page,title);
+ const surface=page.locator('.chat-view-surface:visible').first();
+ const header=surface.locator('.chat-view-header');
+ const breadcrumb=header.locator('.breadcrumb');
+ const project=breadcrumb.locator('.breadcrumb-project');
+ const meta=header.locator('.conversation-metadata');
+ await expect(breadcrumb.locator('strong')).toHaveCount(0);
+ for(const [width,showMeta] of [[700,true],[520,true],[500,true],[440,true],[400,false],[360,false],[345,false]] as const){
+  await surface.evaluate((element,width)=>{(element as HTMLElement).style.width=width+'px';},width);
+  await expect.poll(()=>surface.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
+  await expect(project).toBeVisible();
+  await expect(project).toContainText('Audit project');
+  if(showMeta)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
+  const bounds=await project.boundingBox();
+  expect(bounds!.width).toBeGreaterThan(0);
+  expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
+  await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
+  await expect(project).toHaveAttribute('title','Audit project');
+ }
+ await expect(page.getByRole('region',{name:'Audit project / '+title,exact:true})).toBeVisible();
+ await expect(header.getByRole('button',{name:'Find in conversation'})).toBeEnabled();
+});
+
+for(const motion of ['no-preference','reduce'] as const)test(`chat header motion follows the ${motion} policy on a discrete split`,async({page})=>{
+ await page.setViewportSize({width:1220,height:900});
+ await page.emulateMedia({reducedMotion:motion});
+ await page.addInitScript(()=>{
+  const native=Element.prototype.animate;
+  Element.prototype.animate=function(...args){
+   if(this.matches('.chat-view-header .breadcrumb'))document.documentElement.dataset.testHeaderSplitMotion=String((args[1] as KeyframeAnimationOptions)?.duration);
+   return native.apply(this,args);
+  };
+ });
+ await host(page);
+ const header=page.locator('.chat-view-header:visible').first();
+ const project=header.getByText('Audit project',{exact:true});
+ await expect(project).toBeVisible();
+ await page.getByRole('button',{name:'Area actions',exact:true}).first().click();
+ await page.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+ await expect(page.getByRole('separator',{name:'Resize columns'})).toBeVisible();
+ await expect(project).toBeHidden();
+ const pageRoot=page.locator('html');
+ if(motion==='reduce')await expect(pageRoot).not.toHaveAttribute('data-test-header-split-motion');
+ else await expect(pageRoot).toHaveAttribute('data-test-header-split-motion','150');
 });
 
 test('fixture blocks foreign canonical workspace requests',async({page})=>{

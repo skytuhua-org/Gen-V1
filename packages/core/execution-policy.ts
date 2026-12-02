@@ -25,6 +25,11 @@ export interface PlatformProof {
   status: 'PASS' | 'FAIL' | 'BLOCKED' | 'UNTESTED';
   recordedAt: string;
   evidenceRef?: string;
+  /** Backend-specific immutable custody binding, when the backend exposes one. */
+  backendId?: string;
+  backendConfigurationSha256?: string;
+  backendSourceBlobSha?: string;
+  proofScriptBlobSha?: string;
 }
 
 export interface ExecutionHandle { id: string; terminate(): Promise<void> }
@@ -39,19 +44,26 @@ export interface ExecutionBackend {
   backendId: string;
   platform: string;
   installed: boolean;
-  /** Independently approved by the operator/source lock — not by this code. */
+  /** Independently approved by the operator/source lock â€” not by this code. */
   approved: boolean;
   proof: PlatformProof | null;
+  /** Immutable digest of the operator-approved backend configuration, when
+   * the backend has configuration whose exact custody is security relevant. */
+  configurationDigest?: string;
   launch(request: ApprovedLaunch): Promise<ExecutionHandle>;
 }
 
 /** A proof is valid only for the backend and host platform that it tested. */
 export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
-  return backend.platform === process.platform && backend.proof?.status === 'PASS' &&
-    backend.proof.platform === backend.platform;
+  if (backend.platform !== process.platform || backend.proof?.status !== 'PASS' || backend.proof.platform !== backend.platform) return false;
+  if (backend.configurationDigest && (
+    backend.proof.backendId !== backend.backendId ||
+    backend.proof.backendConfigurationSha256 !== backend.configurationDigest
+  )) return false;
+  return true;
 }
 
-/** Every host launch boundary — execution, debugger, language server — needs
+/** Every host launch boundary â€” execution, debugger, language server â€” needs
  * the same admission: one installed, approved backend proven for this host. */
 export function assertProvenBackend(backends: readonly ExecutionBackend[], approvedBackendId: string | null | undefined): void {
   const selection = selectBackend(approvedBackendId, backends);
@@ -107,18 +119,24 @@ export interface AdvisoryRisk {
 
 /** Deterministic advisory classifier. It runs after the authority decision,
  * explains why approval is required, and can never convert DENY to ALLOW. */
-export function advisoryRiskAssessment(request: LaunchRequest, profile: Pick<ExecutionProfileV1, 'executableAllowlist'>): AdvisoryRisk {
+export function advisoryRiskAssessment(request: LaunchRequest, _profile: Pick<ExecutionProfileV1, 'executableAllowlist'>): AdvisoryRisk {
+  // Preparation has no verified executable digest. Matching argv alone is
+  // never evidence of an approved executable identity.
+  return advisoryForVerifiedMatch(request, false);
+}
+
+function advisoryForVerifiedMatch(request: LaunchRequest, exactMatch: boolean): AdvisoryRisk {
   let uncertainty: AdvisoryRisk['uncertainty'] = 'low';
   let rationale = 'The launch matches the approved executable allowlist.';
   if (request.kind === 'shell') { uncertainty = 'high'; rationale = 'Arbitrary shell syntax is effectful and cannot be classified as read-only.'; }
-  else if (!profile.executableAllowlist.some(entry => entry.argv.length === request.argv.length && entry.argv.every((arg, i) => arg === request.argv[i]))) {
+  else if (!exactMatch) {
     uncertainty = 'medium'; rationale = 'The executable or argument vector is not an approved exact match.';
   }
   return { label: 'Advisory', classifier: 'execution-policy-advisory', model: 'deterministic-v1', version: '1.0.0', uncertainty, rationale, cannotAuthorize: true };
 }
 
 export type ExecutionDecision =
-  | { status: 'ALLOW'; backendId: string; unrestricted?: boolean; launch: ApprovedLaunch; policy: Record<string, unknown> }
+  | { status: 'ALLOW'; backendId: string; backend?: ExecutionBackend; unrestricted?: boolean; launch: ApprovedLaunch; policy: Record<string, unknown> }
   | { status: 'REQUIRE_APPROVAL'; effect: 'process' | 'shell'; effectful: true; reasons: string[]; advisory: AdvisoryRisk }
   | { status: 'DENY'; reasons: string[]; advisory?: AdvisoryRisk }
   | { status: 'BLOCKED'; code: 'BLOCKED_BACKEND_SELECTION' | 'UNSUPPORTED_BACKEND' | 'PLATFORM_PROOF_REQUIRED' | 'PROJECT_TRUST_DISABLED' | 'SECRET_REFS_DISABLED'; reasons: string[] }
@@ -163,7 +181,8 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
   }
 
   const request = input.request;
-  const advisory = () => advisoryRiskAssessment(request, profile);
+  let exactExecutableMatch = false;
+  const advisory = () => advisoryForVerifiedMatch(request, exactExecutableMatch);
   const deny = (reasons: string[]): ExecutionDecision => ({ status: 'DENY', reasons, advisory: advisory() });
   const requireApproval = (effect: 'process' | 'shell', reasons: string[]): ExecutionDecision => ({ status: 'REQUIRE_APPROVAL', effect, effectful: true, reasons, advisory: advisory() });
 
@@ -206,6 +225,7 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
     entry.executableSha256 === executableSha256 &&
     entry.argv.length === request.argv.length && entry.argv.every((arg, index) => arg === request.argv[index]));
   if (!approvedEntry) return requireApproval('process', ['The executable digest or argument vector is not an approved exact match.']);
+  exactExecutableMatch = true;
 
   const selection = selectBackend(input.approvedBackendId, input.backends ?? []);
   if (selection.status === 'UNSUPPORTED_BACKEND') return blocked('UNSUPPORTED_BACKEND', [selection.reason]);
@@ -225,7 +245,7 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
     networkPolicy: profile.networkPolicy, secretRefs: [...profile.secretRefs],
   };
   return {
-    status: 'ALLOW', backendId: backend.backendId, launch,
+    status: 'ALLOW', backendId: backend.backendId, backend, launch,
     policy: {
       profileId: profile.profileId, version: profile.version, backendId: backend.backendId,
       executableSha256, executable: request.executable, argv: [...request.argv], cwd: cwdCanonical,

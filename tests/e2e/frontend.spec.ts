@@ -70,6 +70,7 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
       return route.fulfill({ json: { url: `http://localhost:4318/widget/${artifact.id}/${artifact.revision}?ticket=test-${state.mounts}#token=token-${state.mounts}&mountId=mount-${state.mounts}`, token: `token-${state.mounts}`, mountId: `mount-${state.mounts}`, revision: artifact.revision } });
     }
     if (url.pathname.endsWith('/source')) return route.fulfill({ body: JSON.stringify(state.snapshot.artifacts[0]?.spec ?? {}) });
+    if (url.pathname.startsWith('/api/session-branches/')) return route.fulfill({ json: { enabled: { branch: false, import: false }, capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: [] }, captures: [], branch: null, children: [], imports: [] } });
     const workbench = url.pathname.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
     if (workbench) {
       const thread = state.snapshot.threads.find(item => item.id === workbench[1]);
@@ -153,7 +154,7 @@ test('the accepted Settings model reaches a new task composer and its next sent 
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('First');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Models & Accounts', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Default model', exact: true }).click();
   await page.getByRole('option', { name: 'Second', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.modelId).toBe('test/second');
@@ -248,7 +249,7 @@ const readJournal = (page: Page, key: string) => page.evaluate(async key => { co
 const grantResourceDialog = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Projects & Working Copies', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await settings.getByRole('button', { name: 'Add resource', exact: true }).click();
   return page.getByRole('dialog', { name: 'Add a resource', exact: true });
 };
@@ -257,9 +258,10 @@ test('settings inventory is searchable across all sections and unavailable capab
   await host(page, populated()); await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
-    await expect(settings.getByRole('button', { name: label, exact: true })).toBeVisible();
+  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
+    await expect(settings.getByRole('tab', { name: label, exact: true })).toBeVisible();
   }
+  await expect(settings.getByRole('tab', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
   await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: /^Send shortcut/ }).click();
@@ -276,12 +278,12 @@ test('accepted preferences survive reload and preserve the composer and structur
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my next message');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Chat width', exact: true }).click();
   await page.getByRole('option', { name: 'Full available width', exact: true }).click();
   await settings.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.chatWidth).toBe('full');
-  await settings.getByRole('button', { name: 'Chat & Composer', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Chat & Composer', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Send shortcut', exact: true }).click();
   await page.getByRole('option', { name: 'Ctrl / ⌘ Enter to send', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.sendShortcut).toBe('mod-enter');
@@ -307,18 +309,19 @@ test('workspace layout persists and context unknowns never appear as zero', asyn
   const launcher = page.getByRole('region', { name: 'Workspace launcher' });
   await expect(launcher.getByRole('button', { name: 'Device', exact: true })).toBeDisabled();
   await expect(launcher.getByRole('button', { name: 'Files', exact: true })).toBeEnabled();
-  await page.getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Usage', exact: true }).click();
+  await page.getByRole('region', { name: 'Workspace panel', exact: true }).getByRole('button', { name: 'Add surface', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Usage (dialog)', exact: true }).click();
   const usageDialog = page.getByRole('dialog', { name: 'Usage', exact: true });
-  await expect(usageDialog).toContainText('No usage reported yet');
+  await expect(usageDialog).toContainText('No usage recorded yet');
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="tablist"]')))).toBe(false);
   await usageDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.reload();
   await expect(page.locator('.app-shell:not(.embedded-thread-app)')).toHaveAttribute('data-sidebar-collapsed', 'true');
-  await expect(page.getByRole('complementary', { name: 'Workspace panel', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Workspace panel', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
-  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText('Usage is not reported until the first response completes.');
+  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText("Context use isn't reported for this session yet.");
   await expect(page.getByRole('progressbar', { name: 'Context used' })).toHaveCount(0);
 });
 
@@ -331,10 +334,10 @@ test('workspace artifact tabs preserve the exact authenticated widget mount and 
   await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
   await expect(page.locator('.artifact-in-workspace')).toBeVisible();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep the same mounted editor');
-  const tools = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  const tools = page.getByRole('region', { name: 'Workspace panel', exact: true });
   await tools.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
-  await tools.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Memory', exact: true }).click();
+  await tools.getByRole('tab', { name: 'Memory', exact: true }).click();
   await tools.getByRole('tab', { name: 'Artifact', exact: true }).click();
   await frame.getByRole('textbox', { name: 'Widget note' }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toBeFocused();
@@ -355,33 +358,40 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
   await page.route('**/api/resources/project-one/content**', async route => { reads.push(new URL(route.request().url()).search); await route.fulfill({ contentType: 'text/plain', body: 'Scoped fixture contents' }); });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: 'Workspace panel' });
+  const panel = page.getByRole('region', { name: 'Workspace panel' });
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click();
   await panel.getByRole('button', { name: /example.txt/ }).click();
   await expect(panel.getByText('Scoped fixture contents', { exact: true })).toBeVisible();
   expect(reads).toEqual(['/api/resources/project-one/tree', '?path=example.txt']);
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Diff', exact: true }).click();
   await expect(panel.getByText('old value', { exact: true })).toBeVisible();
   await expect(panel.getByText('new value', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Executor output', exact: true }).click();
   await expect(panel).toContainText('one real fixture check passed');
   await expect(panel).not.toContainText('Recorded executor receipts and output. Open Terminal for an interactive host session.');
 });
 
 test('sidebar presentation, ordering and keyboard resize leave runtime status unchanged', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const state = await host(page, populated()); await page.goto('/');
+  const initial = populated();
+  initial.threads[1]!.status = 'working';
+  const state = await host(page, initial); await page.goto('/');
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task'})}).hover();
   await page.getByRole('button', { name: 'Options for First task' }).click();
   await page.getByRole('menuitem', { name: 'Pin thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[0]?.presentation?.pinned).toBe(true);
   expect(state.snapshot.threads[0]!.status).toBe('ready');
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Second task'})}).hover();
   await page.getByRole('button', { name: 'Options for Second task' }).click();
   await page.getByRole('menuitem', { name: 'Settle thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[1]?.presentation?.settled).toBe(true);
-  expect(state.snapshot.threads[1]!.status).toBe('ready');
+  expect(state.snapshot.threads[1]!.status).toBe('working');
+  await expect(page.locator('[data-thread-list="settled"] [data-thread-id="two"]')).toBeVisible();
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toHaveCount(0);
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
   await resize.focus(); await resize.press('ArrowRight');
   await expect(resize).toHaveAttribute('aria-valuenow', '268');
@@ -425,7 +435,8 @@ test('reported context categories and accepted compaction remain anchored and ke
   await page.keyboard.press('Escape');
   await expect.poll(() => state.commands.filter(item => item.type === 'run.stop').length).toBe(1);
   await page.setViewportSize({ width: 390, height: 844 });
-  await anchor.click();
+  await page.getByRole('button', { name: 'More composer actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Inspect context usage', exact: true }).click();
   await inspector.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
   const narrowBox = (await inspector.boundingBox())!;
   expect(narrowBox.width).toBeGreaterThanOrEqual(320);
@@ -439,7 +450,7 @@ test('appearance settings keeps one visible section heading at desktop and narro
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
   const visibleAppearanceHeadings = () => page.evaluate(() => Array.from(document.querySelectorAll('.settings-content h1, .settings-content h2, .settings-content legend'))
     .filter(element => element.textContent?.trim() === 'Appearance')
     .filter(element => {
@@ -469,7 +480,7 @@ test('capture shell and settings review batch', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('shell-workspace.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-settings.png'), fullPage: true });
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
@@ -515,8 +526,13 @@ for (const kind of ['structured', 'widget'] as const) test(`work activity groups
   await expect(activity.getByRole('listitem').first()).not.toBeVisible();
   expect(await summary.evaluate(element => getComputedStyle(element).fontSize)).toBe('14px');
   expect((await summary.boundingBox())!.height).toBeLessThan(32);
-  const gap = await page.evaluate(() => document.querySelector('.artifact')!.getBoundingClientRect().top - document.querySelector('details.activity')!.getBoundingClientRect().bottom);
-  expect(gap).toBeLessThanOrEqual(24);
+  // Visible message metadata intentionally separates the activity and artifact messages; keep the artifact compact beneath its own meta row.
+  const artifactSpacing = await page.evaluate(() => {
+    const artifact = document.querySelector('.artifact'), meta = artifact?.closest('.message')?.querySelector('.message-meta');
+    return artifact && meta ? artifact.getBoundingClientRect().top - meta.getBoundingClientRect().bottom : null;
+  });
+  expect(artifactSpacing).toBeLessThanOrEqual(24);
+  expect(await page.evaluate(() => document.querySelector('.message-assistant')?.contains(document.querySelector('.artifact')) ?? false)).toBe(true);
   await page.evaluate(() => Object.assign(window, { __activityMount: document.querySelector('.artifact input, .artifact iframe'), __artifactMessage: document.querySelector('.message-assistant'), __activityDisclosure: document.querySelector('details.activity') }));
   const append = async (content: string) => {
     state.snapshot.messages.splice(-1, 0, { id: `progress-${state.snapshot.seq}`, threadId: 'one', role: 'activity', content, createdAt: timestamp, runId: 'live-run' });
@@ -978,6 +994,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Preserve before archive');
   await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to checkpoint' }).click();
@@ -985,9 +1002,10 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.',{exact:true}).count()).toBe(0);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click(); await expect(frame.locator('#receipt')).toHaveText('Saved revision 1'); expect(await unloadIsGuarded(page)).toBe(false);
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Explicitly discarded'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
-  await expect(page.getByText('Lease release failed; retain your draft.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' }).getByText('Lease release failed; retain your draft.', { exact: true })).toBeVisible();
   expect(state.commands.filter(cmd=>cmd.type==='thread.archive')).toHaveLength(0);expect(await unloadIsGuarded(page)).toBe(true);
   await expect(frame.getByRole('textbox',{name:'Widget note'})).toHaveValue('Explicitly discarded');
   state.failRelease=false;
@@ -1014,7 +1032,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1069,18 +1087,19 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('button', { name: 'Connect a model to get started' }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();
   await page.getByRole('dialog', { name: 'Select project', exact: true }).getByRole('option', { name: 'No project', exact: true }).click();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for New thread', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for New thread', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rename thread' }).click();
   await page.getByRole('textbox', { name: 'Thread name' }).fill('My local task');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.locator('.breadcrumb')).toContainText('My local task');
   await page.getByRole('textbox', { name: 'Search threads' }).fill('absent');
-  await expect(page.getByText('No matching threads.')).toBeVisible();
+  await expect(page.locator('.sidebar-empty')).toBeVisible();
   expect(state.csrf.every(token => token === 'test-csrf-token')).toBe(true);
 });
 
@@ -1120,7 +1139,7 @@ test('resource picker survives thread creation and uploads contain the selected 
   await grant.getByRole('button', { name: 'Add resource', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('A draft before granting access');
-  await page.locator('input[type=file]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
   await expect.poll(() => state.commands.find(item => item.type === 'resource.upload')?.payload).toEqual({ name: 'evidence.txt', mimeType: 'text/plain', base64: Buffer.from('Actual attachment bytes').toString('base64') });
 });
 
@@ -1230,7 +1249,8 @@ test('state conflicts retain a recoverable local draft and prevent stale actions
   await expect(page.getByRole('alert')).toContainText('The saved draft changed');
   expect(state.commands.some(item => item.type === 'action.submit')).toBe(false);
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Keep both versions');
+  await expect(page.getByRole('button', { name: 'Newer state is saved · recovered draft kept' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Remote change');
 });
 
 test('real submit, pending input and operation approval carry exact host identities', async ({ page }) => {
@@ -1389,3 +1409,36 @@ test('keyboard, narrow layout and reduced motion remain usable', async ({ page }
   const duration = await page.locator('.sidebar').evaluate(element => getComputedStyle(element).transitionDuration);
   expect(parseFloat(duration)).toBeLessThan(.01);
 });
+
+test('saved drafts composer slot covers loading, retry and ready states', async ({ page }) => {
+  const initial = populated();
+  initial.threads[0] = { ...initial.threads[0]!, projectId: 'project', workspaceId: 'copy' };
+  const projectContext = { project: { id: 'project', name: 'Project', authority: { kind: 'local' }, createdAt: timestamp }, threadId: 'one', workingCopy: { id: 'copy', path: '/tmp/copy' }, machineName: 'Fixture', editor: { available: false, label: 'Editor' }, branch: null, head: null, changes: { added: null, removed: null, files: null }, lineage: [], scripts: [], capabilities: { git: false, terminal: false, pullRequests: false } };
+  let behavior: 'pending' | 'error' | 'ready' = 'pending';
+  const pending: (() => void)[] = [];
+  await host(page, initial);
+  await page.route('**/api/projects/project/context?*', route => {
+    if (behavior === 'pending') return new Promise<void>(resolve => pending.push(() => { void route.fulfill({ json: projectContext }); resolve(); }));
+    if (behavior === 'error') return route.fulfill({ status: 500, json: { error: { code: 'CONTEXT_FAILED', message: 'Project context failed.' } } });
+    return route.fulfill({ json: projectContext });
+  });
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Saved drafts', exact: true });
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute('title', 'Loading saved drafts…');
+  pending.splice(0).forEach(resolve => resolve());
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  behavior = 'error';
+  await page.reload();
+  await expect(trigger).toBeEnabled();
+  await expect(trigger).toHaveAttribute('title', 'Saved drafts are unavailable — click to retry.');
+  behavior = 'ready';
+  await trigger.click();
+  await trigger.click();
+  await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
+});
+

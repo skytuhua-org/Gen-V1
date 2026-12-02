@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { HarnessError, type ModelInfo, type RuntimeAdapter, type RuntimeCallbacks, type RunContext, type StartRun } from '../contracts/index.ts';
+import { HarnessError, type ModelInfo, type NativeAttemptUsageV1, type RuntimeAdapter, type RuntimeCallbacks, type RunContext, type StartRun } from '../contracts/index.ts';
 import { OFFICIAL_RUNTIME_PROVIDER_IDS, isConnectionProviderId, isOfficialRuntimeProviderId } from '../contracts/connections.ts';
 import { encodeInput } from '../runtime-pi/input-envelope.ts';
 import { sameContext } from '../runtime-pi/ipc.ts';
@@ -148,15 +148,30 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       ready(driver) { authority.driver = driver; if (!current(authority)) void driver.close().catch(() => {}); },
     };
   }
+  function reportNativeUsage(authority: Authority, wireId: string, receipt: NativeAttemptUsageV1): void {
+    if (!current(authority) || authority.settled) return;
+    const inputs = authority.manifest?.value.inputs;
+    const input = inputs && Object.hasOwn(inputs, wireId) ? inputs[wireId] : undefined;
+    if (!input || input.runId !== authority.ctx.runId || input.epoch !== authority.ctx.epoch) return;
+    // An owned submission may carry unavailable coverage. Raw counters need the
+    // confirmed native receipt even when they will stay an unresolved aggregate.
+    if (!input.observed && receipt.source !== 'unavailable') return;
+    try { void Promise.resolve(callbacks?.onNativeAttemptUsage?.({ ...authority.ctx }, receipt)).catch(() => {}); }
+    catch { /* Private evidence cannot veto native settlement. */ }
+  }
   async function open(authority: Authority, ctx: DriverContext, modelId?: string,maintenance=false): Promise<OfficialDriver> {
-    if (authority.provider === 'claude-code') return openClaude(ctx, dependencies.claudeSdk ?? await import('@anthropic-ai/claude-agent-sdk'), modelId);
+    const observeUsage = callbacks?.onNativeAttemptUsage;
+    if (authority.provider === 'claude-code') return openClaude(ctx, dependencies.claudeSdk ?? await import('@anthropic-ai/claude-agent-sdk'), modelId,
+      observeUsage ? ({ wireUuid, ...receipt }) => reportNativeUsage(authority, wireUuid, receipt) : undefined);
     if (authority.provider === 'gemini-cli') {
       const { openGemini } = await import('./gemini.ts');
       // Maintenance suppresses every replayed conversation update. Only an advertised
       // command and its terminal response can establish compaction completion.
-      return openGemini(ctx, dependencies.spawn ?? spawn, modelId,maintenance);
+      return openGemini(observeUsage ? { ...ctx, onAttemptUsage: ({ wireId, ...receipt }) => reportNativeUsage(authority, wireId, receipt) } : ctx,
+        dependencies.spawn ?? spawn, modelId,maintenance);
     }
-    if (authority.provider === 'cursor-sdk') return (await import('./cursor.ts')).openCursor(ctx, dependencies.spawn ?? spawn, modelId, maintenance);
+    if (authority.provider === 'cursor-sdk') return (await import('./cursor.ts')).openCursor(ctx, dependencies.spawn ?? spawn, modelId, maintenance,
+      observeUsage ? ({ wireId, ...receipt }) => reportNativeUsage(authority, wireId, receipt) : undefined);
     throw new HarnessError('OFFICIAL_PROVIDER_UNAVAILABLE', 'The official runtime provider is unknown.');
   }
   async function deliver(authority: Authority, input: StartRun): Promise<void> {

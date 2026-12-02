@@ -1,7 +1,8 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { HarnessError, type RunContext, type StartRun } from "../contracts/index.ts";
-import { dispatchInput } from "./delivery.ts";
+import { dispatchInput, installInputProjection } from "./delivery.ts";
 import { EventNormalizer } from "./events.ts";
+import { observePiAttemptUsage } from "./pi-usage-evidence.ts";
 import { encodeInput } from "./input-envelope.ts";
 import { CheckpointBridge, sameContext, ToolBridge, type ToolReply, type CheckpointReply } from "./ipc.ts";
 import {sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
@@ -12,13 +13,14 @@ import { openTaskSession, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
 let initialInput:StartRun|undefined;
 let context: RunContext | undefined;
 let normalizer: EventNormalizer | undefined;
+let projection: ReturnType<typeof installInputProjection> | undefined;
 let shuttingDown = false;
 let settled = false;
 let controls = Promise.resolve();
@@ -44,10 +46,10 @@ async function initialize(command: Command) {
     if(bounded&&(event.type==='assistant.delta'||event.type==='assistant.message')){
       const bytes=Buffer.byteLength(String(event.type==='assistant.delta'?event.delta??'':event.content??''));
       if(event.type==='assistant.delta')outputBytes+=bytes;
-      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:extraction?'MEMORY_EXTRACTION_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:extraction?'Memory extraction exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
+      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;projection?.clearPending();void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:extraction?'MEMORY_EXTRACTION_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:extraction?'Memory extraction exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
     }
     // Revoke locally before the host can observe settlement and clear its active run.
-    if (event.type === "settled") { settled = true; session?.clearQueue(); }
+    if (event.type === "settled") { settled = true; projection?.clearPending(); session?.clearQueue(); }
     send({ type: "event", event, ctx: context });
   });
   const paths = taskPaths(command.dataDir, input.threadId);
@@ -70,11 +72,31 @@ async function initialize(command: Command) {
     tools: customTools.map(tool => tool.name), customTools,...(command.modelOnly?{noTools:'all' as const}:{}),
   });
   session = created.session;
+  if (command.modelOnly && command.projectSemanticInput === true) {
+    const owner = context;
+    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown);
+  }
   if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
+  if (command.measureAttemptUsage === true) {
+    const measuredSession = session;
+    const workerOwner = context;
+    measuredSession.agent.streamFunction = observePiAttemptUsage(
+      measuredSession.agent.streamFunction,
+      model,
+      () => measuredSession.isCompacting ? 'compaction' : measuredSession.isRetrying ? 'retry' :
+        prediction ? 'prediction' : extraction ? 'memory' : command.purpose === 'context-auxiliary' ? 'unknown' : 'foreground',
+      attemptUsage => {
+        // Separate from normal runtime events and host usage summaries. The
+        // owning host must admit the private IPC message before joining it.
+        if (context === workerOwner && !settled) send({ type: 'usage.attempt', ctx: workerOwner, attemptUsage });
+      },
+    );
+  }
   if (shuttingDown) { session.dispose(); throw new Error("Pi run aborted during initialization."); }
   const allowed = new Set(customTools.map(tool => tool.name));
   if (session.getActiveToolNames().some(name => !allowed.has(name))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
   session.subscribe(event => {
+    if (event.type === "message_start") projection?.observe(event.message);
     if (event.type === "agent_settled") { sessionPath(); usage(); }
     normalizer!.accept(event, session!);
     if (["entry_appended", "message_end", "compaction_end"].includes(event.type)) {
@@ -109,15 +131,22 @@ async function handle(command: Command) {
       if (session.isCompacting) throw new Error("Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.");
       // prompt() can cross an async input preflight and start a new run after settlement.
       // Queue-only delivery cannot restart this context, even if settlement wins that race.
-      const disposition = await session.followUp(encodeInput(command.input!), undefined, { source: "rpc" });
-      try { assertInputAuthority(); }
-      catch (error) { session.clearQueue(); throw error; }
-      if (disposition === "handled") throw new Error("Pi unexpectedly consumed the application input.");
+      const wire = encodeInput(command.input!);
+      const discard = projection?.stage(wire);
+      try {
+        const disposition = await session.followUp(wire, undefined, { source: "rpc" });
+        try { assertInputAuthority(); }
+        catch (error) { projection?.clearPending(); session.clearQueue(); throw error; }
+        if (disposition === "handled") throw new Error("Pi unexpectedly consumed the application input.");
+      } catch (error) {
+        discard?.();
+        throw error;
+      }
     } else {
       await dispatchInput(session, command.input!, error => {
         normalizer!.emit("error", { message: safeError(error) });
         sessionPath(); usage();
-      });
+      }, projection?.stage);
     }
     sessionPath();
     return null;
@@ -138,7 +167,7 @@ process.on("message", (message: Command | ToolReply | CheckpointReply) => {
   if (message.type !== "command") return;
   if (message.command === "abort") {
     if (context && !sameContext(message.ctx, context)) return;
-    shuttingDown = true; bridge?.close();checkpointBridge?.close();
+    shuttingDown = true; projection?.clearPending(); bridge?.close();checkpointBridge?.close();
     void (session?.abort() ?? Promise.resolve()).then(() => send({ type: "response", requestId: message.requestId, value: null }), () => send({ type: "response", requestId: message.requestId, value: null }));
     return;
   }
