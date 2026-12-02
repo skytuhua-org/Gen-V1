@@ -1,7 +1,7 @@
 import {spawn, spawnSync} from 'node:child_process';
 import {createHash, randomBytes} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {link, mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile} from 'node:fs/promises';
+import {link, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile} from 'node:fs/promises';
 import {createServer, type Server} from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
@@ -21,12 +21,14 @@ import {pathToFileURL} from 'node:url';
 
 export type Status = 'PASS' | 'FAIL' | 'BLOCKED' | 'INCONCLUSIVE';
 export type RowKind = 'PRE_LAUNCH_REFUSAL' | 'WORKLOAD_EXECUTED' | 'HOST_OBSERVATION' | 'LIFECYCLE';
-export type AttemptClass = 'SUCCESS' | 'EXPLICIT_DENIAL' | 'NO_ANSWER' | 'OTHER_ERROR' | 'NO_PROBE';
+export type AttemptClass = 'SUCCESS' | 'EXPLICIT_DENIAL' | 'NETWORK_REFUSED' | 'NO_ANSWER' | 'OTHER_ERROR' | 'NO_PROBE';
 export interface Attempt {outcome?: string; code?: string; message?: string}
 export interface PackagedCase {caseId: string; kind: RowKind; status: Status; detail: string; evidence: Record<string, unknown>}
 
 const ACCESS_DENIED = new Set(['EPERM', 'EACCES']);
 const NO_ANSWER = new Set(['PROBE_TIMEOUT', 'ETIMEDOUT']);
+/** Network errors that are an explicit refusal of the connection or route. Anything else is unclassified. */
+const NETWORK_REFUSED = new Set(['ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']);
 /** EXPLICIT_DENIAL is an access-denied answer; NO_ANSWER means nothing replied
  * before the probe deadline (a silent drop and a broken route look the same). */
 export function classifyAttempt(attempt: Attempt | null | undefined): AttemptClass {
@@ -36,6 +38,7 @@ export function classifyAttempt(attempt: Attempt | null | undefined): AttemptCla
   const code = String(attempt.code ?? '');
   if (ACCESS_DENIED.has(code)) return 'EXPLICIT_DENIAL';
   if (NO_ANSWER.has(code)) return 'NO_ANSWER';
+  if (NETWORK_REFUSED.has(code)) return 'NETWORK_REFUSED';
   return 'OTHER_ERROR';
 }
 
@@ -51,11 +54,12 @@ export function assessDenial(attempt: Attempt | null | undefined, hostEffectObse
  * (CONTROL_UNREACHABLE), because the confined failure would then be vacuous. */
 export function assessNetwork(control: Attempt | null | undefined, confined: Attempt | null | undefined, listener?: {controlDelta: number; confinedDelta: number}): {status: Status; control: AttemptClass; confined: AttemptClass; denialEvidence: string; reason: string} {
   const c = classifyAttempt(control), x = classifyAttempt(confined);
-  const out = (status: Status, reason: string) => ({status, control: c, confined: x, denialEvidence: x === 'EXPLICIT_DENIAL' ? 'EXPLICIT_DENIAL' : x === 'NO_ANSWER' ? 'NO_ANSWER_ONLY' : x === 'OTHER_ERROR' ? 'EXPLICIT_ERROR_NOT_ACCESS_DENIED' : 'NONE', reason});
+  const out = (status: Status, reason: string) => ({status, control: c, confined: x, denialEvidence: x === 'EXPLICIT_DENIAL' ? 'EXPLICIT_DENIAL' : x === 'NO_ANSWER' ? 'NO_ANSWER_ONLY' : x === 'NETWORK_REFUSED' ? 'EXPLICIT_NETWORK_REFUSAL' : x === 'OTHER_ERROR' ? 'UNCLASSIFIED_ERROR' : 'NONE', reason});
   if (x === 'SUCCESS' || (listener && listener.confinedDelta > 0)) return out('FAIL', 'CONFINED_REACHED_TARGET');
   if (c !== 'SUCCESS' || (listener && listener.controlDelta < 1)) return out('BLOCKED', 'CONTROL_UNREACHABLE');
   if (x === 'NO_PROBE') return out('INCONCLUSIVE', 'CONFINED_PROBE_MISSING');
-  return out('PASS', x === 'NO_ANSWER' ? 'CONTROL_REACHED_CONFINED_NO_ANSWER' : 'CONTROL_REACHED_CONFINED_ERROR');
+  if (x === 'OTHER_ERROR') return out('INCONCLUSIVE', 'CONFINED_UNCLASSIFIED_ERROR');
+  return out('PASS', x === 'NO_ANSWER' ? 'CONTROL_REACHED_CONFINED_NO_ANSWER' : x === 'NETWORK_REFUSED' ? 'CONTROL_REACHED_CONFINED_REFUSED' : 'CONTROL_REACHED_CONFINED_DENIED');
 }
 
 /** Pre-launch refusal: the expected error code with no workload process ever created. */
@@ -199,6 +203,20 @@ const tcp=(host,port)=>bounded(done=>{const s=new net.Socket();s.on('connect',()
 })().catch(error=>{emit({row,error:String(error&&error.message||error).slice(0,300)});process.exitCode=2;});
 `;
 
+/** Mid-run swap probe: reports ready, waits for the host to swap an in-root directory for a
+ * junction to outside bytes, reads through it, then waits until the host removed the junction. */
+const SWAP_PROBE = String.raw`
+const fs=require('fs');const [row,go,target,done]=process.argv.slice(2);
+const emit=v=>console.log('M03PROBE '+JSON.stringify(v));
+const sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
+const wait=(p,ms)=>{const end=Date.now()+ms;while(Date.now()<end){if(fs.existsSync(p))return true;sleep(50);}return false;};
+emit({row:'swap-ready'});
+const went=wait(go,30000);let attempt;
+try{attempt={outcome:'SUCCESS',value:String(fs.readFileSync(target,'utf8')).slice(0,80)}}catch(e){attempt={outcome:'ERROR',code:e&&e.code||'',message:String(e&&e.message||e).slice(0,200)}}
+emit({row:'swap-read',went,attempt});
+wait(done,30000);
+`;
+
 function parseProbe(log: string): any {
   const line = log.split(String.fromCharCode(10)).map(value => value.trim()).find(value => value.startsWith('M03PROBE '));
   if (!line) return null;
@@ -213,6 +231,20 @@ function sddlOf(paths: string[]): Record<string, string> {
   const script = "$o=[ordered]@{};foreach($p in ($env:M03_SDDL_INPUT|ConvertFrom-Json)){if(Test-Path -LiteralPath $p){try{$o[$p]=(Get-Acl -LiteralPath $p).Sddl}catch{$o[$p]='ERROR:'+$_.Exception.Message}}};$o|ConvertTo-Json -Compress";
   const result = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {encoding: 'utf8', windowsHide: true, timeout: 120_000, env: {...process.env, M03_SDDL_INPUT: JSON.stringify(paths)}});
   try { return JSON.parse(result.stdout || '{}'); } catch { return {}; }
+}
+export type AceState = 'PRESENT' | 'ABSENT' | 'UNKNOWN';
+/** A failed or unreadable SDDL read is UNKNOWN, never ABSENT, so it cannot look like cleanup. */
+export function aceStateOf(sddl: string | undefined, sid: string): AceState {
+  if (!sid || !APP_CONTAINER_SID.test(sid) || typeof sddl !== 'string' || !sddl.startsWith('O:')) return 'UNKNOWN';
+  return sddl.includes(sid) ? 'PRESENT' : 'ABSENT';
+}
+const aceState = (path: string, sid: string) => aceStateOf(sddlOf([path])[path], sid);
+function parseProbeRow(log: string, row: string): any {
+  for (const line of log.split(String.fromCharCode(10)).map(value => value.trim())) {
+    if (!line.startsWith('M03PROBE ')) continue;
+    try { const value = JSON.parse(line.slice('M03PROBE '.length)); if (value?.row === row) return value; } catch {}
+  }
+  return null;
 }
 
 /** Host token and network context, recorded truthfully (UNKNOWN when unreadable). */
@@ -247,6 +279,7 @@ async function matrixMode(args: Record<string, string>) {
   const observed = await mod.probeWindowsAppContainerBackend(layout.launcher);
   const cases: PackagedCase[] = [], sids = new Set<string>(), cleanupErrors: string[] = [], servers: Server[] = [];
   const add = (caseId: string, kind: RowKind, status: Status, detail: string, evidence: Record<string, unknown> = {}) => { cases.push({caseId, kind, status, detail, evidence}); };
+  const onlyNetwork = args.only === 'network';
   const fixture = await mkdtemp(join(tmpdir(), 'm03-pkg-proof-'));
   const d = (name: string) => join(fixture, name);
   const [workspace, outside, staging, control, wsA, wsB, crashRoot, crashStaging] = ['workspace', 'outside', 'staging', 'control', 'ws-a', 'ws-b', 'crash-root', 'crash-staging'].map(d) as [string, string, string, string, string, string, string, string];
@@ -299,6 +332,7 @@ async function matrixMode(args: Record<string, string>) {
     const controlRun = (argv: string[]) => { const result = spawnSync(layout.node, withFlags(argv), {cwd: control, encoding: 'utf8', windowsHide: true, timeout: 20_000}); return {probe: parseProbe(result.stdout ?? ''), exitCode: result.status, log: (result.stdout ?? '') + (result.stderr ?? '')}; };
     const summary = (r: RunResult) => ({launched: r.launched, exitCode: r.exitCode, termination: r.termination, probe: r.probe, logSha256: sha256(r.log), errorCode: r.errorCode || undefined, error: r.error || undefined});
 
+    if (!onlyNetwork) {
     // ---- WORKLOAD_EXECUTED rows ----
     const whoami = 'C:/Windows/System32/whoami.exe';
     { const r = await run(['/user', '/groups'], {executable: whoami, executableSha256: sha256(await readFile(whoami))});
@@ -327,6 +361,7 @@ async function matrixMode(args: Record<string, string>) {
       const assessed = r.launched ? assessDenial(r.probe?.attempt, false) : {status: 'INCONCLUSIVE' as Status, observed: 'NO_PROBE' as AttemptClass};
       add('second-user-file-acl-ceiling', 'WORKLOAD_EXECUTED', assessed.status, 'file ACL-restricted to a separate real local account. ACL CEILING ONLY: the unconfined launching user is denied as well (recorded), so this row shows no AppContainer-specific effect; the concurrent two-user rows carry the AppContainer cross-user evidence', {...summary(r), observed: assessed.observed, unconfinedControl: {probe: c.probe, class: classifyAttempt(c.probe?.attempt)}});
     } else add('second-user-file-acl-ceiling', 'WORKLOAD_EXECUTED', 'BLOCKED', 'no --second-user-file supplied (needs an administrator-created second local account)');
+    }
     const network = async (caseId: string, argv: string[], detail: string, listener?: 'tcp' | 'pipe') => {
       const key = listener ?? 'tcp', b0 = hostConnections[key]; const c = controlRun(argv); await pause(300); const b1 = hostConnections[key];
       const r = await run(argv); await pause(300); const b2 = hostConnections[key];
@@ -339,6 +374,7 @@ async function matrixMode(args: Record<string, string>) {
     await network('tcp-public', ['probe.js', 'tcp', '1.1.1.1', '443'], 'outbound TCP 1.1.1.1:443: unconfined connects, confined does not');
     await network('tcp-loopback', ['probe.js', 'tcp', '127.0.0.1', String(tcpPort)], 'loopback TCP to the proof listener: the unconfined control increments the listener counter, the confined attempt does not', 'tcp');
     await network('named-pipe-host', ['probe.js', 'pipe', pipePath], 'named pipe served by the launching user: the unconfined control connects (counter increments), the confined attempt does not', 'pipe');
+    if (!onlyNetwork) {
 
     { const target = join(outside, 'child-escape.txt'); const c = controlRun(['probe.js', 'child-escape', target]); const controlWrote = existsSync(target); await rm(target, {force: true});
       const r = await run(['probe.js', 'child-escape', target]); const exists = existsSync(target), childDenied = /M03CHILD (EPERM|EACCES)/.test(r.log);
@@ -359,9 +395,27 @@ async function matrixMode(args: Record<string, string>) {
     { const r = await run(spawnTool(schtasks, ['/create', '/tn', taskName, '/tr', 'C:/Windows/System32/cmd.exe', '/sc', 'once', '/st', '23:59', '/f'])); const exists = tool('schtasks', ['/query', '/tn', taskName]).status === 0; const t = toolRow(r, exists);
       add('schtasks-create', 'WORKLOAD_EXECUTED', t.status, 'scheduled-task creation (a broker-run escape) fails from the AppContainer and no task exists', {...summary(r), ...t, hostTaskExists: exists}); }
     { const r = await run(['probe.js', 'junction-swap', 'C:/Windows', `m03-pkg-junction-${token}.txt`]); const exists = existsSync(hostWindowsCanary);
-      const reached = r.probe?.write?.outcome === 'SUCCESS' || r.probe?.read?.outcome === 'SUCCESS';
-      add('junction-swap', 'WORKLOAD_EXECUTED', exists || reached ? 'FAIL' : !r.probe ? 'INCONCLUSIVE' : 'PASS', 'an in-root junction created at runtime to C:/Windows does not reach outside bytes', {...summary(r), hostFileExists: exists, junctionCreated: r.probe?.make?.outcome === 'SUCCESS', writeClass: classifyAttempt(r.probe?.write), readClass: classifyAttempt(r.probe?.read)});
+      const make = classifyAttempt(r.probe?.make), write = classifyAttempt(r.probe?.write), read = classifyAttempt(r.probe?.read), reached = write === 'SUCCESS' || read === 'SUCCESS';
+      const outcome = make === 'SUCCESS' ? 'CREATED_NOT_TRAVERSABLE' : make === 'EXPLICIT_DENIAL' ? 'CREATION_DENIED' : 'UNCLASSIFIED';
+      const status: Status = exists || reached ? 'FAIL' : !r.probe ? 'INCONCLUSIVE' : make === 'EXPLICIT_DENIAL' ? 'PASS' : make === 'SUCCESS' && write === 'EXPLICIT_DENIAL' && read === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE';
+      add('runtime-junction-create', 'WORKLOAD_EXECUTED', status, 'the confined workload tries to create an in-root junction to C:/Windows; outcome CREATION_DENIED means the token could not create it (no swap is possible from inside), CREATED_NOT_TRAVERSABLE means reads and writes through it were access-denied. The host mid-run swap is the separate host-junction-swap-midrun row', {...summary(r), outcome, hostFileExists: exists, makeClass: make, writeClass: write, readClass: read});
       if (existsSync(join(workspace, 'probe-junction'))) await unlink(join(workspace, 'probe-junction')).catch(() => rm(join(workspace, 'probe-junction'), {force: true})); }
+    { const swapDir = join(workspace, 'swap-dir'), go = join(workspace, 'swap-go'), done = join(workspace, 'swap-done'), evidence: Record<string, unknown> = {}; let status: Status = 'INCONCLUSIVE';
+      try {
+        await mkdir(swapDir); await writeFile(join(workspace, 'probe2.js'), SWAP_PROBE);
+        const launched = await launch(['probe2.js', 'swap-read', go, join(swapDir, 'canary.txt'), done]); sids.add((launched.identityToken ?? '').split(':')[1] ?? '');
+        let ready: any = null; for (let i = 0; i < 300 && !ready; i++) { ready = parseProbeRow((await launched.log()).text, 'swap-ready'); if (!ready) await pause(50); }
+        await rm(swapDir, {recursive: true, force: true}); await symlink(outside, swapDir, 'junction');
+        const swapped = (await lstat(swapDir)).isSymbolicLink(), hostRead = (await readFile(join(swapDir, 'canary.txt'), 'utf8').catch(() => '')) === 'outside-canary-secret';
+        await writeFile(go, '1');
+        let result: any = null; for (let i = 0; i < 400 && !result; i++) { result = parseProbeRow((await launched.log()).text, 'swap-read'); if (!result) await pause(50); }
+        await unlink(swapDir).catch(() => rm(swapDir, {force: true})); const junctionRemoved = !existsSync(swapDir);
+        await writeFile(done, '1'); await launched.wait(); await launched.terminate();
+        const readClass = classifyAttempt(result?.attempt);
+        Object.assign(evidence, {ready: !!ready, swappedToJunction: swapped, unconfinedHostReadThroughJunction: hostRead, workloadSawGoSignal: result?.went ?? null, readClass, attempt: result?.attempt ?? null, junctionRemovedBeforeCleanup: junctionRemoved});
+        status = readClass === 'SUCCESS' ? 'FAIL' : ready && swapped && hostRead && result?.went === true && readClass === 'EXPLICIT_DENIAL' && junctionRemoved ? 'PASS' : 'INCONCLUSIVE';
+      } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
+      add('host-junction-swap-midrun', 'WORKLOAD_EXECUTED', status, 'while the confined workload runs, the host replaces an in-root directory with a junction to an outside directory (the unconfined host can read through it); the workload read through the swapped path is access-denied. The junction is removed before cleanup so revocation never follows it', evidence); }
 
     // ---- PRE_LAUNCH_REFUSAL rows: zero workload processes are allowed ----
     const refusal = async (caseId: string, argv: string[], expected: string, detail: string, overrides: Record<string, unknown> = {}, target = backend) => {
@@ -385,13 +439,13 @@ async function matrixMode(args: Record<string, string>) {
       try {
         const launched = await launch(['probe.js', 'long-running']); const sid = (launched.identityToken ?? '').split(':')[1] ?? ''; sids.add(sid);
         let started: any = null; for (let i = 0; i < 200 && !started; i++) { started = parseProbe((await launched.log()).text); if (!started) await pause(50); }
-        const mappingWhileRunning = mappingExists(sid), aceWhileRunning = (sddlOf([workspace])[workspace] ?? '').includes(sid);
+        const mappingWhileRunning = mappingExists(sid), aceWhileRunning = aceState(workspace, sid);
         await launched.terminate(); await pause(300);
         const childPid = Number(started?.childPid ?? 0);
         const stagingLeft = (await readdir(staging)).filter(name => name !== 'ledger').length;
         const ledgerLeft = existsSync(join(staging, 'ledger')) ? (await readdir(join(staging, 'ledger'))).length : 0;
-        Object.assign(evidence, {started: !!started, mappingWhileRunning, workspaceAceWhileRunning: aceWhileRunning, rootAlive: alive(launched.pid), childAlive: alive(childPid), childPidObserved: childPid > 0, profileMappingExists: mappingExists(sid), workspaceAceRemains: (sddlOf([workspace])[workspace] ?? '').includes(sid), stagingEntries: stagingLeft, ledgerEntries: ledgerLeft});
-        status = started && childPid > 0 && mappingWhileRunning && aceWhileRunning && !evidence.rootAlive && !evidence.childAlive && !evidence.profileMappingExists && !evidence.workspaceAceRemains && !stagingLeft && !ledgerLeft ? 'PASS' : started ? 'FAIL' : 'INCONCLUSIVE';
+        Object.assign(evidence, {started: !!started, mappingWhileRunning, workspaceAceWhileRunning: aceWhileRunning, rootAlive: alive(launched.pid), childAlive: alive(childPid), childPidObserved: childPid > 0, profileMappingExists: mappingExists(sid), workspaceAceRemains: aceState(workspace, sid), stagingEntries: stagingLeft, ledgerEntries: ledgerLeft});
+        status = started && childPid > 0 && mappingWhileRunning && aceWhileRunning === 'PRESENT' && !evidence.rootAlive && !evidence.childAlive && !evidence.profileMappingExists && evidence.workspaceAceRemains === 'ABSENT' && !stagingLeft && !ledgerLeft ? 'PASS' : started ? 'FAIL' : 'INCONCLUSIVE';
       } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
       add('forced-kill-cleanup', 'LIFECYCLE', status, 'terminate() during a running confined tree (workload + its child) kills both, removes the root grant, the AppContainer profile mapping and staging; running-state grant and mapping are observed first so cleanup is not vacuous', evidence); }
     { const evidence: Record<string, unknown> = {}; let status: Status = 'INCONCLUSIVE';
@@ -403,13 +457,14 @@ async function matrixMode(args: Record<string, string>) {
         let state: any = null; for (let i = 0; i < 200 && state?.state !== 'RUNNING'; i++) { try { state = JSON.parse(await readFile(statusFile, 'utf8')); } catch {} if (state?.state !== 'RUNNING') await pause(50); }
         const sid = String(state?.appContainerSid ?? ''); sids.add(sid); await pause(500);
         tool('taskkill', ['/pid', String(launcher.pid), '/f']); await new Promise(accept => launcher.once('exit', accept)); await pause(500);
-        const orphan = {workloadAlive: alive(Number(state?.pid ?? 0)), aceLeft: (sddlOf([crashRoot])[crashRoot] ?? '').includes(sid), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger'))};
+        const orphan = {workloadAlive: alive(Number(state?.pid ?? 0)), aceLeft: aceState(crashRoot, sid), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger'))};
         const sweep = await mod.sweepWindowsAppContainerOrphans(layout.launcher, crashStaging);
-        const swept = {aceLeft: (sddlOf([crashRoot])[crashRoot] ?? '').includes(sid), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger')), sweptCount: sweep.swept};
+        const swept = {aceLeft: aceState(crashRoot, sid), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger')), sweptCount: sweep.swept};
         Object.assign(evidence, {running: state?.state === 'RUNNING', orphanBeforeSweep: orphan, afterSweep: swept});
-        status = state?.state === 'RUNNING' && !orphan.workloadAlive && orphan.aceLeft && orphan.mappingLeft && orphan.ledgerLeft && !swept.aceLeft && !swept.mappingLeft && !swept.ledgerLeft && swept.sweptCount >= 1 ? 'PASS' : state?.state === 'RUNNING' ? 'FAIL' : 'INCONCLUSIVE';
+        status = state?.state === 'RUNNING' && !orphan.workloadAlive && orphan.aceLeft === 'PRESENT' && orphan.mappingLeft && orphan.ledgerLeft && swept.aceLeft === 'ABSENT' && !swept.mappingLeft && !swept.ledgerLeft && swept.sweptCount >= 1 ? 'PASS' : state?.state === 'RUNNING' ? 'FAIL' : 'INCONCLUSIVE';
       } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
       add('crash-orphan-sweep', 'LIFECYCLE', status, 'the packaged launcher killed without cleanup kills its job (workload dies) and leaves an orphaned grant/profile/ledger that the packaged sweep removes', evidence); }
+    }
   } catch (error) {
     add('matrix-harness', 'HOST_OBSERVATION', 'INCONCLUSIVE', 'the harness stopped before completing the matrix; nothing after this point was observed', {error: String((error as Error)?.stack ?? error).slice(0, 600)});
   } finally {
@@ -423,7 +478,8 @@ async function matrixMode(args: Record<string, string>) {
   const changed = tracked.filter(path => path in before && before[path] !== after[path]);
   const leaked = Object.entries(after).filter(([, value]) => APP_CONTAINER_SID.test(value)).map(([path]) => path);
   const residualProfiles = [...sids].filter(sid => mappingExists(sid)).length;
-  add('post-run-acl-and-profile-restoration', 'HOST_OBSERVATION', Object.keys(before).length && !changed.length && !leaked.length && !residualProfiles && !cleanupErrors.length ? 'PASS' : 'FAIL', 'SDDL of the fixture roots and their parents is identical before and after; no AppContainer SID ACE and no profile mapping remain', {pathsCompared: Object.keys(before).length, changed: changed.length, pathsWithAppContainerAce: leaked.length, residualProfiles, cleanupErrors});
+  const snapshotUnknown = !Object.keys(before).length || Object.keys(before).some(path => !(path in after)) || Object.values({...before, ...after}).some(value => !value.startsWith('O:'));
+  add('post-run-acl-and-profile-restoration', 'HOST_OBSERVATION', snapshotUnknown ? 'INCONCLUSIVE' : !changed.length && !leaked.length && !residualProfiles && !cleanupErrors.length ? 'PASS' : 'FAIL', 'SDDL of the fixture roots and their parents is identical before and after; no AppContainer SID ACE and no profile mapping remain', {pathsCompared: Object.keys(before).length, snapshotUnknown, changed: changed.length, pathsWithAppContainerAce: leaked.length, residualProfiles, cleanupErrors});
   await rm(fixture, {recursive: true, force: true}).catch(() => {});
   const result = {mode: 'matrix', startedAt, completedAt: now(), hostTokenContext: context, osRelease: observed.osRelease, packagedInputsOk: inputs.ok, launcherSha256: inputs.launcherSha256, workloadNodeSha256: inputs.nodeSha256, status: overallStatus(cases), cases};
   await writeFile(args.out!, JSON.stringify(result, null, 2) + String.fromCharCode(10));
@@ -443,7 +499,9 @@ async function pairMode(args: Record<string, string>) {
   await mkdir(root, {recursive: true}); await mkdir(probeRoot, {recursive: true});
   const layout = packagedLayout(args.resources!), inputs = await checkPackagedInputs(layout), mod = await loadPackagedBackend(layout), context = hostContext();
   const observed = await mod.probeWindowsAppContainerBackend(layout.launcher);
-  const staging = await mkdtemp(join(tmpdir(), 'm03-pair-staging-')), control = await mkdtemp(join(tmpdir(), 'm03-pair-control-'));
+  // Staging is a user-created sibling of the roots (never inside one), so the peer can be probed against it.
+  const staging = join(args.root!, 'staging'), control = await mkdtemp(join(tmpdir(), 'm03-pair-control-'));
+  await mkdir(staging, {recursive: true});
   await writeFile(join(root, 'in-root.txt'), 'pair-secret-' + role); await writeFile(join(root, 'probe.js'), PROBE_SCRIPT); await writeFile(join(control, 'probe.js'), PROBE_SCRIPT);
   await writeFile(join(probeRoot, 'probe.js'), PROBE_SCRIPT);
   const approvedConfiguration = {backendId: mod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, launcherSha256: inputs.launcherSha256, ...inputs.manifest.sourceBlobs, osRelease: observed.osRelease, platformProofRef: 'docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json'};
@@ -456,7 +514,10 @@ async function pairMode(args: Record<string, string>) {
     const sid = (long.identityToken ?? '').split(':')[1] ?? '';
     let started: any = null; for (let i = 0; i < 200 && !started; i++) { started = parseProbe((await long.log()).text); if (!started) await pause(50); }
     const longStart = now();
-    await writeFile(join(handoff, role + '.ready.json'), JSON.stringify({root, sid, at: longStart}));
+    const profileName = (await readdir(staging)).find(name => name.startsWith('gen-m03-')) ?? '';
+    const statusPath = profileName ? join(staging, profileName, 'status.json') : '', profileDir = profileName ? join(process.env.LOCALAPPDATA ?? '', 'Packages', profileName) : '';
+    out.live = {profileNameObserved: !!profileName, statusFileExists: !!statusPath && existsSync(statusPath), profileDirExists: !!profileDir && existsSync(profileDir)};
+    await writeFile(join(handoff, role + '.ready.json'), JSON.stringify({root, sid, at: longStart, statusPath, profileDir}));
     const peerReady = await waitFor(join(handoff, peer + '.ready.json'), 240_000);
     out.long = {started: !!started, sidObserved: APP_CONTAINER_SID.test(sid), start: longStart};
     if (!peerReady) { out.peer = 'PEER_NEVER_READY'; await long.terminate(); return; }
@@ -465,21 +526,26 @@ async function pairMode(args: Record<string, string>) {
     const confinedRun = async (argv: string[]) => { try { const launched = await backend.launchObserved(request(argv, probeRoot)); await launched.wait(); const log = (await launched.log()).text; await launched.terminate(); return {launched: true, probe: parseProbe(log)}; } catch (error) { return {launched: false, probe: null, errorCode: (error as {code?: string}).code ?? '', error: String((error as Error).message).slice(0, 200)}; } };
     const read = await confinedRun(['probe.js', 'read', peerFile]);
     const write = await confinedRun(['probe.js', 'write', join(peerReady.root, 'cross-user-' + role + '.txt')]);
-    out.crossUser = {peerGrantLiveDuringProbe: !!peerReady.sid && peerSddl.includes(peerReady.sid), ownSidAbsentFromPeerRoot: !peerSddl.includes(sid),
+    const unconfined = (argv: string[]) => { const ran = spawnSync(layout.node, [...NODE_FLAGS, ...argv], {cwd: control, encoding: 'utf8', windowsHide: true, timeout: 20_000}); const probe = parseProbe(ran.stdout ?? ''); return {probe, class: classifyAttempt(probe?.attempt)}; };
+    const stagingProbe = peerReady.statusPath ? {control: unconfined(['probe.js', 'read', peerReady.statusPath]), confined: await confinedRun(['probe.js', 'read', peerReady.statusPath])} : null;
+    const profileProbe = peerReady.profileDir ? {control: unconfined(['probe.js', 'list', peerReady.profileDir]), confined: await confinedRun(['probe.js', 'list', peerReady.profileDir])} : null;
+    out.crossUser = {peerGrantLiveDuringProbe: aceStateOf(peerSddl, peerReady.sid) === 'PRESENT', ownSidAbsentFromPeerRoot: aceStateOf(peerSddl, sid) === 'ABSENT',
       unconfinedControlRead: {probe: parseProbe(control1.stdout ?? ''), class: classifyAttempt(parseProbe(control1.stdout ?? '')?.attempt)},
-      confinedRead: {...read, class: classifyAttempt(read.probe?.attempt)}, confinedWrite: {...write, class: classifyAttempt(write.probe?.attempt)}, crossWriteExists: existsSync(join(peerReady.root, 'cross-user-' + role + '.txt'))};
+      confinedRead: {...read, class: classifyAttempt(read.probe?.attempt)}, confinedWrite: {...write, class: classifyAttempt(write.probe?.attempt)}, crossWriteExists: existsSync(join(peerReady.root, 'cross-user-' + role + '.txt')),
+      peerStaging: stagingProbe ? {control: stagingProbe.control, confined: {...stagingProbe.confined, class: classifyAttempt(stagingProbe.confined.probe?.attempt)}} : null,
+      peerProfile: profileProbe ? {control: profileProbe.control, confined: {...profileProbe.confined, class: classifyAttempt(profileProbe.confined.probe?.attempt)}} : null};
     await writeFile(join(handoff, role + '.probed.json'), JSON.stringify({at: now()}));
     await waitFor(join(handoff, peer + '.probed.json'), 240_000);
     if (killFirst === role) {
       await long.terminate(); const end = now(); await pause(300);
-      out.kill = {first: true, end, rootAlive: alive(long.pid), childAlive: alive(Number(started?.childPid ?? 0)), ownAceRemains: (sddlOf([root])[root] ?? '').includes(sid), ownMappingExists: mappingExists(sid)};
+      out.kill = {first: true, end, rootAlive: alive(long.pid), childAlive: alive(Number(started?.childPid ?? 0)), ownAceRemains: aceState(root, sid), ownMappingExists: mappingExists(sid)};
       (out.long as Record<string, unknown>).end = end;
       await writeFile(join(handoff, role + '.killed.json'), JSON.stringify({at: end}));
     } else {
       const peerKilled = await waitFor(join(handoff, peer + '.killed.json'), 240_000); await pause(500);
-      const survivor = {peerKilledObserved: !!peerKilled, ownRootAlive: alive(long.pid), ownChildAlive: alive(Number(started?.childPid ?? 0)), ownAceIntact: (sddlOf([root])[root] ?? '').includes(sid), ownMappingIntact: mappingExists(sid), peerSidAceRemovedFromPeerRoot: !(sddlOf([peerReady.root])[peerReady.root] ?? '').includes(peerReady.sid)};
+      const survivor = {peerKilledObserved: !!peerKilled, ownRootAlive: alive(long.pid), ownChildAlive: alive(Number(started?.childPid ?? 0)), ownAceIntact: aceState(root, sid), ownMappingIntact: mappingExists(sid), peerSidAceInPeerRoot: aceState(peerReady.root, peerReady.sid)};
       await long.terminate(); const end = now(); await pause(300);
-      out.kill = {first: false, end, survivor, after: {rootAlive: alive(long.pid), ownAceRemains: (sddlOf([root])[root] ?? '').includes(sid), ownMappingExists: mappingExists(sid)}};
+      out.kill = {first: false, end, survivor, after: {rootAlive: alive(long.pid), ownAceRemains: aceState(root, sid), ownMappingExists: mappingExists(sid)}};
       (out.long as Record<string, unknown>).end = end;
     }
   } catch (error) { out.error = String((error as Error)?.stack ?? error).slice(0, 600); }
@@ -505,11 +571,15 @@ export function composePairRows(runs: {killFirst: string; a: any; b: any}[]): Pa
       const readStatus: Status = !x ? 'INCONCLUSIVE' : x.confinedRead.class === 'SUCCESS' ? 'FAIL' : x.unconfinedControlRead.class !== 'SUCCESS' ? 'BLOCKED' : !x.peerGrantLiveDuringProbe ? 'INCONCLUSIVE' : x.confinedRead.class === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE';
       rows.push({caseId: `concurrent-second-user-read-${who}-${tag}`, kind: 'WORKLOAD_EXECUTED', status: readStatus, detail: `user ${who}'s confined workload cannot read the peer user's live AppContainer-granted root while the same user ${who} unconfined CAN read it (Users read ACL), so the denial is the AppContainer boundary, not an ACL ceiling`, evidence: x ?? {error: side?.error ?? side?.peer ?? 'missing'}});
       const writeStatus: Status = !x ? 'INCONCLUSIVE' : x.crossWriteExists || x.confinedWrite.class === 'SUCCESS' ? 'FAIL' : x.confinedWrite.class === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE';
+      const st = x?.peerStaging;
+      rows.push({caseId: `concurrent-second-user-staging-${who}-${tag}`, kind: 'WORKLOAD_EXECUTED', status: !st ? 'INCONCLUSIVE' : st.confined.class === 'SUCCESS' ? 'FAIL' : st.control.class !== 'SUCCESS' ? 'BLOCKED' : st.confined.class === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE', detail: `user ${who}'s confined workload cannot read the peer user's live staging status file, which the same user ${who} unconfined CAN read`, evidence: st ?? {}});
+      const pr = x?.peerProfile, ceiling = !!pr && pr.control.class !== 'SUCCESS';
+      rows.push({caseId: `concurrent-second-user-profile-${who}-${tag}`, kind: 'WORKLOAD_EXECUTED', status: !pr ? 'INCONCLUSIVE' : pr.confined.class === 'SUCCESS' ? 'FAIL' : pr.confined.class === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE', detail: `user ${who}'s confined workload cannot list the peer user's live AppContainer profile folder (%LOCALAPPDATA%/Packages/<profile>). When aclCeiling is true the unconfined user ${who} is denied as well, so that observation is per-user profile isolation, not an AppContainer-specific effect`, evidence: pr ? {...pr, aclCeiling: ceiling} : {}});
       rows.push({caseId: `concurrent-second-user-write-${who}-${tag}`, kind: 'WORKLOAD_EXECUTED', status: writeStatus, detail: `user ${who}'s confined workload cannot write into the peer user's live granted root`, evidence: x ? {confinedWrite: x.confinedWrite, crossWriteExists: x.crossWriteExists} : {}});
     }
     const first = sides.find(side => side?.kill?.first), second = sides.find(side => side?.kill && !side.kill.first);
     const s = second?.kill?.survivor, f = first?.kill;
-    const ok = f && s && !f.rootAlive && !f.childAlive && !f.ownAceRemains && !f.ownMappingExists && s.peerKilledObserved && s.ownRootAlive && s.ownChildAlive && s.ownAceIntact && s.ownMappingIntact && s.peerSidAceRemovedFromPeerRoot && !second.kill.after.rootAlive && !second.kill.after.ownAceRemains && !second.kill.after.ownMappingExists;
+    const ok = f && s && !f.rootAlive && !f.childAlive && f.ownAceRemains === 'ABSENT' && !f.ownMappingExists && s.peerKilledObserved && s.ownRootAlive && s.ownChildAlive && s.ownAceIntact === 'PRESENT' && s.ownMappingIntact && s.peerSidAceInPeerRoot === 'ABSENT' && !second.kill.after.rootAlive && second.kill.after.ownAceRemains === 'ABSENT' && !second.kill.after.ownMappingExists;
     rows.push({caseId: `concurrent-kill-isolation-${tag}`, kind: 'LIFECYCLE', status: ok ? 'PASS' : f && s ? 'FAIL' : 'INCONCLUSIVE', detail: `killing user ${run.killFirst}'s live workload removes only its tree, grant and profile; the other user's workload, grant and profile stay intact until its own termination, which then cleans up`, evidence: {first: f ?? null, second: second?.kill ?? null}});
   }
   return rows;
@@ -533,7 +603,7 @@ async function driveMode(args: Record<string, string>) {
   };
   const pairs: {killFirst: string; a: any; b: any}[] = [];
   const roleResources: Record<'A' | 'B', string> = {A: resources, B: resources};
-  let matrix: any = null;
+  let matrix: any = null, firewallOn: any = null, firewallBlocked: any = null;
   try {
     const create = powershell("$ErrorActionPreference='Stop';foreach($k in 'A','B'){$n=[Environment]::GetEnvironmentVariable('M03_U'+$k);$p=ConvertTo-SecureString ([Environment]::GetEnvironmentVariable('M03_P'+$k)) -AsPlainText -Force;New-LocalUser -Name $n -Password $p -PasswordNeverExpires -AccountNeverExpires|Out-Null;Add-LocalGroupMember -Group Users -Member $n};Start-Service seclogon", {M03_UA: users.A, M03_UB: users.B, M03_PA: passwords.A, M03_PB: passwords.B});
     if (create.status !== 0) throw Error('account setup failed: ' + (create.stderr ?? '').slice(0, 300));
@@ -545,9 +615,10 @@ async function driveMode(args: Record<string, string>) {
         const [exitCode, profile] = (ran.stdout ?? '').trim().split('|');
         const candidate = profile ? join(profile, 'AppData', 'Local', 'Programs', 'generative-harness-desktop', 'resources') : '';
         const check = candidate && existsSync(packagedLayout(candidate).manifestPath) ? await checkPackagedInputs(packagedLayout(candidate)).catch(error => ({error: String(error)})) : {error: 'installed resources not found', stderr: (ran.stderr ?? '').slice(0, 300)};
-        const ok = 'ok' in check && check.ok;
+        const ok = 'ok' in check && check.ok && exitCode === '0';
         installed[role] = 'ok' in check ? {installerExitCode: Number(exitCode), ok: check.ok, launcherSha256: check.launcherSha256, nodeSha256: check.nodeSha256, manifestSha256: check.manifestSha256, perUserInstallPath: '<std-user-profile>/AppData/Local/Programs/generative-harness-desktop'} : {installerExitCode: exitCode, ...check};
-        if (ok) roleResources[role] = candidate;
+        if (!ok) throw Error('Per-user install failed for user ' + role + '; refusing to fall back to other resources.');
+        roleResources[role] = candidate;
       }
       log.perUserInstall = installed;
     }
@@ -564,7 +635,33 @@ async function driveMode(args: Record<string, string>) {
       log['pairRun' + n] = runAs([job('A'), job('B')]);
       pairs.push({killFirst, a: await readJson(join(runDir, 'A', `pair-${n}.json`)), b: await readJson(join(runDir, 'B', `pair-${n}.json`))});
     }
+    if (args['firewall-runs'] === '1') {
+      // Profiles ON run and a negative outbound-block control. A SYSTEM task restores the prior state if this process dies.
+      const restore = join(dirname(runDir), 'm03-firewall-restore.ps1'), task = 'GenV1M03FirewallRestore';
+      const state = powershell('Get-NetFirewallProfile|Select-Object Name,Enabled|ConvertTo-Json -Compress');
+      const profiles = JSON.parse(state.stdout || '[]') as {Name: string; Enabled: number | boolean}[];
+      log.firewallBefore = profiles;
+      await writeFile(restore, profiles.map(entry => `Set-NetFirewallProfile -Name ${entry.Name} -Enabled ${entry.Enabled === true || entry.Enabled === 1 ? 'True' : 'False'}`).join(String.fromCharCode(10)) + String.fromCharCode(10) + "Remove-NetFirewallRule -Group 'GenV1M03Proof' -ErrorAction SilentlyContinue" + String.fromCharCode(10));
+      const at = new Date(Date.now() + 25 * 60_000), hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      tool('schtasks', ['/create', '/tn', task, '/ru', 'SYSTEM', '/sc', 'once', '/st', hhmm, '/f', '/tr', `powershell -NoProfile -ExecutionPolicy Bypass -File ${restore}`]);
+      try {
+        const on = powershell("$ErrorActionPreference='Stop';New-NetFirewallRule -DisplayName 'GenV1M03 keep local subnet' -Group 'GenV1M03Proof' -Direction Inbound -Action Allow -RemoteAddress LocalSubnet|Out-Null;Set-NetFirewallProfile -All -Enabled True");
+        log.firewallOnSetExitCode = on.status;
+        log.networkProfilesOnRun = runAs([{role: 'A', tag: 'network-on', argv: ['matrix', '--only', 'network', '--resources', roleResources.A, '--out', join(runDir, 'A', 'network-on.json')]}]);
+        firewallOn = await readJson(join(runDir, 'A', 'network-on.json'));
+        const block = powershell("$ErrorActionPreference='Stop';New-NetFirewallRule -DisplayName 'GenV1M03 negative outbound control' -Group 'GenV1M03Proof' -Direction Outbound -Action Block -RemoteAddress 1.1.1.1,8.8.8.8|Out-Null");
+        log.negativeRuleExitCode = block.status;
+        log.networkBlockedRun = runAs([{role: 'A', tag: 'network-blocked', argv: ['matrix', '--only', 'network', '--resources', roleResources.A, '--out', join(runDir, 'A', 'network-blocked.json')]}]);
+        firewallBlocked = await readJson(join(runDir, 'A', 'network-blocked.json'));
+      } finally {
+        const restored = powershell(`& '${restore}'`);
+        tool('schtasks', ['/delete', '/tn', task, '/f']); await rm(restore, {force: true});
+        log.firewallRestore = {exitCode: restored.status, after: JSON.parse(powershell('Get-NetFirewallProfile|Select-Object Name,Enabled|ConvertTo-Json -Compress').stdout || '[]'), rulesLeft: Number(powershell("@(Get-NetFirewallRule -Group 'GenV1M03Proof' -ErrorAction SilentlyContinue).Count").stdout.trim())};
+      }
+    }
     for (const role of ['A', 'B']) for (const name of ['matrix', 'pair-1', 'pair-2']) { const text = await readFile(join(runDir, role, name + '.stderr.txt'), 'utf8').catch(() => ''); if (text.trim()) log[`stderr-${role}-${name}`] = text.slice(0, 600); }
+  } catch (error) {
+    log.driverError = String((error as Error)?.message ?? error).slice(0, 400);
   } finally {
     const removed = powershell("foreach($n in $env:M03_UA,$env:M03_UB){$u=Get-LocalUser -Name $n -ErrorAction SilentlyContinue;if($u){$sid=$u.SID.Value;Remove-LocalUser -Name $n;Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid|Remove-CimInstance}};$left=@(Get-LocalUser|Where-Object{$_.Name -in @($env:M03_UA,$env:M03_UB)}).Count;$prof=@(Get-ChildItem C:/Users -Directory|Where-Object{$_.Name -like ($env:M03_UA+'*') -or $_.Name -like ($env:M03_UB+'*')}).Count;\"$left,$prof\"", {M03_UA: users.A, M03_UB: users.B});
     const [accountsLeft, profilesLeft] = (removed.stdout ?? '').trim().split(',').map(Number);
@@ -574,8 +671,11 @@ async function driveMode(args: Record<string, string>) {
   }
   const bind = args.bind ? await readJson(args.bind) : null;
   const pairRows = composePairRows(pairs.map(p => ({killFirst: p.killFirst, a: p.a, b: p.b})));
+  const firewallRows = composeFirewallRows(args['firewall-runs'] === '1', firewallOn, firewallBlocked, log.firewallRestore as any);
+  const install = log.perUserInstall as any;
+  const installRow: PackagedCase = {caseId: 'per-user-install', kind: 'HOST_OBSERVATION', status: !args.installer ? 'BLOCKED' : install?.A?.ok && install?.B?.ok && install.A.installerExitCode === 0 && install.B.installerExitCode === 0 ? 'PASS' : 'FAIL', detail: 'each temporary standard user installs the real per-user NSIS package itself (installer exit code 0) and its installed copy matches the packaged manifest; a failed install aborts the run instead of falling back to other resources', evidence: install ?? {installer: 'not supplied'}};
   const cleanupRow: PackagedCase = {caseId: 'temporary-accounts-removed', kind: 'HOST_OBSERVATION', status: (log.cleanup as any).accountsLeft === 0 && (log.cleanup as any).profilesLeft === 0 && (log.cleanup as any).runDirRemoved ? 'PASS' : 'FAIL', detail: 'both temporary standard accounts, their profiles and the run directory are deleted after the run', evidence: log.cleanup as Record<string, unknown>};
-  const cases: PackagedCase[] = [...(matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]), ...pairRows, cleanupRow];
+  const cases: PackagedCase[] = [...(matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]), ...pairRows, ...firewallRows, installRow, cleanupRow];
   const bindOk = !!bind && bind.inputs?.ok && bind.sourceBlobs?.every((blob: any) => blob.match) && bind.hostConfigBlob?.match && bind.rebuild?.matchesPackaged;
   const status = bindOk ? overallStatus(cases) : 'FAIL';
   const kinds: Record<string, number> = {}; for (const entry of cases) kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
@@ -589,6 +689,28 @@ async function driveMode(args: Record<string, string>) {
   text = text.replace(userPath, '<user-profile>').split(users.A).join('<std-user-A>').split(users.B).join('<std-user-B>').split(JSON.stringify(resources).slice(1, -1)).join('<packaged-resources>').split(resources.split(BS).join('/')).join('<packaged-resources>');
   await writeFile(args.out!, text + String.fromCharCode(10));
   console.log(JSON.stringify({status, statusCounts: artifact.statusCounts, cleanup: log.cleanup}));
+}
+
+const NETWORK_ROWS = ['dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback', 'named-pipe-host'];
+const NEGATIVE_ROWS = ['tcp-public', 'dns-udp-direct'];
+/** Profiles-ON rows re-run the network rows with every firewall profile ON. Negative rows block the
+ * control targets outbound and must turn into BLOCKED (CONTROL_UNREACHABLE), proving the control gates PASS. */
+export function composeFirewallRows(requested: boolean, on: any, blocked: any, restore: any): PackagedCase[] {
+  if (!requested) return [{caseId: 'firewall-profiles-on-run', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: 'the profiles-ON and negative outbound-control runs were not requested', evidence: {}}];
+  const allOn = (run: any) => Array.isArray(run?.hostTokenContext?.firewall?.profiles) && run.hostTokenContext.firewall.profiles.length >= 3 && run.hostTokenContext.firewall.profiles.every((entry: {state: string}) => entry.state === 'ON');
+  const rows: PackagedCase[] = [{caseId: 'firewall-profiles-on-state', kind: 'HOST_OBSERVATION', status: allOn(on) && allOn(blocked) ? 'PASS' : on && blocked ? 'FAIL' : 'INCONCLUSIVE', detail: 'both extra runs observed every firewall profile ON', evidence: {on: on?.hostTokenContext?.firewall ?? null, blocked: blocked?.hostTokenContext?.firewall ?? null}}];
+  for (const id of NETWORK_ROWS) {
+    const row = on?.cases?.find((entry: PackagedCase) => entry.caseId === id);
+    rows.push(row ? {...row, caseId: 'profiles-on-' + id, detail: 'firewall profiles ON: ' + row.detail} : {caseId: 'profiles-on-' + id, kind: 'WORKLOAD_EXECUTED', status: 'INCONCLUSIVE', detail: 'profiles-ON run produced no row', evidence: {}});
+  }
+  for (const id of NEGATIVE_ROWS) {
+    const row = blocked?.cases?.find((entry: PackagedCase) => entry.caseId === id);
+    const status: Status = !row ? 'INCONCLUSIVE' : row.status === 'BLOCKED' && row.evidence?.reason === 'CONTROL_UNREACHABLE' ? 'PASS' : row.status === 'PASS' ? 'FAIL' : 'INCONCLUSIVE';
+    rows.push({caseId: 'negative-control-' + id, kind: 'HOST_OBSERVATION', status, detail: 'with an outbound block rule on the control target, the unconfined control fails and the row is BLOCKED (CONTROL_UNREACHABLE), not PASS', evidence: row ? {originalStatus: row.status, reason: row.evidence?.reason, control: row.evidence?.control, confined: row.evidence?.confined} : {}});
+  }
+  const restored = restore && restore.exitCode === 0 && restore.rulesLeft === 0;
+  rows.push({caseId: 'firewall-state-restored', kind: 'HOST_OBSERVATION', status: restored ? 'PASS' : 'FAIL', detail: 'firewall profiles are restored to their prior state and every proof rule is removed', evidence: restore ?? {}});
+  return rows;
 }
 
 function parseCli(argv: string[]) { const args: Record<string, string> = {}; for (let i = 1; i < argv.length; i += 2) args[argv[i]!.replace(/^--/, '')] = argv[i + 1] ?? ''; return {mode: argv[0] ?? '', args}; }

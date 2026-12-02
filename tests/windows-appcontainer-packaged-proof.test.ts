@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composePairRows, gitBlobOf, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles} from '../scripts/prove-windows-appcontainer-packaged.ts';
+import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composeFirewallRows, composePairRows, gitBlobOf, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles} from '../scripts/prove-windows-appcontainer-packaged.ts';
 
 const repo = resolve(import.meta.dirname, '..');
 const error = (code: string) => ({outcome: 'ERROR', code});
@@ -14,7 +14,9 @@ describe('packaged AppContainer proof classification', () => {
     expect(classifyAttempt(error('EACCES'))).toBe('EXPLICIT_DENIAL');
     expect(classifyAttempt(error('PROBE_TIMEOUT'))).toBe('NO_ANSWER');
     expect(classifyAttempt(error('ETIMEDOUT'))).toBe('NO_ANSWER');
-    expect(classifyAttempt(error('ECONNREFUSED'))).toBe('OTHER_ERROR');
+    expect(classifyAttempt(error('ECONNREFUSED'))).toBe('NETWORK_REFUSED');
+    expect(classifyAttempt(error('EHOSTUNREACH'))).toBe('NETWORK_REFUSED');
+    expect(classifyAttempt(error('ENOTFOUND'))).toBe('OTHER_ERROR');
     expect(classifyAttempt(ok)).toBe('SUCCESS');
     for (const missing of [null, undefined, {}, {outcome: 'NOT_ATTEMPTED'}]) expect(classifyAttempt(missing as never)).toBe('NO_PROBE');
   });
@@ -33,6 +35,8 @@ describe('packaged AppContainer proof classification', () => {
     expect(assessNetwork(error('ENOTFOUND'), error('EACCES'))).toMatchObject({status: 'BLOCKED'});
     expect(assessNetwork(ok, ok)).toMatchObject({status: 'FAIL', reason: 'CONFINED_REACHED_TARGET'});
     expect(assessNetwork(ok, null)).toMatchObject({status: 'INCONCLUSIVE', reason: 'CONFINED_PROBE_MISSING'});
+    expect(assessNetwork(ok, error('ECONNREFUSED'))).toMatchObject({status: 'PASS', denialEvidence: 'EXPLICIT_NETWORK_REFUSAL'});
+    for (const code of ['ENOTFOUND', 'ESERVFAIL', 'ECONNRESET', 'EAI_AGAIN']) expect(assessNetwork(ok, error(code)), code).toMatchObject({status: 'INCONCLUSIVE', reason: 'CONFINED_UNCLASSIFIED_ERROR'});
   });
   it('uses the host listener counter for loopback rows', () => {
     expect(assessNetwork(ok, error('PROBE_TIMEOUT'), {controlDelta: 1, confinedDelta: 0}).status).toBe('PASS');
@@ -60,6 +64,16 @@ describe('packaged AppContainer proof classification', () => {
   });
 });
 
+describe('ACL state reads', () => {
+  const sid = 'S-1-15-2-1-2-3-4-5-6-7';
+  it('treats a failed or unreadable SDDL read as UNKNOWN, never as removed', () => {
+    expect(aceStateOf('O:BAG:SYD:(A;OICI;FA;;;' + sid + ')', sid)).toBe('PRESENT');
+    expect(aceStateOf('O:BAG:SYD:(A;OICI;FA;;;BA)', sid)).toBe('ABSENT');
+    for (const value of [undefined, '', 'ERROR:Access is denied']) expect(aceStateOf(value, sid)).toBe('UNKNOWN');
+    expect(aceStateOf('O:BAG:SYD:(A;;FA;;;BA)', '')).toBe('UNKNOWN');
+  });
+});
+
 describe('packaged binding helpers', () => {
   it('computes git blob ids exactly like git', () => {
     expect(gitBlobOf(Buffer.from(''))).toBe('e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
@@ -79,14 +93,15 @@ describe('packaged binding helpers', () => {
 });
 
 const side = (role: string, over: Record<string, unknown> = {}) => ({role, hostTokenContext: {integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false}, long: {start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:01:00Z'},
-  crossUser: {peerGrantLiveDuringProbe: true, unconfinedControlRead: {class: 'SUCCESS'}, confinedRead: {class: 'EXPLICIT_DENIAL'}, confinedWrite: {class: 'EXPLICIT_DENIAL'}, crossWriteExists: false}, ...over});
-const killed = {first: true, rootAlive: false, childAlive: false, ownAceRemains: false, ownMappingExists: false};
-const survived = {first: false, survivor: {peerKilledObserved: true, ownRootAlive: true, ownChildAlive: true, ownAceIntact: true, ownMappingIntact: true, peerSidAceRemovedFromPeerRoot: true}, after: {rootAlive: false, ownAceRemains: false, ownMappingExists: false}};
+  crossUser: {peerGrantLiveDuringProbe: true, unconfinedControlRead: {class: 'SUCCESS'}, confinedRead: {class: 'EXPLICIT_DENIAL'}, confinedWrite: {class: 'EXPLICIT_DENIAL'}, crossWriteExists: false,
+    peerStaging: {control: {class: 'SUCCESS'}, confined: {class: 'EXPLICIT_DENIAL'}}, peerProfile: {control: {class: 'EXPLICIT_DENIAL'}, confined: {class: 'EXPLICIT_DENIAL'}}}, ...over});
+const killed = {first: true, rootAlive: false, childAlive: false, ownAceRemains: 'ABSENT', ownMappingExists: false};
+const survived = {first: false, survivor: {peerKilledObserved: true, ownRootAlive: true, ownChildAlive: true, ownAceIntact: 'PRESENT', ownMappingIntact: true, peerSidAceInPeerRoot: 'ABSENT'}, after: {rootAlive: false, ownAceRemains: 'ABSENT', ownMappingExists: false}};
 
 describe('concurrent two-user rows', () => {
   it('passes only with overlapping Medium standard-user runs, a reachable control and explicit denials', () => {
     const rows = composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: side('B', {kill: survived})}]);
-    expect(rows.map(row => `${row.caseId}:${row.status}`)).toEqual(['concurrent-overlap-kill-first-A:PASS', 'concurrent-second-user-read-A-kill-first-A:PASS', 'concurrent-second-user-write-A-kill-first-A:PASS', 'concurrent-second-user-read-B-kill-first-A:PASS', 'concurrent-second-user-write-B-kill-first-A:PASS', 'concurrent-kill-isolation-kill-first-A:PASS']);
+    expect(rows.map(row => `${row.caseId}:${row.status}`)).toEqual(['concurrent-overlap-kill-first-A:PASS', 'concurrent-second-user-read-A-kill-first-A:PASS', 'concurrent-second-user-staging-A-kill-first-A:PASS', 'concurrent-second-user-profile-A-kill-first-A:PASS', 'concurrent-second-user-write-A-kill-first-A:PASS', 'concurrent-second-user-read-B-kill-first-A:PASS', 'concurrent-second-user-staging-B-kill-first-A:PASS', 'concurrent-second-user-profile-B-kill-first-A:PASS', 'concurrent-second-user-write-B-kill-first-A:PASS', 'concurrent-kill-isolation-kill-first-A:PASS']);
   });
   it('fails or withholds PASS for sequential runs, admin tokens, reachable peers, failed controls and missing sides', () => {
     const late = side('B', {kill: survived, long: {start: '2026-01-01T00:02:00Z', end: '2026-01-01T00:03:00Z'}});
@@ -102,7 +117,12 @@ describe('concurrent two-user rows', () => {
     const rows = composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: null}]);
     expect(rows.find(row => row.caseId.startsWith('concurrent-overlap'))!.status).toBe('INCONCLUSIVE');
     expect(rows.find(row => row.caseId.startsWith('concurrent-kill-isolation'))!.status).toBe('INCONCLUSIVE');
-    const brokenSurvivor = {...survived, survivor: {...survived.survivor, ownAceIntact: false}};
+    expect(rows.find(row => row.caseId.startsWith('concurrent-second-user-profile-A'))!.evidence).toMatchObject({aclCeiling: true});
+    const unknownAce = {...survived, survivor: {...survived.survivor, ownAceIntact: 'UNKNOWN'}};
+    expect(composePairRows([{killFirst: 'A', a: side('A', {kill: {...killed, ownAceRemains: 'UNKNOWN'}}), b: side('B', {kill: unknownAce})}]).at(-1)!.status).toBe('FAIL');
+    const stagingNoControl = side('A', {kill: killed, crossUser: {...side('A').crossUser, peerStaging: {control: {class: 'EXPLICIT_DENIAL'}, confined: {class: 'EXPLICIT_DENIAL'}}}});
+    expect(composePairRows([{killFirst: 'A', a: stagingNoControl, b: side('B', {kill: survived})}]).find(row => row.caseId.startsWith('concurrent-second-user-staging-A'))!.status).toBe('BLOCKED');
+    const brokenSurvivor = {...survived, survivor: {...survived.survivor, ownAceIntact: 'ABSENT'}};
     expect(composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: side('B', {kill: brokenSurvivor})}]).at(-1)!.status).toBe('FAIL');
   });
 });
@@ -131,5 +151,25 @@ describe.skipIf(!existsSync(artifactPath))('committed packaged-launcher candidat
       if (row.kind === 'WORKLOAD_EXECUTED' && row.status === 'PASS' && row.evidence?.launched !== undefined) expect(row.evidence.launched, row.caseId).toBe(true);
     }
     expect(JSON.stringify(artifact)).not.toMatch(/C:[/]Users[/](?!<)/i);
+  });
+});
+
+describe('firewall profile rows', () => {
+  const fw = (state: string) => ({hostTokenContext: {firewall: {profiles: ['Domain', 'Private', 'Public'].map(profile => ({profile, state}))}}});
+  const netRow = (caseId: string, status: string, reason: string) => ({caseId, kind: 'WORKLOAD_EXECUTED', status, detail: 'd', evidence: {reason, control: reason === 'CONTROL_UNREACHABLE' ? 'NO_ANSWER' : 'SUCCESS', confined: 'NO_ANSWER'}});
+  const ids = ['dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback', 'named-pipe-host'];
+  it('is BLOCKED when the extra runs were not requested', () => {
+    expect(composeFirewallRows(false, null, null, null)).toEqual([expect.objectContaining({caseId: 'firewall-profiles-on-run', status: 'BLOCKED'})]);
+  });
+  it('requires profiles ON, a BLOCKED negative control and a restored firewall', () => {
+    const on = {...fw('ON'), cases: ids.map(id => netRow(id, 'PASS', 'CONTROL_REACHED_CONFINED_NO_ANSWER'))};
+    const blocked = {...fw('ON'), cases: ids.map(id => ['tcp-public', 'dns-udp-direct'].includes(id) ? netRow(id, 'BLOCKED', 'CONTROL_UNREACHABLE') : netRow(id, 'PASS', 'x'))};
+    const rows = composeFirewallRows(true, on, blocked, {exitCode: 0, rulesLeft: 0});
+    expect(rows.every(row => row.status === 'PASS')).toBe(true);
+    expect(rows.map(row => row.caseId)).toEqual(['firewall-profiles-on-state', ...ids.map(id => 'profiles-on-' + id), 'negative-control-tcp-public', 'negative-control-dns-udp-direct', 'firewall-state-restored']);
+    const leaky = {...blocked, cases: blocked.cases.map(row => ({...row, status: 'PASS', evidence: {...row.evidence, reason: 'CONTROL_REACHED_CONFINED_NO_ANSWER'}}))};
+    expect(composeFirewallRows(true, on, leaky, {exitCode: 0, rulesLeft: 0}).find(row => row.caseId === 'negative-control-tcp-public')!.status).toBe('FAIL');
+    expect(composeFirewallRows(true, {...on, ...fw('OFF')}, blocked, {exitCode: 0, rulesLeft: 0})[0]!.status).toBe('FAIL');
+    expect(composeFirewallRows(true, on, blocked, {exitCode: 0, rulesLeft: 1}).at(-1)!.status).toBe('FAIL');
   });
 });
