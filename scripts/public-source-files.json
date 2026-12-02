@@ -4258,6 +4258,7 @@
     "tests/integration-mcp.test.ts",
     "tests/integration-packaging-canonical-negative.test.ts",
     "tests/integration_hooks.py",
+    "tests/integrations-contract.test.ts",
     "tests/integrations.test.ts",
     "tests/interactions-catalog.test.ts",
     "tests/interactive-control-decisions-v6.test.ts",
