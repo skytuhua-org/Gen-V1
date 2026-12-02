@@ -25,6 +25,9 @@ it('closes the fixture store when initialization fails after allocating the serv
 });
 
 describe('isolated actual-host recording fixtures', () => {
+  // Windows actual-host fixtures can exceed the 30s test deadline while waiting
+  // for real host settlement under full-suite load; keep other platforms strict.
+  vi.setConfig({ testTimeout: process.platform === 'win32' ? 90_000 : 30_000 });
   let folder: string;
   let host: Awaited<ReturnType<typeof openReviewHost>>;
   beforeAll(async () => { folder = await mkdtemp(join(tmpdir(), 'harness-review-fixtures-')); host = await openReviewHost(folder, 4367); });

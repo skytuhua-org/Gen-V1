@@ -2069,7 +2069,7 @@ describe("foreground process transfer runner foundation", () => {
     try {
       if (process.platform === "win32") await waitFor(() => existsSync(join(project, "real-transfer-done.txt")), transferDoneTimeoutMs);
       await waitFor(() => service.backgroundWork.work(workId).state === "SETTLED", transferSettleTimeoutMs);
-    } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")) })); }
+    } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")), processVerdict: service.backgroundWork.work(workId).processIdentity ? verifyProcessIdentity(service.backgroundWork.work(workId).processIdentity!) : "UNPROVEN" })); }
     expect(continued.foregroundTransfer?.state).toBe("CONTINUED");
     expect(service.backgroundWork.work(workId).outcome).toBe("SUCCEEDED");
     expect(service.backgroundWork.readOutput(workId, thread.id, 0).output).toContain("slow owned test");
