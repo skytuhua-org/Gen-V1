@@ -110,11 +110,12 @@ function linkedTrace(raw:unknown,evidence:WorkflowEvidence['trace']){
  return data&&span?{data,span}:undefined;
 }
 
-type BoardMoveRow={cardId:string;title:string;route:string};
+type BoardMoveRow={cardId:string;title:string;from:string;to:string};
 function boardMoveRows(data:WorkflowData,proposal:NonNullable<ReturnType<typeof boardProposal>>):BoardMoveRow[]{
  return proposal.moves.map(({cardId,fromLaneId,toLaneId})=>({
   cardId,title:data.cards.find(card=>card.id===cardId)!.title,
-  route:`${data.lanes.find(lane=>lane.id===fromLaneId)!.label} → ${data.lanes.find(lane=>lane.id===toLaneId)!.label}`,
+  from:data.lanes.find(lane=>lane.id===fromLaneId)!.label,
+  to:data.lanes.find(lane=>lane.id===toLaneId)!.label,
  }));
 }
 
@@ -140,7 +141,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const [acceptedProposal,setAcceptedProposal]=useState<string>();
  const [submittedMove,setSubmittedMove]=useState<{scope:string;rows:BoardMoveRow[]}>();
  const moveInFlight=useRef<typeof submittedMove>(undefined);
- const proposalReceipt=useRef<HTMLSpanElement>(null);
+ const proposalReceipt=useRef<HTMLSpanElement>(null),proposalDescriptionId=useId();
  const proposed=Boolean(proposalKey&&proposalKey===acceptedProposal);
  useLayoutEffect(()=>{
   if(liveProposal.current===proposalKey)return;
@@ -213,28 +214,31 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const moveControl=selected&&<label><span>Move to</span><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>move(selected.id,laneId)} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></label>;
  const activeSubmission=action.busy&&submittedMove?.scope===moveScope?submittedMove:undefined;
  const proofRows=inlineProposal?(activeSubmission?.rows??(proposalReady&&proposal?boardMoveRows(data,proposal):[])):[];
- const selectedMove=proofRows.find(row=>row.cardId===selected?.id);
+ const selectedMove=proofRows.find(row=>row.cardId===selected?.id&&row.title===selected.title);
  const otherMoves=proofRows.filter(row=>row!==selectedMove);
+ const separateProposal=proofRows.length>0&&!selectedMove;
  const phase=action.busy?'sending':proposed?'sent':'ready';
  const phaseLabels={ready:p.actionLabel??'Send move proposal',sending:'Sending…',sent:'Proposal sent'};
  const compactControls=<MotionRegion open={Boolean(selected)||proofRows.length>0}>
-  <section className="workflow-selected workflow-inline-proposal" aria-label={proofRows.length?'Proposed lane changes':undefined}>
+  <section className="workflow-selected workflow-inline-proposal" aria-label={proofRows.length?'Proposed lane changes':undefined} data-separate-proposal={separateProposal||undefined}>
    {selected&&<div className="workflow-inline-copy">
-    <div className="workflow-inline-title"><strong>{selected.title}</strong>{selectedMove&&<span className="workflow-inline-route">{selectedMove.route}</span>}</div>
+    <div className="workflow-inline-title"><strong>{selected.title}</strong>{selectedMove&&<span className="workflow-inline-route">{selectedMove.from} → {selectedMove.to}</span>}</div>
     {selected.detail&&<p>{selected.detail}</p>}{relatedLinks}
    </div>}
-   <div className="workflow-inline-controls">{moveControl}
+   {moveControl&&<div className="workflow-inline-controls">{moveControl}</div>}
+   <div className="workflow-inline-send" role={separateProposal?'group':undefined} aria-label={separateProposal?'Staged moves':undefined}>
+    {otherMoves.length>0&&<ul className="workflow-inline-moves" aria-label="Lane changes">
+     {otherMoves.map(row=><li key={row.cardId}><strong>{row.title}</strong><span>{row.from} → {row.to}</span></li>)}
+    </ul>}
     {(proposalReady||activeSubmission)&&<button type="button" className="primary workflow-proposal-action" data-phase={phase}
-     aria-label={phaseLabels[phase]} aria-busy={action.busy||undefined}
+     aria-label={phaseLabels[phase]} aria-describedby={proposalDescriptionId} aria-busy={action.busy||undefined}
      aria-disabled={action.busy||!proposalReady||!moveScope||proposed||undefined} onClick={submit}>
      {Object.entries(phaseLabels).map(([key,label])=><span key={key} ref={key==='sent'?proposalReceipt:undefined}
       data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
     </button>}
+    <span id={proposalDescriptionId} hidden>{proofRows.map(row=>`${row.title}: ${row.from} to ${row.to}.`).join(' ')}</span>
     <span className="sr-only" role="status">{proposed?'Proposal sent':''}</span>
    </div>
-   {otherMoves.length>0&&<ul className="workflow-inline-moves" aria-label="Lane changes">
-    {otherMoves.map(row=><li key={row.cardId}><strong>{row.title}</strong><span>{row.route}</span></li>)}
-   </ul>}
   </section>
  </MotionRegion>;
  const proposalSummary=<MotionRegion open={proposalReady}>

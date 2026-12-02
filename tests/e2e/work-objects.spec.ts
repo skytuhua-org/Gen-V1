@@ -816,6 +816,7 @@ for(const motion of ['full','reduced','off'] as const)test(`desktop saved workfl
 });
 
 const savedMovePayload={sourceRevision:'review-board-1',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]};
+const savedMoveDescription=/Keep retries ordered.*Ready to In review/i;
 
 for(const motion of ['full','reduced','off'] as const)test(`desktop saved workflow anchors its exact move proposal (${motion})`,async({page})=>{
  let release!:()=>void;
@@ -977,6 +978,7 @@ for(const change of ['source','draft'] as const)test(`desktop saved workflow rej
   }
   await expect(reviewLane.getByRole('button',{name:'Keep retries ordered',exact:true})).toBeVisible();
   await expect(proposal.getByText('Ready → In review',{exact:true})).toHaveCount(1);
+  await expect(pending).toHaveAccessibleDescription(savedMoveDescription);
   expect(actions()).toHaveLength(1);
   release();
   await expect(pending).toHaveCount(0);
@@ -987,6 +989,138 @@ for(const change of ['source','draft'] as const)test(`desktop saved workflow rej
   await expect(accepted).toBeFocused();
   expect(actions().map(command=>({payload:command.payload.payload,revision:(command.payload.dataRevisions as Record<string,number>)['input-board']})))
    .toEqual([{payload:savedMovePayload,revision:1},{payload:savedMovePayload,revision:change==='source'?3:1}]);
+ }finally{release();}
+});
+
+const savedMultiMoveDescription=/Keep retries ordered.*Ready to In review.*Bound document grants.*Ready to Prepared/i;
+
+test('desktop saved workflow puts Send beside staged moves for an unrelated selected card',async({page})=>{
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const {host,snapshot}=await savedWorkflowFixture(page,'full',async()=>{
+  await held;
+  return {accepted:true};
+ });
+ const payload={sourceRevision:savedMovePayload.sourceRevision,moves:[
+  ...savedMovePayload.moves,{cardId:'grant',fromLaneId:'ready',toLaneId:'prepared'},
+ ]};
+ snapshot.userStates[0].values.board={sourceRevision:payload.sourceRevision,selectedId:'notes',placements:[
+  {cardId:'retry',laneId:'review'},{cardId:'grant',laneId:'prepared'},{cardId:'notes',laneId:'review'},
+ ]};
+ await page.addInitScript(()=>{
+  const cues:WorkflowCue[]=[];
+  Object.assign(window,{multiMoveCues:cues});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.closest('.workflow-proposal-action')&&this.textContent?.trim()==='Proposal sent'&&Array.isArray(frames)){
+    cues.push({duration:Number(animation.effect?.getTiming().duration),frames,insideAction:true});
+   }
+   return animation;
+  };
+ });
+ const readCues=()=>page.evaluate(()=>(window as unknown as {multiMoveCues:WorkflowCue[]}).multiMoveCues);
+ const actions=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({
+  actionId:payload.actionId,proposal:payload.payload,revision:(payload.dataRevisions as Record<string,number>)['input-board'],
+ }));
+ try{
+  await page.goto('/');
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const board=page.getByRole('region',{name:'Release preparation',exact:true});
+  const proposal=board.getByRole('region',{name:'Proposed lane changes',exact:true});
+  const button=(name:string)=>proposal.getByRole('button',{name,exact:true});
+  const send=button('Send move proposal');
+  const move=proposal.getByRole('combobox',{name:'Move selected card',exact:true});
+  const notes=board.getByRole('button',{name:'Prepare migration notes',exact:true});
+  const grant=board.getByRole('button',{name:'Bound document grants',exact:true});
+  const firstProof=proposal.getByText('Ready → In review',{exact:true});
+  const secondProof=proposal.getByText('Ready → Prepared',{exact:true});
+  const status=proposal.getByRole('status');
+  await expect(send).toBeEnabled();
+  await expect(notes).toHaveAttribute('aria-pressed','true');
+  await expect(firstProof).toBeVisible();
+  await expect(secondProof).toBeVisible();
+  await page.evaluate(()=>document.fonts.ready);
+  const staged=proposal.getByRole('group',{name:'Staged moves',exact:true});
+  await expect(staged.getByRole('button',{name:'Send move proposal',exact:true})).toBeVisible();
+  await expect(staged.getByRole('combobox',{name:'Move selected card',exact:true})).toHaveCount(0);
+  await expect(staged.getByRole('list',{name:'Lane changes',exact:true}).getByRole('listitem')).toHaveCount(2);
+  const original=await send.elementHandle();
+  const live=await status.elementHandle();
+  const sameAction=async(action:Locator)=>{
+   expect(await action.evaluate((node,previous)=>node===previous,original)).toBe(true);
+   await expect(action).toHaveAccessibleDescription(savedMultiMoveDescription);
+  };
+  const actionBox=()=>original!.evaluate(node=>{
+   const box=node.getBoundingClientRect(),section=node.closest('section')!.getBoundingClientRect();
+   return [box.x-section.x,box.y-section.y,box.width,box.height];
+  });
+
+  const proofs=[await firstProof.elementHandle(),await secondProof.elementHandle()] as const;
+  expect.soft(await send.evaluate((node,rows)=>rows.every(row=>Boolean(row!.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING)),proofs)).toBe(true);
+  expect(await firstProof.evaluate((row,next)=>Boolean(row.compareDocumentPosition(next!)&Node.DOCUMENT_POSITION_FOLLOWING),proofs[1])).toBe(true);
+  const centerY=async(locator:Locator)=>{const box=(await locator.boundingBox())!;return box.y+box.height/2;};
+  expect.soft(Math.abs(await centerY(proposal.getByText('Prepare migration notes',{exact:true}))-await centerY(move))).toBeLessThan(15);
+  expect.soft(Math.abs(await centerY(firstProof)-await centerY(send))).toBeLessThan(15);
+  expect.soft(Math.abs(await centerY(move)-await centerY(send))).toBeGreaterThan(24);
+  await sameAction(send);
+
+  await grant.press('Enter');
+  await expect(grant).toBeFocused();
+  await expect(grant).toHaveAttribute('aria-pressed','true');
+  await expect(staged).toHaveCount(0);
+  await expect(proposal.getByText('Bound document grants',{exact:true})).toHaveCount(1);
+  await expect(secondProof).toHaveCount(1);
+  await expect(firstProof).toBeVisible();
+  await expect(proposal.getByRole('button',{name:'Inspect trace: Validate grant',exact:true})).toBeVisible();
+  expect(Math.abs(await centerY(proposal.getByText('Bound document grants',{exact:true}))-await centerY(secondProof))).toBeLessThan(10);
+  await sameAction(send);
+  await notes.press('Enter');
+  await expect(notes).toBeFocused();
+  await expect(notes).toHaveAttribute('aria-pressed','true');
+  await sameAction(send);
+  expect(await readCues()).toEqual([]);
+
+  const readyBox=await actionBox();
+  await send.press('Enter');
+  const pending=button('Sending…');
+  await expect(pending).toBeFocused();
+  await expect(pending).toBeDisabled();
+  await sameAction(pending);
+  expect(await actionBox()).toEqual(readyBox);
+  const expected=[{actionId:'proposeMove',proposal:payload,revision:1}];
+  await expect.poll(actions).toEqual(expected);
+  await pending.press('Enter');
+  expect(actions()).toEqual(expected);
+
+  await grant.press('Enter');
+  await sameAction(pending);
+  await expect(grant).toBeFocused();
+  await notes.press('Enter');
+  await expect(notes).toBeFocused();
+  await sameAction(pending);
+  expect(await actionBox()).toEqual(readyBox);
+  await pending.focus();
+
+  release();
+  const accepted=button('Proposal sent');
+  await expect(accepted).toBeFocused();
+  await expect(accepted).toBeDisabled();
+  await sameAction(accepted);
+  expect(await actionBox()).toEqual(readyBox);
+  await expect(status).toHaveText('Proposal sent');
+  expect(await status.evaluate((node,previous)=>node===previous,live)).toBe(true);
+  const receipt=[{duration:160,frames:[{opacity:.45},{opacity:1}],insideAction:true}];
+  expect(await readCues()).toEqual(receipt);
+
+  await accepted.press('Enter');
+  await grant.press('Enter');
+  await expect(grant).toBeFocused();
+  await sameAction(accepted);
+  await expect(firstProof).toBeVisible();
+  await expect(secondProof).toBeVisible();
+  expect(await readCues()).toEqual(receipt);
+  expect(actions()).toEqual(expected);
  }finally{release();}
 });
 
@@ -1015,6 +1149,7 @@ test('desktop saved workflow keeps unselected moves and retries the exact propos
   await expect(proposal.getByText('Bound document grants',{exact:true})).toBeVisible();
   await expect(proposal.getByText('Ready → In review',{exact:true})).toHaveCount(1);
   await expect(proposal.getByText('Ready → Prepared',{exact:true})).toHaveCount(1);
+  await expect(ready).toHaveAccessibleDescription(savedMultiMoveDescription);
   await ready.press('Enter');
   await expect(board.getByText('The move proposal could not be sent.',{exact:true})).toBeVisible();
   await expect(ready).toBeFocused();
@@ -1034,6 +1169,7 @@ test('desktop saved workflow keeps unselected moves and retries the exact propos
   await expect(follow).toBeFocused();
   release();
   await expect(accepted).toBeDisabled();
+  await expect(accepted).toHaveAccessibleDescription(savedMultiMoveDescription);
   await expect(follow).toBeFocused();
   await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.locator('.trace-detail')).toContainText('32 ms');
