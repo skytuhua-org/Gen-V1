@@ -160,26 +160,41 @@ export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-p
 // to its account/provider once the first send binds it. A caller's abort detaches only its
 // own view of the shared read: siblings still awaiting it are unaffected. Entries evict as
 // soon as the read settles, so retries after a failure always reach the network.
-const modelsReads = new Map<string, Promise<{ models: ModelInfo[]; error?: string }>>();
+type ModelsRead={promise:Promise<{models:ModelInfo[];error?:string}>;controller:AbortController;waiting:number};
+const modelsReads = new Map<string, ModelsRead>();
 export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget, binding?: string) => {
   const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
   const key = `${query}|${binding ?? ''}`;
-  let shared = modelsReads.get(key);
-  if (!shared) {
-    shared = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
-    modelsReads.set(key, shared);
-    const cleanup = () => { if (modelsReads.get(key) === shared) modelsReads.delete(key); };
-    shared.then(cleanup, cleanup);
+  let entry = modelsReads.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    const promise = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    entry = { promise, controller, waiting: 0 };
+    modelsReads.set(key, entry);
+    const cleanup = () => { if (modelsReads.get(key) === entry) modelsReads.delete(key); };
+    promise.then(cleanup, cleanup);
   }
-  if (!signal) return shared;
+  const read = entry;
+  read.waiting++;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    read.waiting--;
+    if (read.waiting === 0 && modelsReads.get(key) === read) read.controller.abort();
+  };
+  if (!signal) {
+    read.promise.then(release, release);
+    return read.promise;
+  }
   return new Promise<{ models: ModelInfo[]; error?: string }>((resolve, reject) => {
-    const aborted = () => reject(new DOMException('The read was aborted.', 'AbortError'));
+    const aborted = () => { release(); reject(new DOMException('The read was aborted.', 'AbortError')); };
     if (signal.aborted) { aborted(); return; }
     const onAbort = () => aborted();
     signal.addEventListener('abort', onAbort, { once: true });
-    shared!.then(
-      value => { signal.removeEventListener('abort', onAbort); if (signal.aborted) aborted(); else resolve(value); },
-      cause => { signal.removeEventListener('abort', onAbort); reject(cause); },
+    read.promise.then(
+      value => { signal.removeEventListener('abort', onAbort); release(); if (signal.aborted) reject(new DOMException('The read was aborted.', 'AbortError')); else resolve(value); },
+      cause => { signal.removeEventListener('abort', onAbort); release(); reject(cause); },
     );
   });
 };

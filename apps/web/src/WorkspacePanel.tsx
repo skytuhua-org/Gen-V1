@@ -133,13 +133,21 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const tabMenuAnchor=useRef<HTMLElement|null>(null);
   const tabLabels: Record<WorkspaceTab, string> = {artifact:'Artifact',plan:'Plan',diff:'Diff',files:'Files',terminal:'Terminal','pull-request':'Pull request','linked-pull-requests':'Linked pull requests',notes:'Memory',output:'Executor output',usage:'Usage'};
   const openTabs = workspace.openTabs ?? layout.openTabs;
+  const focusTabWhenReady=(id:WorkspaceTab)=>{
+    let attempts=0;
+    const attempt=()=>{
+      const element=document.getElementById(`workspace-tab-${id}`);
+      if(element){element.focus({preventScroll:true});if(document.activeElement===element)return;}
+      if(++attempts<8)requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
+  };
   const closeSurfaceTab=(id:WorkspaceTab)=>{
     if(pinnedTabs.includes(id)||!workspace.closeTab)return;
     const remaining=openTabs.filter(tab=>tab!==id);
     const next=workspace.activeTab===id?(remaining.length?remaining[remaining.length-1]:'artifact'):workspace.activeTab;
     workspace.closeTab(id);
-    if(!remaining.length){close?.();return;}
-    requestAnimationFrame(()=>document.getElementById(`workspace-tab-${next}`)?.focus());
+    focusTabWhenReady(next);
   };
   const openTabMenu=(id:WorkspaceTab,element:HTMLElement,point?:{x:number;y:number})=>{
     tabMenuAnchor.current=element;
@@ -150,7 +158,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     const activeClosed=tabs.includes(workspace.activeTab);
     tabs.forEach(tab=>workspace.closeTab?.(tab));
     if(activeClosed)workspace.setActiveTab(focusTab);
-    requestAnimationFrame(()=>document.getElementById(`workspace-tab-${focusTab}`)?.focus());
+    focusTabWhenReady(focusTab);
   };
   const closeOtherTabs=(id:WorkspaceTab)=>closeMany(openTabs.filter(tab=>tab!==id&&!pinnedTabs.includes(tab)),id);
   const closeTabsAfter=(id:WorkspaceTab)=>{
@@ -239,7 +247,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
         checked,
         onSelect: () => {
           workspace.openTab?.(tab);
-          if(!usageDialog)requestAnimationFrame(()=>document.getElementById(`workspace-tab-${tab}`)?.focus());
+          if(!usageDialog)focusTabWhenReady(tab);
         },
       };
     }),
