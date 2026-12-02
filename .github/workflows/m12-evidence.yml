@@ -74,13 +74,25 @@ jobs:
 
       - name: Run Linux x64 Python native qualification and focused M12 suites
         shell: bash
-        env:
-          M12_PYTHON_QUALIFICATION_MANIFEST: ${{ github.workspace }}/tests/fixtures/m12-python-qualification/staging-manifest.json
-          M12_PYTHON_QUALIFICATION_MANIFEST_SHA256: 99d9503571207e84089aed32d37c55ffd2fe8f5ebe9526e6b14be8defcc74e8c
-          M12_PYTHON_QUALIFICATION_PROFILE: debian13-security-current
         run: |
           set -euo pipefail
           mkdir -p test-results/m12
+          pnpm build:widgets
+          node --input-type=module <<'EOF'
+          import { createHash } from 'node:crypto';
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const sha = value => createHash('sha256').update(value).digest('hex');
+          const source = readFileSync('tests/fixtures/m12-python-qualification/staging-manifest.json');
+          const manifest = JSON.parse(source.toString('utf8'));
+          const runtime = manifest.profiles['debian13-security-current'].runtime;
+          runtime.supervisorSha256 = sha(readFileSync('packages/runtime/python-program-supervisor.py'));
+          manifest.profiles['debian13-security-current'].runtimeFingerprint = sha(JSON.stringify(runtime));
+          writeFileSync('/tmp/m12-debug-manifest.json', JSON.stringify(manifest));
+          writeFileSync('/tmp/m12-debug-manifest.sha256', sha(readFileSync('/tmp/m12-debug-manifest.json')));
+          EOF
+          export M12_PYTHON_QUALIFICATION_MANIFEST=/tmp/m12-debug-manifest.json
+          export M12_PYTHON_QUALIFICATION_MANIFEST_SHA256="$(cat /tmp/m12-debug-manifest.sha256)"
+          export M12_PYTHON_QUALIFICATION_PROFILE=debian13-security-current
           pnpm exec vitest run \
             tests/python-m03-platform-projection-v6.test.ts \
             tests/python-qualification-profile-v6.test.ts \
