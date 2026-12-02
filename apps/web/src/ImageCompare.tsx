@@ -1,9 +1,9 @@
-import { Children, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { Children, createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { MoveHorizontal } from 'lucide-react';
 import { IMAGE_COMPARE_SCHEMAS, type ImageCompareProps } from '../../../packages/ui-catalog/image-compare';
 import { useDocumentEvidence } from './document-evidence';
-import { ArtifactTitle, ImageExportSource, statePath } from './task-context';
+import { ArtifactTitle, ImageExportSource, ImageOriginalInspection, statePath, type OriginalImageView } from './task-context';
 import { createSpringValue } from './motion-spring';
 import { readMotionPolicy, observeMotionPolicy } from './motion-policy';
 import { animateTask } from './task-motion';
@@ -100,27 +100,52 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
   </>;
 }
 
-function ImageWorkbench({ props, view, change, sourceKey, children }: {
-  props: ImageCompareProps; view: View; change: (patch: Partial<View>) => void; sourceKey: string; children: ReactNode;
+function ImageWorkbench({ props, view, change, sourceKey, original, children }: {
+  props: ImageCompareProps; view: View; change: (patch: Partial<View>) => void; sourceKey: string | null;
+  original: (OriginalImageView & {grantKey: string}) | null; children: ReactNode;
 }) {
+  const store = useStateStore();
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const originalPath = original ? statePath(original.stateKey) : null;
+  const showingOriginal = Boolean(originalPath && (!sourceKey || store.get(originalPath) === true));
   const feedback = view.tool === 'feedback';
   const [parameters, annotate] = Children.toArray(children);
-  const inspector = useRef<HTMLDivElement>(null), priorFeedback = useRef(feedback);
+  const layout = useRef<HTMLDivElement>(null), originalCanvas = useRef<HTMLDivElement>(null);
+  const requestedOriginal = useRef<boolean | null>(null);
   useLayoutEffect(() => {
-    if (priorFeedback.current === feedback) return;
-    priorFeedback.current = feedback;
+    const requested = requestedOriginal.current;
+    requestedOriginal.current = null;
+    if (requested !== showingOriginal) return;
+    const canvas = showingOriginal ? originalCanvas.current : layout.current;
+    const animation = animateTask(canvas, [{ opacity: .65 }, { opacity: 1 }], 160, { duration: '--ui-motion-status', easing: '--ui-ease-enter' });
+    return () => animation?.cancel();
+  }, [showingOriginal]);
+  const inspector = useRef<HTMLDivElement>(null), priorView = useRef({ feedback, showingOriginal });
+  useLayoutEffect(() => {
+    const previous = priorView.current;
+    priorView.current = { feedback, showingOriginal };
+    if (previous.feedback === feedback || previous.showingOriginal || showingOriginal) return;
     const animation = animateTask(inspector.current, [{ opacity: .6, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }], 180, { duration: '--ui-motion-insert', easing: '--ui-ease-enter' });
     return () => animation?.cancel();
-  }, [feedback]);
+  }, [feedback, showingOriginal]);
+  const chooseOriginal = (next: boolean) => {
+    if (!originalPath || showingOriginal === next || !sourceKey) return;
+    requestedOriginal.current = next;
+    store.set(originalPath, next);
+  };
+  const chooseComparison = (tool: View['tool']) => {
+    chooseOriginal(false);
+    change({ tool });
+  };
   return <div className="image-workbench">
     <div className="image-workbench-tools" role="group" aria-label="Image workspace">
-      <button type="button" aria-pressed={!feedback} onClick={() => change({ tool: undefined })}>Compare supplied images</button>
-      <button type="button" aria-pressed={feedback} onClick={() => change({ tool: 'feedback' })}>Image feedback</button>
+      <button type="button" aria-pressed={!showingOriginal && !feedback} disabled={!sourceKey} onClick={() => chooseComparison(undefined)}>Compare supplied images</button>
+      {original && <button type="button" aria-pressed={showingOriginal} data-original-inspection onClick={() => chooseOriginal(true)}>Original image</button>}
+      <button type="button" aria-pressed={!showingOriginal && feedback} disabled={!sourceKey} onClick={() => chooseComparison('feedback')}>Image feedback</button>
     </div>
-    <div className="image-workbench-layout">
+    <div className="image-workbench-layout" ref={layout} hidden={showingOriginal} inert={showingOriginal}>
       <div className="image-workbench-canvas">
-        <ImagePair key={sourceKey} props={props} view={view} change={change} feedback={feedback} setFeedbackTarget={setTarget}/>
+        {sourceKey && <ImagePair key={sourceKey} props={props} view={view} change={change} feedback={feedback} setFeedbackTarget={setTarget}/>}
       </div>
       <div className="image-workbench-inspector" ref={inspector}>
         <div role="region" aria-label="Export settings" hidden={feedback} inert={feedback}><ImageExportSource value={sourceKey}>{parameters}</ImageExportSource></div>
@@ -131,25 +156,33 @@ function ImageWorkbench({ props, view, change, sourceKey, children }: {
         </div>
       </div>
     </div>
+    {showingOriginal && original && <div className="image-workbench-original" ref={originalCanvas}>
+      {!sourceKey && <p role="status">The revised image is no longer available to this thread.</p>}
+      <Fragment key={original.grantKey}>{original.content}</Fragment>
+    </div>}
   </div>;
 }
 
 export function ImageCompare({ children, ...props }: ImageCompareProps & { children?: ReactNode }) {
   const store = useStateStore(), title = useContext(ArtifactTitle), evidence = useDocumentEvidence();
+  const originalSlot = useContext(ImageOriginalInspection);
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
   if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;
-  const grants = [props.beforeResourceId, props.afterResourceId].map(id => evidence?.resources.find(resource => resource.id === id && resource.threadId === evidence.threadId && resource.kind !== 'project' && resource.kind !== 'database'));
-  if (grants.some(grant => !grant)) return <p className="error-text" role="status">One of these images is no longer available to this thread. Attach it again to compare.</p>;
-  const key = JSON.stringify(grants.map(grant => [grant!.id, grant!.threadId, grant!.path, grant!.identity ?? null]));
+  const workbench = props.presentation === 'export-workbench';
+  const original = workbench && originalSlot?.comparisonStateKey === props.stateKey && originalSlot.resourceId === props.beforeResourceId ? originalSlot : null;
+  const [before, after] = [props.beforeResourceId, props.afterResourceId].map(id => evidence?.resources.find(resource => resource.id === id && resource.threadId === evidence.threadId && resource.kind !== 'project' && resource.kind !== 'database'));
+  if (!before || (!after && !original)) return <p className="error-text" role="status">One of these images is no longer available to this thread. Attach it again to compare.</p>;
+  const beforeIdentity = [before.id, before.threadId, before.path, before.identity ?? null];
+  const key = after ? JSON.stringify([beforeIdentity, [after.id, after.threadId, after.path, after.identity ?? null]]) : null;
   const view = readView(store.get(statePath(props.stateKey)));
   const change = (patch: Partial<View>) => {
     const next = { ...readView(store.get(statePath(props.stateKey))), ...patch };
     store.set(statePath(props.stateKey), readView(next));
   };
-  const workbench = props.presentation === 'export-workbench';
   return <figure className="image-compare" data-presentation={props.presentation} aria-label={props.title ?? 'Image comparison'}>
     {props.title && props.title !== title && <figcaption>{props.title}</figcaption>}
-    {workbench ? <ImageWorkbench props={props} view={view} change={change} sourceKey={key}>{children}</ImageWorkbench> : <ImagePair key={key} props={props} view={view} change={change}/>}
+    {workbench ? <ImageWorkbench props={props} view={view} change={change} sourceKey={key}
+      original={original && {...original, grantKey: JSON.stringify(beforeIdentity)}}>{children}</ImageWorkbench> : <ImagePair key={key} props={props} view={view} change={change}/>}
   </figure>;
 }
 export const IMAGE_COMPARE_REGISTRY = {

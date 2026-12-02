@@ -17,10 +17,13 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
   changes:node('ChangeSet',{dataBinding:'changes',stateKey:'file'}),
   api:node('ApiExplorer',{dataBinding:'api',stateKey:'endpoint'}),
  }}},
- {id:'image-export',purpose:'Keep the granted image comparison mounted while preparing an export proposal and recording feedback on the revised image.',components:['ImageCompare','ParameterControls','ImageAnnotator'],spec:{root:'image',elements:{
+ {id:'image-export',purpose:'Inspect the granted original at full width, then return to the same comparison, export proposal, or feedback on the revised image.',components:['ImageCompare','ParameterControls','ImageAnnotator'],spec:{root:'imageExport',elements:{
   image:node('ImageCompare',{beforeResourceId:'before-image',afterResourceId:'after-image',stateKey:'comparison',beforeLabel:'Before',afterLabel:'After',presentation:'export-workbench'},['parameters','feedback']),
   parameters:node('ParameterControls',{dataBinding:'parameters',stateKey:'parameters',actionId:'prepareExport',actionLabel:'Review export proposal'}),
   feedback:node('ImageAnnotator',{resourceId:'after-image',alt:'Supplied revised image',stateKey:'pins',actionId:'sendFeedback',actionLabel:'Send image feedback'}),
+  imageExport:node('Stack',{gap:'sm'},['image','original']),
+  original:node('Disclosure',{title:'Original image',stateKey:'originalOpen'},['source']),
+  source:node('Image',{resourceId:'before-image',alt:'Original source image'}),
  }}},
  {id:'measurements',purpose:'Compare supplied options alongside the observations that distinguish them. Keep missing values explicit.',components:['Comparison'],spec:{root:'comparison',elements:{
   comparison:node('Comparison',{dataBinding:'options',stateKey:'option',actionId:'choose',actionLabel:'Save preference',measurements:{dataBinding:'metrics',stateKey:'metric'}}),

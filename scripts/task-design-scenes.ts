@@ -46,10 +46,6 @@ export function taskDesignScenes():TaskDesignScene[]{
  };
  const software=example('software-release');
  const images=example('image-export');
- images.root='imageExport';
- images.elements.imageExport=n('Stack',{gap:'sm'},['image','original']);
- images.elements.original=n('Disclosure',{title:'Original image',stateKey:'originalOpen'},['source']);
- images.elements.source=n('Image',{resourceId:'before-image',alt:'Original source image'});
  const stats=example('measurements');
  const questions=example('questions');
  questions.elements.questions.children=['retry','limits'];

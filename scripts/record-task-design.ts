@@ -38,6 +38,12 @@ const scenes:TaskDesignScene[]=fixtureFile?JSON.parse(await readFile(fixtureFile
 const advertised=CAPABILITIES.map(item=>item.name).sort();
 if(!Array.isArray(scenes)||scenes.length!==authoredIds.size||new Set(scenes.map(scene=>scene.id)).size!==authoredIds.size||scenes.some(scene=>!authoredIds.has(scene.id)))throw new Error('The fixture file must contain one definition for each authored scene.');
 const componentNames=(scene:TaskDesignScene)=>[...new Set(Object.values(scene.spec.elements).map(node=>node.type))].sort();
+function recordedSelector(scene:TaskDesignScene,component:string){
+ const selector=TASK_DESIGN_SELECTORS[component];
+ return scene.id==='image-work'&&component==='Disclosure'
+  ?`${selector},.image-workbench-tools[aria-label="Image workspace"] button[data-original-inspection][aria-pressed]`
+  :selector;
+}
 for(const scene of scenes)validateSurface(scene.spec);
 const missing=advertised.filter(name=>!scenes.some(scene=>componentNames(scene).includes(name)));
 if(missing.length)throw new Error('Recording scenes omit advertised components: '+missing.join(', '));
@@ -197,11 +203,11 @@ async function record(){
      // navigation, including all transient root-theme changes.
      if(stills)audit.reset();await audit.assert();const visible:string[]=[];
      for(const component of componentNames(scene)){
-      const locator=page.locator('.artifact').locator(TASK_DESIGN_SELECTORS[component]).filter({visible:true}).first();
+      const locator=page.locator('.artifact').locator(recordedSelector(scene,component)).filter({visible:true}).first();
       if(await locator.count()&&await locator.isVisible()&&await locator.evaluate(node=>{const r=node.getBoundingClientRect();return r.bottom>70&&r.top<innerHeight-90&&r.right>0&&r.left<innerWidth;})){visible.push(component);observed.add(component);}
      }
      const frame=`${base}-chapter-${result.chapters.length+1}.png`;await page.screenshot({path:join(output,frame)});const chapterEntry={title,startSeconds:(performance.now()-started)/1000,frame,visibleComponents:visible};result.chapters.push(chapterEntry);
-     for(const component of visible)result.observations.push({component,scene:scene.id,variant,chapter:title,frame,selector:TASK_DESIGN_SELECTORS[component],...(interactions.has(component)?{interaction:interactions.get(component)}:{})});
+     for(const component of visible)result.observations.push({component,scene:scene.id,variant,chapter:title,frame,selector:recordedSelector(scene,component),...(interactions.has(component)?{interaction:interactions.get(component)}:{})});
     };
     const hold=(ms=700)=>recordWait(stills,ms);
     const mark:Context['mark']=async(label,locator,perform)=>{
@@ -222,7 +228,7 @@ async function record(){
     const ctx:Context={page,host,scene,stills,chapter,hold,click,mark,check:(component,description)=>interactions.set(component,description)};
     await hold(1100);await chapter('Opening · '+scene.title);await actions(ctx);
     for(const component of componentNames(scene))if(!observed.has(component)){
-     const locator=page.locator('.artifact').locator(TASK_DESIGN_SELECTORS[component]).filter({visible:true}).first();await expect(locator,`Visible ${component} in ${scene.id}`).toBeVisible();await locator.scrollIntoViewIfNeeded();await expect(locator).toBeInViewport({ratio:.01});await chapter('Inspect '+component);
+     const locator=page.locator('.artifact').locator(recordedSelector(scene,component)).filter({visible:true}).first();await expect(locator,`Visible ${component} in ${scene.id}`).toBeVisible();await locator.scrollIntoViewIfNeeded();await expect(locator).toBeInViewport({ratio:.01});await chapter('Inspect '+component);
     }
     expect(errors,'Browser errors in '+scene.id).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),'No page-wide overflow').toBe(false);
     expect(result.actions.length,'Each scene has at least one timed task interaction').toBeGreaterThan(0);
@@ -357,14 +363,49 @@ async function actions(c:Context){
   await click(tab('API contract'));await click(tab('GET /orders/{id}'));check('ApiExplorer','Endpoint and response selection inspect the contract without making a request.');await chapter('Method/path and request–response exchange');
   const response=page.getByRole('tab',{name:'Response 404',exact:true});if(await response.count()){await click(response);await chapter('Choose a supplied response example');}await click(tab('Check output'));await click(page.getByRole('group',{name:'Pipeline stages',exact:true}).getByRole('button',{name:'Build',exact:true}));check('Pipeline','The blocked stage links to its actual failed prerequisite.');await expect(button('Inspect Typecheck prerequisite')).toBeVisible();await chapter('Dependency and blocking cause');await click(button('Inspect Typecheck prerequisite'),'Inspect the actual blocking prerequisite');await expect(page.locator('.software-pipeline .software-detail')).toContainText('Type number');await chapter('Inspect the failed prerequisite');
  }else if(scene.id==='image-work'){
-  const slider=page.getByRole('slider',{name:'Comparison position',exact:true});await slider.focus();await slider.press('ArrowRight');await click(button('Side by side'),'Compare the supplied images side by side');await expect(button('Side by side')).toHaveAttribute('aria-pressed','true');check('ImageCompare','Pointer/keyboard comparison modes inspect two actual supplied images.');await chapter('Compare the supplied pixels');
-  await click(button('Original image'));const sourceImage=page.getByAltText('Original source image');await expect(sourceImage).toBeVisible();await sourceImage.scrollIntoViewIfNeeded();check('Image','The granted original is available from source inspection.');await chapter('Inspect the supplied image');await click(button('Original image'));const width=page.getByRole('spinbutton',{name:'Width',exact:true});await mark('Stage the changed export width',width,()=>width.fill('1920'));check('ParameterControls','Source→draft proposal shows only changed parameters; source image remains unchanged.');await expect(page.locator('.image-compare-stage')).toBeVisible();await chapter('Source image beside precise adjustment proposal');
+  const stage=page.locator('.image-compare-stage'),slider=page.getByRole('slider',{name:'Comparison position',exact:true});
+  await slider.press('ArrowRight');const comparisonPosition=await slider.inputValue();
+  await click(button('Side by side'),'Compare the supplied images side by side');
+  await expect(button('Side by side')).toHaveAttribute('aria-pressed','true');
+  const comparisonStage=await stage.elementHandle();
+  check('ImageCompare','Pointer/keyboard comparison modes inspect two actual supplied images.');await chapter('Compare the supplied pixels');
+
+  const workspace=page.getByRole('group',{name:'Image workspace',exact:true});
+  const originalView=workspace.getByRole('button',{name:'Original image',exact:true});
+  const hasOriginalView=await originalView.count()===1;
+  const openOriginal=hasOriginalView?originalView:button('Original image');
+  await click(openOriginal,'Inspect the granted original');
+  const sourceImage=page.locator('img.surface-image').and(page.getByAltText('Original source image',{exact:true}));
+  await expect(sourceImage).toBeVisible();
+  if(hasOriginalView)await expect(stage).toBeHidden();else await expect(stage).toBeVisible();
+  await sourceImage.scrollIntoViewIfNeeded();
+  check('Image','Source inspection shows the full granted original.');await chapter('Inspect the granted original');
+
+  const returnToComparison=hasOriginalView?workspace.getByRole('button',{name:'Compare supplied images',exact:true}):openOriginal;
+  await click(returnToComparison,'Return to the same comparison');
+  await expect(sourceImage).toBeHidden();await expect(stage).toBeVisible();
+  expect(await stage.evaluate((node,original)=>node===original,comparisonStage)).toBe(true);
+  await expect(button('Side by side')).toHaveAttribute('aria-pressed','true');
+  await expect(stage.locator('..').locator('input[aria-label="Comparison position"]')).toHaveValue(comparisonPosition);
+  await stage.scrollIntoViewIfNeeded();await chapter('Return to the same comparison');
+
+  const width=page.getByRole('spinbutton',{name:'Width',exact:true});
+  await mark('Stage the changed export width',width,()=>width.fill('1920'));
+  check('ParameterControls','Source→draft proposal shows only changed parameters; source image remains unchanged.');
+  await expect(stage).toBeVisible();await chapter('Source image beside precise adjustment proposal');
   await recordedAction(button('Review export proposal'),'Send the export proposal');
   const submitted=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
   expect(submitted).toEqual([{actionId:'prepareExport',payload:{values:{quality:85,width:1920,format:'png',metadata:false}}}]);
   await chapter('After sending the export proposal');
   await click(button('Reset Width'));await expect(width).toBeFocused();await chapter('Reset the proposal and return to its source control');
-  await click(button('Image feedback'));await expect(button('Add pin')).toBeEnabled();await click(button('Add pin'),'Place feedback on the supplied image');await page.getByRole('textbox',{name:'Pin feedback',exact:true}).fill('Keep more separation around the export controls.');await button('Pin 1').focus();await button('Pin 1').press('Shift+ArrowRight');check('ImageAnnotator','A normalized feedback pin and its comment remain attached to the supplied image.');await chapter('Feedback attached to the image');await recordedAction(button('Send image feedback'));
+  await click(button('Image feedback'));await expect(button('Add pin')).toBeEnabled();await click(button('Add pin'),'Place feedback on the supplied image');
+  const pinNote='Keep more separation around the export controls.',pin=button('Pin 1');
+  await page.getByRole('textbox',{name:'Pin feedback',exact:true}).fill(pinNote);
+  await pin.press('Shift+ArrowRight');const pinId=await pin.getAttribute('data-pin-id');expect(pinId).toBeTruthy();
+  check('ImageAnnotator','A normalized feedback pin and its comment remain attached to the supplied image.');
+  await chapter('Feedback attached to the image');await recordedAction(button('Send image feedback'));
+  const feedback=host.commands.filter(command=>command.type==='action.submit'&&command.payload.actionId==='sendFeedback');
+  expect(feedback.map(command=>command.payload.payload)).toEqual([{resourceId:'after-image',annotations:[{id:pinId,x:.55,y:.5,text:pinNote}]}]);
  }else if(scene.id==='measurements'){
   const supportingMeasurements=page.locator('.everyday-measurements > :is(summary,button)');
   if(await supportingMeasurements.count())await click(supportingMeasurements,'Open the supplied measurements');

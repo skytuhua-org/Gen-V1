@@ -173,18 +173,40 @@ async function authoredExportFixture(page: Page, action?: Parameters<typeof serv
   configure?.(snapshot);
   const host = await serveTaskFixture(page, snapshot, action);
   await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  const requests: string[] = [];
   await page.route('**/api/resources/*/content*', route => {
-    const asset = assets.get(new URL(route.request().url()).pathname.split('/')[3]);
+    const id = new URL(route.request().url()).pathname.split('/')[3];
+    requests.push(id);
+    const asset = assets.get(id);
     return route.fulfill(asset ? { contentType: 'image/png', body: Buffer.from(asset) } : { status: 404 });
   });
-  return { ...host, scene };
+  return { ...host, scene, requests };
 }
 
 type ExportCue = { frames: Keyframe[]; duration: number };
+type SourceViewCue = ExportCue & { target: 'original' | 'comparison' };
+
+async function trackSourceViewMotion(page: Page) {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    const cues: SourceViewCue[] = [];
+    Object.assign(window, { sourceViewCues: cues });
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (Array.isArray(frames) && this.matches('.image-workbench-original, .image-workbench-layout')) {
+        const target = this.matches('.image-workbench-original') ? 'original' : 'comparison';
+        cues.push({ target, frames, duration: Number(animation.effect?.getTiming().duration) });
+      }
+      return animation;
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { sourceViewCues: SourceViewCue[] }).sourceViewCues);
+}
 for (const motion of ['no-preference', 'reduce'] as const) {
   test(`desktop saved image export anchors the inline draft and one exact proposal (${motion})`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.emulateMedia({ reducedMotion: motion });
+    const sourceViewCues = await trackSourceViewMotion(page);
     await page.addInitScript(() => {
       const original = Element.prototype.animate;
       const cues: ExportCue[] = [];
@@ -209,7 +231,13 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     const reset = settings.getByRole('button', { name: 'Reset Width', exact: true });
     const button = (name: string) => settings.getByRole('button', { name, exact: true });
     const send = button('Review export proposal');
-    const originalImage = page.getByRole('button', { name: 'Original image', exact: true });
+    const workbench = page.locator('.image-workbench');
+    const toolbar = workbench.getByRole('group', { name: 'Image workspace', exact: true });
+    const originalImage = toolbar.getByRole('button', { name: 'Original image', exact: true });
+    const compareImages = toolbar.getByRole('button', { name: 'Compare supplied images', exact: true });
+    const originalView = workbench.locator('.image-workbench-original');
+    const sourceImage = originalView.getByAltText('Original source image');
+    const compareLayout = workbench.locator('.image-workbench-layout');
     const cues = () => page.evaluate(() => (window as unknown as { exportReceiptCues: ExportCue[] }).exportReceiptCues);
     const commands = () => host.commands.filter(command => command.type === 'action.submit')
       .map(({ payload }) => ({ actionId: payload.actionId, payload: payload.payload, dataRevisions: payload.dataRevisions }));
@@ -226,15 +254,56 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(slider).toHaveValue('51');
       await page.getByRole('button', { name: 'Side by side', exact: true }).press('Enter');
       await expect.poll(() => stage.evaluate(node => (node as HTMLElement).style.getPropertyValue('--image-compare-split-progress'))).toBe('1');
+      const stageNode = await stage.elementHandle();
+      const settingsNode = await settings.elementHandle();
+      const feedback = compareLayout.locator('.image-annotator');
+      await expect(feedback).toBeAttached();
+      const feedbackNode = await feedback.elementHandle();
+      const imageNodes = await stage.locator('img').elementHandles();
+      const imageRequests = [...host.requests];
+      const splitBox = (await stage.boundingBox())!;
+      await expect(originalImage).toHaveAttribute('aria-pressed', 'false');
+      expect(await sourceViewCues()).toEqual([]);
       await originalImage.press('Enter');
-      await expect(page.getByAltText('Original source image')).toBeVisible();
-      await originalImage.press('Enter');
-      await expect(page.getByAltText('Original source image')).toBeHidden();
-      await expect(page.locator('.disclosure-node').filter({ has: originalImage }).locator('.disclosure-branch-region'))
-        .toHaveAttribute('data-motion-phase', 'closed');
+      await expect(originalImage).toBeFocused();
+      await expect(originalImage).toBeInViewport({ ratio: 1 });
+      await expect(originalImage).toHaveAttribute('aria-pressed', 'true');
+      await expect(compareImages).toHaveAttribute('aria-pressed', 'false');
+      await expect(sourceImage).toBeVisible();
+      await expect(sourceImage).toHaveAttribute('src', '/api/resources/before-image/content');
+      await expect(workbench.getByRole('img')).toHaveCount(1);
+      await expect(stage).toBeHidden();
+      await expect(compareLayout).toHaveAttribute('inert', '');
+      expect(await stage.evaluate((node, prior) => node === prior, stageNode)).toBe(true);
+      expect(await compareLayout.locator('[aria-label="Export settings"]').evaluate((node, prior) => node === prior, settingsNode)).toBe(true);
+      expect(await feedback.evaluate((node, prior) => node === prior, feedbackNode)).toBe(true);
+      await expect(stage.locator('img')).toHaveCount(2);
+      expect(await stage.locator('img').evaluateAll((nodes, prior) => nodes.every((node, index) => node === prior[index]), imageNodes)).toBe(true);
+      const originalBox = (await sourceImage.boundingBox())!;
+      expect(originalBox.width).toBeCloseTo(splitBox.width, 0);
+      expect(originalBox.width / originalBox.height).toBeCloseTo(1.6, 2);
+      const imageCue = { frames: [{ opacity: .65 }, { opacity: 1 }], duration: motion === 'reduce' ? 80 : 160 };
+      await expect.poll(sourceViewCues).toEqual([{ ...imageCue, target: 'original' }]);
+
+      await compareImages.press('Enter');
+      await expect(compareImages).toBeFocused();
+      await expect(compareImages).toBeInViewport({ ratio: 1 });
+      await expect(compareImages).toHaveAttribute('aria-pressed', 'true');
+      await expect(originalImage).toHaveAttribute('aria-pressed', 'false');
+      await expect(sourceImage).toBeHidden();
+      await expect(stage).toBeVisible();
+      await expect(compareLayout).not.toHaveAttribute('inert');
+      await expect(page.getByRole('button', { name: 'Side by side', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      expect(await stage.evaluate((node, prior) => node === prior, stageNode)).toBe(true);
+      expect(await stage.locator('img').evaluateAll((nodes, prior) => nodes.every((node, index) => node === prior[index]), imageNodes)).toBe(true);
+      expect(await settings.evaluate((node, prior) => node === prior, settingsNode)).toBe(true);
+      expect((await stage.boundingBox())!).toMatchObject({ width: splitBox.width, height: splitBox.height });
+      expect(host.requests).toEqual(imageRequests);
+      expect(commands()).toEqual([]);
+      await expect.poll(sourceViewCues).toEqual([{ ...imageCue, target: 'original' }, { ...imageCue, target: 'comparison' }]);
+      await expect.poll(() => host.snapshot.userStates[0].values.comparison).toMatchObject({ mode: 'split', percent: 51 });
       await page.evaluate(() => document.fonts.ready);
       const canvas = (await stage.boundingBox())!;
-      const imageNodes = await stage.locator('img').elementHandles();
       const widthNode = await width.elementHandle();
       await expect(send).toBeEnabled();
       expect.soft(await settings.locator('[data-export-proposal]').count()).toBe(1);
@@ -359,6 +428,102 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     }
   });
 }
+
+test('desktop saved original image restores its legacy state and follows its own grant', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const viewCues = await trackSourceViewMotion(page);
+  const host = await authoredExportFixture(page, undefined, snapshot => {
+    snapshot.userStates[0].values = {
+      originalOpen: true, comparison: { percent: 73, mode: 'split' }, parameters: { values: { width: '1920' } },
+    };
+  });
+  const [beforeGrant, afterGrant] = host.snapshot.resources;
+  const workbench = page.locator('.image-workbench');
+  const toolbar = workbench.getByRole('group', { name: 'Image workspace', exact: true });
+  const original = toolbar.getByRole('button', { name: 'Original image', exact: true });
+  const compare = toolbar.getByRole('button', { name: 'Compare supplied images', exact: true });
+  const feedback = toolbar.getByRole('button', { name: 'Image feedback', exact: true });
+  const pixels = workbench.locator('.image-workbench-original').getByAltText('Original source image');
+  const stage = workbench.locator('.image-compare-stage');
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  await expect(original).toHaveAttribute('aria-pressed', 'true');
+  await expect(pixels).toBeVisible();
+  await expect(stage).toBeHidden();
+  await expect(stage).toHaveAttribute('data-ready', 'true');
+  await expect.poll(() => pixels.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(960);
+  const originalNode = await pixels.elementHandle();
+  const requests = [...host.requests];
+  expect(await viewCues()).toEqual([]);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
+
+  host.snapshot.resources = [beforeGrant];
+  await host.publish();
+  await expect(compare).toBeDisabled();
+  await expect(feedback).toBeDisabled();
+  await expect(original).toHaveAttribute('aria-pressed', 'true');
+  await expect(pixels).toBeVisible();
+  await expect(workbench.getByRole('img')).toHaveCount(1);
+  expect(await pixels.evaluate((node, prior) => node === prior, originalNode)).toBe(true);
+  expect(host.requests).toEqual(requests);
+
+  host.snapshot.resources = [];
+  await host.publish();
+  await expect(pixels).toHaveCount(0);
+  await expect(workbench.getByRole('img')).toHaveCount(0);
+  expect(await originalNode!.evaluate(node => node.isConnected)).toBe(false);
+  expect(host.requests).toEqual(requests);
+  expect(await viewCues()).toEqual([]);
+
+  host.snapshot.resources = [beforeGrant, afterGrant];
+  host.snapshot.settings.preferences = { motion: 'off' };
+  await host.publish();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
+  await expect(original).toHaveAttribute('aria-pressed', 'true');
+  await expect(pixels).toBeVisible();
+  await expect(compare).toBeEnabled();
+  await compare.press('Enter');
+  await expect(compare).toBeFocused();
+  await expect(stage).toHaveAttribute('data-ready', 'true');
+  await expect(stage).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Side by side', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('1920');
+  await expect.poll(() => host.snapshot.userStates[0].values.originalOpen).toBe(false);
+  await page.getByRole('button', { name: 'Overlay', exact: true }).press('Enter');
+  await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toHaveValue('73');
+  await original.press('Enter');
+  await expect(original).toBeFocused();
+  await expect(pixels).toBeVisible();
+  await expect(compare).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => host.snapshot.userStates[0].values.originalOpen).toBe(true);
+  expect(await viewCues()).toEqual([]);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
+});
+
+test('desktop image export keeps an authored original-image action independent', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const host = await authoredExportFixture(page, undefined, snapshot => {
+    Object.assign(snapshot.artifacts[0].spec!.elements.original.props, {
+      onOpenActionId: 'ask', payload: { purpose: 'inspect-supplied-original' },
+    });
+  });
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  const toolbar = page.getByRole('group', { name: 'Image workspace', exact: true });
+  await expect(toolbar.getByRole('button', { name: 'Original image', exact: true })).toHaveCount(0);
+  const disclosure = page.getByRole('button', { name: 'Original image', exact: true });
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await disclosure.press('Enter');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await expect(disclosure).toBeFocused();
+  await expect(page.getByAltText('Original source image')).toBeVisible();
+  await expect(page.locator('.image-compare-stage')).toBeVisible();
+  await expect.poll(() => host.commands.filter(command => command.type === 'action.submit').map(({ payload }) =>
+    ({ actionId: payload.actionId, input: payload.payload }))).toEqual([
+    { actionId: 'ask', input: { purpose: 'inspect-supplied-original' } },
+  ]);
+});
 
 for (const change of ['draft', 'parameter source', 'compared grant'] as const) {
   test(`desktop export proposal rejects a stale acknowledgment after the ${change} changes`, async ({ page }) => {
