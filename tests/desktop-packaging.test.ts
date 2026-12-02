@@ -169,13 +169,15 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
   for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker']){
    writeFileSync(join(root,'scripts',name+'.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync('${name}.node-path',process.execPath);`);
   }
-  for(const [name,line] of [['node','exit 23'],['pnpm','exit 0']]){
+  mkdirSync(join(root,'node_modules/vite/bin'),{recursive:true});
+  writeFileSync(join(root,'node_modules/vite/bin/vite.js'),`import {writeFileSync} from 'node:fs';writeFileSync('vite.node-path',process.execPath);`);
+  for(const name of ['node','pnpm']){
    const file=join(root,'bin',name);
-   writeFileSync(file,'#!/bin/sh\n'+line+'\n');
+   writeFileSync(file,'#!/bin/sh\nexit 23\n');
    chmodSync(file,0o755);
   }
   expect(()=>execFileSync(process.execPath,['scripts/build.mjs'],{cwd:root,env:{...process.env,PATH:join(root,'bin')},stdio:'pipe'})).not.toThrow();
-  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker']){
+  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker','vite']){
    expect(readFileSync(join(root,name+'.node-path'),'utf8')).toBe(process.execPath);
   }
  }finally{
