@@ -57,7 +57,7 @@ describe('official runtime storage and subprocess isolation', () => {
       }
       expect(officialRuntimeCommand('claude-code').file).toMatch(/claude(?:\.exe)?$/);
       expect(officialRuntimeCommand('gemini-cli').args[0]).toMatch(/bundle[\\/]gemini\.js$/);
-      expect(officialRuntimeCommand('cursor-sdk')).toMatchObject({file:process.execPath,args:['--import',expect.stringMatching(/^file:/),expect.stringMatching(/runtime-official[\\/]cursor-worker\.ts$/)]});
+      expect(officialRuntimeCommand('cursor-sdk')).toMatchObject({file:process.execPath,args:['--import',expect.stringMatching(/^file:/),'--import',expect.stringMatching(/trusted-module-resolution-preload\.ts$/),expect.stringMatching(/runtime-official[\\/]cursor-worker\.ts$/)]});
     } finally { process.env = original; }
   });
 
