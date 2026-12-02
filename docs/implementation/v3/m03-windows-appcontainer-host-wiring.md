@@ -169,3 +169,29 @@ merged head and bound to the new launcher digest.
   Docker-only (`windows-docker-container-v1`, `C:\m03` container layout).
   `windows-appcontainer-v1` selects nothing there until it has its own
   managed-child proof.
+
+## Packaged desktop layout
+
+`pnpm desktop:package` stages the windows-appcontainer-v1 inputs into
+`resources/host` in the same layout as the repository, so the source-blob check
+can verify itself in a bundled build:
+
+- `packages/core/gen-appcontainer-launcher.exe`, built deterministically at
+  package time
+- `packages/core/windows-appcontainer-launcher.cs`
+- `packages/core/windows-appcontainer-backend.ts`
+- `packages/core/windows-appcontainer-host-config.ts`
+- `scripts/prove-windows-appcontainer-backend.ts`
+- `dist/plugin-worker/worker-entry.mjs`
+
+`docs/implementation/v3/m03-windows-appcontainer-packaged-inputs.json` records
+their SHA-256 digests and blob ids. Its fields are `authorizes: false`,
+`candidateOnly: true` and `reviewerApproval: false`. The packaging `afterPack`
+step re-verifies the copied bytes.
+
+The package does not contain:
+- an operator config
+- a native proof artifact, which must be generated against the packaged launcher
+- any approval
+
+The trust-anchor design is in `m03-windows-appcontainer-approval-verifier-design.md`.
