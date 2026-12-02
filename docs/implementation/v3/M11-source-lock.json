@@ -29,7 +29,7 @@
     },
     {
       "path": "packages/core/service.ts",
-      "blobSha": "a137d227db084e139c4001d8ce2632f24195b617"
+      "blobSha": "78fb638ea88428c13751ca4ac91706162d2e6cf6"
     },
     {
       "path": "packages/core/capability-flags.ts",
@@ -61,7 +61,7 @@
     },
     {
       "path": "packages/runtime-hermes/worker.py",
-      "blobSha": "a6773343b5008aa387d1335e8d8bdd3f1e7527c0"
+      "blobSha": "4081c58dd95db476c45ead66c416a65cb5f65d7e"
     },
     {
       "path": "packages/storage/store.ts",
@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/core/agent-work.ts",
-      "blobSha": "f559d8fa88b0834cabc36dcffe7647dc785f3268"
+      "blobSha": "3e6cf5342195299d2dd8985b6f78985974037f12"
     },
     {
       "path": "packages/runtime/request-capabilities.ts",
