@@ -54,6 +54,7 @@
 .software-contract .software-list { gap:0; padding-bottom:2px; border-bottom:1px solid var(--border); }
 .software-contract .software-list button { border:0; border-radius:5px 5px 0 0; padding:9px 11px; }
 .software-contract .software-detail { border-top:0; }
+.software-contract .software-detail[data-compact-contract] { margin-top:0; }
 .software-detail-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin-bottom:9px; }
 .software-detail-heading h4 { margin:0; font-size:15px; line-height:1.5; font-weight:600; letter-spacing:-.01em; overflow-wrap:anywhere; }
 .software-detail-heading code { font:12px/1.7 var(--code-font,ui-monospace,SFMono-Regular,Consolas,monospace); }

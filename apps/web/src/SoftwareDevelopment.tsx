@@ -177,8 +177,8 @@ export function ApiExplorer({element:{props}}:ComponentRenderProps){
     <Title title={parsed.data.title}><span className="software-counts">{endpoints.length} {endpoints.length===1?'endpoint':'endpoints'}</span></Title>
     {selected?<div className="software-inspector software-contract">
       <SelectList items={endpoints.map(endpoint=>({id:endpoint.id,label:endpoint.path,ariaLabel:`${endpoint.method} ${endpoint.path}`,icon:<span className={`software-method method-${endpoint.method.toLowerCase()}`}>{endpoint.method}</span>}))} selected={selected.id} select={select} label="API endpoints" panelId={panelId}/>
-      <div ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={`${selected.method} ${selected.path}`}>
-        <div className="software-detail-heading software-endpoint-heading"><h4><span className={`software-method method-${selected.method.toLowerCase()}`}>{selected.method}</span><code>{selected.path}</code></h4><Braces size={16} aria-hidden="true"/></div>
+      <div ref={detail} className="software-detail" data-compact-contract={compact||undefined} role="tabpanel" id={panelId} aria-label={`${selected.method} ${selected.path}`}>
+        {!compact&&<div className="software-detail-heading software-endpoint-heading"><h4><span className={`software-method method-${selected.method.toLowerCase()}`}>{selected.method}</span><code>{selected.path}</code></h4><Braces size={16} aria-hidden="true"/></div>}
         {selected.summary&&<p className="software-endpoint-summary">{selected.summary}</p>}
         {compact?(parameters||missingExample)&&<div className="software-contract-meta">{parameters}{missingExample&&<span>{missingExample}</span>}</div>:parameters}
         {(!compact||hasRequest||hasResponse)&&<div className="software-api-flow" data-compact-contract={compact||undefined} data-single-example={compact&&(!hasRequest||!hasResponse)||undefined}>

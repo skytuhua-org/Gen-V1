@@ -487,3 +487,21 @@ Continue open draft #3087 from `4c5f5c498e5c9690f16dbaf43b4859d44d57984e`. The e
 | T156 | Own `tests/e2e/image-compare.spec.ts` only. Record exact desktop baseline RED first on both visible image sets. Verify one full-width visible source, mounted hidden/restored compare nodes, exact saved position/mode and existing export/feedback actions, sticky toolbar focus, motion and eligibility through grant revocation, and persisted old original-open state. Add a nonmatching composition control if needed. Only 1920×1080 DPR1. |
 | T157 | Own `packages/ui-catalog/composition-examples.ts`, `scripts/task-design-scenes.ts` and `scripts/record-task-design.ts`. Promote the exact previously authored image-export stack to the current catalogue for generated work, use it as the stock fixture, and keep the actual Image observation. Recorder handles legacy baseline disclosure versus current view control, preserves accepted export/feedback payload checks, and names the original-view step accurately. |
 | T158 | Own plan, exact matched before/after 1920×1080 native media and publication. Record compare, original inspect, and return with same source and settings. Verify decoded motion and no second painted canvas. Link MP4s and stills directly in conversation. Keep issue, overall approval and integration open. |
+
+### R41 — Make the release API route readable once
+
+Continue draft #3087 from `eb5dba4ec19be23c9d655ccd72c0500b31f02e68`. The read-only API contract embedded in the release repeats the selected HTTP method and path beneath its already visible endpoint tab, adding a decorative braces icon before the actual summary. In the 1920 × 1080 audit that repeated row consumes about 29 px. Let the selected tab serve as the route heading and start the details with the first supplied information. A CSS spacing-only change leaves the duplicate exposed, and changing every API explorer would alter other authored layouts. Limit this cleanup to the existing linked passive contract mode.
+
+|Task|Scope and acceptance|
+|---|---|
+| T159 | Own `apps/web/src/SoftwareDevelopment.tsx` only. Under the existing compact contract guard, omit the duplicate inner method/path heading and decorative icon. Keep the selected endpoint tab and route-named accessible panel, summary, missing/empty states, parameters, source, and request/response examples. Preserve ordinary standalone explorer and linked explorers with declared actions. Leave route and response selection, exact action payload, focus, and current full/reduced/off motion intact. |
+| T160 | Own `tests/e2e/task-software.spec.ts` only. Add focused assertions to the existing linked contract and active action tests. Confirm exact baseline RED for the repeated heading, then candidate green for named route panel and visible summary, native keyboard selection, example text, action payload, and motion. Verify at 1920 × 1080 DPR1, without sending illustrated API requests. |
+| T161 | Own canonical plan, native matched media and draft publication. Capture the same supplied release, API tab, route and response selection on exact before/after builds. Measure first evidence offset, inspect decoded native motion, check current harness source, and attach the clips and stills directly in conversation. Keep issue, draft and overall acceptance open. |
+
+#### R41 follow-up — Bring the summary closer to its route
+
+The first candidate removed the 30 px repeated heading, but its exact 1920 × 1080 capture still shows 30 px above the first detail. That comes from both a 14 px generic top margin and 16 px internal padding. Keep the internal padding as separation from the endpoint strip. Remove the extra margin only from the already scoped linked passive API contract. The initial heading-removal candidate and its native audit remain recorded in T160 release #7344045294.
+
+|Task|Scope and acceptance|
+|---|---|
+| T162 | Own the linked passive selector in `apps/web/src/software-development.css`. Depend on T159's guarded detail marker in `SoftwareDevelopment.tsx`. At 1920 × 1080, summary top relative to endpoint strip bottom must be 16 px with summary or no-summary examples. Use the same route strip, exact example content, active/standalone fallback geometry, and selection motion. Native candidate :5951 and final matched recordings supersede the first :5950 candidate. |

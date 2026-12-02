@@ -404,8 +404,20 @@ test.describe('native release blocker',()=>{
     const cue=()=>page.locator('html').evaluate(node=>JSON.parse((node as HTMLElement).dataset.releaseApiCue??'null') as {duration:number;moved:boolean}|null);
 
     await api.click();
-    await get.click();
+    await get.press('Enter');
     await expect(get).toBeFocused();
+    await expect(get).toHaveAttribute('aria-selected','true');
+    const endpoint=contract.getByRole('tabpanel',{name:'GET /orders/{id}',exact:true});
+    const summary=endpoint.getByText('Inspect an order',{exact:true});
+    await expect(endpoint).toBeVisible();
+    await expect(get).toHaveAttribute('aria-controls',(await endpoint.getAttribute('id'))!);
+    await expect(summary).toBeVisible();
+    expect.soft(await contract.getByText('/orders/{id}',{exact:true}).filter({visible:true}).count(),
+      'The selected tab is the one visible route label').toBe(1);
+    expect.soft(await endpoint.locator('.software-endpoint-heading').count(),
+      'The compact contract leaves no duplicate heading or decorative brace').toBe(0);
+    const summaryOffset=await summary.evaluate(node=>node.getBoundingClientRect().top-node.closest('.software-detail')!.getBoundingClientRect().top);
+    expect.soft(summaryOffset,'The supplied summary starts the detail panel').toBeLessThan(20);
     await expect(status200).toHaveAttribute('aria-selected','true');
     await expect.poll(()=>body.textContent()).toBe('{"id":"ord_123","status":"created"}');
     const [surfaceBounds,responseBounds,codeBounds]=await Promise.all([contract.boundingBox(),response.boundingBox(),response.locator('pre').boundingBox()]);
@@ -458,6 +470,16 @@ test.describe('native release blocker',()=>{
     expect((await cue())!.duration).toBeLessThanOrEqual(80);
     await expect.poll(()=>body.textContent()).toBe('{"id":"ord_123","status":"created"}');
     expect(await responsePanel.evaluate((node,old)=>node===old,panel)).toBe(true);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    host.snapshot.settings.preferences={motion:'off'};
+    await host.publish();
+    await expect(page.locator('html')).toHaveAttribute('data-motion','off');
+    await page.locator('html').evaluate(node=>delete (node as HTMLElement).dataset.releaseApiCue);
+    await status200.press('ArrowRight');
+    await expect(status404).toBeFocused();
+    await expect.poll(()=>body.textContent()).toBe('{"error":"not_found"}');
+    expect(await cue()).toBeNull();
+    expect(await responsePanel.evaluate((node,old)=>node===old,panel)).toBe(true);
     await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({endpoint:'read',releaseView:'API contract'});
     await expect(prerequisite(page)).toHaveCount(1);
     expect(await gate.evaluate((node,old)=>node===old,gateNode)).toBe(true);
@@ -488,6 +510,12 @@ test.describe('native release blocker',()=>{
     const request=contract.getByRole('region',{name:'Request example',exact:true});
     const response=contract.getByRole('region',{name:'Response example',exact:true});
     const arrow=contract.locator('.software-flow-arrow');
+    const endpoint=contract.getByRole('tabpanel',{name:'GET /orders/search',exact:true});
+    await expect(endpoint).toBeVisible();
+    await expect(endpoint.locator('.software-endpoint-heading,.software-endpoint-summary')).toHaveCount(0);
+    const exchangeOffset=await endpoint.locator('.software-api-flow').evaluate(node=>
+      node.getBoundingClientRect().top-node.closest('.software-detail')!.getBoundingClientRect().top);
+    expect(exchangeOffset,'The supplied examples start the panel when there is no summary').toBeLessThan(20);
 
     await expect.poll(()=>request.locator('code').textContent()).toBe(' { "limit": 1 }\n');
     await expect.poll(()=>response.locator('code').textContent()).toBe('[{"id":"ord_123"}]');
@@ -520,7 +548,11 @@ test.describe('native release blocker',()=>{
     await page.getByRole('tab',{name:'API contract',exact:true}).click();
     const contract=page.locator('.software-api');
     await contract.getByRole('tab',{name:'GET /orders/{id}',exact:true}).click();
-    await expect(contract.getByRole('region',{name:'Request example',exact:true})).toContainText('No request body');
+    const endpoint=contract.getByRole('tabpanel',{name:'GET /orders/{id}',exact:true});
+    const heading=endpoint.locator('.software-endpoint-heading');
+    await expect(heading.getByText('/orders/{id}',{exact:true})).toBeVisible();
+    await expect(heading.locator('svg')).toBeVisible();
+    await expect(endpoint.getByRole('region',{name:'Request example',exact:true})).toContainText('No request body');
     await contract.getByRole('button',{name:'Review endpoint',exact:true}).click();
     await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>{
       const {actionId,payload}=command.payload;
@@ -630,7 +662,11 @@ test('the API exchange owns the surface below a route strip without sending any 
   await page.getByRole('tab',{name:'Response 409',exact:true}).click();
   await expect(page.getByRole('region',{name:'Response example',exact:true})).toContainText('idempotency_conflict');
   await page.getByRole('tab',{name:'GET /orders/{id}',exact:true}).click();
-  await expect(page.getByRole('region',{name:'Request example',exact:true})).toContainText('No request body');
+  const endpoint=page.getByRole('tabpanel',{name:'GET /orders/{id}',exact:true});
+  const heading=endpoint.locator('.software-endpoint-heading');
+  await expect(heading.getByText('/orders/{id}',{exact:true})).toBeVisible();
+  await expect(heading.locator('svg')).toBeVisible();
+  await expect(endpoint.getByRole('region',{name:'Request example',exact:true})).toContainText('No request body');
   await expect(page.getByRole('button',{name:'Review endpoint',exact:true})).toBeDisabled();
   await expect.poll(()=>host.snapshot.userStates[0].values.selection).toBe('read');
   expect(requests).toEqual([]);expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
