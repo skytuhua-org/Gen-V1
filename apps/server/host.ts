@@ -129,7 +129,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // The committed M03 proof artifact is the source-lock approval input. It is
   // accepted only when its backend/proof source blobs and live daemon/image/CLI
   // custody still match exactly; otherwise no backend is synthesized.
-  const provenWindowsBackend=await loadProvenWindowsContainerBackend({});
+  const provenWindowsBackend=capabilityEnabled('plugins.isolatedV1')?await loadProvenWindowsContainerBackend({}):null;
   const configuredBackends=[...(options.isolationBackends??[])];
   if(provenWindowsBackend&&!configuredBackends.some(backend=>backend.backendId===provenWindowsBackend.backend.backendId))configuredBackends.push(provenWindowsBackend.backend);
   const approvedBackendId=options.approvedBackendId??provenWindowsBackend?.backend.backendId??null;
