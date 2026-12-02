@@ -1,16 +1,16 @@
 startedAt=2026-12-02T04:35:50.856Z
 headSha=b70d8b4b2b7c78470981a7de76b1ee3de92ed5f1
 
-> gen-v1@0.6.5 test C:\Users\Administrator\repos\Gen-V1-m13
+> gen-v1@0.6.5 test <verification-account>\repos\Gen-V1-m13
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\Users\Administrator\repos\Gen-V1-m13
+> gen-v1@0.6.5 build:credential-lease <verification-account>\repos\Gen-V1-m13
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-m13
+> gen-v1@0.6.5 build:widgets <verification-account>\repos\Gen-V1-m13
 > node scripts/build-widgets.mjs
 
 
@@ -170,7 +170,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-8TQFNv\shallow'...
+Cloning into '<verification-account>\AppData\Local\Temp\gen-history-direct-8TQFNv\shallow'...
 fatal: git cat-file: could not get object info
 fatal: git cat-file: could not get object info
 fatal: no upstream configured for branch 'master'
@@ -315,12 +315,12 @@ Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
-C:\Users\Administrator\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<verification-account>\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<verification-account>\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -330,12 +330,12 @@ Error: AttachConsole failed
     at node:internal/main/run_main_module:33:47
 
 Node.js v24.22.2
-C:\Users\Administrator\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<verification-account>\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<verification-account>\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -460,12 +460,12 @@ HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output"
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-C:\Users\Administrator\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<verification-account>\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<verification-account>\repos\Gen-V1-m13\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -514,7 +514,7 @@ If this is a long-running test, pass a timeout value as the last argument or con
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/28]⎯
 
  FAIL  tests/capabilities.test.ts > disposable fixtures and held-out evaluations > creates fixtures only at an exclusive new destination including real git conflict
-Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\harness-capability-8kSRIp'
+Error: EBUSY: resource busy or locked, rmdir '<verification-account>\AppData\Local\Temp\harness-capability-8kSRIp'
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/28]⎯
 
  FAIL  tests/desktop-host.test.ts > launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token
@@ -601,7 +601,7 @@ AssertionError: expected [Function] to throw error matching /plan mode/i but got
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/28]⎯
 
  FAIL  tests/integration-mcp.test.ts > builds a real Graphify code graph, queries its stdio server and exports GraphML without a model
-Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\Users\Administrator\repos\Gen-V1-m13\.harness-integrations-python-deps\graphify'
+Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat '<verification-account>\repos\Gen-V1-m13\.harness-integrations-python-deps\graphify'
  ❯ IntegrationManager.admitted packages/integrations/index.ts:79:354
 
  ❯ IntegrationManager.command packages/integrations/index.ts:358:23
@@ -610,7 +610,7 @@ Error: Bundled integration is unavailable: ENOENT: no such file or directory, ls
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/28]⎯
 
  FAIL  tests/integration-mcp.test.ts > initializes only project-local genuine Spec Kit assets and dispatches its original workflow through the host
-Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\Users\Administrator\repos\Gen-V1-m13\.harness-integrations-python-deps\specify_cli'
+Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat '<verification-account>\repos\Gen-V1-m13\.harness-integrations-python-deps\specify_cli'
  ❯ IntegrationManager.admitted packages/integrations/index.ts:79:354
 
  ❯ IntegrationManager.command packages/integrations/index.ts:358:23
@@ -725,7 +725,7 @@ If this is a long-running test, pass a timeout value as the last argument or con
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/28]⎯
 
  FAIL  tests/workspace-action-outcomes.test.ts > a create preflight refusal is not-applied and permits a fresh reviewed intent
-Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\gen-action-outcome-KqfUm8'
+Error: EBUSY: resource busy or locked, rmdir '<verification-account>\AppData\Local\Temp\gen-action-outcome-KqfUm8'
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/28]⎯
 
  FAIL  tests/workspace-action-outcomes.test.ts > keeps a post-push create failure uncertain without pushing the original intent again
@@ -763,7 +763,7 @@ If this is a long-running test, pass a timeout value as the last argument or con
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/28]⎯
 
  FAIL  tests/workspace-action-outcomes.test.ts > serializes same-ID attempts across separate Store connections without a double write
-Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\gen-action-outcome-Nh04Ze'
+Error: EBUSY: resource busy or locked, rmdir '<verification-account>\AppData\Local\Temp\gen-action-outcome-Nh04Ze'
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/28]⎯
 
  FAIL  tests/workspace-action-outcomes.test.ts > returns revoked after working copy or account access changes, including confirmed receipts

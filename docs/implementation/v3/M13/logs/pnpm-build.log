@@ -1,10 +1,10 @@
 
-> gen-v1@0.6.5 build C:\Users\Administrator\repos\Gen-V1-m13
+> gen-v1@0.6.5 build <verification-account>\repos\Gen-V1-m13
 > node scripts/build.mjs
 
 (node:14928) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
 (Use `node --trace-deprecation ...` to show where the warning was created)
-Plugin worker built: C:\Users\Administrator\repos\Gen-V1-m13\dist\plugin-worker
+Plugin worker built: <verification-account>\repos\Gen-V1-m13\dist\plugin-worker
 [36mvite v7.3.7 [32mbuilding client environment for production...[36m[39m
 transforming...
 [36mvite v7.3.7 [32mbuilding client environment for production...[36m[39m
