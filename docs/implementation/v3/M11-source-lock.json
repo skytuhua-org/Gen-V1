@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
+  "executionBaseSha": "cea34ab9d69563cd723ec7b52c9f8271bbb9da8b",
   "inspectedPaths": [
     {
       "path": "package.json",
@@ -149,7 +149,7 @@
     },
     {
       "path": "scripts/m11-live-benchmark.ts",
-      "blobSha": "78e537bf436cac9c382a022064bf742528f10709"
+      "blobSha": "5e4ad6158add1c19fb627da48bd6ede6ab948fd1"
     }
   ],
   "publicContracts": [
