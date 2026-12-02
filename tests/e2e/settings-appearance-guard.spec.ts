@@ -32,7 +32,7 @@ async function setup(page: Page) {
   await page.goto('/settings-appearance-guard-fixture');
   const settings = page.getByRole('dialog', {name: 'Settings', exact: true});
   const confirm = page.getByRole('dialog', {name: 'Discard appearance changes?', exact: true});
-  const nav = settings.getByRole('navigation', {name: 'Settings sections'});
+  const nav = settings.getByRole('tablist', {name: 'Settings sections'});
   const makeDirty = async () => {
     await nav.getByRole('tab', {name: 'Appearance', exact: true}).click();
     await settings.getByRole('switch', {name: 'Code line wrap', exact: true}).click();

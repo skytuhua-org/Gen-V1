@@ -16,12 +16,13 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
-import {IsolatedExtensionHost,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
+import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
 import {createAppContainerWorkerLauncher} from '../../packages/plugins/appcontainer-worker-launcher.ts';
 import {composeWindowsAppContainerHost,type WindowsAppContainerHostComposition} from '../../packages/core/windows-appcontainer-host-config.ts';
 import {admitIsolatedPackage} from '../../packages/plugins/lifecycle.ts';
 import {readPluginIndex} from '../../packages/plugins/installation.ts';
 import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
+import {loadProvenWindowsContainerBackend} from '../../packages/workspace/managed-child.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import {configureHostCapabilityFlags,readCapabilityFlagOverrides,capabilityEnabled,type CapabilityFlagKey} from '../../packages/core/capability-flags.ts';
 import {createSidecarControlDriver,type ControlSidecarChannel} from '../../packages/core/control-sidecar-driver.ts';
@@ -126,7 +127,15 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  try {
   profile=make.acquireProfile(resolve(options.dataDir));
   releaseCapabilities=configureHostCapabilityFlags(options.capabilityFlags);
-  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
+  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});
+  // The committed M03 proof artifact is the source-lock approval input. It is
+  // accepted only when its backend/proof source blobs and live daemon/image/CLI
+  // custody still match exactly; otherwise no backend is synthesized.
+  const provenWindowsBackend=capabilityEnabled('plugins.isolatedV1')?await loadProvenWindowsContainerBackend({}):null;
+  const configuredBackends=[...(options.isolationBackends??[])];
+  if(provenWindowsBackend&&!configuredBackends.some(backend=>backend.backendId===provenWindowsBackend.backend.backendId))configuredBackends.push(provenWindowsBackend.backend);
+  const approvedBackendId=options.approvedBackendId??provenWindowsBackend?.backend.backendId??null;
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
@@ -137,14 +146,14 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // recorded hold is what the catalog reports.
   isolated=new IsolatedExtensionHost({
    enabled:()=>capabilityEnabled('plugins.isolatedV1'),
-   approvedBackendId:()=>options.approvedBackendId,
-   backends:()=>options.isolationBackends??[],
+   approvedBackendId:()=>approvedBackendId,
+   backends:()=>configuredBackends,
    launcher:createSpawnWorkerLauncher({entryPath:fileURLToPath(new URL('../../packages/plugins/worker-entry.ts',import.meta.url)),genVersion:version}),
-   // DEP-M13-BACKEND-01: no approved backend-bound worker launcher exists on
-   // this host, so production wiring holds activation closed
-   // (HOLD_BACKEND_LAUNCH_BINDING) before anything starts — the
-   // development/test direct-spawn transport above is never reachable here.
-   productionLauncher:backend=>boundAppContainerWorkerLauncher(options.appContainerComposition,backend,version),
+   // Production activation uses only a backend-bound confined transport:
+   // the operator-composed windows-appcontainer-v1 instance with its approved
+   // worker binding, else the proven Docker lane. Any other backend holds
+   // (HOLD_BACKEND_LAUNCH_BINDING); the direct-spawn launcher above is never reached.
+   productionLauncher:backend=>boundAppContainerWorkerLauncher(options.appContainerComposition,backend,version)??createBackendWorkerLauncher({backend,entryPath:fileURLToPath(new URL('../../dist/plugin-worker/worker-entry.mjs',import.meta.url)),genVersion:version}),
   });
   if(capabilityEnabled('plugins.isolatedV1')){
    for(const record of await readPluginIndex(pluginRoot).catch(()=>[])){

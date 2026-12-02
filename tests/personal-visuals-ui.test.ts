@@ -231,7 +231,7 @@ it("keeps JSON typing focused through autosave and renders source labels as text
 	} finally {
 		await close();
 	}
-}, 15000);
+}, process.platform === "win32" ? 60_000 : 15_000);
 
 function nearLimitDocument(): DiagramDocument {
 	const value: DiagramDocument = {

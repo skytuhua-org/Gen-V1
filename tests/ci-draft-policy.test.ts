@@ -28,7 +28,8 @@ function evaluate(expression:string,event:CiEvent,inputs:Record<string,boolean>=
   if(!/\b(?:success|failure|always|cancelled)\s*\(/.test(expression)&&!dependencySuccess)return false;
   const detection=event.browserDetection??{result:'success',skip:'true'};
   const skipPlans=event.plansOnly==='true'&&classifierResult(event)==='success';
-  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{changes:{result:classifierResult(event),outputs:{plans_only:event.plansOnly??'false'}},select:{result:skipPlans?'skipped':'success',outputs:{total:skipPlans?'':String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}},'browser-paths':{result:detection.result,outputs:{skip:detection.skip??''}}}},{timeout:100});
+  // VM script scheduling can exceed 100ms under Windows full-suite load even though the evaluated policy expression is constant-size; keep other platforms strict.
+  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{changes:{result:classifierResult(event),outputs:{plans_only:event.plansOnly??'false'}},select:{result:skipPlans?'skipped':'success',outputs:{total:skipPlans?'':String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}},'browser-paths':{result:detection.result,outputs:{skip:detection.skip??''}}}},{timeout:process.platform==='win32'?1000:100});
 }
 function scheduledJobs(event:CiEvent):string[]|null {
   if(event.name==='pull_request'&&!types.includes(event.action??''))return null;

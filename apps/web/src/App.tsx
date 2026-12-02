@@ -1,6 +1,6 @@
 import { Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties } from 'react';
 import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleHelp, CircleStop, Folder, FolderKanban, Laptop, LoaderCircle, Menu, MessageSquare, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, WifiOff, X } from 'lucide-react';
-import type { InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
+import type { ArtifactRecord, InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
 import { ApiError, bootstrap, command, commandIdentity, getModels, getSnapshot, getThreadMessages, searchThreadMessages, subscribe } from './api';
 import {onAccountCatalogChanged,notifyAccountCatalogChanged,mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
@@ -14,7 +14,7 @@ import {savedDraftSlotState} from './saved-drafts';
 import {SourceWorkbenchProvider, SourceMessage, WorkbenchComposer, useSourceWorkbench} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
 import {useProjectContext} from './project-api';
-import { Artifact } from './Artifact';
+import { Artifact, ArtifactUndoRow } from './Artifact';
 import { Markdown } from './Markdown';
 import { formatMessageTime, messageRoleLabel } from './message-meta';
 import {CopyButton} from './CopyButton';
@@ -1048,6 +1048,30 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const [latestAvailable, setLatestAvailable] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
+  const [archivedUndoRows, setArchivedUndoRows] = useState<Record<string, { id: string; title: string; threadId: string; messageId: string; focusUndo: boolean }>>({});
+  const noteArtifactArchived = useCallback((artifact: ArtifactRecord, focusUndo: boolean) => {
+    setArchivedUndoRows(previous => ({ ...previous, [artifact.threadId]: { id: artifact.id, title: artifact.title, threadId: artifact.threadId, messageId: artifact.messageId, focusUndo } }));
+  }, []);
+  const clearArchivedUndo = useCallback((threadId: string) => {
+    setArchivedUndoRows(previous => {
+      if (!previous[threadId]) return previous;
+      const next = { ...previous }; delete next[threadId]; return next;
+    });
+  }, []);
+  const announceArtifactRestore = useCallback((text: string) => {
+    setAnnouncement('');
+    window.setTimeout(() => setAnnouncement(value => value === text ? value : text), 0);
+  }, []);
+  useEffect(() => {
+    setArchivedUndoRows(previous => {
+      let changed = false; const next = { ...previous };
+      for (const [threadId, row] of Object.entries(previous)) {
+        const artifact = snapshot.artifacts.find(item => item.id === row.id);
+        if (!artifact || artifact.lifecycle === 'active') { delete next[threadId]; changed = true; }
+      }
+      return changed ? next : previous;
+    });
+  }, [snapshot.artifacts]);
   const previousRunEvent = useRef<{ threadId: string | null; status: string | null; pending: string[] } | null>(null);
   const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
   const historyStarts = useRef(new Map<string, number>());
@@ -1512,6 +1536,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const metadataSegments = (metadataModel?.name ?? thread?.modelId ?? '').split(' · ').filter(segment => segment && segment !== thread?.projectName);
   const metadataDetail = [...metadataSegments.slice(1), metadataModel?.provider].filter(Boolean).join(' · ') || undefined;
   const metadataInline = thread ? [metadataSegments[0], threadStatus(thread)].filter(Boolean).join(' · ') : '';
+  const renderConversationArtifact = (artifact: ArtifactRecord) => {
+    if (artifact.lifecycle === 'active') return <Artifact key={artifact.id} artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} onDirtyWidget={onDirtyWidget} suspended={threadHeld} active={thread?.id===resolvedMainId} animateEntry={liveEntries.current.has(artifact.id)} onArchived={noteArtifactArchived} />;
+    const undo = archivedUndoRows[artifact.threadId];
+    return undo?.id === artifact.id ? <ArtifactUndoRow key={artifact.id} artifact={artifact} focusUndo={undo.focusUndo} refresh={refresh} announce={announceArtifactRestore} onRestored={() => clearArchivedUndo(artifact.threadId)} onExpired={() => clearArchivedUndo(artifact.threadId)} /> : null;
+  };
   const shellStyle = { '--sidebar-width': layout.sidebarWidth + 'px', '--right-panel-width': panelWidth + 'px', '--panel-motion': (preferences.panelAnimations ? preferences.motionDuration : 0) + 'ms', '--prompt-font': promptFont, '--code-font': preferences.codeFont, '--interface-font': interfaceFont, '--interface-font-size': preferences.fontSize + 'px' } as CSSProperties;
   const mainFind=useConversationFindControls({ownerKey:thread?.id??'new',transcript:conversation,scope:findScope,frameMounted:true,active:loaded&&embeddedActive&&!threadHeld,empty:!messages.length&&!activeOlder.length&&!hasActiveArtifacts,onNavigate:()=>setLatestAvailable(false),onLoadEarlier:canLoadActiveHistory?()=>activeHistoryControl.current?.click():undefined});
   if(loaded&&pinnedThreadId&&!thread)return <main className="desktop-surface"><p role="status">The owning conversation is no longer available. Dock this window to choose another task.</p></main>;
@@ -1528,6 +1557,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         const thread = panelThread;
         const messages = snapshot.messages.filter(item => item.threadId === thread?.id);
         const artifacts = snapshot.artifacts.filter(item => item.threadId === thread?.id && item.lifecycle === 'active');
+        const conversationArtifacts = snapshot.artifacts.filter(item => item.threadId === thread?.id);
         const requests = snapshot.requests.filter(item => item.threadId === thread?.id && item.status === 'pending');
         const operations = snapshot.operations.filter(item => item.threadId === thread?.id);
         const historyId = thread?.id ?? 'new';
@@ -1536,7 +1566,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         const allMessages = [...older, ...messages];
         const historyStart = historyStarts.current.get(historyId) ?? Math.max(0, allMessages.length - 100);
         historyStarts.current.set(historyId, historyStart);
-        const artifactMessageIds = new Set(artifacts.map(artifact => artifact.messageId));
+        const artifactMessageIds = new Set(conversationArtifacts.map(artifact => artifact.messageId));
         const visibleMessageIds = new Set(allMessages.slice(historyStart).map(message => message.id));
         const canLoadHistory = canLoadConversationHistory(historyStart,snapshot.messagesTruncated?.[historyId]??0,older.length);
         // Group before paging to keep each run's full history and stable first-message key.
@@ -1556,9 +1586,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={() => { if (historyStart > 0) { captureHistoryAnchor(historyId); historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); setOlderPageTick(value => value + 1); }).catch(cause => reportError(messageOf(cause))); } }}>Load earlier messages</button>}
         {messageRows.map(({ message, updates }, rowIndex) => {
           const roleLabel = messageRoleLabel(message.role), hasTime = Boolean(!updates && formatMessageTime(message.createdAt, preferences.timeFormat));
-          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><div className="message-meta">{roleLabel}{hasTime && <>{' · '}<MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></>}</div><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{artifacts.filter(artifact => artifact.messageId === message.id).map(artifact => <Artifact key={artifact.id} artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} onDirtyWidget={onDirtyWidget} suspended={threadHeld} active={thread?.id===resolvedMainId} animateEntry={liveEntries.current.has(artifact.id)} />)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
+          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><div className="message-meta">{roleLabel}{hasTime && <>{' · '}<MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></>}</div><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
         })}
-        {artifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(artifact => <Artifact key={artifact.id} artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} onDirtyWidget={onDirtyWidget} suspended={threadHeld} active={thread?.id===resolvedMainId} animateEntry={liveEntries.current.has(artifact.id)} />)}
+        {conversationArtifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(renderConversationArtifact)}
         {requests.map(request => <InputDecision key={request.presentation?`${request.id}:${JSON.stringify(request.responseSchema)}`:`${request.id}:${request.revision}`} request={request} snapshot={snapshot} refresh={refresh} />)}{operations.map(operation => <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={thread} onOpenBackgroundWork={() => openBackgroundWork()} />)}
         {thread?.error && <p className="notice" role="status">{thread.error}</p>}
       </div></div>; })}</div>

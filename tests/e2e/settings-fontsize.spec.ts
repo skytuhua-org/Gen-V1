@@ -28,7 +28,7 @@ async function setup(page: Page) {
   await page.route('**/settings-fontsize-fixture', route => route.fulfill({contentType: 'text/html', body: `<html data-theme="dark"><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`}));
   await page.goto('/settings-fontsize-fixture');
   const settings = page.getByRole('dialog', {name: 'Settings', exact: true});
-  await settings.getByRole('navigation', {name: 'Settings sections'}).getByRole('button', {name: 'Appearance', exact: true}).click();
+  await settings.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab', {name: 'Appearance', exact: true}).click();
   return {model, commands, settings};
 }
 

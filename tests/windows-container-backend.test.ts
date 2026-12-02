@@ -123,6 +123,18 @@ describe('Windows Docker container backend',()=>{
    expect(calls.some(args=>args[2]==='create')).toBe(true);
    expect(calls.some(args=>args[2]==='start')).toBe(false);
  });
+ it.skipIf(process.platform!=='win32')('cleans an interactive container when post-start custody validation fails',async()=>{
+   const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let versionCalls=0;
+   const dockerPath=process.execPath,dockerSha256=createHash('sha256').update(await readFile(dockerPath)).digest('hex');
+   const configuration=approvedConfiguration(dockerPath,dockerSha256);
+   const backend=createWindowsContainerBackend({...backendOptions(f,{approvedConfiguration:configuration}),dockerPath,stagingRoot:f.staging,runner:async(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>{
+     if(args[2]==='version'&&++versionCalls===3)return ok(JSON.stringify({Version:'replacement-server',Os:'windows'})+'\n');
+     return base(file,args,options);
+   }});
+   await expect(backend.launchInteractive(request(f))).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});
+   expect(calls.some(args=>args[2]==='create')).toBe(true);
+   expect(calls.some(args=>args[2]==='rm'&&args.includes('--force'))).toBe(true);
+ });
  it.skipIf(process.platform!=='win32')('rejects a hardlink introduced during the second configuration probe before start',async()=>{
    const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let versionCalls=0;
    const protectedSource=join(f.root,'protected-outside.txt'),alias=join(f.workspace,'second-probe-alias.txt');
