@@ -31,8 +31,10 @@ async function host(page:Page,legacyTitle?:string){
    if(path.endsWith('/checkpoints/capability'))return route.fulfill({json:{available:false,restore:false}});
    if(path.endsWith('/context'))return route.fulfill({json:{...projectContext,threadId:'one',workingCopy}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
-   if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false}});
-   if(path.endsWith('/file'))return route.fulfill({json:{text:'Synthetic integration file preview',binary:false,sha256:'a'.repeat(64)}});
+   if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
+   if(path.endsWith('/intelligence/capability'))return shellRoute(route,snapshot,false);
+   if(path.endsWith('/file/edit-capability'))return route.fulfill({json:{available:false,checkpoints:false}});
+   if(path.endsWith('/file'))return route.fulfill({json:{text:'Synthetic integration file preview',binary:false,sha256:'a'.repeat(64),bindingId:workingCopy.id}});
   }
   if(path==='/api/terminals'){
    const body=route.request().postDataJSON();expect(body.projectId).toBe('capture-project');expect(body.threadId).toBe('one');
@@ -44,7 +46,7 @@ async function host(page:Page,legacyTitle?:string){
   if(workbenchMatch)return route.fulfill({json:workbenchMatch[2]?{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},inputs:[]}:{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},enabled:false,sources:[],sourceCapabilities:[]}});
   const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
   const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
-  if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
+  if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path)||/^\/api\/session-branches\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
   unexpected.push(path);return route.abort('blockedbyclient');
  });
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
@@ -56,6 +58,20 @@ async function panel(page:Page,name:string){
  if(!await target.count()){await page.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name,exact:true}).click();}
  await target.click();
 }
+async function composerAction(page:Page,name:string){
+ const direct=page.getByRole('button',{name,exact:true}),visible=direct.filter({visible:true});
+ if(await visible.count()){await visible.first().click();return;}
+ await page.getByRole('button',{name:'More composer actions',exact:true}).first().click();
+ await page.getByRole('menuitem',{name,exact:true}).click();
+}
+async function openSavedDrafts(page:Page){
+ const direct=page.getByRole('button',{name:'Saved drafts',exact:true}),visible=direct.filter({visible:true});
+ if(await visible.count()){await visible.first().click();return;}
+ const more=page.getByRole('button',{name:'More composer actions',exact:true});
+ if(!await more.count()){await direct.last().click();return;}
+ await more.click();
+ await page.getByRole('menuitem',{name:'Saved drafts',exact:true}).click();
+}
 for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes and Memory owners at ${width}`,async({page},info)=>{
  await page.setViewportSize({width,height:1000});const h=await host(page);
  const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep my unsent integration draft');await draft.focus();await page.keyboard.press('Control+f');
@@ -63,7 +79,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await page.getByRole('button',{name:'Load earlier messages',exact:true}).click();await expect(page.getByRole('search')).toContainText('26 of 125');
  await page.getByRole('textbox',{name:'Find phrase',exact:true}).press('Escape');await expect(draft).toBeFocused();await expect(draft).toHaveValue('Keep my unsent integration draft');
  await panel(page,'Files');await page.getByRole('button',{name:'capture.txt',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();await expect(page.locator('.live-diff')).toContainText('Live same-owner diff');
+ await composerAction(page,'Inspect changes');await expect(page.locator('.live-diff')).toContainText('Live same-owner diff');
  await page.getByRole('tab',{name:'Recorded',exact:true}).click();await expect(page.locator('.workspace-diffs')).toContainText('Recorded comparison');
  await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
@@ -95,12 +111,15 @@ test('Changes waits for checkpoint support and skips unavailable History',async(
  await expect(history).toBeDisabled();
  await expect(history).toHaveAttribute('title','Checkpoint history is unavailable: no checkpoint service is connected');
  await expect(history).toHaveAttribute('aria-disabled','true');
- await expect(history).not.toHaveAttribute('aria-controls');
- await expect(page.locator(`[id="${historyPanelId}"]`)).toHaveCount(0);
- await expect(recorded).toHaveAttribute('aria-selected','true');
- await expect(recorded).toBeFocused();
+ await expect(history).toHaveAttribute('aria-controls',historyPanelId!);
+ await expect(page.locator(`[id="${historyPanelId}"]`)).toContainText('Checkpoint history unavailable');
+ await expect(page.locator(`[id="${historyPanelId}"]`)).toContainText('No checkpoint service is connected');
+ await expect(history).toHaveAttribute('aria-selected','true');
+ await expect(history).toBeFocused();
  await page.keyboard.press('ArrowRight');
  await expect(gitHistory).toBeFocused();
+ await page.keyboard.press('ArrowLeft');
+ await expect(history).toBeFocused();
  await page.keyboard.press('ArrowLeft');
  await expect(recorded).toBeFocused();
  await page.keyboard.press('Home');
@@ -175,23 +194,23 @@ test('production overview and compact usage retain their exact destinations unde
 
 for(const width of [1440,1024,768])test(`QA r1 actual App saves, restores and deletes named drafts at ${width}`,async({page},info)=>{
  await page.setViewportSize({width,height:1000});const h=await host(page),input=page.getByRole('textbox',{name:'Message',exact:true});
- await input.fill('Saved original prompt');const drafts=page.getByRole('button',{name:'Saved drafts',exact:true});await expect(drafts).toBeEnabled();await drafts.click();
+ await input.fill('Saved original prompt');await openSavedDrafts(page);
  await page.getByRole('button',{name:'Save current prompt',exact:true}).click();await page.getByRole('textbox',{name:'Draft name',exact:true}).fill('Integration prompt');await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('dialog',{name:'Save prompt',exact:true})).toBeHidden();
- await input.fill('Keep my current prompt');await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Integration prompt');
+ await input.fill('Keep my current prompt');await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Integration prompt');
  await page.getByRole('button',{name:'Restore',exact:true}).click();await expect(page.getByRole('dialog',{name:'Restore saved draft',exact:true})).toContainText('Saved original prompt');
  await page.screenshot({path:info.outputPath(`saved-drafts-${width}.png`),fullPage:true});await page.getByRole('button',{name:'Replace text',exact:true}).click();await expect(input).toHaveValue('Saved original prompt');await expect(input).toBeFocused();
- await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Keep my current prompt');await page.keyboard.press('Escape');await page.reload();await expect(input).toHaveValue('Saved original prompt');await drafts.click();
- await page.getByRole('button',{name:'Delete draft Integration prompt',exact:true}).click();await page.getByRole('button',{name:'Delete draft',exact:true}).click();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).not.toContainText('Integration prompt');
+ await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Keep my current prompt');await page.keyboard.press('Escape');await page.reload();await expect(input).toHaveValue('Saved original prompt');await openSavedDrafts(page);
+ await page.getByRole('button',{name:'Delete draft Integration prompt',exact:true}).click();await page.getByRole('button',{name:'Delete draft',exact:true}).click();await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).not.toContainText('Integration prompt');
  expect(h.commands.filter(command=>command.type==='message.send')).toEqual([]);expect(h.unexpected).toEqual([]);
 });
 
 test('QA r1 actual App fences named libraries by thread account and working copy',async({page})=>{
- const h=await host(page),input=page.getByRole('textbox',{name:'Message',exact:true}),drafts=page.getByRole('button',{name:'Saved drafts',exact:true});
- await input.fill('Private local owner text');await drafts.click();await page.getByRole('button',{name:'Save current prompt',exact:true}).click();await page.getByLabel('Draft name',{exact:true}).fill('Owner library');await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('dialog',{name:'Save prompt',exact:true})).toBeHidden();
- h.workingCopy.id='copy-two';await page.reload();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');await page.keyboard.press('Escape');
- h.workingCopy.id='copy-one';h.snapshot.threads[0].accountId='other-account';await page.reload();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');await page.keyboard.press('Escape');
- h.snapshot.threads[0].accountId=null;await page.reload();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Owner library');await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'Review keyboard navigation Ready',exact:true}).click();await expect(drafts).toBeEnabled();await drafts.click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');expect(h.commands.filter(command=>command.type==='message.send')).toEqual([]);expect(h.unexpected).toEqual([]);
+ const h=await host(page),input=page.getByRole('textbox',{name:'Message',exact:true});
+ await input.fill('Private local owner text');await openSavedDrafts(page);await page.getByRole('button',{name:'Save current prompt',exact:true}).click();await page.getByLabel('Draft name',{exact:true}).fill('Owner library');await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('dialog',{name:'Save prompt',exact:true})).toBeHidden();
+ h.workingCopy.id='copy-two';await page.reload();await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');await page.keyboard.press('Escape');
+ h.workingCopy.id='copy-one';h.snapshot.threads[0].accountId='other-account';await page.reload();await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');await page.keyboard.press('Escape');
+ h.snapshot.threads[0].accountId=null;await page.reload();await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('Owner library');await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Review keyboard navigation Ready',exact:true}).click();await openSavedDrafts(page);await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toContainText('No saved drafts yet.');expect(h.commands.filter(command=>command.type==='message.send')).toEqual([]);expect(h.unexpected).toEqual([]);
 });
 
 test('legacy thread title is a single line in navigation, the conversation and Rename',async({page})=>{
@@ -254,7 +273,7 @@ for(const motion of ['no-preference','reduce'] as const)test(`chat header motion
  await page.getByRole('button',{name:'Area actions',exact:true}).first().click();
  await page.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
  await expect(page.getByRole('separator',{name:'Resize columns'})).toBeVisible();
- await expect(project).toBeHidden();
+ await expect(project).toBeVisible();
  const pageRoot=page.locator('html');
  if(motion==='reduce')await expect(pageRoot).not.toHaveAttribute('data-test-header-split-motion');
  else await expect(pageRoot).toHaveAttribute('data-test-header-split-motion','150');
