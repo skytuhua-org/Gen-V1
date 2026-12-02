@@ -19,6 +19,9 @@
 @media(prefers-reduced-motion:reduce){.work-selection-halo{display:none}}
 .trace-evidence-layout { display:grid; gap:12px; align-items:start; }
 .trace-evidence-layout>.trace-scroll { min-width:0; }
+/* The ruler and bars use the same live track width, including during the split. */
+.trace-evidence-layout[data-linked-inspector] { --trace-label-width:clamp(120px,45%,220px); }
+.trace-evidence-layout[data-linked-inspector] :is(.trace-ruler>div,.trace-track) { flex:1; min-width:0; }
 .trace-evidence {
   min-width:0;
   padding:11px 12px;
@@ -134,7 +137,20 @@
 @container work-object (min-width:600px) {
   .trace-linked-controls { grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); align-items:center; gap:14px }
   .trace-linked-controls .trace-filter { flex-basis:auto; min-width:100px }
-  .trace-waterfall[data-workflow-linked=true] .trace-evidence-layout { grid-template-columns:minmax(0,1fr) minmax(182px,26%) }
+  .trace-waterfall[data-workflow-linked=true] .trace-evidence-layout:not([data-linked-inspector]) { grid-template-columns:minmax(0,1fr) minmax(182px,26%) }
+  .trace-evidence-layout[data-linked-inspector] {
+    --trace-evidence-width:max(182px,26cqi);
+    grid-template-columns:minmax(0,1fr) minmax(0,0px);
+    column-gap:0;
+  }
+  .trace-evidence-layout[data-linked-inspector=selected] { grid-template-columns:minmax(0,1fr) minmax(0,var(--trace-evidence-width)); column-gap:12px; }
+  .trace-evidence-slot { min-width:0; overflow:clip; }
+  .trace-evidence-slot>.trace-evidence { width:var(--trace-evidence-width); }
+  @media (prefers-reduced-motion:no-preference) {
+    :root:not([data-motion=reduced],[data-motion=off]) .trace-evidence-layout[data-linked-inspector]:not(:has(.trace-evidence-slot:focus-within)) {
+      transition:grid-template-columns var(--ui-motion-status) var(--ui-ease-enter),column-gap var(--ui-motion-status) var(--ui-ease-enter);
+    }
+  }
   .trace-waterfall[data-workflow-linked=true] :is(.trace-span,.trace-track) { min-height:40px }
   .trace-waterfall[data-workflow-linked=true] .trace-collapse { top:8px }
   .trace-waterfall[data-workflow-linked=true] .trace-bar { top:12px }

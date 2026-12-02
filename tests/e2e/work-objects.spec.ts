@@ -2,7 +2,7 @@ import {test,expect,type Locator,type Page} from '@playwright/test';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {taskDesignScenes} from '../../scripts/task-design-scenes';
-import type {WorkflowData} from '../../packages/ui-catalog/work-objects';
+import type {TraceData,WorkflowData} from '../../packages/ui-catalog/work-objects';
 import {taskFixture,serveTaskFixture,type TaskSpec} from './task-interface-fixture';
 
 async function choose(page:Page,name:string,label:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();}
@@ -684,6 +684,136 @@ async function savedWorkflowFixture(page:Page,motion:WorkflowMotion,action?:Para
  await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
  return {scene,snapshot,host:await serveTaskFixture(page,snapshot,action)};
 }
+
+async function watchTraceWidths(layout:Locator){
+ return layout.evaluateHandle(node=>{
+  const scroll=node.querySelector<HTMLElement>('.trace-scroll')!;
+  const ruler=node.querySelector('.trace-ruler>div')!;
+  const failedTrack=node.querySelector('[data-trace-span="parse"] .trace-track')!;
+  const failedBar=failedTrack.querySelector('.trace-bar')!;
+  const read=()=>{
+   const plot=ruler.getBoundingClientRect(),bar=failedBar.getBoundingClientRect(),box=scroll.getBoundingClientRect();
+   const offsets=[...node.querySelectorAll('.trace-track')].flatMap(track=>{
+    const row=track.getBoundingClientRect();
+    return [Math.abs(row.left-plot.left),Math.abs(row.width-plot.width)];
+   });
+   return {width:box.width,gap:node.getBoundingClientRect().width-box.width,
+    error:Math.max(...offsets,Math.abs(box.right-scroll.clientLeft-plot.right),
+     Math.abs(bar.left-plot.left-plot.width*48/240),Math.abs(bar.width-plot.width*170/240))};
+  };
+  let frame=0,samples:ReturnType<typeof read>[]=[];
+  const observed=new Map<string,number>();
+  const sample=()=>{
+   samples.push(read());
+   for(const animation of node.getAnimations())if(animation instanceof CSSTransition){
+    observed.set(animation.transitionProperty,Number(animation.effect?.getTiming().duration));
+   }
+   frame=requestAnimationFrame(sample);
+  };
+  return {read,start(){samples=[];observed.clear();sample();},finish(){
+   cancelAnimationFrame(frame);samples.push(read());return {samples,transitions:[...observed]};
+  }};
+ });
+}
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop saved workflow trace uses the available width until span evidence (${motion})`,async({page})=>{
+ const {host,scene}=await savedWorkflowFixture(page,motion);
+ await page.goto('/');
+ expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+ const tab=page.getByRole('tab',{name:'Trace',exact:true});
+ await tab.press('Enter');
+ await expect(tab).toBeFocused();
+ const trace=page.getByRole('tabpanel',{name:'Trace',exact:true}).locator('.trace-waterfall');
+ const layout=trace.locator('.trace-evidence-layout'),waterfall=layout.locator('.trace-scroll');
+ const tree=trace.getByRole('tree',{name:'Supplied spans',exact:true});
+ const evidence=trace.getByRole('region',{name:'Selected span evidence',exact:true});
+ const hint=trace.locator('.work-object-heading').getByText('Select a span',{exact:true});
+ const rows=tree.getByRole('treeitem'),row=(name:string)=>tree.getByRole('treeitem',{name,exact:true});
+ const root=row('Import request'),grant=row('Validate grant'),legacy=row('Legacy adapter');
+ const ruler=trace.locator('.trace-ruler>div>span');
+ const ticks=['0 ms','60 ms','120 ms','180 ms','240 ms'];
+ await expect(root).toHaveAttribute('tabindex','0');
+ await expect(tree.getByRole('treeitem',{selected:true})).toHaveCount(0);
+ await expect(rows).toHaveCount(5);
+ await expect(ruler).toHaveText(ticks);
+ await expect(legacy).toContainText('Timing unavailable');
+ await expect(legacy.locator('.trace-bar')).toHaveCount(0);
+ await expect(evidence).toHaveCount(0);
+ await expect(trace.locator('.trace-evidence')).toHaveCount(0);
+ await expect(hint).toBeVisible();
+ const watcher=await watchTraceWidths(layout);
+ const geometry=()=>watcher.evaluate(recording=>recording.read());
+ const width=async()=>(await geometry()).width;
+ await expect.poll(async()=>(await geometry()).error).toBeLessThan(1);
+ expect((await geometry()).gap,'Only inspected source evidence should reserve width beside the waterfall').toBeLessThan(1);
+ const fullWidth=await width();
+ const waterfallNode=await waterfall.elementHandle(),treeNode=await tree.elementHandle(),rootNode=await root.elementHandle(),grantNode=await grant.elementHandle();
+
+ const finishMotion=async(start:number,end:number)=>{
+  const {samples,transitions}=await watcher.evaluate(recording=>recording.finish());
+  const low=Math.min(start,end),high=Math.max(start,end);
+  const intermediate=samples.filter(sample=>sample.width>low+1&&sample.width<high-1);
+  expect(samples[0].width).toBeCloseTo(start,0);
+  expect(samples.at(-1)!.width).toBeCloseTo(end,0);
+  expect(Math.max(...samples.map(sample=>sample.error)),'The ruler, rows and source bar remain aligned at every measured width').toBeLessThan(1);
+  if(motion==='full'){
+   expect(transitions.map(([property])=>property).sort()).toEqual(['column-gap','grid-template-columns']);
+   expect(transitions.map(([,duration])=>duration)).toEqual([160,160]);
+   expect(intermediate.length).toBeGreaterThan(0);
+  }else{
+   expect(transitions).toEqual([]);
+   expect(intermediate).toEqual([]);
+  }
+ };
+
+ await watcher.evaluate(recording=>recording.start());
+ await root.press('ArrowDown');
+ await expect(grant).toBeFocused();
+ await expect(grant).toHaveAttribute('aria-selected','true');
+ await expect(grant).toHaveAttribute('tabindex','0');
+ await expect(evidence).toBeVisible();
+ await expect(evidence.getByRole('heading',{name:'Validate grant',exact:true})).toBeVisible();
+ await expect(evidence).toContainText('12 ms');
+ await expect(evidence).toContainText('32 ms');
+ await expect(evidence.getByRole('button',{name:'Ask about span',exact:true})).toBeEnabled();
+ await expect(hint).toHaveCount(0);
+ await expect(rows).toHaveCount(5);
+ await expect(ruler).toHaveText(ticks);
+ await expect.poll(width).toBeCloseTo(531,0);
+ const splitWidth=await width();
+ await finishMotion(fullWidth,splitWidth);
+ const after=await waterfall.boundingBox(),aside=await evidence.boundingBox();
+ expect(aside!.x).toBeGreaterThan(after!.x+after!.width);
+ await expect(grant).toBeFocused();
+ expect(await grant.evaluate((current,original)=>current===original,grantNode)).toBe(true);
+ await expect.poll(()=>host.snapshot.userStates[0].values.trace).toMatchObject({selectedId:'grant',sourceRevision:'review-trace-1'});
+
+ await root.focus();
+ await watcher.evaluate(recording=>recording.start());
+ const supply=scene.inputs.trace as TraceData;
+ host.setInput('trace',{...supply,revision:'review-trace-2',spans:supply.spans.filter(span=>span.id!=='grant')});
+ await host.publish();
+ await expect(grant).toHaveCount(0);
+ await expect(evidence).toHaveCount(0);
+ await expect(trace.locator('.trace-evidence')).toHaveCount(0);
+ await expect(hint).toBeVisible();
+ await expect(root).toBeFocused();
+ await expect(root).toHaveAttribute('tabindex','0');
+ await expect(tree.getByRole('treeitem',{selected:true})).toHaveCount(0);
+ await expect(rows).toHaveCount(4);
+ await expect(legacy).toContainText('Timing unavailable');
+ await expect(ruler).toHaveText(ticks);
+ await expect.poll(width).toBeCloseTo(fullWidth,0);
+ await finishMotion(splitWidth,fullWidth);
+ expect((await geometry()).gap).toBeLessThan(1);
+ expect(await waterfall.evaluate((current,original)=>current===original,waterfallNode)).toBe(true);
+ expect(await tree.evaluate((current,original)=>current===original,treeNode)).toBe(true);
+ expect(await root.evaluate((current,original)=>current===original,rootNode)).toBe(true);
+ await expect(root).toBeFocused();
+ await expect(trace.getByRole('button',{name:'Ask about span',exact:true})).toHaveCount(0);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ await watcher.dispose();
+});
 
 const savedMovePayload={sourceRevision:'review-board-1',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]};
 
