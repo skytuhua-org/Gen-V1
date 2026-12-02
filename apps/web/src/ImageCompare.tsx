@@ -3,7 +3,7 @@ import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from
 import { MoveHorizontal } from 'lucide-react';
 import { IMAGE_COMPARE_SCHEMAS, type ImageCompareProps } from '../../../packages/ui-catalog/image-compare';
 import { useDocumentEvidence } from './document-evidence';
-import { ArtifactTitle, statePath } from './task-context';
+import { ArtifactTitle, ImageExportSource, statePath } from './task-context';
 import { createSpringValue } from './motion-spring';
 import { readMotionPolicy, observeMotionPolicy } from './motion-policy';
 import { animateTask } from './task-motion';
@@ -123,7 +123,7 @@ function ImageWorkbench({ props, view, change, sourceKey, children }: {
         <ImagePair key={sourceKey} props={props} view={view} change={change} feedback={feedback} setFeedbackTarget={setTarget}/>
       </div>
       <div className="image-workbench-inspector" ref={inspector}>
-        <div role="region" aria-label="Export settings" hidden={feedback} inert={feedback}>{parameters}</div>
+        <div role="region" aria-label="Export settings" hidden={feedback} inert={feedback}><ImageExportSource value={sourceKey}>{parameters}</ImageExportSource></div>
         <div hidden={!feedback} inert={!feedback}>
           <ImageFeedbackTarget.Provider value={{ resourceId: props.afterResourceId, element: feedback ? target : null }}>
             {annotate}

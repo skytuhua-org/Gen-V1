@@ -3,7 +3,7 @@ import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@j
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactTitle,ImageExportSource,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
 import {useSecureArtifact} from './secure-artifact-context';
@@ -253,8 +253,8 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  </section>;
 }
 
-function FieldControl({field,value,label,onChange,invalid=false,range=false}:{field:InteractionField;value:unknown;label:string;onChange:(value:InteractionScalar)=>void;invalid?:boolean;range?:boolean}){
- const common={'aria-label':label,'aria-invalid':invalid||undefined,disabled:field.readOnly};
+function FieldControl({field,value,label,onChange,descriptionId,invalid=false,range=false}:{field:InteractionField;value:unknown;label:string;onChange:(value:InteractionScalar)=>void;descriptionId?:string;invalid?:boolean;range?:boolean}){
+ const common={'aria-label':label,'aria-describedby':descriptionId,'aria-invalid':invalid||undefined,disabled:field.readOnly};
  if(field.type==='boolean')return <Select {...common} value={value==null?'':value===true?'true':value===false?'false':'-1'} onValueChange={next=>onChange(next===''?null:next==='true')} options={[{value:'',label:'Not set'},{value:'true',label:'Yes'},{value:'false',label:'No'}]}/>;
  if(field.type==='choice'){const selected=typeof value==='string'?field.options.findIndex(option=>option.value===value):-1;return <Select {...common} value={value==null?'':String(selected)} onValueChange={next=>onChange(next===''?null:field.options[Number(next)]?.value??null)} options={[{value:'',label:'Not set'},...field.options.map((option,index)=>({value:String(index),label:option.label}))]}/>;}
  if(field.type==='text')return <input {...common} type="text" maxLength={2000} value={typeof value==='string'?value:''} placeholder="Not set" onChange={event=>onChange(event.target.value)}/>;
@@ -373,23 +373,109 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   </section>
   {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
 }
+function readParameterValues(data:ParameterControlsData,edits:Record<string,unknown>){
+ const values:Record<string,InteractionScalar>={};
+ for(const control of data.controls){
+  const current=control.readOnly?control.value:own(edits,control.id,control.value);
+  const typed=typedInteractionValue(control,current);
+  if(typed.error)return {values:null,error:`${control.label}: ${typed.error}`};
+  values[control.id]=typed.value;
+ }
+ return {values,error:''};
+}
 export function ParameterControls({element:{props}}:ComponentRenderProps){
- const p=INTERACTION_SCHEMAS.ParameterControls.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),[error,setError]=useState(''),[checked,setChecked]=useState(false),controls=useRef<HTMLDivElement>(null);
+ const p=INTERACTION_SCHEMAS.ParameterControls.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
+ const artifact=useSecureArtifact(),exportSource=useContext(ImageExportSource);
+ const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
+ const controls=useRef<HTMLDivElement>(null),notice=useRef<HTMLSpanElement>(null),descriptionPrefix=useId();
  const parsed=useMemo(()=>boundedInteractionData('ParameterControls',raw)?INTERACTION_DATA_SCHEMAS.ParameterControls.safeParse(raw):null,[raw]);
- if(!parsed?.success)return <p className="interaction-unavailable" role="status">Parameters are unavailable from the connected source.</p>;
- const data=parsed.data,values=object(object(store.get(statePath(p.stateKey))).values),changes=data.controls.filter(control=>!control.readOnly&&Object.hasOwn(values,control.id)).flatMap(control=>{const current=values[control.id],typed=typedInteractionValue(control,current);return typed.error||!Object.is(typed.value,control.value)?[{control,current,typed}]:[];});
- const update=(id:string,next:InteractionScalar)=>{const latest=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...latest,values:{...object(latest.values),[id]:next}});setError('');};
- const reset=(id:string)=>{const latest=object(store.get(statePath(p.stateKey))),next={...object(latest.values)};delete next[id];store.set(statePath(p.stateKey),{...latest,values:next});setError('');const row=[...controls.current!.querySelectorAll<HTMLElement>('[data-parameter-id]')].find(node=>node.dataset.parameterId===id);row?.querySelector<HTMLElement>('input:not(:disabled),button[role="combobox"]:not(:disabled)')?.focus({preventScroll:true});};
- const submit=async()=>{setChecked(true);const latest=object(object(store.get(statePath(p.stateKey))).values),result:Record<string,InteractionScalar>={};for(const control of data.controls){const current=control.readOnly?control.value:own(latest,control.id,control.value),typed=typedInteractionValue(control,current);if(typed.error){setError(`${control.label}: ${typed.error}`);return;}result[control.id]=typed.value;}setError('');if(p.actionId)await action.run(p.actionId,{values:result});};
- return <section className="interaction-tools interaction-parameters parameter-controls" aria-label={data.title??'Parameters'}><Heading title={data.title} detail={changes.length?`${changes.length} ${changes.length===1?'change':'changes'}`:undefined}/>
-  <div ref={controls} className="parameter-list">{data.controls.map(control=>{const current=control.readOnly?control.value:own(values,control.id,control.value),invalid=checked&&Boolean(typedInteractionValue(control,current).error),changed=changes.some(change=>change.control.id===control.id);return <div className={`parameter-row parameter-type-${control.type}${changed?' parameter-is-changed':''}`} key={control.id} data-parameter-id={control.id}><div className="parameter-label"><strong>{control.label}</strong>{control.description&&<p>{control.description}</p>}{control.readOnly&&<small>Read only</small>}{'min'in control&&(control.min!==undefined||control.max!==undefined)&&<small className="parameter-bounds">{control.min!==undefined&&control.max!==undefined?`${control.min}–${control.max}`:control.min!==undefined?`Minimum ${control.min}`:`Maximum ${control.max}`}{control.step!==undefined&&control.step!==1?` · step ${control.step}`:''}</small>}</div><FieldControl field={control} label={control.type==='range'?`${control.label} value`:control.label} value={current} invalid={invalid} range onChange={next=>update(control.id,next)}/></div>;})}</div>
-  <ParameterProposal changes={changes} busy={action.busy} reset={reset}/>
-  {p.actionId&&<div className="interaction-footer"><span/>{<button type="button" className="primary" disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Apply settings'}</button>}</div>}
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
+ const data=parsed?.success?parsed.data:undefined;
+ const exportProposal=exportSource!==null&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
+ const compact=exportProposal&&data!==undefined&&data.controls.length<=4;
+ const scope=useMemo(()=>exportProposal&&data?JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId,exportSource,data]):null,
+  [exportProposal,data,artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId,exportSource]);
+ const action=useTaskAction(exportProposal?scope:undefined);
+ const readEdits=()=>object(object(store.get(statePath(p.stateKey))).values);
+ const values=readEdits(),draft=scope&&data?readParameterValues(data,values).values:null;
+ const draftKey=draft?JSON.stringify([scope,draft]):null;
+ const currentDraft=useRef(draftKey),draftGeneration=useRef(0);
+ useLayoutEffect(()=>{
+  if(currentDraft.current===draftKey)return;
+  currentDraft.current=draftKey;
+  draftGeneration.current++;
+  setReceipt(null);
+ },[draftKey]);
+ const acknowledged=draftKey!==null&&receipt===draftKey;
+ const phase=action.busy?'sending':acknowledged?'sent':'ready';
+ useLayoutEffect(()=>{
+  if(phase!=='sent')return;
+  const animation=animateTask(notice.current,[{opacity:.5},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  return ()=>animation?.cancel();
+ },[phase]);
+ if(!data)return <p className="interaction-unavailable" role="status">Parameters are unavailable from the connected source.</p>;
+ const changes=data.controls.filter(control=>!control.readOnly&&Object.hasOwn(values,control.id)).flatMap(control=>{
+  const current=values[control.id],typed=typedInteractionValue(control,current);
+  return typed.error||!Object.is(typed.value,control.value)?[{control,current,typed}]:[];
+ });
+ const update=(id:string,next:InteractionScalar)=>{
+  const latest=object(store.get(statePath(p.stateKey)));
+  store.set(statePath(p.stateKey),{...latest,values:{...object(latest.values),[id]:next}});
+  setError('');
+ };
+ const reset=(id:string)=>{
+  const latest=object(store.get(statePath(p.stateKey))),next={...object(latest.values)};
+  delete next[id];
+  store.set(statePath(p.stateKey),{...latest,values:next});
+  setError('');
+  const row=controls.current?.querySelector(`[data-parameter-id="${CSS.escape(id)}"]`);
+  row?.querySelector<HTMLElement>('input:not(:disabled),button[role="combobox"]:not(:disabled)')?.focus({preventScroll:true});
+ };
+ const submit=async()=>{
+  if(!p.actionId||action.busy||acknowledged)return;
+  setChecked(true);
+  const result=readParameterValues(data,readEdits());
+  setError(result.error);
+  if(!result.values)return;
+  const submitted=scope?JSON.stringify([scope,result.values]):null,generation=draftGeneration.current;
+  const accepted=await action.run(p.actionId,{values:result.values});
+  if(accepted&&submitted!==null&&draftGeneration.current===generation&&currentDraft.current===submitted)setReceipt(submitted);
+ };
+ const labels={ready:p.actionLabel??'Review export proposal',sending:'Sending…',sent:'Proposal sent'};
+ const footerError=(!compact&&error)||action.error;
+ return <section className="interaction-tools interaction-parameters parameter-controls" aria-label={data.title??'Parameters'} data-export-proposal={exportProposal||undefined}>
+  <Heading title={data.title} detail={!exportProposal&&changes.length?`${changes.length} ${changes.length===1?'change':'changes'}`:undefined}/>
+  <div ref={controls} className="parameter-list">{data.controls.map(control=>{
+   const current=control.readOnly?control.value:own(values,control.id,control.value),invalid=checked&&Boolean(typedInteractionValue(control,current).error);
+   const change=changes.find(entry=>entry.control.id===control.id);
+   const descriptionId=`${descriptionPrefix}-${control.id}`;
+   const field=<FieldControl field={control} descriptionId={compact&&change?descriptionId:undefined} label={control.type==='range'?`${control.label} value`:control.label} value={current} invalid={invalid} range onChange={next=>update(control.id,next)}/>;
+   return <div className={`parameter-row parameter-type-${control.type}${change?' parameter-is-changed':''}`} key={control.id} data-parameter-id={control.id}>
+    <div className="parameter-label"><strong>{control.label}</strong>{control.description&&<p>{control.description}</p>}{control.readOnly&&<small>Read only</small>}{'min'in control&&(control.min!==undefined||control.max!==undefined)&&<small className="parameter-bounds">{control.min!==undefined&&control.max!==undefined?`${control.min}–${control.max}`:control.min!==undefined?`Minimum ${control.min}`:`Maximum ${control.max}`}{control.step!==undefined&&control.step!==1?` · step ${control.step}`:''}</small>}</div>
+    {compact?<div className="parameter-field-value">{field}<ExportParameterChange change={change} descriptionId={descriptionId} busy={action.busy} reset={reset}/></div>:field}
+   </div>;
+  })}</div>
+  {!compact&&<ParameterProposal changes={changes} busy={action.busy} reset={reset} heading={exportProposal?'Proposed export settings':undefined}/>}
+  {p.actionId&&<div className={compact?'interaction-footer export-proposal-footer':'interaction-footer'}>{compact?<Source text={data.source}/>:<span/>}{exportProposal?
+   <button type="button" className="primary export-proposal-action" aria-disabled={phase!=='ready'||undefined} aria-busy={action.busy||undefined} aria-label={labels[phase]} data-phase={phase} onClick={()=>void submit()}>
+    {Object.entries(labels).map(([key,label])=><span key={key} ref={key==='sent'?notice:undefined} data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
+   </button>:<button type="button" className="primary" disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Apply settings'}</button>}
+  </div>}
+  {exportProposal&&<span className="sr-only" role="status">{acknowledged?'Proposal sent':compact?error:''}</span>}
+  {footerError&&<p className="error-text" role="status">{footerError}</p>}{!compact&&<Source text={data.source}/>}</section>;
 }
 type ParameterChange={control:ParameterControlsData['controls'][number];current:unknown;typed:ReturnType<typeof typedInteractionValue>};
-function ParameterProposal({changes,busy,reset}:{changes:ParameterChange[];busy:boolean;reset:(id:string)=>void}){
+function ExportParameterChange({change,descriptionId,busy,reset}:{change?:ParameterChange;descriptionId:string;busy:boolean;reset:(id:string)=>void}){
+ const retained=useRef(change);
+ if(change)retained.current=change;
+ const entry=retained.current;
+ return <MotionRegion open={Boolean(change)} className="parameter-inline-region">{entry&&<div className="parameter-inline-change">
+  <span id={descriptionId}>Was {showField(entry.control,entry.control.value)}</span>
+  <button type="button" className="quiet parameter-reset" aria-label={`Reset ${entry.control.label}`} disabled={busy} onClick={()=>reset(entry.control.id)}><RotateCcw size={12}/><span>Reset</span></button>
+  {entry.typed.error&&<span className="parameter-proposal-error">{entry.typed.error}</span>}
+ </div>}</MotionRegion>;
+}
+function ParameterProposal({changes,busy,reset,heading='Changes to apply'}:{changes:ParameterChange[];busy:boolean;reset:(id:string)=>void;heading?:string}){
  const retained=useRef(changes);if(changes.length)retained.current=changes;
- return <MotionRegion open={changes.length>0} className="parameter-proposal-region"><section className="parameter-proposal" aria-label="Changes to apply"><h4>Changes to apply</h4><ul>{retained.current.map(({control,current,typed})=><li key={control.id}><span className="parameter-proposal-label">{control.label}</span><div className="parameter-proposal-values"><span className="parameter-original"><small>Current</small><span>{showField(control,control.value)}</span></span><ArrowRight size={12} aria-label="to"/><strong className="parameter-proposed"><small>Proposed</small><span>{showField(control,current)}</span></strong></div><button type="button" className="quiet parameter-reset" aria-label={`Reset ${control.label}`} disabled={busy} onClick={()=>reset(control.id)}><RotateCcw size={12}/><span>Reset</span></button>{typed.error&&<span className="parameter-proposal-error">{typed.error}</span>}</li>)}</ul></section></MotionRegion>;
+ return <MotionRegion open={changes.length>0} className="parameter-proposal-region"><section className="parameter-proposal" aria-label={heading}><h4>{heading}</h4><ul>{retained.current.map(({control,current,typed})=><li key={control.id}><span className="parameter-proposal-label">{control.label}</span><div className="parameter-proposal-values"><span className="parameter-original"><small>Current</small><span>{showField(control,control.value)}</span></span><ArrowRight size={12} aria-label="to"/><strong className="parameter-proposed"><small>Proposed</small><span>{showField(control,current)}</span></strong></div><button type="button" className="quiet parameter-reset" aria-label={`Reset ${control.label}`} disabled={busy} onClick={()=>reset(control.id)}><RotateCcw size={12}/><span>Reset</span></button>{typed.error&&<span className="parameter-proposal-error">{typed.error}</span>}</li>)}</ul></section></MotionRegion>;
 }
 export const INTERACTION_REGISTRY:ComponentRegistry={ReviewQueue,EditableTable,ParameterControls};

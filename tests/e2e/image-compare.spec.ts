@@ -1,6 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { deflateSync, crc32 } from 'node:zlib';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
+import { taskDesignScenes } from '../../scripts/task-design-scenes';
+import { proceduralComparisonPng } from '../../scripts/expanded-review-host';
+import type { ParameterControlsData } from '../../packages/ui-catalog/interactions';
 
 function png(width: number, height: number, rgb: [number, number, number]) {
   const chunk = (type: string, bytes: Buffer) => { const name = Buffer.from(type), length = Buffer.alloc(4), crc = Buffer.alloc(4); length.writeUInt32BE(bytes.length); crc.writeUInt32BE(crc32(Buffer.concat([name, bytes]))); return Buffer.concat([length, name, bytes, crc]); };
@@ -33,8 +36,8 @@ async function fixture(page: Page, differentSizes = false, workbench = false) {
 }
 const ready = async (page: Page) => { await bootstraps.get(page); await expect(page.locator('html')).toHaveAttribute('data-motion', /^(system|reduced|off)$/); await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toBeEnabled(); };
 
-test('export workbench retains its pixels and proposal while pinning feedback to the after image', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+test('desktop export workbench retains its pixels and proposal while pinning feedback to the after image', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
   const host = await fixture(page, true, true);
   await page.goto('/');
   await ready(page);
@@ -148,6 +151,352 @@ test('desktop export workbench fits side-by-side evidence and keeps the overlay 
   expect(await stage.evaluate((node: HTMLElement) => node.style.getPropertyValue('--image-compare-split-progress'))).toBe('1');
   expect(await stage.boundingBox()).toEqual(splitBox);
 });
+async function authoredExportFixture(page: Page, action?: Parameters<typeof serveTaskFixture>[2],
+  configure?: (snapshot: ReturnType<typeof taskFixture>) => void) {
+  const scene = taskDesignScenes().find(item => item.id === 'image-work')!;
+  const snapshot = taskFixture(structuredClone(scene.spec), structuredClone(scene.inputs), structuredClone(scene.values));
+  snapshot.settings.theme = 'dark';
+  snapshot.artifacts[0].title = scene.title;
+  snapshot.artifacts[0].actions.prepareExport = { kind: 'agent' };
+  snapshot.artifacts[0].actions.sendFeedback = { kind: 'agent' };
+  snapshot.messages[0].role = 'user';
+  snapshot.messages[0].content = scene.request;
+  snapshot.threads[0].title = scene.threadTitle!;
+  const assets = new Map([
+    ['before-image', proceduralComparisonPng(false)],
+    ['after-image', proceduralComparisonPng(true)],
+  ]);
+  snapshot.resources = [...assets.keys()].map(id => ({
+    id, threadId: 'task-thread', kind: 'attachment', path: `C:/synthetic-recording/${id}`,
+    label: `${id}.png`, writable: false, createdAt: '2026-10-29T23:00:00.000Z',
+  }));
+  configure?.(snapshot);
+  const host = await serveTaskFixture(page, snapshot, action);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.route('**/api/resources/*/content*', route => {
+    const asset = assets.get(new URL(route.request().url()).pathname.split('/')[3]);
+    return route.fulfill(asset ? { contentType: 'image/png', body: Buffer.from(asset) } : { status: 404 });
+  });
+  return { ...host, scene };
+}
+
+type ExportCue = { frames: Keyframe[]; duration: number };
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`desktop saved image export anchors the inline draft and one exact proposal (${motion})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.addInitScript(() => {
+      const original = Element.prototype.animate;
+      const cues: ExportCue[] = [];
+      Object.assign(window, { exportReceiptCues: cues });
+      Element.prototype.animate = function (frames, options) {
+        const animation = original.call(this, frames, options);
+        if (this.closest('.parameter-controls button') && this.textContent === 'Proposal sent' && Array.isArray(frames)) {
+          cues.push({ frames, duration: Number(animation.effect?.getTiming().duration) });
+        }
+        return animation;
+      };
+    });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const host = await authoredExportFixture(page, async () => { await held; return { accepted: true }; });
+    const stage = page.locator('.image-compare-stage');
+    const settings = page.getByRole('region', { name: 'Export settings', exact: true });
+    const width = settings.getByRole('spinbutton', { name: 'Width', exact: true });
+    const widthRow = settings.locator('[data-parameter-id="width"]');
+    const inlineRegion = widthRow.locator('.parameter-inline-region');
+    const priorValue = widthRow.locator('.parameter-inline-change');
+    const reset = settings.getByRole('button', { name: 'Reset Width', exact: true });
+    const button = (name: string) => settings.getByRole('button', { name, exact: true });
+    const send = button('Review export proposal');
+    const originalImage = page.getByRole('button', { name: 'Original image', exact: true });
+    const cues = () => page.evaluate(() => (window as unknown as { exportReceiptCues: ExportCue[] }).exportReceiptCues);
+    const commands = () => host.commands.filter(command => command.type === 'action.submit')
+      .map(({ payload }) => ({ actionId: payload.actionId, payload: payload.payload, dataRevisions: payload.dataRevisions }));
+    const expected = [{
+      actionId: 'prepareExport', payload: { values: { quality: 85, width: 1920, format: 'png', metadata: false } },
+      dataRevisions: { 'input-parameters': 1 },
+    }];
+    try {
+      await page.goto('/');
+      expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+      await expect(stage).toHaveAttribute('data-ready', 'true');
+      const slider = page.getByRole('slider', { name: 'Comparison position', exact: true });
+      await slider.press('ArrowRight');
+      await expect(slider).toHaveValue('51');
+      await page.getByRole('button', { name: 'Side by side', exact: true }).press('Enter');
+      await expect.poll(() => stage.evaluate(node => (node as HTMLElement).style.getPropertyValue('--image-compare-split-progress'))).toBe('1');
+      await originalImage.press('Enter');
+      await expect(page.getByAltText('Original source image')).toBeVisible();
+      await originalImage.press('Enter');
+      await expect(page.getByAltText('Original source image')).toBeHidden();
+      await expect(page.locator('.disclosure-node').filter({ has: originalImage }).locator('.disclosure-branch-region'))
+        .toHaveAttribute('data-motion-phase', 'closed');
+      await page.evaluate(() => document.fonts.ready);
+      const canvas = (await stage.boundingBox())!;
+      const imageNodes = await stage.locator('img').elementHandles();
+      const widthNode = await width.elementHandle();
+      await expect(send).toBeEnabled();
+      expect.soft(await settings.locator('[data-export-proposal]').count()).toBe(1);
+      const restHeight = await inlineRegion.count() ? await inlineRegion.evaluate(node => node.getBoundingClientRect().height) : 0;
+      expect.soft(restHeight).toBe(0);
+
+      await width.fill('1920');
+      await expect(width).toBeFocused();
+      expect.soft(await settings.getByText('1 change', { exact: true }).count()).toBe(0);
+      expect.soft(await settings.getByRole('region', { name: 'Changes to apply', exact: true }).count()).toBe(0);
+      expect.soft(await priorValue.count()).toBe(1);
+      if (await priorValue.count()) {
+        await expect(inlineRegion).toHaveAttribute('data-motion-phase', 'open');
+        const previousValue = priorValue.getByText('Was 1600', { exact: true });
+        await expect(previousValue).toBeVisible();
+        const fit = await previousValue.evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const text = range.getBoundingClientRect(), bounds = node.getBoundingClientRect();
+          return {
+            lines: new Set(Array.from(range.getClientRects(), rect => Math.round(rect.y))).size,
+            fits: text.left >= bounds.left - 1 && text.right <= bounds.right + 1,
+          };
+        });
+        expect(fit).toEqual({ lines: 1, fits: true });
+        const fields = await settings.evaluate(node => ['width', 'format', 'metadata'].map(id =>
+          node.querySelector(`[data-parameter-id="${id}"] :is(input,button[role="combobox"])`)!.getBoundingClientRect().y));
+        expect(Math.max(...fields) - Math.min(...fields)).toBeLessThanOrEqual(1);
+        await expect(widthRow.getByRole('button', { name: 'Reset Width', exact: true })).toBeVisible();
+        expect((await priorValue.boundingBox())!.y).toBeGreaterThanOrEqual((await width.boundingBox())!.y + (await width.boundingBox())!.height);
+      } else {
+        await expect(settings.locator('.parameter-proposal-region')).toHaveAttribute('data-motion-phase', 'open');
+      }
+      const stagedCanvas = (await stage.boundingBox())!;
+      const addedInlineHeight = await inlineRegion.count() ? await inlineRegion.evaluate(node => node.getBoundingClientRect().height) : 0;
+      expect(stagedCanvas).toMatchObject({ x: canvas.x, width: canvas.width, height: canvas.height });
+      expect.soft(Math.abs(stagedCanvas.y - canvas.y), 'Tail following moves only by the added inline row height')
+        .toBeLessThanOrEqual(addedInlineHeight + 1);
+      const status = settings.getByRole('status');
+      expect.soft(await status.count()).toBe(1);
+      const announcement = await status.count() === 1 ? await status.elementHandle() : null;
+      const action = await send.elementHandle();
+      const actionBox = await send.boundingBox();
+      await send.press('Enter');
+      const pending = button('Sending…');
+      await expect(pending).toBeDisabled();
+      expect.soft(await pending.getAttribute('aria-disabled')).toBe('true');
+      expect.soft(await pending.evaluate(node => node === document.activeElement)).toBe(true);
+      expect.soft(await pending.boundingBox()).toEqual(actionBox);
+      expect(await pending.evaluate((node, original) => node === original, action)).toBe(true);
+      expect(await stage.boundingBox()).toEqual(stagedCanvas);
+      await expect.poll(commands).toEqual(expected);
+      expect((host.commands.find(command => command.type === 'action.submit')!.payload.submittedState as { parameters: unknown }).parameters)
+        .toEqual({ values: { width: '1920' } });
+
+      release();
+      await expect(pending).toHaveCount(0);
+      const sent = button('Proposal sent');
+      expect.soft(await sent.count()).toBe(1);
+      if (await sent.count()) {
+        await expect(sent).toBeFocused();
+        await expect(sent).toBeDisabled();
+        expect(await sent.boundingBox()).toEqual(actionBox);
+        expect(await sent.evaluate((node, original) => node === original, action)).toBe(true);
+        expect(await settings.getByText('Proposal sent', { exact: true }).filter({ visible: true }).evaluateAll(nodes =>
+          nodes.filter(node => getComputedStyle(node).clip === 'auto' && node.getBoundingClientRect().width > 1).length)).toBe(1);
+      }
+      if (announcement) {
+        await expect(status).toHaveText('Proposal sent');
+        expect(await status.evaluate((node, original) => node === original, announcement)).toBe(true);
+        expect(await status.evaluate(node => getComputedStyle(node).clip)).toBe('rect(0px, 0px, 0px, 0px)');
+      }
+      const cue = [{ frames: [{ opacity: .5 }, { opacity: 1 }], duration: motion === 'reduce' ? 80 : 160 }];
+      await expect.configure({ soft: true }).poll(cues, { timeout: 1200 }).toEqual(cue);
+      if (!await sent.count()) await send.focus();
+      const duplicate = page.waitForRequest(request => request.url().endsWith('/api/commands') &&
+        request.method() === 'POST' && request.postDataJSON().type === 'action.submit', { timeout: 750 }).catch(() => null);
+      await page.keyboard.press('Enter');
+      expect.soft(await duplicate).toBeNull();
+      await host.publish();
+      expect.soft(await cues()).toEqual(cue);
+      expect.soft(commands()).toEqual(expected);
+      expect(await stage.boundingBox()).toEqual(stagedCanvas);
+      if (await sent.count()) {
+        const source = settings.locator('summary').filter({ hasText: /^Source$/ });
+        await expect(source).toHaveCount(1);
+        const sourceBox = (await source.boundingBox())!;
+        const sentBox = (await sent.boundingBox())!;
+        expect(sourceBox.x + sourceBox.width).toBeLessThan(sentBox.x);
+        expect(sourceBox.y + sourceBox.height / 2).toBeGreaterThan(sentBox.y);
+        expect(sourceBox.y + sourceBox.height / 2).toBeLessThan(sentBox.y + sentBox.height);
+        await source.press('Enter');
+        await expect(settings.getByText(
+          'Bundled illustrative export parameters. Apply sends values to the owning task; no export is executed.',
+          { exact: true },
+        )).toBeVisible();
+        await source.press('Enter');
+      }
+
+      await page.getByRole('button', { name: 'Image feedback', exact: true }).press('Enter');
+      await expect(width).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Add pin to image', exact: true })).toBeEnabled();
+      await page.getByRole('button', { name: 'Compare supplied images', exact: true }).press('Enter');
+      await expect(width).toHaveValue('1920');
+      await expect.poll(async () => (await stage.boundingBox())?.height).toBe(stagedCanvas?.height);
+      expect(await width.evaluate((node, original) => node === original, widthNode)).toBe(true);
+      expect(await stage.locator('img').evaluateAll((nodes, originals) => nodes.every((node, index) => node === originals[index]), imageNodes)).toBe(true);
+      expect.soft(await cues()).toEqual(cue);
+      await expect.poll(() => host.snapshot.userStates[0].values.parameters).toEqual({ values: { width: '1920' } });
+      await page.reload();
+      await expect(stage).toHaveAttribute('data-ready', 'true');
+      await expect(width).toHaveValue('1920');
+      await expect(send).toBeEnabled();
+      expect(await cues()).toEqual([]);
+      await reset.press('Enter');
+      await expect(width).toBeFocused();
+      await expect(width).toHaveValue('1600');
+      if (await inlineRegion.count()) await expect.poll(() => inlineRegion.evaluate(node => node.getBoundingClientRect().height)).toBe(0);
+      expect(host.snapshot.data.find(record => record.id === 'input-parameters')?.value).toEqual(host.scene.inputs.parameters);
+    } finally {
+      release();
+    }
+  });
+}
+
+for (const change of ['draft', 'parameter source', 'compared grant'] as const) {
+  test(`desktop export proposal rejects a stale acknowledgment after the ${change} changes`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let submissions = 0;
+    const host = await authoredExportFixture(page, async command => {
+      if (command.payload.actionId === 'prepareExport' && ++submissions === 1) await held;
+      return { accepted: true };
+    });
+    const settings = page.getByRole('region', { name: 'Export settings', exact: true });
+    const stage = page.locator('.image-compare-stage');
+    const width = settings.getByRole('spinbutton', { name: 'Width', exact: true });
+    const send = settings.getByRole('button', { name: 'Review export proposal', exact: true });
+    const accepted = settings.getByRole('button', { name: 'Proposal sent', exact: true });
+    const values = (width: number, quality = 85) => ({ values: { quality, width, format: 'png', metadata: false } });
+    const commands = () => host.commands.filter(command => command.type === 'action.submit').map(({ payload }) => ({
+      actionId: payload.actionId, payload: payload.payload, dataRevisions: payload.dataRevisions,
+    }));
+    try {
+      await page.goto('/');
+      expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+      await expect(stage).toHaveAttribute('data-ready', 'true');
+      await width.fill('1920');
+      await send.press('Enter');
+      await expect(settings.getByRole('button', { name: 'Sending…', exact: true })).toBeFocused();
+      const first = { actionId: 'prepareExport', payload: values(1920), dataRevisions: { 'input-parameters': 1 } };
+      await expect.poll(commands).toEqual([first]);
+
+      if (change === 'draft') {
+        await width.fill('2080');
+      } else if (change === 'parameter source') {
+        const input = host.scene.inputs.parameters as ParameterControlsData;
+        host.setInput('parameters', { ...input, controls: input.controls.map(control =>
+          control.id === 'quality' ? { ...control, value: 90 } : control) });
+        await host.publish();
+        await expect(settings.getByRole('slider', { name: 'Quality', exact: true })).toHaveValue('90');
+      } else {
+        const previousStage = await stage.elementHandle();
+        const grant = host.snapshot.resources.find(resource => resource.id === 'after-image')!;
+        grant.path = 'C:/synthetic-recording/replaced-after-image.png';
+        await host.publish();
+        await expect.poll(() => stage.evaluate((node, previous) => node !== previous, previousStage)).toBe(true);
+        await expect(stage).toHaveAttribute('data-ready', 'true');
+      }
+
+      await Promise.all([
+        page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST' &&
+          response.request().postDataJSON().type === 'action.submit'),
+        Promise.resolve().then(release),
+      ]);
+      await expect(send).toBeEnabled();
+      await expect(accepted).toHaveCount(0);
+      await expect(settings.getByRole('status').filter({ hasText: 'Proposal sent' })).toHaveCount(0);
+      await expect(width).toHaveValue(change === 'draft' ? '2080' : '1920');
+      expect(commands()).toEqual([first]);
+      await send.press('Enter');
+      await expect(accepted).toBeFocused();
+      await expect(accepted).toBeDisabled();
+      expect(commands()).toEqual([first, {
+        actionId: 'prepareExport',
+        payload: values(change === 'draft' ? 2080 : 1920, change === 'parameter source' ? 90 : 85),
+        dataRevisions: { 'input-parameters': change === 'parameter source' ? 2 : 1 },
+      }]);
+    } finally {
+      release();
+    }
+  });
+}
+
+for (const fallback of ['standalone', 'native operation', 'undeclared action'] as const) {
+  test(`desktop ${fallback} export parameters keep the ordinary change review`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const host = await authoredExportFixture(page, undefined, snapshot => {
+      const artifact = snapshot.artifacts[0];
+      if (fallback === 'standalone') {
+        artifact.spec = { root: 'parameters', elements: { parameters: artifact.spec!.elements.parameters } };
+      } else if (fallback === 'native operation') {
+        artifact.actions.prepareExport = { kind: 'operation', operationId: 'synthetic-export-operation' };
+      } else {
+        delete artifact.actions.prepareExport;
+      }
+    });
+    await page.goto('/');
+    expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+    await page.getByRole('spinbutton', { name: 'Width', exact: true }).fill('1920');
+    const proposal = page.getByRole('region', { name: 'Changes to apply', exact: true });
+    await expect(proposal).toBeVisible();
+    await expect(proposal).toContainText('1600');
+    await expect(proposal).toContainText('1920');
+    await expect(page.locator('[data-export-proposal], .parameter-inline-change')).toHaveCount(0);
+    expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  });
+}
+
+test('desktop longer export settings keep a full proposal and submit explicit null', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const host = await authoredExportFixture(page, undefined, snapshot => {
+    const parameters = snapshot.data.find(value => value.id === 'input-parameters')!.value as ParameterControlsData;
+    parameters.controls.push({ id: 'limit', label: 'File size limit', type: 'number', value: null });
+  });
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  const settings = page.getByRole('region', { name: 'Export settings', exact: true });
+  await settings.getByRole('spinbutton', { name: 'Width', exact: true }).fill('1920');
+  await expect(settings.getByRole('region', { name: 'Proposed export settings', exact: true })).toContainText('1920');
+  await expect(settings.locator('.parameter-inline-change')).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Review export proposal', exact: true }).press('Enter');
+  await expect(settings.getByRole('button', { name: 'Proposal sent', exact: true })).toBeFocused();
+  expect(host.commands.filter(command => command.type === 'action.submit').map(({ payload }) => payload.payload)).toEqual([
+    { values: { quality: 85, width: 1920, format: 'png', metadata: false, limit: null } },
+  ]);
+});
+
+test('desktop export settings keep one field warning and do not submit an invalid value', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const host = await authoredExportFixture(page);
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  const settings = page.getByRole('region', { name: 'Export settings', exact: true });
+  const width = settings.getByRole('spinbutton', { name: 'Width', exact: true });
+  const row = settings.locator('[data-parameter-id="width"]');
+  await width.fill('100');
+  await expect(row.locator('.parameter-inline-change')).toContainText('Minimum 640');
+  const send = settings.getByRole('button', { name: 'Review export proposal', exact: true });
+  await send.press('Enter');
+  await expect(width).toHaveAttribute('aria-invalid', 'true');
+  const warning = settings.getByRole('status').filter({ hasText: 'Width: Minimum 640' });
+  await expect(warning).toHaveText('Width: Minimum 640');
+  expect(await settings.getByText(/Minimum 640/).filter({ visible: true }).evaluateAll(nodes =>
+    nodes.filter(node => getComputedStyle(node).clip === 'auto').length)).toBe(1);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  await row.getByRole('button', { name: 'Reset Width', exact: true }).press('Enter');
+  await expect(width).toBeFocused();
+  await expect(width).toHaveValue('1600');
+});
+
 test('another pointer losing capture cannot end the active comparison drag', async ({ page }) => {
   await fixture(page); await page.goto('/'); await ready(page);
   const stage = page.locator('.image-compare-stage'), slider = page.getByRole('slider', { name: 'Comparison position', exact: true }), bounds = (await stage.boundingBox())!;
