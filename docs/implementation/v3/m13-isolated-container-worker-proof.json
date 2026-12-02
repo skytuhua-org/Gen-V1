@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "proofKind": "M13_ISOLATED_CONTAINER_WORKER_V1",
-  "startedAt": "2026-12-02T03:45:00.620Z",
-  "endedAt": "2026-12-02T03:45:15.286Z",
+  "startedAt": "2026-12-02T04:06:33.139Z",
+  "endedAt": "2026-12-02T04:06:47.963Z",
   "overall": "PASS",
   "checks": {
     "activation": true,
@@ -37,12 +37,12 @@
     "synthetic package and data fixture"
   ],
   "source": {
-    "headSha": "6362a282cefae35bdd4ac44431c35314f78a9f63",
+    "headSha": "5f1e23f46d1151981a8fd6112970f340d5bc7220",
     "m03Source": {
-      "headSha": "74d81206c328f48d0590420ae6a42a42c25c74c9",
+      "headSha": "db2f657c9d8550397ed19e45a8a10bbfc298bb9a",
       "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
       "backendBlobSha": "8a24aa6873c8046c8bcc1902c4b154d50e899470",
-      "worktreeCleanBeforeProof": false
+      "worktreeCleanBeforeProof": true
     }
   }
 }
