@@ -157,6 +157,33 @@ export const syncPageV1Schema = z.strictObject({
 });
 export type SyncPageV1 = z.infer<typeof syncPageV1Schema>;
 
+const remoteInputIdSchema = z.string().uuid();
+
+/** S08/T04: remote input admission wire contract. `inputId` is the exact
+ * idempotent host-command ID across retries; the device never receives a
+ * broad approval or ambient control authority. Source selections stay outside
+ * this first remote-input surface. */
+export const remoteInputSubmitV1Schema = z.strictObject({
+  inputId: remoteInputIdSchema,
+  threadId: nonEmpty.max(200),
+  content: z.string().min(1).max(64 * 1024),
+  modelId: nonEmpty.max(300),
+  thinkingLevel: z.string().max(100).nullable().optional(),
+  sendMode: z.enum(['NOW', 'AFTER_CURRENT']).optional(),
+});
+export type RemoteInputSubmitV1 = z.infer<typeof remoteInputSubmitV1Schema>;
+
+/** S08: exact prepared-operation approval. The immutable operation ID and
+ * revision are the whole approval; possession of this route never approves an
+ * unrelated operation. */
+export const remoteOperationApprovalV1Schema = z.strictObject({
+  inputId: remoteInputIdSchema,
+  threadId: nonEmpty.max(200),
+  operationId: nonEmpty.max(200),
+  revision: z.number().int().nonnegative(),
+});
+export type RemoteOperationApprovalV1 = z.infer<typeof remoteOperationApprovalV1Schema>;
+
 /** S01/D07: explicit remote transport configuration. Every field is supplied
  * by deployment configuration; nothing is invented and no default listener
  * exists. `clientAuth` requires a presented device credential. */

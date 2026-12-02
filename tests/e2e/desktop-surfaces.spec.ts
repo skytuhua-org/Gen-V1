@@ -25,10 +25,9 @@ test('desktop context and usage minimize in the workspace while thread detachmen
  await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
  const overview=page.getByRole('region',{name:'Project overview window',exact:true});
  await expect(overview).toBeVisible({timeout:15000});
- const toggle=overview.locator('.docked-summary-toggle');if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
  await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');
  await page.getByRole('button',{name:'Collapse Project overview',exact:true}).click();
- await expect(toggle).toHaveAttribute('aria-expanded','false');
+ const collapsed=page.getByRole('button',{name:'Expand Project overview',exact:true});await expect(collapsed).toHaveAttribute('aria-expanded','false');await collapsed.click();await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');
  await page.getByRole('button',{name:'Show live usage',exact:true}).click();
  await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();
  await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeVisible();
@@ -85,7 +84,7 @@ test('sidebar detaches a thread into its own window and the main workspace stays
  await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
  expect(await page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['focus','detached-1']);
  await page.getByRole('button',{name:'Second conversation Ready',exact:true}).click();
- await expect(page.locator('.breadcrumb:visible').filter({hasText:'Second conversation'})).toHaveCount(1);
+ await expect(page.getByRole('region',{name:'Reusable task surfaces / Second conversation',exact:true})).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await page.evaluate(()=>(window as any).__desktopState({windows:[{id:'main',surface:{kind:'main'},ready:true,minimized:false}],focusSurface:{kind:'thread',threadId:'task-thread'}}));
  await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toHaveValue('Sidebar edit');
@@ -141,7 +140,7 @@ test('review: a failed detached workspace close retains the editable surface',as
 
 test('review: standalone workspace uses native sizing instead of inactive panel maximize controls',async({page})=>{
  await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'files'});await serveTaskFixture(page,fixture());await page.goto('/');const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});await expect(panel).toBeVisible();await expect(page.getByRole('button',{name:'Maximize workspace panel',exact:true})).toHaveCount(0);await expect(page.getByRole('separator',{name:'Resize workspace panel',exact:true})).toHaveCount(0);
- await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name:'Diff',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
+ await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Diff',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
  await panel.getByRole('button',{name:'Close Diff tab',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveCount(0);await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toHaveAttribute('aria-selected','true');await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toBeFocused();
 });
 

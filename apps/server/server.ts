@@ -369,7 +369,9 @@ export async function buildServer(service: Service, options: ServerOptions) {
   // M17: host-side pairing management on the session/CSRF API. The
   // device-facing remote surface is never mounted here — it exists only under
   // an explicit configured authenticated TLS transport (S01/D07).
-  registerDevicePairingRoutes(app,new DevicePairingHost(service.store),new ReadSyncHost(service.store));
+  const remoteCommands={command:(command:import('../../packages/contracts/index.ts').HostCommand)=>service.command(command),durableInputAvailable:()=>service.remoteDurableInputAvailable(),exactOperationApprovalAvailable:()=>service.remoteExactOperationApprovalAvailable()};
+  const pairingHost=new DevicePairingHost(service.store,{submitInputAvailable:()=>service.remoteDurableInputAvailable()&&service.remoteExactOperationApprovalAvailable()});
+  registerDevicePairingRoutes(app,pairingHost,new ReadSyncHost(service.store,{},remoteCommands));
   app.addHook('onClose',async()=>{conversationReads.dispose();toolEffectReads.dispose();});
   if(!options.agentInventory)app.addHook('onClose',async()=>{agentInventory.dispose();});
   registerSkillCatalogRoutes(app,options.skillCatalog??createPersonalSkillCatalog(service.store));

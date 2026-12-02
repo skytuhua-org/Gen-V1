@@ -1628,6 +1628,11 @@ export class Service {
       }
     };
   }
+  /** Host-composition facts for the M17 remote-input adapter. These are
+   * read-only capability proofs, not commands a device can invoke directly. */
+  remoteDurableInputAvailable(): boolean { return !this.closed; }
+  remoteExactOperationApprovalAvailable(): boolean { return this.effectFlags.enabled('security.authorityV1') && this.effects.authenticatedAdmissionsAvailable(); }
+
   async command(command: HostCommand): Promise<CommandReceipt> {
     if (command.type !== 'message.send') return this.commandAdmitted(command);
     const accepted = this.store.receipt(command); if (accepted) return accepted;
