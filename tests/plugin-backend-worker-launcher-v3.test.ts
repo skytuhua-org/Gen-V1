@@ -1,6 +1,6 @@
 import {PassThrough} from 'node:stream';
 import {describe,expect,it} from 'vitest';
-import {WORKER_PROTOCOL_VERSION,type WorkerFrameV1} from '../packages/contracts/plugin-worker.ts';
+import {WORKER_PROTOCOL_VERSION} from '../packages/contracts/plugin-worker.ts';
 import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from '../packages/core/execution-policy.ts';
 import type {InteractiveBackendProcess} from '../packages/core/windows-container-backend.ts';
 import {IsolatedWorkerSession,createBackendWorkerLauncher,encodeWorkerFrame,WorkerFrameDecoder} from '../packages/plugins/isolated-host.ts';
