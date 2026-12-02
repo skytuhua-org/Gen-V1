@@ -43,6 +43,8 @@ export interface WindowsAppContainerBackendOptions{
   approvedConfiguration:WindowsAppContainerApprovedBackendConfiguration;
   /** Live approval fence (host composition). On lapse every owned live launch is terminated. */
   fence?:{assertCurrent():void;onLapse(handler:(lapse:unknown)=>void):()=>void};
+  /** Host check run immediately before every spawn (install custody + digests); throwing refuses the launch. */
+  beforeSpawn?:()=>Promise<void>;
 }
 
 const SHA256=/^[a-f0-9]{64}$/i,GIT_OBJECT=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
@@ -264,6 +266,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
       await assertObservedLauncher();
       await sweepOrphans(launcherPath,ledgerDir);
+      await options.beforeSpawn?.();
       request.assertCurrent();
       assertApproval();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
