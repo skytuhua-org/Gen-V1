@@ -22,7 +22,7 @@ type FileIdentity={dev:string;ino:string;sha256:string};
 type OwnedCache={path:string;dev:string;ino:string;file:FileIdentity}|null;
 type MemoryRetention={seed:InstalledMemorySeed;observations:InstalledMemoryObservation[];mode:InstalledMemoryMode};
 type InstalledVerificationOwner={setup:string;setupSha256:string;installDirectory:string;guid:string};
-type InstalledVerificationOptions={memoryRetention?:boolean;memoryEnabled?:boolean;singleInstallAcceptance?:boolean;onVerifiedInstalledPage?:InstalledVerifierIntegrationCallback;installedBuildBinding?:InstalledVerifierBuildBinding};
+export type InstalledVerificationOptions={memoryRetention?:boolean;memoryEnabled?:boolean;singleInstallAcceptance?:boolean;onVerifiedInstalledPage?:InstalledVerifierIntegrationCallback;installedBuildBinding?:InstalledVerifierBuildBinding;scenarioEnvironment?:NodeJS.ProcessEnv;prepareScenario?:(directory:string)=>Promise<unknown>};
 
 /** Each additional installed scenario owns a new evidence directory. */
 export async function prepareInstalledMemoryPhaseDirectory(ownedDirectory:string,owner:InstalledVerificationOwner,phase:'enabled-memory'|'flag-free'='enabled-memory'):Promise<string>{
@@ -269,8 +269,8 @@ function baseEnvironment():NodeJS.ProcessEnv{
  return env;
 }
 /** Explicit installed phases cannot inherit ambient harness feature activation. */
-export function installedVerificationEnvironment(directory:string,ports:readonly[number,number,number],memoryMode?:InstalledMemoryMode):NodeJS.ProcessEnv{
- return {...baseEnvironment(),HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_PORT:String(ports[0]),HARNESS_DESKTOP_WIDGET_PORT:String(ports[1]),...(memoryMode==='enabled'?{HARNESS_FLAG_MEMORY_PROJECT_V1:'true'}:{})};
+export function installedVerificationEnvironment(directory:string,ports:readonly[number,number,number],memoryMode?:InstalledMemoryMode,extraEnvironment?:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
+ return {...baseEnvironment(),...extraEnvironment,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_PORT:String(ports[0]),HARNESS_DESKTOP_WIDGET_PORT:String(ports[1]),...(memoryMode==='enabled'?{HARNESS_FLAG_MEMORY_PROJECT_V1:'true'}:{})};
 }
 export async function runOwned(file:string,args:string[],options:{cwd:string;env:NodeJS.ProcessEnv;timeoutMs:number;rawTail?:boolean;phase?:OwnedPhase;onStderr?:(stderr:string)=>void;onObservation?:(value:OwnedProcessObservation)=>void;sampleProgress?:(elapsedMs:number,active:()=>boolean)=>Promise<InstalledPathProgress>}){
  const started=Date.now(),phase=options.phase??'verification',observation=newOwnedProcessObservation(phase,options.timeoutMs,started);options.onObservation?.(observation);
@@ -465,10 +465,10 @@ export async function assertInstalledConnectionReady(providerId:string,read:()=>
  catch(cause){const detail=cause instanceof Error?cause.message:'Readiness check failed.';throw Error(`Installed subscription ${providerId}: ${detail}`,{cause});}
 }
 
-async function launchInstalled(executable:string,directory:string,iteration:number,receipt:Record<string,unknown>,ports:readonly[number,number,number],memory?:MemoryRetention,integration?:InstalledVerifierIntegrationOffer){
+async function launchInstalled(executable:string,directory:string,iteration:number,receipt:Record<string,unknown>,ports:readonly[number,number,number],memory?:MemoryRetention,integration?:InstalledVerifierIntegrationOffer,extraEnvironment?:NodeJS.ProcessEnv){
  if(memory)await (await import('./installed-memory-retention.ts')).assertInstalledMemoryProfile(memory.seed);
  const [hostPort,widgetPort,debugPort]=ports,nonce=randomUUID(),origin='http://127.0.0.1:'+hostPort,debugOrigin='http://127.0.0.1:'+debugPort;
- const child=spawn(executable,['--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--enable-automation','--harness-verification='+nonce],{cwd:win32.dirname(executable),env:installedVerificationEnvironment(directory,ports,memory?.mode),windowsHide:false,stdio:['ignore','pipe','pipe']});
+ const child=spawn(executable,['--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--enable-automation','--harness-verification='+nonce],{cwd:win32.dirname(executable),env:installedVerificationEnvironment(directory,ports,memory?.mode,extraEnvironment),windowsHide:false,stdio:['ignore','pipe','pipe']});
  let startupCapture:ReturnType<typeof observeInstalledStartup>|undefined;const startupDiagnostic:Record<string,unknown>={};
  const refreshStartup=()=>{try{if(startupCapture)Object.assign(startupDiagnostic,startupCapture.read());}catch{}};
  let browser:Browser|undefined,verifiedOwner=false,launchError:Error|undefined;const started=Date.now();child.once('error',error=>{launchError=error;});
@@ -571,6 +571,7 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
   if(!sameIdentity(await identity(setup),setupIdentity))throw Error('Installer changed since verification began.');
   const owner:InstalledVerificationOwner={setup,setupSha256:setupIdentity.sha256,installDirectory,guid:nsisApplicationGuid(APP_ID)};
   await writeFile(join(ownedDirectory,'owner.json'),JSON.stringify(owner,null,2),{flag:'wx'});
+  if(options.prepareScenario)receipt.scenarioPreparation=await options.prepareScenario(ownedDirectory);
   const sampleProgress=await createInstalledPathProgressSampler(installDirectory,expected.files).catch(()=>undefined);receipt.installerProgressSetup=sampleProgress?'ready':'unavailable';
   installationInvoked=true;receipt.installCommand=await runOwned(setup,installedCommandArguments('install',installDirectory),{cwd:ownedDirectory,env:baseEnvironment(),timeoutMs:1200000,rawTail:true,phase:'installer',sampleProgress,onObservation:value=>{receipt.installerObservation=value;}});
   if(!sameWindowsPath(await realpath(installDirectory),installDirectory))throw Error('Installer did not create the exact ordinary owned directory.');
@@ -594,14 +595,14 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
    const integration=(options.singleInstallAcceptance?scenario==='flag-free':scenario!=='enabled')?integrationOffer:undefined;
    if(!executableIdentity){
     const ports=legacyPorts??=await verificationPorts();
-    await launchInstalled(executable,directory,1,receipt,ports,memory,integration);
-    await launchInstalled(executable,directory,2,receipt,ports,memory,integration);
+    await launchInstalled(executable,directory,1,receipt,ports,memory,integration,options.scenarioEnvironment);
+    await launchInstalled(executable,directory,2,receipt,ports,memory,integration,options.scenarioEnvironment);
     return;
    }
    const launches:unknown[]=[],launchDiagnostics:unknown[]=[],launchReadiness:unknown[]=[],integrations:unknown[]=[];
    const evidence={scenario,directory,installDirectory,setupSha256:setupIdentity.sha256,executableSha256:executableIdentity.sha256,launches,launchDiagnostics,launchReadiness,...(integration?{integrations}:{}),memoryObservations:memory?.observations,passed:false};
    try{
-    await runInstalledAcceptanceLaunches({directory,executable,executableIdentity,usedPorts,launch:(iteration,ports)=>launchInstalled(executable,directory,iteration,evidence,ports,memory,integration)});
+    await runInstalledAcceptanceLaunches({directory,executable,executableIdentity,usedPorts,launch:(iteration,ports)=>launchInstalled(executable,directory,iteration,evidence,ports,memory,integration,options.scenarioEnvironment)});
     evidence.passed=true;
    }finally{
     (receipt.launches as unknown[]).push(...launches);
