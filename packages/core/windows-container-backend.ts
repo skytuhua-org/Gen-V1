@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {spawn,type ChildProcess} from 'node:child_process';
 import {copyFile,lstat,mkdir,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
@@ -168,6 +168,7 @@ interface MountSpec{hostPath:string;containerPath:string;writable:boolean;kind:'
 interface PreparedLaunch{
   containerId:string;
   pid:number;
+  interactiveProcess?:ChildProcess;
   cleanup:()=>Promise<void>;
   waitForExit:()=>Promise<number|null>;
   readLog:()=>Promise<{text:string;truncated:boolean}>;
@@ -235,10 +236,6 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
   const proof=options.proof?Object.freeze({...options.proof}):null;
   if(proof)assertProofCustody(proof,approvedConfiguration,configurationSha256);
   const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES,timeoutMs=30_000)=>runner(dockerPath,['-H',dockerHost,...args],{limitBytes,timeoutMs});
-  const requireDocker=async(result:BackendCommandResult,operation:string):Promise<BackendCommandResult>=>{
-    if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED',`Docker ${operation} failed.`);
-    return result;
-  };
   const assertObservedConfiguration=async():Promise<void>=>{
     const observed=await probeWindowsDockerBackend({dockerPath,dockerHost,imageReference,runner});
     const mismatches=[
@@ -404,21 +401,36 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       await assertSingleLinkMounts(mounts);
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
-      const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
-      if(started.exitCode!==0){
-        const state=await docker(['inspect','--format','{{.State.Status}}',id]);
-        const status=text(state.stdout);
-        if(started.exitCode!==124||started.terminationConfirmed===false||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
+      let interactiveProcess:ChildProcess|undefined;
+      if(request.interactive){
+        // `docker start --attach --interactive` atomically starts the confined
+        // process with its stdin/stdout/stderr endpoints already attached. A
+        // separate start followed by attach races worker startup: the worker
+        // can observe stdin EOF and exit before the host pipe exists.
+        interactiveProcess=spawn(dockerPath,['-H',dockerHost,'start','--attach','--interactive',id],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+      }else{
+        const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
+        if(started.exitCode!==0){
+          const state=await docker(['inspect','--format','{{.State.Status}}',id]);
+          const status=text(state.stdout);
+          if(started.exitCode!==124||started.terminationConfirmed===false||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
+        }
       }
-      const inspect=await requireDocker(await docker(['inspect','--format','{{.State.Pid}}',id]),'container inspect');
-      const pid=Number.parseInt(text(inspect.stdout),10);
+      let pid=Number.NaN;
+      for(let attempt=0;attempt<100;attempt++){
+        const inspect=await docker(['inspect','--format','{{.State.Pid}}',id],MAX_COMMAND_BYTES,5_000);
+        pid=inspect.exitCode===0?Number.parseInt(text(inspect.stdout),10):Number.NaN;
+        if(Number.isSafeInteger(pid)&&pid>0)break;
+        if(!request.interactive||interactiveProcess?.exitCode!==null)break;
+        await pause(50);
+      }
       // Docker erases State.Pid after a short-lived container exits. Failing
       // closed is intentional: the backend cannot truthfully reconstruct host
       // process identity, so proof payloads must remain observable long enough
       // for this inspection.
       if(!Number.isSafeInteger(pid)||pid<=0)backendError('INVALID_PROCESS_EVIDENCE','Docker did not expose a positive host process identity.');
       return{
-        containerId,pid,cleanup,
+        containerId,pid,interactiveProcess,cleanup,
         waitForExit:async()=>{
           const result=await docker(['wait',id],MAX_COMMAND_BYTES,Math.max(30_000,request.timeoutMs+5_000));
           if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED','Docker wait failed.');
@@ -489,12 +501,14 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     environment:Readonly<Record<string,string>>;
   }):Promise<InteractiveBackendProcess>{
     const prepared=await launchContainer({...request,interactive:true,timeoutMs:600_000,signal:new AbortController().signal,assertCurrent:()=>{}});
-    // Docker attach is the confined container's byte-pipe endpoint. It is not
-    // a shell and receives no host working directory, environment or account
-    // handle. The CLI endpoint itself is re-pinned immediately before use.
+    // `docker start --attach --interactive` owns the confined container's
+    // byte-pipe endpoint. It is not a shell and receives no host working
+    // directory, environment or account handle. The CLI endpoint itself is
+    // re-pinned immediately after startup evidence is observed.
     await assertObservedConfiguration();
-    const attach=spawn(dockerPath,['-H',dockerHost,'attach',prepared.containerId],{stdio:['pipe','pipe','pipe'],windowsHide:true});
-    const stdin=attach.stdin!,stdout=attach.stdout!,stderr=attach.stderr!;
+    const attach=prepared.interactiveProcess;
+    if(!attach?.stdin||!attach.stdout||!attach.stderr)backendError('VERIFICATION_BACKEND_FAILED','Docker did not expose interactive container pipes.');
+    const stdin=attach.stdin,stdout=attach.stdout,stderr=attach.stderr;
     stderr.on('data',()=>{});
     const exitHandlers:((exit:{code:number|null;signal:string|null})=>void)[]=[];
     let exit:{code:number|null;signal:string|null}|null=null;

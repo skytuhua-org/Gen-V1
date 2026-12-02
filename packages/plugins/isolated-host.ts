@@ -206,8 +206,10 @@ export interface BackendWorkerOptions{
  executable?:string;
 }
 const containerWorkerEnvironment=():Record<string,string>=>({
- SystemRoot:'C:\\Windows',WINDIR:'C:\\Windows',PATH:'C:\\Windows\\System32;C:\\Windows',
- TEMP:'C:\\m03\\write0',TMP:'C:\\m03\\write0',
+ // Docker's Windows env-file transport does not preserve backslash path
+ // bytes reliably; forward slashes are accepted Win32 path separators here.
+ SystemRoot:'C:/Windows',WINDIR:'C:/Windows',PATH:'C:/Windows/System32;C:/Windows',
+ TEMP:'C:/m03/write0',TMP:'C:/m03/write0',
  GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'NUL',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
 });
 /** Production launcher bound to the approved M03 Windows container backend.
