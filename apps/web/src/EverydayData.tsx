@@ -1,11 +1,12 @@
-import {useContext,useEffect,useId,useMemo,useRef,useState,type KeyboardEvent} from 'react';
+import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
-import {ArrowUpRight,Check,Minus} from 'lucide-react';
+import {ArrowUpRight,Check,ChevronRight,Minus} from 'lucide-react';
 import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type ComparisonData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
 import {mapData} from '../../../packages/ui-catalog/workflow';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactTitle,LinkedPlaceComparison,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
-import {animateTask} from './task-motion';
+import {animateTask,MotionRegion} from './task-motion';
+import {useSecureArtifact} from './secure-artifact-context';
 import {CredentialEntry} from './CredentialEntry';
 import './everyday-data.css';
 import {useTableOverflow} from './use-table-overflow';
@@ -40,7 +41,7 @@ function Trend({metric,compact=false}:{metric:StatsData['metrics'][number];compa
 export function Stats({element:{props}}:ComponentRenderProps){
   return <StatsView {...EVERYDAY_SCHEMAS.Stats.parse(props)}/>;
 }
-function StatsView({dataBinding,stateKey,compact=false}:{dataBinding:string;stateKey:string;compact?:boolean}){
+function StatsView({dataBinding,stateKey,compact=false,measurementReadings=false}:{dataBinding:string;stateKey:string;compact?:boolean;measurementReadings?:boolean}){
   const store=useStateStore(),outer=useContext(ArtifactTitle),raw=store.get(inputPath(dataBinding));
   const latencyTrend=useContext(SharedTraceLogs)==='trend';
   const parsed=useMemo(()=>boundedEverydayData('Stats',raw)?EVERYDAY_DATA_SCHEMAS.Stats.safeParse(raw):null,[raw]);
@@ -48,16 +49,31 @@ function StatsView({dataBinding,stateKey,compact=false}:{dataBinding:string;stat
   useEffect(()=>{if(selected&&saved!==selected.id)queueMicrotask(()=>{if(!metrics.some(metric=>metric.id===store.get(statePath(stateKey))))store.set(statePath(stateKey),selected.id);});},[selected?.id,saved,store,stateKey,metrics]);
   if(!parsed?.success||!selected)return <p className="everyday-unavailable" role="status">Statistics are unavailable from the connected source.</p>;
   const select=(value:string)=>store.set(statePath(stateKey),value);
-  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?metrics.length-1:(index+(event.key==='ArrowRight'?1:-1)+metrics.length)%metrics.length;select(metrics[next].id);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();};const delta=selected.comparison;
+  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?metrics.length-1:(index+(event.key==='ArrowRight'?1:-1)+metrics.length)%metrics.length;select(metrics[next].id);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();};
+  const delta=selected.comparison,showReadings=measurementReadings&&metrics.length>1&&metrics.length<=4;
+  const comparison=delta&&<p className={`everyday-stat-comparison${delta.favorable===true?' is-favorable':delta.favorable===false?' is-unfavorable':''}`}><span>{delta.value===null?'Change unavailable':`${delta.value>0?'+':''}${number(delta.value)}${delta.unit==='percent'?'%':delta.unit==='percentage-points'?' pp':''}`}</span>{delta.label}</p>;
+  const unit=(metric:StatsData['metrics'][number])=>metric.value!==null&&metric.unit&&metric.format!=='percent'?metric.unit:undefined;
   const title=latencyTrend?`${selected.label} trend`:parsed.data.title;
   const heading=title&&(latencyTrend||title!==outer)?title:undefined;
-  return <section className="everyday-stats" data-compact={compact} aria-label={title??'Statistics'}>
+  const hasTrend=Boolean(selected.series?.length);
+  return <section className="everyday-stats" data-compact={compact} data-measurement-tabs={showReadings||undefined} aria-label={title??'Statistics'}>
     {(heading||parsed.data.period)&&<header className="everyday-heading">{heading?<h3>{heading}</h3>:<span/>}{parsed.data.period&&<span>{parsed.data.period}</span>}</header>}
-    {metrics.length>1&&<div className="everyday-metric-nav" role="tablist" aria-label="Statistics">{metrics.map((metric,index)=><button key={metric.id} type="button" role="tab" aria-label={metric.label} id={`${id}-${metric.id}`} aria-controls={`${id}-selected`} aria-selected={metric.id===selected.id} tabIndex={metric.id===selected.id?0:-1} onClick={()=>select(metric.id)} onKeyDown={event=>keyboard(event,index)}><span>{metric.label}</span></button>)}</div>}
-    <div className="everyday-selected-stat" ref={detail} role="region" aria-label="Selected statistic" id={`${id}-selected`}>
-      <div className="everyday-stat-summary">{!latencyTrend&&<p className="everyday-stat-label">{selected.label}</p>}<div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{selected.value!==null&&selected.unit&&selected.format!=='percent'&&<span>{selected.unit}</span>}</div>
-      {delta&&<p className={`everyday-stat-comparison${delta.favorable===true?' is-favorable':delta.favorable===false?' is-unfavorable':''}`}><span>{delta.value===null?'Change unavailable':`${delta.value>0?'+':''}${number(delta.value)}${delta.unit==='percent'?'%':delta.unit==='percentage-points'?' pp':''}`}</span>{delta.label}</p>}{compact&&!latencyTrend&&metrics.some(metric=>metric.id!==selected.id&&metric.value===null)&&<div className="everyday-missing-metrics">{metrics.filter(metric=>metric.id!==selected.id&&metric.value===null).map(metric=><span key={metric.id}>{metric.label} unavailable</span>)}</div>}</div>
-      <div className="everyday-stat-evidence"><Trend metric={selected} compact={compact}/></div>
+    {metrics.length>1&&<div className="everyday-metric-nav" role="tablist" aria-label="Statistics">{metrics.map((metric,index)=>{
+      const readingId=`${id}-${metric.id}-reading`;
+      return <button key={metric.id} type="button" role="tab" aria-label={metric.label} aria-describedby={showReadings?readingId:undefined}
+        id={`${id}-${metric.id}`} aria-controls={`${id}-selected`} aria-selected={metric.id===selected.id} tabIndex={metric.id===selected.id?0:-1}
+        onClick={()=>select(metric.id)} onKeyDown={event=>keyboard(event,index)}>
+        <span>{metric.label}</span>{showReadings&&<strong className="everyday-tab-reading" id={readingId}>{metricValue(metric)}{unit(metric)&&<> <small>{unit(metric)}</small></>}</strong>}
+      </button>;
+    })}</div>}
+    <div className="everyday-selected-stat" ref={detail} role="region" aria-label="Selected statistic" id={`${id}-selected`}
+      data-has-trend={showReadings&&hasTrend||undefined} data-has-comparison={showReadings&&Boolean(delta)||undefined}>
+      {showReadings?<><span className="sr-only">{selected.label} {metricValue(selected)}{unit(selected)&&` ${unit(selected)}`}</span>{comparison}</>:<div className="everyday-stat-summary">
+        {!latencyTrend&&<p className="everyday-stat-label">{selected.label}</p>}
+        <div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{unit(selected)&&<span>{unit(selected)}</span>}</div>
+        {comparison}{compact&&!latencyTrend&&metrics.some(metric=>metric.id!==selected.id&&metric.value===null)&&<div className="everyday-missing-metrics">{metrics.filter(metric=>metric.id!==selected.id&&metric.value===null).map(metric=><span key={metric.id}>{metric.label} unavailable</span>)}</div>}
+      </div>}
+      {(!showReadings||hasTrend)&&<div className="everyday-stat-evidence"><Trend metric={selected} compact={compact}/></div>}
     </div><Source text={parsed.data.source} label={compact?'Measurement source':undefined}/></section>;
 }
 type ComparisonState={selectedId?:string;differencesOnly?:boolean};
@@ -79,11 +95,16 @@ function comparisonIdentity(dataBinding:string,actionId:string|undefined,option:
 }
 
 export function Comparison({element:{props}}:ComponentRenderProps){
-  const p=EVERYDAY_SCHEMAS.Comparison.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),action=useTaskAction();
+  const p=EVERYDAY_SCHEMAS.Comparison.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),artifact=useSecureArtifact();
+  const embeddedMeasurements=Boolean(p.measurements&&!p.placeSelection);
+  const measuredPreference=embeddedMeasurements&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
   const linkedPlace=useContext(LinkedPlaceComparison)&&Boolean(p.placeSelection);
   const raw=store.get(inputPath(p.dataBinding)),rawPlaces=p.placeSelection?store.get(inputPath(p.placeSelection.dataBinding)):undefined;
   const data=useMemo(()=>readComparison(raw),[raw]),options=data?.options??[];
   const points=useMemo(()=>readComparisonPoints(rawPlaces),[rawPlaces]);
+  const preferenceScope=useMemo(()=>measuredPreference&&data?JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId,p.measurements,data]):null,
+    [measuredPreference,data,artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId,p.measurements?.dataBinding,p.measurements?.stateKey]);
+  const action=useTaskAction(measuredPreference?preferenceScope:undefined);
   const saved=store.get(statePath(p.stateKey));
   const record:ComparisonState=saved&&typeof saved==='object'?saved as ComparisonState:{selectedId:typeof saved==='string'?saved:undefined};
   const placeId=p.placeSelection?store.get(statePath(p.placeSelection.stateKey)):undefined;
@@ -93,7 +114,10 @@ export function Comparison({element:{props}}:ComponentRenderProps){
   const differencesOnly=record.differencesOnly===true,inlineChoices=Boolean(p.measurements||p.placeSelection);
   const detail=useSelectionMotion(inlineChoices?undefined:selected?.id),table=useRef<HTMLDivElement>(null),receipt=useRef<HTMLSpanElement>(null);
   const [acknowledged,setAcknowledged]=useState<string>(),[selectionError,setSelectionError]=useState('');
-  const [observed,setObserved]=useState(false);
+  const [observed,setObserved]=useState(false),[measurementsOpen,setMeasurementsOpen]=useState(false);
+  const measurementsId=useId(),choiceDescriptionId=useId();
+  const [preferenceReceipt,setPreferenceReceipt]=useState<string|null>(null);
+  const preferenceNotice=useRef<HTMLSpanElement>(null),playedPreferenceCue=useRef<string|null>(null);
   const previousChoice=useRef(selected?.id);
   useEffect(()=>{
     const changed=previousChoice.current!==selected?.id;
@@ -105,6 +129,23 @@ export function Comparison({element:{props}}:ComponentRenderProps){
   },[inlineChoices,selected?.id]);
   const identity=selected?comparisonIdentity(p.dataBinding,p.actionId,selected,selectedPoint):undefined;
   const proposed=Boolean(inlineChoices&&identity&&identity===acknowledged);
+  const preferenceKey=preferenceScope&&identity?JSON.stringify([preferenceScope,identity]):null;
+  const currentPreference=useRef(preferenceKey),currentScope=useRef(preferenceScope);
+  useLayoutEffect(()=>{
+    currentPreference.current=preferenceKey;
+    if(currentScope.current===preferenceScope)return;
+    currentScope.current=preferenceScope;
+    setPreferenceReceipt(null);
+    playedPreferenceCue.current=null;
+  },[preferenceKey,preferenceScope]);
+  const preferenceAccepted=preferenceKey!==null&&preferenceKey===preferenceReceipt;
+  const preferencePhase=action.busy?'sending':preferenceAccepted?'sent':'ready';
+  useLayoutEffect(()=>{
+    if(!preferenceAccepted||playedPreferenceCue.current===preferenceReceipt)return;
+    playedPreferenceCue.current=preferenceReceipt;
+    const motion=animateTask(preferenceNotice.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+    return ()=>motion?.cancel();
+  },[preferenceAccepted,preferenceReceipt]);
   useEffect(()=>{
     if(!proposed)return;
     const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
@@ -152,7 +193,7 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </button>;
   };
   const submit=async()=>{
-    if(!p.actionId||!selected)return;
+    if(!p.actionId||!selected||measuredPreference&&(preferenceAccepted||action.busy))return;
     if(p.placeSelection){
       const currentPoints=readComparisonPoints(store.get(inputPath(p.placeSelection.dataBinding)));
       const selectedId=store.get(statePath(p.placeSelection.stateKey));
@@ -164,7 +205,11 @@ export function Comparison({element:{props}}:ComponentRenderProps){
       }
       setSelectionError('');
     }
-    if(await action.run(p.actionId,{optionId:selected.id,label:selected.label})&&inlineChoices)setAcknowledged(identity);
+    const accepted=await action.run(p.actionId,{optionId:selected.id,label:selected.label});
+    if(!accepted)return;
+    if(measuredPreference){
+      if(preferenceKey!==null&&preferenceKey===currentPreference.current)setPreferenceReceipt(preferenceKey);
+    }else if(inlineChoices)setAcknowledged(identity);
   };
   const comparisonTable=<div className="everyday-diff" ref={inlineChoices?table:detail} role="table" aria-label="Compare options"
     style={{gridTemplateColumns:`${inlineChoices?'minmax(78px,.9fr)':'minmax(110px,auto)'} repeat(${options.length},minmax(0,1fr))`,minWidth:p.placeSelection?68+options.length*74:undefined}}>
@@ -178,24 +223,40 @@ export function Comparison({element:{props}}:ComponentRenderProps){
       ].filter(Boolean).join(' ')}>{comparisonValue(option.values[criterion.id])}</span>)}
     </div>)}
   </div>;
-  return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison} aria-label={data.title??'Comparison'}>
+  const preferenceLabels={ready:p.actionLabel??'Save preference',sending:'Submitting…',sent:'Preference submitted'};
+  return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison}
+    data-measured-preference={measuredPreference||undefined} aria-label={data.title??'Comparison'}>
     <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:!linkedPlace&&<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Hide matching values</label></header>
     {!inlineChoices&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
     {p.placeSelection?<TableScroll label="Place comparison columns">{comparisonTable}</TableScroll>:comparisonTable}
     {!criteria.length&&<p className="everyday-empty"><Minus size={13}/>The supplied values are the same for every option.</p>}
     {p.placeSelection&&!selected&&<p className="everyday-place-notice" role="status">Select a place with comparison evidence.</p>}
-    {p.actionId&&<footer className="everyday-comparison-footer">
+    {p.actionId&&<footer className="everyday-comparison-footer">{measuredPreference?<>
+      <Source text={data.source}/>
+      <button type="button" className="primary everyday-measured-action" aria-disabled={!selected||preferencePhase!=='ready'||undefined}
+        aria-busy={action.busy||undefined} aria-label={preferenceLabels[preferencePhase]} aria-describedby={selected?choiceDescriptionId:undefined}
+        data-phase={preferencePhase} onClick={()=>void submit()}>
+        {Object.entries(preferenceLabels).map(([phase,label])=><span key={phase} ref={phase==='sent'?preferenceNotice:undefined} data-active={phase===preferencePhase||undefined} aria-hidden="true">{label}</span>)}
+      </button>
+    </>:<>
       {inlineChoices&&selected&&<p aria-live="polite">
         {!linkedPlace&&<span>{p.placeSelection?'Selected place':'Selected plan'}</span>}
         <strong>{selectedPoint?.label??selected.label}</strong>
         {proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}
       </p>}
       <button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>
-    </footer>}
-    {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}<Source text={data.source}/>
-    {p.measurements&&<details className="everyday-measurements" onToggle={event=>{if(event.currentTarget.open)setObserved(true);}}>
+    </>}</footer>}
+    {measuredPreference&&<>{selected&&<span id={choiceDescriptionId} className="sr-only">Selected plan {selected.label}</span>}<span className="sr-only" role="status">{preferenceAccepted?'Preference submitted':''}</span></>}
+    {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}{!measuredPreference&&<Source text={data.source}/>}
+    {p.measurements&&(embeddedMeasurements?<div className="everyday-measurements">
+      <button type="button" className="everyday-measurements-toggle" aria-expanded={measurementsOpen} aria-controls={measurementsId}
+        onClick={()=>{setObserved(true);setMeasurementsOpen(open=>!open);}}><ChevronRight size={13} aria-hidden="true"/>Measurements</button>
+      <MotionRegion open={measurementsOpen} id={measurementsId} className="everyday-measurements-region">
+        {observed&&<StatsView {...p.measurements} compact measurementReadings/>}
+      </MotionRegion>
+    </div>:<details className="everyday-measurements" onToggle={event=>{if(event.currentTarget.open)setObserved(true);}}>
       <summary>Measurements</summary>{observed&&<StatsView {...p.measurements} compact/>}
-    </details>}
+    </details>)}
   </section>;
 }
 export const EVERYDAY_REGISTRY:ComponentRegistry={Stats,Comparison,CredentialEntry:({element:{props}})=><CredentialEntry {...props as CredentialEntryProps}/>};

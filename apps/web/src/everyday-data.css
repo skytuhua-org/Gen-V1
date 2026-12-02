@@ -152,3 +152,43 @@
 @media (pointer:coarse) {
  .everyday-measurements > summary {min-height:44px;align-content:center;}
 }
+
+.everyday-stats[data-measurement-tabs] .everyday-metric-nav > button {
+ display:grid;flex:1 1 0;align-content:start;gap:1px;overflow-wrap:anywhere;
+}
+.everyday-stats[data-measurement-tabs] .everyday-tab-reading {color:var(--text);}
+.everyday-stats[data-measurement-tabs] .everyday-tab-reading small {margin-inline-start:1px;color:var(--muted);}
+.everyday-stats[data-measurement-tabs] .everyday-selected-stat {display:block;padding:0;}
+.everyday-stats[data-measurement-tabs] .everyday-selected-stat:is([data-has-trend],[data-has-comparison]) {padding-block-start:8px;}
+.everyday-stats[data-measurement-tabs] .everyday-selected-stat[data-has-trend][data-has-comparison] {
+ display:grid;grid-template-columns:minmax(0,.3fr) minmax(0,.7fr);gap:10px;align-items:start;
+}
+.everyday-stats[data-measurement-tabs] .everyday-stat-comparison {margin-top:0;overflow-wrap:anywhere;}
+@container compact-stats (max-width:320px) {
+ .everyday-stats[data-measurement-tabs] .everyday-selected-stat[data-has-trend][data-has-comparison] {grid-template-columns:minmax(0,1fr);gap:8px;}
+}
+
+.everyday-measurements-toggle {
+ display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-height:36px;padding:8px 0;color:var(--text);font-weight:550;text-align:start;
+}
+.everyday-measurements-toggle:focus-visible {outline-offset:-2px;}
+.everyday-measurements-toggle svg {flex:none;color:var(--muted);transition:transform var(--ui-motion-press) var(--ui-ease-enter);}
+.everyday-measurements-toggle[aria-expanded=true] svg {transform:rotate(90deg);}
+:root:is([data-motion=off],[data-motion=reduced]) .everyday-measurements-toggle svg {transition:none;}
+@media(prefers-reduced-motion:reduce) {.everyday-measurements-toggle svg {transition:none;}}
+
+.everyday-comparison[data-measured-preference] .everyday-comparison-footer {
+ display:grid;grid-template-columns:minmax(min(96px,36%),1fr) minmax(0,max-content);align-items:start;gap:8px;
+}
+.everyday-comparison[data-measured-preference] .everyday-comparison-footer > .everyday-source {
+ grid-area:1 / 1;min-width:0;margin:0;overflow-wrap:anywhere;
+}
+.everyday-comparison[data-measured-preference] .everyday-comparison-footer > .everyday-source > summary {min-height:36px;padding-block:9px;}
+.everyday-comparison[data-measured-preference] .everyday-measured-action {
+ display:inline-grid;grid-area:1 / 2;place-items:center;min-width:0;max-width:100%;margin-inline-start:auto;white-space:normal;overflow-wrap:anywhere;
+}
+.everyday-measured-action > span {grid-area:1 / 1;visibility:hidden;min-width:0;}
+.everyday-measured-action > span[data-active] {visibility:visible;}
+.everyday-comparison[data-measured-preference] .everyday-measured-action[aria-disabled=true] {cursor:default;}
+.everyday-comparison[data-measured-preference] .everyday-measured-action[data-phase=sending] {background:var(--accent-bg);color:var(--accent-fg);}
+.everyday-comparison[data-measured-preference] .everyday-measured-action[data-phase=sent] {background:var(--success-bg);color:var(--success-fg);}

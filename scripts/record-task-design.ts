@@ -87,7 +87,8 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   else if((scene.id==='records'&&actionId==='submitRecords')||
    (scene.id==='review-patch'&&actionId==='sendReview')||
    (scene.id==='time-visits'&&actionId==='propose')||
-   (scene.id==='image-work'&&actionId==='prepareExport')){await recordWait(stills,480);}
+   (scene.id==='image-work'&&actionId==='prepareExport')||
+   (scene.id==='measurements'&&actionId==='choose')){await recordWait(stills,480);}
   else if(scene.id==='questions'&&actionId==='answer'){
    host.setInput('retry',{status:'pending'});await publish();await recordWait(stills,600);
    host.setInput('retry',{status:'ready',answer:'Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.',followupsPending:true});await publish();await recordWait(stills,500);
@@ -271,9 +272,18 @@ async function actions(c:Context){
   await click(button('Reset Width'));await expect(width).toBeFocused();await chapter('Reset the proposal and return to its source control');
   await click(button('Image feedback'));await expect(button('Add pin')).toBeEnabled();await click(button('Add pin'),'Place feedback on the supplied image');await page.getByRole('textbox',{name:'Pin feedback',exact:true}).fill('Keep more separation around the export controls.');await button('Pin 1').focus();await button('Pin 1').press('Shift+ArrowRight');check('ImageAnnotator','A normalized feedback pin and its comment remain attached to the supplied image.');await chapter('Feedback attached to the image');await recordedAction(button('Send image feedback'));
  }else if(scene.id==='measurements'){
-  const supportingMeasurements=page.locator('.everyday-measurements > summary');
-  if(await supportingMeasurements.count())await click(supportingMeasurements);
-  await click(tab('Cost'));await expect(page.getByRole('region',{name:'Selected statistic',exact:true})).toContainText('Unavailable');await click(tab('Response time'));await chapter('Useful trend and honest unknown');await click(page.getByRole('radio',{name:/^Studio/}),'Choose Studio in the evidence table');await click(page.getByRole('checkbox',{name:/^(Differences only|Hide matching values)$/}));check('Comparison','Source criteria drive differences-only inspection and explicit selection.');await chapter('Compare actual differences');await recordedAction(button('Save preference'),'Acknowledge the selected preference');
+  const supportingMeasurements=page.locator('.everyday-measurements > :is(summary,button)');
+  if(await supportingMeasurements.count())await click(supportingMeasurements,'Open the supplied measurements');
+  const statistic=page.getByRole('region',{name:'Selected statistic',exact:true});
+  await click(tab('Cost'),'Inspect the unknown cost');await expect(statistic).toContainText('Unavailable');await chapter('Cost is unavailable');
+  await click(tab('Response time'),'Inspect the response time trend');await expect(statistic).toContainText('184');await chapter('Response time and source trend');
+  await click(page.getByRole('radio',{name:/^Studio/}),'Choose Studio in the evidence table');
+  await click(page.getByRole('checkbox',{name:/^(Differences only|Hide matching values)$/}));check('Comparison','Source criteria drive differences-only inspection and explicit selection.');await chapter('Compare actual differences');
+  await recordedAction(button('Save preference'),'Acknowledge the selected preference');
+  const submitted=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+  expect(submitted).toEqual([{actionId:'choose',payload:{optionId:'studio',label:'Studio'}}]);
+  await chapter('After saving the selected preference');
+  if(await supportingMeasurements.count()){await click(supportingMeasurements,'Close the measurements');await expect(statistic).toBeHidden();await chapter('Return to the selected plan');}
  }else if(scene.id==='private-entry'){
   const field=page.getByLabel('Project API token',{exact:true});await expect(field).toBeEnabled();await field.fill('SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET');await click(button('Save token'),'Acknowledge the private session save');await expect(page.getByText('Saved for this host session',{exact:true})).toBeVisible();await expect(field).toHaveValue('');check('CredentialEntry','An explicitly synthetic token uses only the private fixture endpoint; ordinary state/commands contain no token.');await chapter('Private in-memory save · synthetic value');expect(JSON.stringify(host.snapshot)).not.toContain('SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET');await click(button('Remove token'),'Remove the private session value');await expect(page.getByText('No token saved',{exact:true})).toBeVisible();await chapter('Remove the saved fixture credential');
  }else if(scene.id==='document'){
