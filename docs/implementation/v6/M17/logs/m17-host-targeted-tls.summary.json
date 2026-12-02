@@ -1,0 +1,6 @@
+{
+  "command": "pnpm exec vitest run tests/desktop-host.test.ts -t explicit TLS remote --maxWorkers=1",
+  "exitCode": 0,
+  "note": "proves explicit configured TLS listener composition; unrelated inherited tests are not part of this targeted receipt",
+  "result": "1 passed; 15 skipped"
+}

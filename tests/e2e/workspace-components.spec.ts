@@ -14,6 +14,57 @@ test('automatic context-plan expansion preserves composer focus and reduced moti
 test('failed native profile restoration restores the prior host layout',async({page})=>{await page.getByRole('textbox',{name:'Outside composer'}).fill('Retain draft after rollback');await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.evaluate(()=>(window as any).__failApply=true);await page.getByRole('button',{name:'Recover Fixture recovery',exact:true}).click();await expect(page.getByRole('alert')).toContainText('Synthetic native readiness failure');await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls.map((value:any)=>value[0]))).toContain('workspace.profile.restore');await expect(page.getByRole('region',{name:'Fixture canvas canvas'})).toBeVisible();await expect(page.getByRole('textbox',{name:'Outside composer'})).toHaveValue('Retain draft after rollback');await expect(page.locator('[data-panel-id="source-panel"]')).toBeVisible();});
 test('a refused draft flush prevents profile mutation and hiding does not stop tasks',async({page})=>{await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.evaluate(()=>(window as any).__failPrepare=true);await page.getByRole('button',{name:'Recover Fixture recovery',exact:true}).click();await expect(page.getByRole('alert')).toContainText('Synthetic draft flush refused');expect(await page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='workspace.profile.apply'))).toBe(false);await page.evaluate(()=>(window as any).__failPrepare=false);await page.getByRole('button',{name:'Panels',exact:false}).click();await expect(page.getByRole('button',{name:'Hide main window',exact:true})).toHaveCount(0);await page.getByRole('menuitemcheckbox',{name:'Hide Granted files',exact:true}).click();await expect(page.locator('[data-panel-id="source-panel"]')).toHaveCount(0);expect(await page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>String(value[0]).includes('stop')))).toBe(false);});
 
+test('header detach shows pending state then stores native placement and focuses its owner',async({page})=>{
+ const detach=page.getByRole('button',{name:'Detach Granted files to a window',exact:true});
+ await expect(detach).toBeVisible();await expect(detach).toBeEnabled();
+ await page.evaluate(()=>{(window as any).__holdDetach=true;});
+ await detach.click();
+ await expect(page.getByText('Opening window…',{exact:true})).toBeVisible();await expect(detach).toBeDisabled();
+ expect(await page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='native.detach'))).toBe(true);
+ expect(await page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='workspace.panel.update'))).toBe(false);
+ await page.evaluate(()=>{(window as any).__releaseDetach?.();});
+ await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='workspace.panel.update'&&(value[1] as any).patch?.placement==='native'))).toBe(true);
+ await expect(page.getByText('This view is open in another window.',{exact:true})).toBeVisible();
+ const order=await page.evaluate(()=>(window as any).__workspaceCalls.map((value:any)=>value[0]));
+ expect(order.indexOf('native.detach')).toBeGreaterThanOrEqual(0);expect(order.indexOf('native.detach')).toBeLessThan(order.indexOf('workspace.panel.update'));
+ await page.getByRole('button',{name:'Focus window',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='native.focus'))).toBe(true);
+});
+
+test('failed placement write surfaces retry copy and re-enables detach',async({page})=>{
+ const detach=page.getByRole('button',{name:'Detach Granted files to a window',exact:true});
+ await page.evaluate(()=>{(window as any).__failPanelUpdate=true;});
+ await detach.click();
+ await expect(page.getByText('The window opened, but its panel placement could not be saved. Focus the open window or retry Detach to save its placement.',{exact:true})).toBeVisible();
+ await expect(detach).toBeEnabled();
+ expect(await page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='workspace.panel.update'))).toBe(false);
+ await expect(page.getByText('This view is open in another window.',{exact:true})).toBeVisible();
+});
+
+test('panels menu exposes detach for canvas placement and focus for native placement',async({page})=>{
+ await page.getByRole('button',{name:'Panels',exact:false}).click();
+ await expect(page.getByRole('menuitem',{name:'Detach Granted files',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Focus Granted files',exact:true})).toHaveCount(0);
+ await page.getByRole('menuitem',{name:'Detach Granted files',exact:true}).click();
+ await expect(page.getByText('This view is open in another window.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Panels',exact:false}).click();
+ await expect(page.getByRole('menuitem',{name:'Focus Granted files',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Detach Granted files',exact:true})).toHaveCount(0);
+ await page.getByRole('menuitem',{name:'Focus Granted files',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='native.focus'))).toBe(true);
+});
+
+test('ghost header hide controls the owning native window before hiding the tile',async({page})=>{
+ await page.getByRole('button',{name:'Detach Granted files to a window',exact:true}).click();
+ await expect(page.getByText('This view is open in another window.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Hide Granted files',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='native.control'&&(value[1] as any).type==='visibility'&&(value[1] as any).visible===false))).toBe(true);
+ await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls.some((value:any)=>value[0]==='workspace.panel.update'&&(value[1] as any).patch?.visible===false))).toBe(true);
+ await expect(page.locator('[data-panel-id="source-panel"]')).toHaveCount(0);
+ const order=await page.evaluate(()=>{const calls=(window as any).__workspaceCalls;return {control:calls.findIndex((value:any)=>value[0]==='native.control'&&(value[1] as any).visible===false),update:calls.findIndex((value:any)=>value[0]==='workspace.panel.update'&&(value[1] as any).patch?.visible===false)};});
+ expect(order.control).toBeGreaterThanOrEqual(0);expect(order.update).toBeGreaterThan(order.control);
+});
+
 test('package.json suggestions load lazily and Add keeps the panel open with focus moved',async({page})=>{
  await page.getByText('Project tools',{exact:true}).click();
  const toggle=page.locator('button.project-context-row',{hasText:'Add script'});
@@ -37,13 +88,14 @@ test('package.json suggestion error and missing states',async({page})=>{
  await page.evaluate(()=>{(window as any).__suggestions=new Error('read failed');});
  await page.getByText('Project tools',{exact:true}).click();
  await page.locator('button.project-context-row',{hasText:'Add script'}).click();
- await expect(page.getByRole('alert')).toContainText('package.json could not be read');
+ await expect(page.getByRole('alert')).toContainText('Suggestions are unavailable.');
  await page.evaluate(()=>{(window as any).__suggestions={status:'missing',runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0};});
  await page.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(page.getByRole('alert')).toHaveCount(0);
- await expect(page.locator('.pkg-suggestion-row')).toHaveCount(0);
+  await expect(page.locator('.pkg-suggestion-row')).toHaveCount(0);
  await expect(page.locator('.pkg-suggestion-group')).toHaveCount(0);
 });
+
 test('collapsed and offscreen artifact bodies preserve mounted edits with active=false',async({page})=>{
  await page.route('**/workspace-artifact-shell-check',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureRoot}/tests/e2e/workspace-artifact-shell-fixture.tsx');</script></body></html>`}));await page.goto('/workspace-artifact-shell-check');
  const edit=page.getByRole('textbox',{name:'Artifact edit',exact:true});await edit.fill('Retain this mounted edit');
