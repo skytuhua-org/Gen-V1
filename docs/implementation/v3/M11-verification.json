@@ -653,7 +653,7 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion on post-merge main cea34ab9 plus M11 evidence follow-up branch",
+          "cwdIdentity": "isolated repository checkout on post-merge main cea34ab9 plus M11 evidence follow-up branch",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T08:47:30Z",
           "endedAt": "2026-12-02T08:47:48Z",
