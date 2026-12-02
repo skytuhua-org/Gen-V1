@@ -362,6 +362,9 @@ export class IsolatedWorkerSession{
  get staleReplies():number{return this.staleCount;}
  /** Snapshot of the currently in-flight calls. */
  get activeCalls():PendingCall[]{return [...this.pending.values()].map(call=>({...call}));}
+ /** Confirm owned transport cleanup, whether the worker exited naturally,
+  * violated the protocol or was asked to stop. */
+ confirmCleanup():Promise<boolean>{return terminateOnce(this.transport);}
 
 /** Dispatch one operation to the worker. `input` must clone to ≤256 KiB of
  * JSON; `signal` cancels with a best-effort CANCEL frame. Throws
@@ -403,7 +406,14 @@ export class IsolatedWorkerSession{
  /** SHUTDOWN, bounded grace, then terminate the exact owned process tree.
   * 'stopped' only when exit or kill is confirmed; otherwise 'unconfirmed'. */
  async shutdown(graceMs=WORKER_SHUTDOWN_GRACE_MS):Promise<'stopped'|'unconfirmed'>{
-  if(this.exited){this.closedByWorker();return'stopped';}
+  if(this.exited){
+   // Process exit and owned-tree/container teardown are separate evidence.
+   // Even a natural exit is STOPPED only after the transport confirms its
+   // cleanup; backend transports may still be removing the container.
+   const confirmed=await terminateOnce(this.transport);
+   this.closedByWorker();
+   return confirmed?'stopped':'unconfirmed';
+  }
   if(this.open){try{this.transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:GENERATION_ZERO,generation:this.generation,kind:'SHUTDOWN',payload:null});}catch{/* transport already gone */}}
   const exited=await new Promise<boolean>(resolve=>{
    if(this.exited)return resolve(true);
@@ -411,7 +421,12 @@ export class IsolatedWorkerSession{
    this.transport.onExit(()=>{clearTimeout(timer);resolve(true);});
    if(this.exited){clearTimeout(timer);resolve(true);}
   });
-  if(exited){this.exited??={code:0,signal:null};this.closedByWorker();return'stopped';}
+  if(exited){
+   this.exited??={code:0,signal:null};
+   const confirmed=await terminateOnce(this.transport);
+   this.closedByWorker();
+   return confirmed?'stopped':'unconfirmed';
+  }
   const confirmed=await terminateOnce(this.transport);
   this.closedByWorker();
   return confirmed?'stopped':'unconfirmed';
@@ -534,7 +549,9 @@ export class IsolatedExtensionHost{
  }
 
  private bind(record:IsolatedExtensionRecord,session:IsolatedWorkerSession,lease:PluginLeaseV1):void{
-  session.onClosed=()=>{if(record.session===session)record.session=null;if(record.lease===lease&&lease.state==='ACTIVE')lease.state='FAILED';};
+  // Keep the closed session attached until its transport cleanup is confirmed:
+  // process/container teardown is separate evidence from process exit.
+  session.onClosed=()=>{if(record.lease===lease&&lease.state==='ACTIVE')lease.state='FAILED';};
  }
 
 /** Launch the next generation for a registered plug-in and move its lease
@@ -547,6 +564,10 @@ export class IsolatedExtensionHost{
  async activate(pluginId:string):Promise<PluginLeaseV1>{
   const record=this.records.get(pluginId);if(!record)throw new HarnessError('NOT_FOUND','The isolated extension is not registered.');
   if(record.lease&&['STARTING','ACTIVE','DRAINING','UNKNOWN'].includes(record.lease.state))throw new HarnessError('INVALID_STATE','The isolated extension already has a writable generation.');
+  if(record.lease?.state==='FAILED'&&record.session){
+   const cleanup=await this.stop(record);
+   if(cleanup!=='stopped')throw new HarnessError('INVALID_STATE','The failed isolated extension cleanup could not be confirmed.');
+  }
   const gate=this.admission();
   if(!gate.ok){record.blocked=gate.hold;throw new HarnessError(gate.hold,gate.reason);}
   const generation=this.nextGeneration(pluginId);record.blocked=null;
@@ -621,7 +642,8 @@ export class IsolatedExtensionHost{
  private stop(record:IsolatedExtensionRecord):Promise<'stopped'|'unconfirmed'>{
   if(record.stopping)return record.stopping;
   const lease=record.lease,session=record.session,starting=record.starting;
-  if(!lease||lease.state==='STOPPED'||lease.state==='FAILED')return Promise.resolve('stopped');
+  if(!lease||lease.state==='STOPPED')return Promise.resolve('stopped');
+  if(lease.state==='FAILED'&&!session)return Promise.resolve('stopped');
   // UNKNOWN with no session left to confirm: cleanup was never proven, so a
   // repeated Stop must not report Stopped or unfence the namespace.
   if(lease.state==='UNKNOWN'&&!session)return Promise.resolve('unconfirmed');
@@ -638,6 +660,11 @@ export class IsolatedExtensionHost{
     const outcome=await Promise.race([starting.settled,new Promise<'unconfirmed'>(resolve=>{timer=setTimeout(()=>resolve('unconfirmed'),bound);})]);
     if(timer)clearTimeout(timer);
     if(outcome==='stopped'&&!record.session){lease.state='STOPPED';return'stopped';}
+    lease.state='UNKNOWN';record.session=null;return'unconfirmed';
+   }
+   if(lease.state==='FAILED'){
+    const confirmed=session?await session.confirmCleanup():true;
+    if(confirmed){record.session=null;return'stopped';}
     lease.state='UNKNOWN';record.session=null;return'unconfirmed';
    }
    if(session)await session.drain(this.drainSettleMs);
