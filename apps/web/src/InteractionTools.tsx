@@ -1,4 +1,4 @@
-import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
@@ -278,16 +278,17 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   reviewGeneration.current++;
   setReceipt(null);
  },[changeKey]);
- const acknowledged=receipt===changeKey&&changes.length>0;
- useEffect(()=>{
-  if(!acknowledged)return;
+ const hasChanges=changes.length>0;
+ const acknowledged=receipt===changeKey&&hasChanges;
+ const phase=action.busy?'sending':acknowledged?'sent':'ready';
+ useLayoutEffect(()=>{
+  if(phase!=='sent')return;
   const motion=animateTask(notice.current,[{opacity:.5},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
- },[acknowledged]);
+ },[phase]);
  if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
- const unavailable=action.busy||!changes.length||acknowledged;
- const label=p.actionLabel??'Review changes';
- const actionLabel=action.busy?'Sending…':acknowledged?'Review sent':label;
+ const unavailable=phase!=='ready'||!hasChanges;
+ const labels={ready:p.actionLabel??'Review changes',sending:'Sending…',sent:'Review sent'};
 
  const update=(rowId:string,columnId:string,next:InteractionScalar)=>{
   reviewGeneration.current++;
@@ -327,32 +328,32 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
  return <section className="interaction-tools interaction-table editable-table" aria-label={data.title??'Editable records'}>{data.title&&data.title!==outerTitle&&<h3 className="editable-table-title">{data.title}</h3>}
   <div ref={table} className="editable-table-scroll" tabIndex={0} aria-label="Editable records grid"><table><caption className="sr-only">Editable records</caption><thead><tr><th scope="col">Record</th>{data.columns.map(column=><th key={column.id} scope="col" data-field-type={column.type} data-readonly={column.readOnly||undefined}>{column.label}{column.readOnly&&<small>Read only</small>}{column.required&&<span className="sr-only">Required</span>}</th>)}</tr></thead><tbody>{data.rows.map(row=><tr key={row.id} data-record-id={row.id}><th scope="row">{row.label??row.id}</th>{data.columns.map(column=>{const source=row.values[column.id]??null,current=value(row.id,column,source),typed=typedInteractionValue(column,current),invalid=checked&&Boolean(typed.error),edited=!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)&&(Boolean(typed.error)||!Object.is(typed.value,source));return <td key={column.id} data-label={column.label} data-field-type={column.type} data-readonly={column.readOnly||undefined} className={edited?'is-edited':''}>{column.readOnly?<span className="editable-readonly">{showField(column,current)}</span>:<><FieldControl field={column} label={`${row.label??row.id} · ${column.label}`} value={current} invalid={invalid} onChange={next=>update(row.id,column.id,next)}/>{edited&&<small className="editable-original">Was {showField(column,source)}</small>}</>}</td>;})}</tr>)}</tbody></table></div>
   {!data.rows.length&&<p className="interaction-note">No records supplied.</p>}
-  <MotionRegion open={changes.length>0}>
-   {changes.length>0&&<section className="editable-record-proposal" aria-label="Proposed record changes">
-    <div className="editable-proposal-heading"><strong>Proposed record changes</strong>{acknowledged&&<span ref={notice} role="status">Review sent</span>}</div>
-    {data.rows.map(row=>{
-     const rowChanges=changes.filter(change=>change.rowId===row.id);
-     if(!rowChanges.length)return null;
-     const label=row.label??row.id;
-     return <div key={row.id} role="group" aria-label={label} className="editable-proposal-row">
-      <div className="editable-proposal-heading"><strong>{label}</strong><button type="button" className="quiet" aria-label={`Revert changes to ${label}`} onClick={()=>revert(row.id)}>Revert row</button></div>
-      <dl>{rowChanges.map(change=>{
-       const field=data.columns.find(column=>column.id===change.columnId)!;
-       return <div key={change.columnId}><dt>{field.label}</dt><dd><span className="editable-proposal-source"><span className="sr-only">Current: </span>{showField(field,change.previous)}</span><span aria-hidden="true">→</span><span className={change.error?'error-text':undefined}><span className="sr-only">Proposed: </span>{change.error??showField(field,change.value)}</span></dd></div>;
-      })}</dl>
-     </div>;
-    })}
-   </section>}
-  </MotionRegion>
-  <div className="interaction-footer">
-   <span className="interaction-note" role="status">{acknowledged
-    ?`${changes.length} ${changes.length===1?'change':'changes'} sent for review`
-    :changes.length?`${changes.length} ${changes.length===1?'cell':'cells'} changed`:'0 cells changed. Edit a value to review it.'}</span>
-   {p.actionId&&<button type="button" className="primary editable-review-action" aria-disabled={unavailable||undefined}
-    aria-busy={action.busy||undefined} aria-label={actionLabel} onClick={()=>void submit()}>
-    {[...new Set([label,'Sending…','Review sent'])].map(text=><span key={text} data-active={text===actionLabel||undefined} aria-hidden="true">{text}</span>)}
-   </button>}
-  </div>
+  <section className="editable-record-review" aria-label={hasChanges?'Proposed record changes':undefined} data-edited={hasChanges||undefined}>
+   {(hasChanges||p.actionId)&&<div className="editable-review-toolbar">
+    {hasChanges&&<strong>Proposed record changes</strong>}
+    {p.actionId&&<button type="button" className="primary editable-review-action" aria-disabled={unavailable||undefined}
+     aria-busy={action.busy||undefined} aria-label={labels[phase]} data-phase={phase} onClick={()=>void submit()}>
+     {Object.entries(labels).map(([key,label])=><span key={key} ref={key==='sent'?notice:undefined} data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
+    </button>}
+   </div>}
+   <MotionRegion open={hasChanges}>
+    {hasChanges&&<div className="editable-record-proposal">
+     {data.rows.map(row=>{
+      const rowChanges=changes.filter(change=>change.rowId===row.id);
+      if(!rowChanges.length)return null;
+      const label=row.label??row.id;
+      return <div key={row.id} role="group" aria-label={label} className="editable-proposal-row">
+       <div className="editable-proposal-heading"><strong>{label}</strong><button type="button" className="quiet" aria-label={`Revert changes to ${label}`} onClick={()=>revert(row.id)}>Revert row</button></div>
+       <dl>{rowChanges.map(change=>{
+        const field=data.columns.find(column=>column.id===change.columnId)!;
+        return <div key={change.columnId}><dt>{field.label}</dt><dd><span className="editable-proposal-source"><span className="sr-only">Current: </span>{showField(field,change.previous)}</span><span aria-hidden="true">→</span><span className={change.error?'error-text':undefined}><span className="sr-only">Proposed: </span>{change.error??showField(field,change.value)}</span></dd></div>;
+       })}</dl>
+      </div>;
+     })}
+    </div>}
+   </MotionRegion>
+   {p.actionId&&<span className="sr-only" role="status">{acknowledged?`${changes.length} ${changes.length===1?'change':'changes'} sent for review`:''}</span>}
+  </section>
   {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
 }
 export function ParameterControls({element:{props}}:ComponentRenderProps){

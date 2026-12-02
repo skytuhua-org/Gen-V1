@@ -184,15 +184,20 @@
  .editable-table-scroll .editable-original{margin-top:2px;white-space:normal}
 }
 
-.editable-table .editable-review-action {display:inline-grid;align-items:center;justify-items:center;max-width:100%;}
-.editable-review-action > span {grid-area:1 / 1;visibility:hidden;}
+.editable-record-review {font-size:12px;}
+.editable-record-review[data-edited] {margin-top:8px;border:1px solid var(--border);border-radius:8px;background:var(--subtle);}
+.editable-review-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:8px 10px 0;}
+.editable-record-review[data-edited] .editable-review-toolbar {padding:5px 9px;}
+.editable-review-toolbar strong {min-width:0;overflow-wrap:anywhere;}
+.editable-table .editable-review-action {display:inline-grid;align-items:center;justify-items:center;min-width:0;max-width:100%;margin-left:auto;white-space:normal;overflow-wrap:anywhere;}
+.editable-review-action > span {grid-area:1 / 1;visibility:hidden;min-width:0;}
 .editable-review-action > span[data-active] {visibility:visible;}
-.editable-review-action[aria-disabled=true] {opacity:.55;cursor:default;}
+.editable-table .editable-review-action[aria-disabled=true] {opacity:.55;cursor:default;background:var(--accent-solid);}
+.editable-table button.primary.editable-review-action[data-phase=sent] {opacity:1;color:var(--success);background:transparent;}
 
-.editable-record-proposal {display:grid;gap:7px;margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--subtle);font-size:12px;}
+.editable-record-proposal {display:grid;gap:5px;padding:0 9px 8px;}
 .editable-proposal-heading {display:flex;justify-content:space-between;align-items:center;gap:8px;}
-.editable-proposal-heading [role=status] {color:var(--success);font-size:11px;}
-.editable-proposal-row {padding-top:6px;border-top:1px solid var(--border);}
+.editable-proposal-row {padding-top:4px;border-top:1px solid var(--border);}
 .editable-proposal-row .quiet {font-size:11px;padding:4px 0 4px 6px;}
 .editable-proposal-row dl {display:grid;gap:4px;margin:4px 0 0;}
 .editable-proposal-row dl>div {display:grid;grid-template-columns:minmax(70px,1fr) minmax(0,2fr);gap:8px;overflow-wrap:anywhere;}
@@ -203,13 +208,10 @@
 .editable-table tbody th {padding-top:13px;}
 .editable-table thead th:first-child {width:16%;}
 .editable-table td {height:58px;}
-.editable-table .editable-record-proposal {margin-top:8px;padding:8px 10px;gap:5px;}
-.editable-table .editable-proposal-row {padding-top:4px;}
 .editable-table .editable-proposal-row dl>div {grid-template-columns:minmax(72px,min(25%,140px)) minmax(0,1fr);}
 .editable-table .editable-proposal-row dd {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 7px;}
 .editable-table .editable-proposal-row dd>span {max-width:100%;}
 .editable-table .editable-proposal-row dd>span:last-child {font-weight:550;}
-.editable-table .interaction-footer {margin-top:10px;}
 @container interaction-tools (width > 640px) {
  .editable-table td {height:auto;}
 }

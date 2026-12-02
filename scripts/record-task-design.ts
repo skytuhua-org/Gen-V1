@@ -84,6 +84,7 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   const actionId=command.payload.actionId;
   if(scene.id.startsWith('pr-')&&actionId==='resolve'){await phase('resolving');await delay(1100);await phase('resolving',8);await delay(900);await phase('resolving',42);await delay(600);await phase('ready');}
   else if(scene.id.startsWith('pr-')&&actionId==='merge'){await phase('merging');await delay(1600);await phase('merged');}
+  else if(scene.id==='records'&&actionId==='submitRecords'){await recordWait(stills,480);}
   else if(scene.id==='questions'&&actionId==='answer'){
    host.setInput('retry',{status:'pending'});await publish();await recordWait(stills,600);
    host.setInput('retry',{status:'ready',answer:'Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.',followupsPending:true});await publish();await recordWait(stills,500);
@@ -317,6 +318,10 @@ async function actions(c:Context){
   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);await recordedAction(button('Prepare download'),'Submit the exact local handoff proposal');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);expect(host.commands.find(command=>command.type==='action.submit')?.payload).toMatchObject({actionId:'proposeDelivery',payload:{note:'Keep the source alongside the PDF.',format:'source',includeOriginal:false,document:{text:draft}}});check('Form','The exact chosen handoff proposal is submitted once; the fixture performs no export.');check('Input','The delivery note remains durable user state.');
  }else if(scene.id==='records'){
   const quantity=page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true});await mark('Change the quantity on the supplied row',quantity,()=>quantity.fill('6'));await click(page.getByRole('combobox',{name:'Prints · Priority',exact:true}));await click(page.getByRole('option',{name:'Urgent',exact:true}));check('EditableTable','Typed edits preserve stable record identity and remain an explicit proposal.');await chapter('Changed source records, not a replacement form');await recordedAction(button('Review changes'),'Acknowledge the changed records');
+  await expect(button('Review sent')).toBeVisible();
+  expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}))).toEqual([{
+   actionId:'submitRecords',payload:{changes:[{rowId:'prints',columnId:'quantity',value:6},{rowId:'prints',columnId:'priority',value:'urgent'}]},
+  }]);
  }
  await hold(500);
 }
