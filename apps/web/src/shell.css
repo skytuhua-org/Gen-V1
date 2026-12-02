@@ -286,7 +286,7 @@
 .shell-workarea[data-tool-layout=stacked]>.workspace-tools:has(>.workspace-right):has(>.desktop-browser-dock) { --stacked-tool-min:calc(155px + var(--ui-tool-body-min) + var(--ui-tool-body-min)); }
 
 .workspace-layout-workarea { position:relative; }
-.sidebar-recovery { position:absolute; top:6px; left:8px; width:28px; height:28px; -webkit-app-region:no-drag; }
+.sidebar-recovery { position:absolute; top:6px; left:8px; z-index:1; width:28px; height:28px; -webkit-app-region:no-drag; }
 .workspace-layout-workarea:has(>.sidebar-recovery)>.workspace-switcher,.workspace-layout-workarea:has(>.sidebar-recovery)>.workspace-controls>.workspace-switcher { padding-left:48px; }
 
 .shell-workarea[data-tool-layout] .artifact.artifact-in-workspace { left:var(--artifact-dock-left); top:var(--artifact-dock-top); width:var(--artifact-dock-width); height:var(--artifact-dock-height); right:auto; bottom:auto; max-width:none; visibility:hidden; }
