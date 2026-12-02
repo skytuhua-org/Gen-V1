@@ -399,6 +399,9 @@ export class Service {
         if(!profile)throw new HarnessError('MODEL_PROFILE_UNKNOWN',`No approved model profile exists for ${role}.`);
         const models=await this.runtime.models({accountId:profile.accountId});
         const resolved=resolveNewTaskProfile(role,mapping,models.map(model=>model.id));
+        const selected=models.find(model=>model.id===resolved.modelId);
+        if(profile.thinkingLevel!==undefined&&profile.thinkingLevel!==null&&!selected?.thinkingLevels?.includes(profile.thinkingLevel))
+          throw new HarnessError('MODEL_PROFILE_UNAVAILABLE',`The approved reasoning level for ${role} is unavailable; choose a supported new-task profile explicitly.`);
         return {...resolved,...(profile.thinkingLevel!==undefined?{thinkingLevel:profile.thinkingLevel}:{})};
       },
       runtimeFactory:options.agentWorkRuntimeFactory});

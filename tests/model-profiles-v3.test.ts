@@ -28,7 +28,7 @@ function fixture(preferences:Record<string,unknown>|null){
  const child=new Child(),modelCalls:(string|null|undefined)[]=[];
  const runtime:RuntimeAdapter={
   configure(){},
-  models:async input=>{modelCalls.push(input?.accountId);return[{id:'openai/profile-model',label:'Profile model',thinkingLevels:['low']}] as never;},
+  models:async input=>{modelCalls.push(input?.accountId);return[{id:'openai/profile-model',provider:'openai',name:'Profile model',thinkingLevels:['low']}] as never;},
   async start(){},async followUp(){},async cancel(){},async compact(){},async history(){return[];},async dispose(){},
  };
  __setCapabilityFlagForTests('agents.workV1',true as never);
@@ -75,4 +75,11 @@ it('keeps an exact admission replay recoverable after the operator mapping chang
  expect(replay.workId).toBe(work.workId);
  expect(f.store.get<Thread>('thread',work.childOwner.threadId)).toMatchObject({modelId:'openai/profile-model',accountId:'profile-account'});
  expect(f.store.all('agentWork')).toHaveLength(1);
+});
+
+it('blocks child creation when the profile reasoning level is not advertised by the selected model',async()=>{
+ const f=fixture({taskModelProfiles:{PLAN_READ:{providerId:'openai',accountId:'profile-account',modelId:'openai/profile-model',thinkingLevel:'xhigh'}}});
+ await expect(f.service.agentWork.admit({threadId:'parent',runId:'run',epoch:1},admission(),new AbortController().signal)).rejects.toMatchObject({code:'MODEL_PROFILE_UNAVAILABLE'});
+ expect(f.store.all('agentWork')).toHaveLength(0);
+ expect(f.store.get<Thread>('thread','child-1')).toBeNull();
 });
