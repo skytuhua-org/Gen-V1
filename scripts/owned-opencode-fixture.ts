@@ -75,7 +75,8 @@ export async function startOwnedProviderFixture(directory: string, responses: {f
       const text = index === 1 ? responses.first : responses.queued;
       const chunk = (delta: Record<string, string>, finish: string | null = null, usage?: Record<string, number>) =>
         `data: ${JSON.stringify({id: 'chatcmpl-owned-fixture-' + index, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: payload.model, choices: [{index: 0, delta, finish_reason: finish}], ...(usage ? {usage} : {})})}\n\n`;
-      response.writeHead(200, {'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive'});
+      response.shouldKeepAlive = false;
+      response.writeHead(200, {'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'close'});
       if (index === 1) await firstRelease;
       response.write(chunk({role: 'assistant', content: text}));
       response.write(chunk({}, 'stop', {prompt_tokens: 20, completion_tokens: 10, total_tokens: 30}));
