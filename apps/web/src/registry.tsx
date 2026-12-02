@@ -60,6 +60,7 @@ export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
 const SavedMigrationGraph = createContext<ReactNode>(null);
 const MigrationReviewSection = createContext<'records' | 'evidence' | null>(null);
+const OmitMigrationTotal = createContext(false);
 type DeliverySourcePanel = { children: string[]; fileBinding: string };
 type DeliveryHandoff = { note: string; original: string; formChildren: string[]; source?: DeliverySourcePanel };
 const DeliveryHandoffContext = createContext<DeliveryHandoff | null>(null);
@@ -148,18 +149,39 @@ function compactMigrationReview(
   if (!isChangedRecordTabs(records, elements) || graph?.type !== 'RelationshipGraph' ||
       graph.props.orientation !== 'horizontal' || graph.props.highlightSelection !== true ||
       typeof graph.props.dataBinding !== 'string' || typeof graph.props.stateKey !== 'string' ||
-      graph.props.stateKey !== records?.props.stateKey) return false;
+      graph.props.stateKey !== records?.props.stateKey) return null;
   const passive = (node: typeof sql) => node?.type === 'Disclosure' &&
     [node.props.onOpenActionId, node.props.dataBinding, node.props.text, node.props.content].every(value => value === undefined);
-  if (!passive(sql) || !passive(evidence) || sql?.children?.length !== 1 || evidence?.children?.length !== 5) return false;
+  if (!passive(sql) || !passive(evidence) || sql?.children?.length !== 1 || evidence?.children?.length !== 5) return null;
   const code = elements[sql.children[0]!];
-  if (code?.type !== 'Code' || string(code.props.language).toLowerCase() !== 'sql' || code.children?.length) return false;
+  if (code?.type !== 'Code' || string(code.props.language).toLowerCase() !== 'sql' || code.children?.length) return null;
   const [status, count, progress, timeline, chart] = evidence.children.map(id => elements[id]);
   return status?.type === 'Status' && count?.type === 'Metric' && progress?.type === 'Progress' &&
     timeline?.type === 'Timeline' && chart?.type === 'Chart' && chart.props.kind === 'bar' &&
     chart.props.title === 'Rows by table' && chart.props.xKey === 'name' && chart.props.yKey === 'value' &&
     typeof chart.props.rowsBinding === 'string' && chart.props.rowsBinding.length > 0 &&
-    [status, count, progress, timeline, chart].every(node => !node.children?.length);
+    [status, count, progress, timeline, chart].every(node => !node.children?.length)
+    ? { count: count.props, progress: progress.props } : null;
+}
+
+function useMigrationAmount(props: Record<string, unknown>) {
+  const source = useData(props);
+  return props.rowsBinding === undefined && props.dataBinding === undefined ? props.value : source;
+}
+
+function MigrationEvidence({ count, progress, children }: {
+  count: Record<string, unknown>; progress: Record<string, unknown>; children: ReactNode;
+}) {
+  const supplied = useMigrationAmount(count), reviewed = useMigrationAmount(progress);
+  const omitTotal = count.label === 'Supplied records' && (count.unit === undefined || count.unit === '') &&
+    progress.label === 'Reviewed records' && typeof supplied === 'number' && Number.isSafeInteger(supplied) &&
+    supplied > 0 && supplied === progress.max && typeof reviewed === 'number' && Number.isSafeInteger(reviewed) &&
+    reviewed >= 0 && reviewed <= supplied;
+  return <MigrationReviewSection.Provider value="evidence">
+    <OmitMigrationTotal.Provider value={omitTotal}>
+      <div className="migration-evidence" data-repeated-total={omitTotal || undefined}>{children}</div>
+    </OmitMigrationTotal.Provider>
+  </MigrationReviewSection.Provider>;
 }
 function linkedWorkflowTab(board: SurfaceSpec['elements'][string] | undefined, tabs: SurfaceSpec['elements'][string] | undefined, elements: SurfaceSpec['elements'], role: 'architecture' | 'trace') {
   if (board?.type !== 'WorkflowBoard' || tabs?.type !== 'Tabs') return -1;
@@ -209,11 +231,12 @@ function Layout({ element, children }: ComponentRenderProps) {
           continue;
         }
         const evidence = elements[element.children?.[index + 3] ?? ''];
-        if (compactMigrationReview(first, second, next, evidence, elements)) {
+        const migration = compactMigrationReview(first, second, next, evidence, elements);
+        if (migration) {
           grouped.push(
             <MigrationReviewSection.Provider key={element.children?.[index]} value="records">{nodes[index]}</MigrationReviewSection.Provider>,
             nodes[index + 1], nodes[index + 2],
-            <MigrationReviewSection.Provider key={element.children?.[index + 3]} value="evidence"><div className="migration-evidence">{nodes[index + 3]}</div></MigrationReviewSection.Provider>,
+            <MigrationEvidence key={element.children?.[index + 3]} {...migration}>{nodes[index + 3]}</MigrationEvidence>,
           );
           index += 3;
           continue;
@@ -253,7 +276,7 @@ function Layout({ element, children }: ComponentRenderProps) {
           grouped.push(<SavedMigrationGraph.Provider key={element.children?.[index + 1]} value={nodes[index]}>{compact ?
             <MigrationReviewSection.Provider value="records">{nodes[index + 1]}</MigrationReviewSection.Provider> : nodes[index + 1]}</SavedMigrationGraph.Provider>);
           if (compact) {
-            grouped.push(<MigrationReviewSection.Provider key={element.children?.[index + 2]} value="evidence"><div className="migration-evidence">{nodes[index + 2]}</div></MigrationReviewSection.Provider>);
+            grouped.push(<MigrationEvidence key={element.children?.[index + 2]} {...compact}>{nodes[index + 2]}</MigrationEvidence>);
             index++;
           }
         } else grouped.push(nodes[index + 1], nodes[index]);
@@ -590,7 +613,11 @@ function Form({ element, children }: ComponentRenderProps) {
   }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}><DeliveryFieldsContext value={deliveryFields}>{children}</DeliveryFieldsContext></FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
-function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
+function Metric({ element: { props } }: ComponentRenderProps) {
+  const data = useData(props), value = data ?? props.value, omitTotal = useContext(OmitMigrationTotal);
+  if (omitTotal) return null;
+  return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>;
+}
 function EvidenceList({ element: { props } }: ComponentRenderProps) { const rows = list(useData(props)); return <section>{props.title ? <h3>{string(props.title)}</h3> : null}<ul className="evidence-list">{rows.map((row, i) => { const item = obj(row); return <li key={i}><Check size={13} /><div>{typeof row === 'string' ? row : string(item.label, string(item.title, string(item.text, display(row))))}{item.source ? <small>{display(item.source)}</small> : null}</div></li>; })}</ul></section>; }
 function Image({ element: { props } }: ComponentRenderProps) { const src = typeof props.resourceId === 'string' ? `/api/resources/${encodeURIComponent(props.resourceId)}/content` : /^https?:\/\//.test(string(props.src)) ? string(props.src) : undefined; return src ? <img className="surface-image" src={src} alt={string(props.alt)} loading="lazy" referrerPolicy="no-referrer" /> : <p className="muted">No granted image is available.</p>; }
 function Link({ element: { props } }: ComponentRenderProps) { return /^https?:\/\//.test(string(props.href)) ? <a href={string(props.href)} target="_blank" rel="noreferrer">{string(props.label, string(props.href))}<ExternalLink size={12} /></a> : <span>{string(props.label)}</span>; }

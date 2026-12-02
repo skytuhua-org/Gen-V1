@@ -91,6 +91,7 @@
 .task-graph-footer-row { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:42px; }
 .task-graph-summary { display:flex; align-items:center; gap:8px; min-width:0; padding:6px 0; font-size:14px; line-height:1.5; transition:color var(--ui-motion-status) var(--ui-ease-move); }
 .task-graph-summary>svg { flex-shrink:0; }
+:root[data-theme=light] .task-graph-summary.status-merged > span { color:var(--category-fg); }
 .task-graph-summary small { display:block; margin-top:2px; color:var(--muted); font-size:10px; }
 .task-graph-conflict-summary { position:relative; padding:0; color:inherit; text-align:left; text-underline-offset:4px; text-decoration:underline dotted color-mix(in srgb,currentColor 35%,transparent); }
 .task-graph-footer-actions { flex-shrink:0; display:flex; align-items:center; gap:6px; }

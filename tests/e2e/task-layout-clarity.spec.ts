@@ -251,8 +251,13 @@ test('saved migration SQL opens after the linked graph without moving the assign
   await expect(sql).toHaveAttribute('aria-expanded', 'false');
   expect(await displacement()).toBeLessThanOrEqual(1);
   await expect(rows).toContainText('Design system');
-  await page.getByRole('button', { name: 'Migration evidence', exact: true }).press('Enter');
+  const evidence = page.getByRole('button', { name: 'Migration evidence', exact: true });
+  await evidence.press('Enter');
+  await expect(evidence).toBeFocused();
   await expect(page.locator('figure.migration-counts').getByRole('heading', { name: 'Rows by table', exact: true })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Reviewed records', exact: true })).toHaveAttribute('max', '8');
+  await expect(page.getByText('0 / 8', { exact: true })).toBeVisible();
+  await expect(page.getByText('Supplied records', { exact: true })).toHaveCount(0);
   expect(await rows.evaluate((node, original) => node === original, mountedRows)).toBe(true);
   expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
 });
@@ -260,6 +265,91 @@ test('saved migration SQL opens after the linked graph without moving the assign
 
 test.describe('native desktop migration evidence', () => {
   test.use({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+
+  test('desktop migration shows the source total once when it matches the reviewed denominator', async ({ page }, testInfo) => {
+    const { spec, inputs } = taskDesignScenes().find(scene => scene.id === 'migration')!;
+    const snapshot = taskFixture(spec, inputs, { table: 'messages' });
+    snapshot.settings.preferences = { motion: 'off' };
+    const host = await serveTaskFixture(page, snapshot);
+    await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+    await page.goto('/');
+    expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+
+    const evidence = page.getByRole('button', { name: 'Migration evidence', exact: true });
+    const panel = page.locator('.migration-evidence .disclosure-branch-region');
+    const tab = page.getByRole('tab', { name: 'messages', exact: true });
+    const rows = page.getByRole('tabpanel', { name: 'messages' }).getByRole('table');
+    await page.evaluate(() => document.fonts.ready);
+    await expect(panel).toHaveAttribute('data-motion-phase', 'closed');
+    expect(await panel.evaluate(node => node.getBoundingClientRect().height)).toBe(0);
+    await evidence.evaluate(button => {
+      button.addEventListener('keydown', () => requestAnimationFrame(() => {
+        const branch = button.closest('.disclosure-node')?.querySelector<HTMLElement>('.disclosure-branch-region');
+        if (branch?.dataset.motionPhase) button.dataset.firstFramePhase = branch.dataset.motionPhase;
+      }), { once: true });
+    });
+    await evidence.press('Enter');
+    await expect(evidence).toBeFocused();
+    await expect(evidence).toHaveAttribute('aria-expanded', 'true');
+    await expect(evidence).toHaveAttribute('data-first-frame-phase', 'open');
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const progress = page.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+    await expect(progress).toHaveAttribute('value', '0');
+    await expect(progress).toHaveAttribute('max', '8');
+    await expect(page.getByText('0 / 8', { exact: true })).toBeVisible();
+    const supplied = page.getByText('Supplied records', { exact: true });
+    await expect(supplied).toHaveCount(0);
+    const evidenceHeight = async () => {
+      await expect(panel).toHaveAttribute('data-motion-phase', 'open');
+      return panel.evaluate(node => node.getBoundingClientRect().height);
+    };
+    const compactHeight = await evidenceHeight();
+    const progressNode = await progress.elementHandle();
+    const rowsNode = await rows.elementHandle();
+    const total = panel.locator('.surface-metric strong');
+    const publish = async (count: unknown, reviewed: unknown) => {
+      host.setInput('count', count);
+      host.setInput('progress', reviewed);
+      await host.publish();
+    };
+
+    await publish(10, 0);
+    await expect(total).toHaveText('10');
+    await expect(progress).toHaveAttribute('value', '0');
+    await expect(progress).toHaveAttribute('max', '8');
+    await expect.poll(async () => Math.round(await evidenceHeight() - compactHeight)).toBe(27);
+    const independentHeight = await evidenceHeight();
+    await testInfo.attach('migration-total-height', {
+      body: JSON.stringify({ compactHeight, independentHeight }), contentType: 'application/json',
+    });
+    await publish(null, 1);
+    await expect(total).toHaveText('—');
+    await expect(progress).toHaveAttribute('value', '1');
+    await publish('8', 2);
+    await expect(total).toHaveText('8');
+    await expect(progress).toHaveAttribute('value', '2');
+    await publish(8, null);
+    await expect(total).toHaveText('8');
+    await expect(progress).not.toHaveAttribute('value');
+    for (const provisional of ['3', 1.5, 9]) {
+      await publish(8, provisional);
+      await expect(progress).toHaveAttribute('value', String(provisional));
+      await expect(total).toBeVisible();
+    }
+    await publish(8, 4);
+    await expect(progress).toHaveAttribute('value', '4');
+    await expect(supplied).toHaveCount(0);
+    await expect.poll(evidenceHeight).toBe(compactHeight);
+    expect(await progress.evaluate((node, mounted) => node === mounted, progressNode)).toBe(true);
+    expect(await rows.evaluate((node, mounted) => node === mounted, rowsNode)).toBe(true);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(evidence).toBeFocused();
+    await evidence.press('Enter');
+    await expect(evidence).toBeFocused();
+    await expect(panel).toHaveAttribute('data-motion-phase', 'closed');
+    expect(await panel.evaluate(node => node.getBoundingClientRect().height)).toBe(0);
+    expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
+  });
 
   test('desktop migration keeps accepted rows visible while inspecting the evidence and SQL', async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -395,7 +485,7 @@ test.describe('native desktop migration evidence', () => {
     await expect(supporting.getByText('Workspace links reviewed', { exact: true })).toBeVisible();
     await expect(artifact.getByText('All supplied assignments reviewed', { exact: true })).toHaveCount(0);
     const total = supporting.locator('.surface-metric').filter({ hasText: 'Supplied records' });
-    await expect(total.locator('strong')).toHaveText('8');
+    await expect(total).toHaveCount(0);
     const progress = supporting.getByRole('progressbar', { name: 'Reviewed records', exact: true });
     await expect(progress).toHaveAttribute('value', '8');
     await expect(progress).toHaveAttribute('max', '8');
@@ -465,11 +555,42 @@ test.describe('native desktop migration evidence', () => {
     await expect(page.getByText('Inspect the proposed assignments', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Migration evidence', exact: true }).press('Enter');
     await expect(page.getByRole('img', { name: 'Latency change (ms)', exact: true })).toBeVisible();
+    await expect(page.getByText('Supplied records', { exact: true })).toBeVisible();
     await expect(page.locator('figure.migration-counts')).toHaveCount(0);
     const source = page.locator('figure.chart');
     await source.getByText('View chart data', { exact: true }).click();
     await expect.poll(() => source.locator('pre').textContent()).toBe(JSON.stringify(signed, null, 2));
   });
+
+  for (const condition of ['an unresolved binding', 'a default maximum', 'an authored unit'] as const) {
+    test(`desktop migration keeps the supplied total with ${condition}`, async ({ page }) => {
+      const { spec, inputs } = taskDesignScenes().find(scene => scene.id === 'migration')!;
+      const count = spec.elements.count.props;
+      const progress = spec.elements.progress.props;
+      if (condition === 'an unresolved binding') {
+        progress.value = 0;
+        inputs.progress = null;
+      } else if (condition === 'a default maximum') {
+        delete progress.max;
+        inputs.count = 100;
+      } else {
+        count.unit = 'planned';
+      }
+      const snapshot = taskFixture(spec, inputs);
+      snapshot.settings.preferences = { motion: 'reduced' };
+      await serveTaskFixture(page, snapshot);
+      await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+      await page.goto('/');
+      expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+
+      const evidence = page.getByRole('button', { name: 'Migration evidence', exact: true });
+      await evidence.press('Enter');
+      await expect(evidence).toBeFocused();
+      await expect(page.getByText(`0 / ${inputs.count}`, { exact: true })).toBeVisible();
+      const supplied = page.locator('.migration-evidence .surface-metric').filter({ hasText: 'Supplied records' });
+      await expect(supplied.locator('strong')).toHaveText(`${inputs.count}${condition === 'an authored unit' ? ' planned' : ''}`);
+    });
+  }
 });
 
 for (const policy of ['system', 'reduced', 'off'] as const) {

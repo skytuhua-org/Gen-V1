@@ -6,7 +6,7 @@ import { branchGraphData, branchGraphSpec, migrationTableSpec, serveTaskFixture,
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
 type PrimaryColors = { foreground: string; background: string; opacity: number; contrast: number };
-type GraphSummaryCue = { duration: number; translates: boolean };
+type GraphSummaryCue = { duration: number; frames: Keyframe[] };
 
 function primaryColors(element: Locator, observeHover = false): Promise<PrimaryColors> {
   return element.evaluate((node, watchHover) => {
@@ -55,6 +55,8 @@ const prAppearances = [
   { name: 'default dark', theme: 'dark', accent: null, motion: 'full', ordinary: ['rgb(255, 255, 255)', 'rgb(49, 81, 214)'] },
   { name: 'bright custom dark', theme: 'dark', accent: '#6B8CD3', motion: 'full', ordinary: ['rgb(0, 0, 0)', 'rgb(107, 140, 211)'] },
   { name: 'dark custom dark', theme: 'dark', accent: '#7C5AC8', motion: 'reduced', ordinary: ['rgb(255, 255, 255)', 'rgb(124, 90, 200)'] },
+  { name: 'default light full', theme: 'light', accent: null, motion: 'full', ordinary: ['rgb(255, 255, 255)', 'rgb(49, 81, 214)'] },
+  { name: 'bright custom light reduced', theme: 'light', accent: '#6B8CD3', motion: 'reduced', ordinary: ['rgb(0, 0, 0)', 'rgb(107, 140, 211)'] },
   { name: 'bright custom light', theme: 'light', accent: '#6B8CD3', motion: 'off', ordinary: ['rgb(0, 0, 0)', 'rgb(107, 140, 211)'] },
 ] as const;
 
@@ -104,12 +106,18 @@ for (const appearance of prAppearances) test(`PR phases retain readable authored
   await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
   await page.addInitScript(() => {
     const cues: GraphSummaryCue[] = [];
-    Object.assign(window, { graphSummaryCues: cues });
+    const pulses: Record<string, string> = {};
+    Object.assign(window, { graphSummaryCues: cues, graphMergePulses: pulses });
+    document.addEventListener('animationstart', event => {
+      if (event.animationName !== 'task-merge-pulse' || !(event.target instanceof Element)) return;
+      const id = event.target.closest('[data-node-id]')?.getAttribute('data-node-id');
+      if (id) pulses[id] = getComputedStyle(event.target).animationDuration;
+    });
     const animate = Element.prototype.animate;
     Element.prototype.animate = function(frames, options) {
       const animation = animate.call(this, frames, options);
       if (this.matches('.task-graph-summary') && Array.isArray(frames)) {
-        cues.push({ duration: Number(animation.effect?.getTiming().duration), translates: frames.some(frame => frame.transform !== undefined) });
+        cues.push({ duration: Number(animation.effect?.getTiming().duration), frames });
       }
       return animation;
     };
@@ -177,9 +185,22 @@ for (const appearance of prAppearances) test(`PR phases retain readable authored
     await expect(graph.locator('.task-graph-summary')).toHaveText('Merging…');
     await merging.press('Enter');
     expect(commands()).toHaveLength(2);
+    const summary = graph.locator('.task-graph-summary');
+    const summaryIdentity = await summary.elementHandle();
     releaseMerge();
     await expect(graph).toHaveAttribute('data-tone', 'merged');
-    await expect(graph.locator('.task-graph-summary')).toHaveText('Merged');
+    await expect(summary).toHaveText('Merged');
+    expect(await summary.evaluate((node, before) => node === before, summaryIdentity)).toBe(true);
+    await summary.evaluate(async node => {
+      void getComputedStyle(node).color;
+      await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+    });
+    const mergedColors = await primaryColors(summary.locator(':scope > span'));
+    expect.soft(mergedColors.foreground).toBe(appearance.theme === 'light' ? 'rgb(109, 62, 162)' : 'rgb(166, 122, 244)');
+    expect.soft(mergedColors.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(await summary.locator(':scope > svg').evaluate(node => getComputedStyle(node).stroke)).toBe('rgb(166, 122, 244)');
+    const mergedEdge = graph.locator('.graph-edge[data-from="resolution"][data-to="merge"]');
+    await expect.poll(() => mergedEdge.evaluate(node => getComputedStyle(node).stroke)).toBe('rgb(161, 135, 223)');
     await expect(graph.locator('.task-graph-checks')).toHaveCount(0);
     await expect(footer).toHaveCount(0);
     await expect(graph.locator('[data-node-id=merge]')).toContainText('Merge pull request #128');
@@ -190,12 +211,26 @@ for (const appearance of prAppearances) test(`PR phases retain readable authored
     await expect(graph.getByText('Recorded PR fixture. External GitHub and CI effects are simulated.', { exact: true })).toBeVisible();
     const cues = await page.evaluate(() => (window as unknown as { graphSummaryCues: GraphSummaryCue[] }).graphSummaryCues);
     const full = appearance.motion === 'full';
-    expect(cues).toEqual(appearance.motion === 'off' ? [] : Array.from({ length: 4 }, () => ({ duration: full ? 220 : 80, translates: full })));
+    const frames = full ? [{ opacity: .5, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }] : [{ opacity: .5 }, { opacity: 1 }];
+    expect(cues).toEqual(appearance.motion === 'off' ? [] : Array.from({ length: 4 }, () => ({ duration: full ? 220 : 80, frames })));
+    expect(await page.evaluate(() => (window as unknown as { graphMergePulses: Record<string, string> }).graphMergePulses))
+      .toEqual(full ? { local: '0.7s', local2: '0.7s', merge: '0.7s', resolution: '0.7s' } : {});
     expect(await primaryColors(ordinary)).toMatchObject({ foreground, background, opacity: 1 });
     expect(commands().map(({ payload }) => ({ action: payload.actionId, revision: payload.revision, dataRevisions: payload.dataRevisions, payload: payload.payload }))).toEqual([
       { action: 'resolve', revision: 1, dataRevisions: { 'input-graph': 1 }, payload: {} },
       { action: 'merge', revision: 3, dataRevisions: { 'input-graph': 3 }, payload: {} },
     ]);
+    if (appearance.theme === 'light' && appearance.motion === 'off') {
+      const data = graphData('merged');
+      fixture.setInput('graph', { ...data, tone: 'neutral', summary: { ...data.summary, label: 'Integration recorded' } });
+      await fixture.publish();
+      await expect(graph).toHaveAttribute('data-tone', 'neutral');
+      await expect(summary).toHaveText('Integration recorded');
+      const authoredColors = await primaryColors(summary.locator(':scope > span'));
+      expect(authoredColors.foreground).toBe('rgb(109, 62, 162)');
+      expect(authoredColors.contrast).toBeGreaterThanOrEqual(4.5);
+      expect(commands()).toHaveLength(2);
+    }
   } finally {
     releaseResolve();
     releaseMerge();

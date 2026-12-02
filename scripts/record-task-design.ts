@@ -504,7 +504,32 @@ async function actions(c:Context){
    await mark('Publish accepted '+name+' rows',firstRow,async()=>{host.setInput('migrationSchema',schema);host.setInput('progress',(index+1)*2);await host.publish();});
    if(index)await expect(firstRow.locator('td[data-column-key="workspace"] .task-table-value')).toHaveText(String(accepted[0].workspace));
    await expect(page.getByText('Change metadata is unavailable from this source.',{exact:true})).toHaveCount(0);await chapter('Accepted source changes · '+name);
-  }host.setInput('result',{status:'success',label:'Workspace links reviewed'});await host.publish();await click(button('Migration evidence'));check('Table','Accepted source rows/cells update in place; completed tabs remain inspectable.');check('Tabs','Each completed table can be revisited without losing its identity.');check('Progress','Numbers come only from explicit fixture source updates, not elapsed time.');check('Status','Completion is an explicit fixture source state.');check('Metric','The supplied source count is distinct from progress.');check('Timeline','Supplied operation events retain their source meaning.');check('Chart','The chart exposes actual supplied row counts.');await chapter('Supporting evidence is explicit inspection');
+  }
+  host.setInput('result',{status:'success',label:'Workspace links reviewed'});
+  await host.publish();await click(button('Migration evidence'));
+  check('Table','Accepted source rows/cells update in place; completed tabs remain inspectable.');
+  check('Tabs','Each completed table can be revisited without losing its identity.');
+  check('Progress','The review amount and maximum follow the supplied fixture.');
+  check('Status','Completion is an explicit fixture source state.');
+  check('Timeline','Supplied operation events retain their source meaning.');
+  check('Chart','The chart exposes actual supplied row counts.');
+  const progress=page.getByRole('progressbar',{name:'Reviewed records',exact:true});
+  const suppliedTotal=scene.inputs.count;
+  expect(suppliedTotal).toBe(8);
+  await expect(progress).toHaveAttribute('value','8');
+  await expect(progress).toHaveAttribute('max','8');
+  const progressNode=await progress.elementHandle();
+  await chapter('Migration evidence with matching totals');
+  await mark('Publish the independent supplied record total',progress,async()=>{
+   host.setInput('count',10);await host.publish();
+   await expect(page.locator('.migration-evidence .surface-metric').filter({hasText:'Supplied records'}).locator('strong')).toHaveText('10');
+  });
+  check('Metric','A different supplied record total remains visible alongside the review maximum.');
+  await chapter('A separate supplied total remains visible');
+  await mark('Restore the matching supplied record total',progress,async()=>{host.setInput('count',suppliedTotal);await host.publish();});
+  await expect(progress).toHaveAttribute('max','8');
+  expect(await progress.evaluate((current,original)=>current===original,progressNode)).toBe(true);
+  await chapter('Migration totals agree again');
   await click(button('users.workspace_id'),'Link the schema to its affected records');await expect(tab('users')).toHaveAttribute('aria-selected','true');check('RelationshipGraph','A schema endpoint opens its table, whose workspace assignments match the shown target IDs.');await chapter('Follow a schema link to its accepted rows');
   await click(button(String(scene.spec.elements.sqlDetails.props.title)),'Open the supplied SQL');
   check('Code','The complete supplied SQL stays behind explicit inspection.');await chapter('Inspect the supplied SQL');

@@ -358,6 +358,7 @@ tbody tr:hover { background:var(--subtle); }
 @container migration-evidence (min-width:560px) {
   .migration-evidence .disclosure-children { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:7px 16px; align-items:start; }
   .migration-evidence .migration-counts { grid-column:2; grid-row:1 / span 4; padding-inline-start:16px; border-inline-start:1px solid var(--border); }
+  .migration-evidence[data-repeated-total] .migration-counts { grid-row-end:span 3; }
 }
 .tree { list-style:none; padding:0; font-size:12px; }
 .tree ul { list-style:none; padding:7px 0 7px 18px; }
