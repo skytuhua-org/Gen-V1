@@ -3649,6 +3649,7 @@
     "tests/artifact-restore.test.ts",
     "tests/artifact-source.test.ts",
     "tests/attention-boundaries.test.ts",
+    "tests/attention-contract.test.ts",
     "tests/attention-popups.test.ts",
     "tests/attention.test.ts",
     "tests/audit-1081-pi.test.ts",
