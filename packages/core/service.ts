@@ -1929,6 +1929,12 @@ export class Service {
         const next = { ...artifact, ...(command.type === "artifact.expand" ? { placement: p.expanded ? "expanded" : "inline" } : command.type === "artifact.pin" ? { pinned: p.pinned === true } : { lifecycle: "archived" }), updatedAt: now() } as ArtifactRecord;
         this.store.put("artifact", artifact.id, thread.id, next); return next;
       }
+      case "artifact.restore": {
+        const artifact = this.artifact(thread.id, p.artifactId);
+        if (artifact.lifecycle !== "archived") throw new HarnessError("INVALID_INPUT", "Only an archived artifact can be restored");
+        const next = { ...artifact, lifecycle: "active", updatedAt: now() } as ArtifactRecord;
+        this.store.put("artifact", artifact.id, thread.id, next); return next;
+      }
       case "request.withdraw": {
         const request = this.request(thread.id, p.requestId, p.revision);
         this.store.put("request", request.id, thread.id, { ...request, revision: request.revision + 1, status: "withdrawn" });
