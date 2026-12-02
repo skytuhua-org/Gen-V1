@@ -133,7 +133,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   const configuredBackends=[...(options.isolationBackends??[])];
   if(provenWindowsBackend&&!configuredBackends.some(backend=>backend.backendId===provenWindowsBackend.backend.backendId))configuredBackends.push(provenWindowsBackend.backend);
   const approvedBackendId=options.approvedBackendId??provenWindowsBackend?.backend.backendId??null;
-  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId,backends:configuredBackends});
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
