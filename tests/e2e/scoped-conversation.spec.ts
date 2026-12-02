@@ -173,7 +173,7 @@ for(const strict of [false,true])test(`automatic transcript refresh preserves ke
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  await page.route('**/api/conversations/exact-owner/transcript?*',async route=>{await gate;return route.fulfill({json:{...envelope,sequence:11,messages:[{...message('long','A\u{1f600}'),contentLength:5,nextContentCursor:'part-2'}],nextCursor:null}});});
  f.change();await page.evaluate(()=>{void window.scopedFixture.poll();});
- await expect(article).toHaveCount(0);release();await expect(article).toBeVisible();
+ await expect(article).toBeVisible();await expect(article).toBeFocused();release();await expect(article).toBeVisible();
  await expect(article).toBeFocused();
 });
 test('automatic refresh does not take focus back from the supplied composer',async({page})=>{
@@ -182,7 +182,7 @@ test('automatic refresh does not take focus back from the supplied composer',asy
  const article=page.getByRole('article',{name:'Assistant'});await expect(article).toBeFocused();
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  await page.route('**/api/conversations/exact-owner/transcript?*',async route=>{await gate;return route.fulfill({json:{...envelope,sequence:11,messages:[{...message('long','A\u{1f600}'),contentLength:5,nextContentCursor:'part-2'}],nextCursor:null}});});
- f.change();await page.evaluate(()=>{void window.scopedFixture.poll();});await expect(article).toHaveCount(0);
+ f.change();await page.evaluate(()=>{void window.scopedFixture.poll();});await expect(article).toBeVisible();
  const composer=page.getByRole('textbox',{name:'Supplied composer'});await composer.focus();release();
  await expect(article).toBeVisible();await expect(composer).toBeFocused();
 });
