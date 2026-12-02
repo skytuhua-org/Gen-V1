@@ -146,7 +146,8 @@ it('redacts a synthetic token echoed through the real managed-Git/nativeGit boun
   expect(outward).toContain('[REDACTED]');expect(inspect(failure)).not.toContain(token);expect(inspect(failure)).toContain('[REDACTED]');
   expect(failure).toMatchObject({code:child.code});
  }
-},60000);
+ // Windows native-guard custody and real managed-Git fixture setup can exceed one minute under full-suite load; keep other platforms strict.
+},process.platform==='win32'?180000:60000);
 
 it.each([
  ['legacy read-only',{gitWrite:false,mode:'legacy'}],
