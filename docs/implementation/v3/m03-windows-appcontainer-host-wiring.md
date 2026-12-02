@@ -169,8 +169,9 @@ cases). The committed proof was regenerated with
 - **Firewall:** all profiles were OFF on the proof host (recorded in
   `hostTokenContext`).
 
-If #3224 or #3232 changes the bound sources before merging, the proof must be
-regenerated again.
+#3247 (install custody) and #3251 (trusted module resolution) change bound
+host and backend sources, so this proof is stale once they merge. It must be
+regenerated at the combined head that contains both.
 
 Before activation, the 39-case (schema v3) native repository proof lane
 (`scripts/prove-windows-appcontainer-backend.ts`) must be rerun as a standard

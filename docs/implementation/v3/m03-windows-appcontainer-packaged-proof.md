@@ -65,7 +65,7 @@ Each row carries a `kind`, so a refusal cannot be mistaken for an executed denia
 
 ## EVIDENCE_MISMATCH: successor harness pending regeneration
 
-The committed JSON artifact was produced by harness blob `cadc70a438c5009d00614358a5de5b9737210895` (PR #3221). The harness has since been hardened in response to the independent review, so the committed artifact no longer matches it. Regeneration is held until the backend and host-wiring changes in #3211 and #3224 merge, or until a stable candidate head is designated. Until then, the artifact is the #3221 evidence and is not evidence for the hardened harness.
+The committed JSON artifact was produced by harness blob `cadc70a438c5009d00614358a5de5b9737210895` (PR #3221). The harness has since been hardened in response to the independent review, so the committed artifact no longer matches it. #3211 and #3224 have merged; #3247 (install custody) and #3251 (trusted module resolution) change bound sources again, so regeneration is held until both merge and a stable combined head is designated. Until then, the artifact is the #3221 evidence and is not evidence for the hardened harness.
 
 Harness changes:
 
@@ -100,10 +100,10 @@ A local structure-validation run of the hardened harness (not committed, and not
 - **Matrix and pairs.** They run from the trusted copy as the same temporary Medium-integrity standard users.
 - **Rows run as standard user A** (`matrix --custody 1`):
   - `trusted-layout-custody`: the packaged `windows-appcontainer-install-custody.ts` check accepts the trusted copy.
-  - `per-user-install-custody-held`: the same check refuses user A's own per-user install. This is the expected hold.
-  - `trusted-layout-user-write-denied`: an unconfined process of user A cannot create a file in the trusted host tree.
+  - `per-user-install-custody-held`: the same check refuses user A's own per-user install for an owner, permission or reparse problem on an object inside that install. This is the expected hold. A describe or verify failure (for example a PowerShell timeout), a missing object, or a problem outside the install proves nothing about the install and is `INCONCLUSIVE`; it never passes.
+  - `trusted-layout-user-write-denied`: an unconfined process of user A cannot create a file in the trusted host root, the launcher and backend folder (`packages/core`), the worker folder (`dist/plugin-worker`) or the Node runtime folder. Every probe must be an explicit denial; any success is `FAIL`.
 - **Cleanup row.** `trusted-layout-removed`: the copy is deleted with `rd /s /q \\?\...`, because some package paths exceed `MAX_PATH`.
-- **Truthful holds.** A package built before #3247 has no install-custody module, so both custody rows are `BLOCKED`. A missing per-user install makes `per-user-install-custody-held` `BLOCKED`. An unclassified write error is `INCONCLUSIVE`. Without `--trusted-layout 1`, `trusted-layout-removed` is `BLOCKED`.
+- **Truthful holds.** A package built before #3247 has no install-custody module, so both custody rows are `BLOCKED`. A missing per-user install, or one without the install-custody module, makes `per-user-install-custody-held` `BLOCKED`. Describe or verify failures on the trusted layout make `trusted-layout-custody` `INCONCLUSIVE`, not `FAIL` or `PASS`. An unclassified write error is `INCONCLUSIVE`. Without `--trusted-layout 1`, `trusted-layout-removed` is `BLOCKED`.
 
 Harness validation only (not proof): the #3247 module at `384d6e789` was copied into an administrator-provisioned copy of a 0.6.5 package built from `de3f793f5` and run as Administrator. It checked 42 objects in about 2.0 s and returned no problem. The same check refused the Administrator's per-user install because the launcher grants the owning account rights beyond read. The validation copy and the copied module were removed.
 

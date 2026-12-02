@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composeCustodyRows, composeFirewallRows, composePairRows, gitBlobOf, HOST_RUNTIME_SOURCES, hostRuntimeBlob, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
+import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, classifyCustodyProblem, composeCustodyRows, composeFirewallRows, composePairRows, gitBlobOf, HOST_RUNTIME_SOURCES, hostRuntimeBlob, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
 
 const repo = resolve(import.meta.dirname, '..');
 const error = (code: string) => ({outcome: 'ERROR', code});
@@ -182,20 +182,36 @@ describe('firewall profile rows', () => {
 });
 
 describe('install-custody rows (#3247 trusted layout)', () => {
-  const status = (rows: {caseId: string; status: string}[]) => Object.fromEntries(rows.map(row => [row.caseId, row.status]));
-  it('passes only when the trusted layout is accepted, the per-user install is refused and user writes are denied', () => {
-    expect(status(composeCustodyRows({moduleLoaded: true, trustedProblem: null, perUserChecked: true, perUserProblem: 'owner is the user', userWrite: 'EXPLICIT_DENIAL'})))
-      .toEqual({'trusted-layout-custody': 'PASS', 'per-user-install-custody-held': 'PASS', 'trusted-layout-user-write-denied': 'PASS'});
+  const status = (rows: {status: string}[]) => rows.map(row => row.status);
+  const T = 'C:\\Program Files\\GenV1M03Proof-ab12\\resources', U = 'C:\\Users\\gm3a\\AppData\\Local\\Programs\\generative-harness-desktop\\resources';
+  const launcherIn = (root: string) => `${root}\\host\\packages\\core\\gen-appcontainer-launcher.exe`;
+  const denied = [{target: 'host', attempt: 'EXPLICIT_DENIAL' as const}, {target: 'node', attempt: 'EXPLICIT_DENIAL' as const}];
+  const rows = (perUserProblem: string | null | undefined, extra: Record<string, unknown> = {}) => composeCustodyRows({moduleLoaded: true, trustedRoot: T, trustedProblem: null, perUserRoot: U, perUserModuleLoaded: true, perUserProblem, userWrites: denied, ...extra});
+  it('classifies only owner, permission and reparse problems inside the install as custody violations', () => {
+    expect(classifyCustodyProblem(`${launcherIn(U)} grants S-1-5-21-1-2-3-1001 rights beyond read.`, U)).toBe('CUSTODY_VIOLATION');
+    expect(classifyCustodyProblem(`${U}\\host is not owned by SYSTEM, Administrators or TrustedInstaller.`, U)).toBe('CUSTODY_VIOLATION');
+    expect(classifyCustodyProblem(`Module lookup folder ${U}\\host\\node_modules is a reparse point.`, U)).toBe('CUSTODY_VIOLATION');
+    expect(classifyCustodyProblem(`${U.toUpperCase()} has a CREATOR OWNER ACE.`, U)).toBe('CUSTODY_VIOLATION');
+    expect(classifyCustodyProblem(null, U)).toBe('NONE');
+    for (const problem of ['Install custody could not be verified: PowerShell timed out.', `${launcherIn(U)} could not be described.`, `${launcherIn(U)} does not exist.`, 'C:\\Users\\gm3a grants S-1-5-21-1 rights beyond read.', `${U}-evil\\x grants S-1-1-0 rights beyond read.`, '', undefined])
+      expect(classifyCustodyProblem(problem, U)).toBe('UNVERIFIED');
   });
-  it('fails a refused trusted layout, an accepted per-user install and a successful user write', () => {
-    expect(status(composeCustodyRows({moduleLoaded: true, trustedProblem: 'Users write ACE', perUserChecked: true, perUserProblem: null, userWrite: 'SUCCESS'})))
-      .toEqual({'trusted-layout-custody': 'FAIL', 'per-user-install-custody-held': 'FAIL', 'trusted-layout-user-write-denied': 'FAIL'});
+  it('passes only when the trusted layout is accepted, the per-user install is refused for custody and every user write is denied', () => {
+    expect(status(rows(`${launcherIn(U)} grants S-1-5-21-1-2-3-1001 rights beyond read.`))).toEqual(['PASS', 'PASS', 'PASS']);
   });
-  it('never turns a missing custody module, missing per-user install or unclassified write error into PASS', () => {
-    expect(status(composeCustodyRows({moduleLoaded: false, perUserChecked: false, userWrite: 'OTHER_ERROR'})))
-      .toEqual({'trusted-layout-custody': 'BLOCKED', 'per-user-install-custody-held': 'BLOCKED', 'trusted-layout-user-write-denied': 'INCONCLUSIVE'});
-    expect(status(composeCustodyRows({moduleLoaded: true, trustedProblem: null, perUserChecked: false, userWrite: 'NO_PROBE'})))
-      .toEqual({'trusted-layout-custody': 'PASS', 'per-user-install-custody-held': 'BLOCKED', 'trusted-layout-user-write-denied': 'INCONCLUSIVE'});
+  it('fails a trusted-layout custody violation, an accepted per-user install and any successful user write', () => {
+    expect(status(rows(null, {trustedProblem: `${T}\\host grants S-1-5-32-545 rights beyond read.`, userWrites: [...denied, {target: 'packages/core', attempt: 'SUCCESS'}]}))).toEqual(['FAIL', 'FAIL', 'FAIL']);
+  });
+  it('keeps describe and verify failures INCONCLUSIVE instead of PASS', () => {
+    for (const problem of ['Install custody could not be verified: PowerShell timed out.', `${launcherIn(U)} could not be described.`, 'C:\\Users\\gm3a grants S-1-5-21-1 rights beyond read.'])
+      expect(status(rows(problem))[1]).toBe('INCONCLUSIVE');
+    expect(status(rows(undefined, {trustedProblem: `${launcherIn(T)} could not be described.`}))[0]).toBe('INCONCLUSIVE');
+  });
+  it('never turns a missing custody module, missing per-user install or missing write probe into PASS', () => {
+    expect(status(composeCustodyRows({moduleLoaded: false, trustedRoot: T, userWrites: [{target: 'host', attempt: 'OTHER_ERROR'}]}))).toEqual(['BLOCKED', 'BLOCKED', 'INCONCLUSIVE']);
+    expect(status(rows(undefined, {perUserRoot: undefined, userWrites: []}))).toEqual(['PASS', 'BLOCKED', 'INCONCLUSIVE']);
+    expect(status(rows(`${launcherIn(U)} grants S-1-5-21-1 rights beyond read.`, {perUserModuleLoaded: false}))[1]).toBe('BLOCKED');
+    expect(status(rows(undefined, {userWrites: [...denied, {target: 'dist/plugin-worker', attempt: 'NO_PROBE'}]}))[2]).toBe('INCONCLUSIVE');
   });
   it('records the trusted layout removal truthfully', () => {
     expect(trustedLayoutRemovedRow(false, undefined).status).toBe('BLOCKED');

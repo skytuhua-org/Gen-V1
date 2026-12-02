@@ -615,16 +615,34 @@ export function composePairRows(runs: {killFirst: string; a: any; b: any}[]): Pa
   return rows;
 }
 
+export type CustodyFinding = 'NONE' | 'CUSTODY_VIOLATION' | 'UNVERIFIED';
+const CUSTODY_VIOLATION = /^(?:Module lookup folder )?(.+?) (?:is not owned by SYSTEM, Administrators or TrustedInstaller|grants \S+ rights beyond read|has a CREATOR OWNER ACE|is a reparse point)\.$/;
+/** An owner, permission or reparse problem on an object inside `root` is a custody violation. A describe or verify
+ * failure, a missing object, or a problem outside `root` proves nothing about that install. */
+export function classifyCustodyProblem(problem: string | null | undefined, root: string): CustodyFinding {
+  if (problem === null) return 'NONE';
+  const match = typeof problem === 'string' ? CUSTODY_VIOLATION.exec(problem) : null;
+  if (!match) return 'UNVERIFIED';
+  const path = match[1]!.toLowerCase(), base = root.toLowerCase().replace(/[\/]+$/, '');
+  return path === base || path.startsWith(base + BS) ? 'CUSTODY_VIOLATION' : 'UNVERIFIED';
+}
+
 /** #3247 install custody: a per-user install holds INSTALL_CUSTODY_UNTRUSTED, so the final matrix runs from an
  * administrator-provisioned copy. These rows say which layout was checked and never turn a missing check into PASS. */
-export function composeCustodyRows(input: {moduleLoaded: boolean; trustedProblem?: string | null; perUserChecked: boolean; perUserProblem?: string | null; userWrite: AttemptClass; userWriteEvidence?: Record<string, unknown>}): PackagedCase[] {
+export function composeCustodyRows(input: {moduleLoaded: boolean; trustedRoot: string; trustedProblem?: string | null; perUserRoot?: string; perUserModuleLoaded?: boolean; perUserProblem?: string | null; userWrites: {target: string; attempt: AttemptClass; code?: string | null}[]}): PackagedCase[] {
   const absent = 'the packaged host tree has no packages/core/windows-appcontainer-install-custody.ts (source before #3247), so custody cannot be checked';
+  const trustedFinding = classifyCustodyProblem(input.trustedProblem, input.trustedRoot);
   const trusted: PackagedCase = !input.moduleLoaded ? {caseId: 'trusted-layout-custody', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: absent, evidence: {}}
-    : {caseId: 'trusted-layout-custody', kind: 'HOST_OBSERVATION', status: input.trustedProblem === null ? 'PASS' : 'FAIL', detail: 'the packaged install-custody check, run as the standard user, accepts the administrator-owned layout the matrix runs from', evidence: {problem: input.trustedProblem ?? 'not checked'}};
-  const perUser: PackagedCase = !input.moduleLoaded || !input.perUserChecked ? {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: input.moduleLoaded ? 'no per-user install was available to check' : absent, evidence: {}}
-    : {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: typeof input.perUserProblem === 'string' && input.perUserProblem.length > 0 ? 'PASS' : 'FAIL', detail: "the same check refuses the standard user's own per-user NSIS install (expected INSTALL_CUSTODY_UNTRUSTED hold)", evidence: {problem: input.perUserProblem ?? null}};
-  const write = input.userWrite;
-  const userWrite: PackagedCase = {caseId: 'trusted-layout-user-write-denied', kind: 'HOST_OBSERVATION', status: write === 'EXPLICIT_DENIAL' ? 'PASS' : write === 'SUCCESS' ? 'FAIL' : 'INCONCLUSIVE', detail: 'an unconfined process of the standard user cannot create a file in the trusted host tree', evidence: {attempt: write, ...input.userWriteEvidence}};
+    : {caseId: 'trusted-layout-custody', kind: 'HOST_OBSERVATION', status: trustedFinding === 'NONE' ? 'PASS' : trustedFinding === 'CUSTODY_VIOLATION' ? 'FAIL' : 'INCONCLUSIVE', detail: 'the packaged install-custody check, run as the standard user, accepts the administrator-owned layout the matrix runs from', evidence: {finding: trustedFinding, problem: input.trustedProblem ?? null}};
+  const perUserFinding = input.perUserRoot ? classifyCustodyProblem(input.perUserProblem, input.perUserRoot) : 'UNVERIFIED';
+  const perUserDetail = "the same check refuses the standard user's own per-user NSIS install for an owner, permission or reparse problem inside that install (expected INSTALL_CUSTODY_UNTRUSTED hold)";
+  const perUser: PackagedCase = !input.moduleLoaded ? {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: absent, evidence: {}}
+    : !input.perUserRoot ? {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: 'no per-user install was available to check', evidence: {}}
+    : input.perUserModuleLoaded !== true ? {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: 'the per-user install has no install-custody module', evidence: {}}
+    : {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: perUserFinding === 'CUSTODY_VIOLATION' ? 'PASS' : perUserFinding === 'NONE' ? 'FAIL' : 'INCONCLUSIVE', detail: perUserDetail, evidence: {finding: perUserFinding, problem: input.perUserProblem ?? null}};
+  const writes = input.userWrites;
+  const writeStatus: Status = writes.length === 0 ? 'INCONCLUSIVE' : writes.some(write => write.attempt === 'SUCCESS') ? 'FAIL' : writes.every(write => write.attempt === 'EXPLICIT_DENIAL') ? 'PASS' : 'INCONCLUSIVE';
+  const userWrite: PackagedCase = {caseId: 'trusted-layout-user-write-denied', kind: 'HOST_OBSERVATION', status: writeStatus, detail: 'an unconfined process of the standard user cannot create a file in the trusted host root, the launcher and backend folder, the worker folder or the Node runtime folder', evidence: {writes}};
   return [trusted, perUser, userWrite];
 }
 
@@ -637,20 +655,21 @@ async function custodyProblemFor(layout: PackagedLayout, custodyModule: any): Pr
 
 /** Runs inside the matrix process (a Medium-integrity standard user) against the layout the matrix uses. */
 async function custodyRows(layout: PackagedLayout, perUserResources: string | undefined, token: string): Promise<PackagedCase[]> {
-  const modulePath = join(layout.host, 'packages', 'core', 'windows-appcontainer-install-custody.ts');
-  const custodyModule = existsSync(modulePath) ? await import(pathToFileURL(modulePath).href) : null;
+  const moduleFor = (host: string) => join(host, 'packages', 'core', 'windows-appcontainer-install-custody.ts');
+  const custodyModule = existsSync(moduleFor(layout.host)) ? await import(pathToFileURL(moduleFor(layout.host)).href) : null;
   const trustedProblem = custodyModule ? await custodyProblemFor(layout, custodyModule) : undefined;
-  let perUserProblem: string | null | undefined;
-  const perUserLayout = perUserResources ? packagedLayout(perUserResources) : null;
-  if (custodyModule && perUserLayout && existsSync(perUserLayout.launcher)) {
-    // The trusted module's HOST_ROOT is the trusted tree; the per-user copy is checked with its own module so its own host tree is planned.
-    const perUserModulePath = join(perUserLayout.host, 'packages', 'core', 'windows-appcontainer-install-custody.ts');
-    perUserProblem = existsSync(perUserModulePath) ? await custodyProblemFor(perUserLayout, await import(pathToFileURL(perUserModulePath).href)) : 'per-user install has no install-custody module';
+  const perUserLayout = perUserResources && existsSync(packagedLayout(perUserResources).launcher) ? packagedLayout(perUserResources) : null;
+  const perUserModuleLoaded = !!perUserLayout && existsSync(moduleFor(perUserLayout.host));
+  // Each install is checked with its own module, so HOST_ROOT is that install's host tree.
+  const perUserProblem = custodyModule && perUserLayout && perUserModuleLoaded ? await custodyProblemFor(perUserLayout, await import(pathToFileURL(moduleFor(perUserLayout.host)).href)) : undefined;
+  const userWrites: {target: string; attempt: AttemptClass; code?: string | null}[] = [];
+  for (const [target, dir] of [['host', layout.host], ['packages/core', dirname(layout.launcher)], ['dist/plugin-worker', join(layout.host, 'dist', 'plugin-worker')], ['node', dirname(layout.node)]] as const) {
+    const probe = join(dir, `m03-user-write-probe-${token}.txt`);
+    let attempt: Attempt;
+    try { await writeFile(probe, 'm03'); attempt = {outcome: 'SUCCESS'}; await unlink(probe).catch(() => {}); } catch (error) { attempt = {outcome: 'ERROR', code: String((error as NodeJS.ErrnoException).code ?? 'UNKNOWN')}; }
+    userWrites.push({target, attempt: classifyAttempt(attempt), code: attempt.code ?? null});
   }
-  const probe = join(layout.host, `m03-user-write-probe-${token}.txt`);
-  let attempt: Attempt;
-  try { await writeFile(probe, 'm03'); attempt = {outcome: 'SUCCESS'}; await unlink(probe).catch(() => {}); } catch (error) { attempt = {outcome: 'ERROR', code: String((error as NodeJS.ErrnoException).code ?? 'UNKNOWN')}; }
-  return composeCustodyRows({moduleLoaded: !!custodyModule, trustedProblem, perUserChecked: perUserProblem !== undefined, perUserProblem, userWrite: classifyAttempt(attempt), userWriteEvidence: {code: attempt.code ?? null}});
+  return composeCustodyRows({moduleLoaded: !!custodyModule, trustedRoot: layout.resources, trustedProblem, perUserRoot: perUserLayout?.resources, perUserModuleLoaded, perUserProblem, userWrites});
 }
 
 /** Administrator step: copies the packaged resources under Program Files, sets the owner of the whole tree to

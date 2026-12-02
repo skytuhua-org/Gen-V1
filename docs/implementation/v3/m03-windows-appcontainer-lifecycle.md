@@ -44,7 +44,7 @@ transport.
 | Non-Windows host | `HOLD_PLATFORM_PROOF`; zero launches | PASS on Linux CI only (skipped on Windows) |
 | Native kill, natural exit and stdin transport | no `gen-m03-*` staging left | PASS natively in `windows-appcontainer-host-wiring.test.ts` |
 | Native lifecycle under the packaged launcher | — | **BLOCKED**: needs #3201 merged, then a packaged build |
-| Revocation while running | — | **HOLD**: config is read once at startup, so revocation takes effect on restart only. Live revocation needs the approval verifier (V1-V3). |
+| Revocation while running | owned generations revoked; no revival without full recomposition | Live revocation was added in host composition by #3224 (trust-anchor poll) and is tested synthetically in `windows-appcontainer-host-wiring.test.ts`; #3247 adds custody and digest drift. Not exercised by the native or packaged proof. |
 
 ## Native proof regeneration
 
