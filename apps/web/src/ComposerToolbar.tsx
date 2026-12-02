@@ -71,7 +71,7 @@ const OVERFLOW_TARGETS=([
  {key:'context',selector:'.context-anchor .context-button'},
  {key:'voice',selector:'.composer-voice'},
 ] as const) satisfies readonly {key:string;selector:string}[];
-interface OverflowRow {label:string;title:string;disabled:boolean;target:HTMLElement}
+interface OverflowRow {label:string;title:string;disabled:boolean;pressed?:boolean;target:HTMLElement}
 function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  const trigger=useRef<HTMLButtonElement>(null),first=useRef<HTMLButtonElement>(null);
  const [rows,setRows]=useState<OverflowRow[]>([]);
@@ -111,7 +111,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
    const target=scope.querySelector<HTMLElement>(selector);
    if(!target)continue;
    const disabled=target instanceof HTMLButtonElement?target.disabled:target.getAttribute('aria-disabled')==='true';
-   next.push({label:(target.getAttribute('aria-label')||target.textContent||'').trim(),title:target.title||target.getAttribute('title')||'',disabled,target});
+   next.push({label:(target.getAttribute('aria-label')||target.textContent||'').trim(),title:target.title||target.getAttribute('title')||'',disabled,pressed:target.getAttribute('aria-pressed')===null?undefined:target.getAttribute('aria-pressed')==='true',target});
   }
   setRows(next);
  }
@@ -119,7 +119,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  return <div className="composer-overflow">
   <button ref={trigger} type="button" className="icon-button composer-overflow-trigger" aria-label="More composer actions" title="More composer actions" aria-haspopup="menu" aria-expanded={open} onClick={openMenu}>{ellipsis}</button>
   <Popover anchor={trigger} open={open} width={184} height={rows.length*32+8} preferredSide="above" align="end" role="menu" aria-label="More composer actions" className="composer-overflow-menu" onDismiss={dismiss} onKeyDown={navigation.onKeyDown} initialFocus={first}>
-   {rows.map((row,index)=><button key={index} ref={element=>{navigation.rows.current[index]=element;if(index===firstEnabled)first.current=element;}} type="button" role="menuitem" className="composer-overflow-item" disabled={row.disabled} title={row.title||undefined} onClick={()=>{row.target.click();dismiss();}} onFocus={()=>navigation.onFocus(index)}>{row.label}</button>)}
+   {rows.map((row,index)=><button key={index} ref={element=>{navigation.rows.current[index]=element;if(index===firstEnabled)first.current=element;}} type="button" role="menuitem" className="composer-overflow-item" disabled={row.disabled} aria-pressed={row.pressed} title={row.title||undefined} onClick={()=>{row.target.click();dismiss();}} onFocus={()=>navigation.onFocus(index)}>{row.label}</button>)}
   </Popover>
  </div>;
 }
