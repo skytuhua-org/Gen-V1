@@ -205,3 +205,14 @@ it('advisory can report a verified executable match without overriding a later b
  expect(decision).toMatchObject({status:'DENY',advisory:{label:'Advisory',uncertainty:'low',rationale:'The launch matches the approved executable allowlist.',cannotAuthorize:true}});
  expect(other.launch).not.toHaveBeenCalled();
 });
+
+it('a backend that delivers no secret material refuses secret-referencing profiles even with secretRefsV1 on',async()=>{
+ const root=fixture();const trust=await trusted(root);const b=backend({secretDelivery:'none'});
+ const withSecret=await evaluateExecution(input({profile:await profile(root,{secretRefs:['api-token']}),request:execRequest(root),trust,trustRootPath:root,approvedBackendId:'backend-a',backends:[b]}));
+ expect(withSecret.status).toBe('DENY');
+ if(withSecret.status==='DENY')expect(withSecret.reasons.join(' ')).toContain('SECRET_REFS_UNSUPPORTED');
+ const none=await evaluateExecution(input({profile:await profile(root),request:execRequest(root),trust,trustRootPath:root,approvedBackendId:'backend-a',backends:[b]}));
+ expect(none.status).toBe('ALLOW');
+ if(none.status==='ALLOW')expect(none.launch.secretRefs).toEqual([]);
+ expect(b.launch).not.toHaveBeenCalled();
+});

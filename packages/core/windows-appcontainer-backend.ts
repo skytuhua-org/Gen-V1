@@ -192,6 +192,8 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     return (await launchInternal(request,false)).launched;
   }
   async function launchInternal(request:Parameters<ObservedVerificationBackend['launchObserved']>[0],interactive:boolean):Promise<{launched:LaunchedProcess;run:LauncherRun}>{
+    // Credential delivery is deferred to security.secretRefsV1: any secret reference is refused before spawn.
+    if(!Array.isArray(request.secretRefs)||request.secretRefs.length)backendError('SECRET_REFS_UNSUPPORTED','The Windows AppContainer backend delivers no secret material; secret references are refused.');
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
     if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
@@ -342,6 +344,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     approved:options.approved===true,
     proof,
     configurationDigest:configurationSha256,
+    secretDelivery:'none',
     launch:async request=>{
       const controller=new AbortController();
       const launched=await launchObserved({...request,environment:{},timeoutMs:600_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:assertApproval});
