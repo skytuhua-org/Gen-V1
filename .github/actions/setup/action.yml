@@ -39,6 +39,19 @@ runs:
       shell: pwsh
       run: pnpm install --frozen-lockfile
 
+    - name: Verify and repair critical package resolution
+      shell: pwsh
+      run: |
+        $probe = "for (const id of ['zod/package.json','react/package.json','react/jsx-runtime']) require.resolve(id)"
+        node -e $probe 2>$null
+        if ($LASTEXITCODE -ne 0) {
+          Write-Output 'Critical package entries are missing after cached install; forcing dependency reinstallation.'
+          pnpm install --frozen-lockfile --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        node -e $probe
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     - name: Install Python
       if: inputs.python == 'true'
       uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6

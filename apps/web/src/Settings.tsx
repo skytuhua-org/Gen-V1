@@ -1,4 +1,4 @@
-import {persistSettingsChange, SettingsRefreshError, settingsOperation, settleSettingsOperations} from './settings-operations';
+import {persistSettingsChange, SettingsRefreshError, settingsOperation, settleSettingsOperations, withSettingsFocusRetention} from './settings-operations';
 import {registerEditorHandoff} from './editor-handoff';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {notifyAccountAuthChanged,onAccountCatalogChanged,mergeAccountModels} from './account-api';
@@ -62,7 +62,7 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
   'diff-color-scheme': { key: 'diffColors', options: ['red-green', 'blue-orange'], labels: ['Red and green', 'Blue and orange'], description: 'Before/after tint for recorded comparisons.' },
 };
 const row = (id: string, title: string, section: string, terms = ''): SettingsInventoryRow => ({ id, title, section, terms });
-const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true });
+const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
@@ -249,8 +249,8 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     ];
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
-        <strong>{group.label}{count > 1 && <span className="grant-count">Ã—{count}</span>}</strong>
-        <span>{group.kind} Â· {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
+        <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
+        <span>{group.kind} · {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
         <code>{group.path}</code>
       </div>
       <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>
@@ -276,6 +276,32 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
   })}</>;
 }
 
+type PendingSettingsTarget = {targetId: string; focusLabel?: string; focusId?: string};
+const SETTINGS_FOCUSABLE = 'button, input, textarea, select, a[href], summary, [tabindex]';
+const normalizeFocusText = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim();
+const hyphenatedFocusText = (value: string) => normalizeFocusText(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const focusControlElements = (root: HTMLElement) => [root, ...root.querySelectorAll<HTMLElement>(SETTINGS_FOCUSABLE)].filter((element, index, all) => element instanceof HTMLElement && element.matches(SETTINGS_FOCUSABLE) && all.indexOf(element) === index);
+const isVisibleEnabledControl = (element: HTMLElement) => !element.matches(':disabled') && element.getAttribute('aria-disabled') !== 'true' && element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert], [hidden]') && getComputedStyle(element).visibility !== 'hidden';
+const exactSettingControl = (root: HTMLElement, focusLabel: string, focusId?: string) => {
+  const controls = focusControlElements(root), wanted = normalizeFocusText(focusLabel), hyphenated = hyphenatedFocusText(wanted);
+  const exactText = (value: string | null | undefined) => normalizeFocusText(value) === wanted;
+  return controls.find(element => exactText(element.getAttribute('aria-label')))
+    ?? controls.find(element => exactText(element.closest('label')?.textContent))
+    ?? controls.find(element => exactText(element.textContent))
+    ?? controls.find(element => { const id = element.dataset.settingId; return id === focusId || id === hyphenated; }) ?? null;
+};
+/** Resolve the exact nested control by accessible name/text/explicit id; primary rows retain first-focusable behavior. */
+export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<PendingSettingsTarget, 'focusLabel' | 'focusId'>): HTMLElement | null {
+  if (!target.focusLabel) return focusControlElements(root).find(isVisibleEnabledControl) ?? null;
+  const exact = exactSettingControl(root, target.focusLabel, target.focusId);
+  if (!exact) return null;
+  exact.closest('details')?.setAttribute('open', '');
+  if (isVisibleEnabledControl(exact)) return exact;
+  const owner = exact.parentElement?.closest<HTMLElement>('[data-setting-id]') ?? root;
+  owner.tabIndex = -1;
+  return owner;
+}
+
 export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
@@ -289,7 +315,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const [leaveRequest, setLeaveRequest] = useState<null | {proceed: () => void}>(null), [applying, setApplying] = useState(false);
   const leaveRequestRef = useRef(leaveRequest); leaveRequestRef.current = leaveRequest;
   const requestLeave = (proceed: () => void) => { if (appearanceGuard.current?.dirty()) setLeaveRequest({ proceed }); else proceed(); };
-  const keepEditing = () => { setLeaveRequest(null); if (section === 'appearance') { setQuery(''); setPendingTarget('harness-personalization'); } };
+  const keepEditing = () => { setLeaveRequest(null); if (section === 'appearance') { setQuery(''); setPendingTarget({targetId: 'harness-personalization'}); } };
   // The "Saved" chip only describes the save just performed (issue #1929):
   // it clears on section/search change, on any refresh that did not come
   // from the save itself, and after 4000ms so it never lingers.
@@ -297,7 +323,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const guardedRefresh = useCallback(async () => { if (!fromSave.current) setSaved(false); return refresh(); }, [refresh]);
   useEffect(() => { setSaved(false); }, [section, query]);
   useEffect(() => { if (!saved) return; const timer = setTimeout(() => setSaved(false), 4000); return () => clearTimeout(timer); }, [saved]);
-  const [pendingTarget, setPendingTarget] = useState<string | null>(null);
+  const [pendingTarget, setPendingTarget] = useState<PendingSettingsTarget | null>(null);
   const [connectionProvider,setConnectionProvider]=useState('openai');
   const [connectionsOpened,setConnectionsOpened]=useState(target==='providers');
   const [newTaskModels, setNewTaskModels] = useState<ModelInfo[]>([]), [newTaskModelError, setNewTaskModelError] = useState(modelError);
@@ -320,20 +346,37 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   useEffect(() => { if (!desktop && section === 'browser') setSection('general'); }, [desktop, section]);
   useLayoutEffect(() => { navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); content.current?.scrollTo(0, 0); }, [section]);
   useLayoutEffect(() => { if (leaveGuard) leaveGuard.current = { dirty: () => appearanceGuard.current?.dirty() ?? false, pending: () => leaveRequestRef.current !== null, confirm: (proceed) => setLeaveRequest({ proceed }) }; return () => { if (leaveGuard) leaveGuard.current = null; }; }, [leaveGuard]);
-  // A selected search result scrolls to its real target and focuses its control (T06).
+  // A selected search result opens its section, resolves the exact nested control,
+  // then measures after one frame so lazy children have laid out.
   useLayoutEffect(() => {
     if (!pendingTarget) return;
-    const node = content.current?.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget)}"]`);
-    setPendingTarget(null);
-    if (!node) { if (content.current) { content.current.tabIndex = -1; content.current.focus(); } return; }
-    if (node instanceof HTMLDetailsElement) node.open = true;
-    node.closest('details')?.setAttribute('open', '');
-    const viewport=content.current!,target=node.getBoundingClientRect(),bounds=viewport.getBoundingClientRect();
-    const scale=bounds.height/viewport.offsetHeight||1;
-    viewport.scrollTop+=(target.top-bounds.top)/scale-Math.max(0,(viewport.clientHeight-target.height/scale)/2);
-    const focusable = [...node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex]')].find(element=>!element.matches(':disabled')&&element.tabIndex>=0&&element.getClientRects().length&&!element.closest('[inert], [hidden]')&&getComputedStyle(element).visibility!=='hidden');
-    if (focusable) focusable.focus({preventScroll:true}); else { node.tabIndex = -1; node.focus({preventScroll:true}); }
-  }, [pendingTarget, section]);
+    const viewport = content.current;
+    if (!viewport) { setPendingTarget(null); return; }
+    let cancelled = false;
+    let frame = 0, attempts = 0;
+    const measure = () => {
+      if (cancelled) return;
+      const node = viewport.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget.targetId)}"]`);
+      if (!node) { viewport.tabIndex = -1; viewport.focus(); setPendingTarget(null); return; }
+      if (node instanceof HTMLDetailsElement) node.open = true;
+      node.closest('details')?.setAttribute('open', '');
+      const resolved = resolveSettingsFocusTarget(node, pendingTarget);
+      attempts++;
+      // Nested controls can be mounted by a lazy child after the section itself.
+      // Give those children a bounded chance before using the row fallback.
+      if (!resolved && pendingTarget.focusLabel && attempts < 60) { frame = requestAnimationFrame(measure); return; }
+      const focusTarget = resolved ?? (() => { node.tabIndex = -1; return node; })();
+      focusTarget.closest('details')?.setAttribute('open', '');
+      const targetRect = focusTarget.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
+      const scale = bounds.height / viewport.offsetHeight || 1;
+      const height = targetRect.height / scale, centered = Math.max(0, (viewport.clientHeight - height) / 2);
+      viewport.scrollTop += (targetRect.top - bounds.top) / scale - (height > viewport.clientHeight ? 12 : centered);
+      focusTarget.focus({preventScroll: true});
+      setPendingTarget(null);
+    };
+    frame = requestAnimationFrame(measure);
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
+  }, [pendingTarget, section, query]);
   const persist = useCallback(async (payload: Record<string, unknown>, onAccepted?: () => void) => {
     if (busy) return false;
     setBusy(true); setSaved(false); setError('');
@@ -377,13 +420,13 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
   const customRows = new Set(['harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
   const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
-  const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget(item.targetId); }); };
+  const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
     if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
     if (item.id === 'in-app-notifications') return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={busy}/> };
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
     if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={preferences.keybindings[action]} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
-    if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} Â· ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer">Package notice<ExternalLink size={12}/></a> }; }
+    if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }
     switch (item.id) {
       case 'harness-local-models': return { description: `${newTaskModels.length} ${newTaskModels.length === 1 ? 'model' : 'models'} reported by connected runtimes.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => void refreshModels(true)}>Refresh models</button> };
       case 'default-model': return { description: 'New conversations only. Projects can set their own default in the project panel.', control: <Select aria-label="Default model" disabled={busy || newTaskModels.length === 0} value={data.settings.modelId ?? ''} options={[{ value: '', label: 'Select model', disabled: true }, ...newTaskModels.map(model => ({ value: model.id, label: model.name }))]} onValueChange={modelId => void persist({ modelId })}/> };
@@ -392,14 +435,16 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       case 'project-model-defaults': return { description: "Set these from each project's panel.", control: null };
       case 'archive': return { description: 'Restore reopens a saved conversation without resuming its run.', control: data.counts.archivedThreads > 0 ? <span className="settings-value">{data.counts.archivedThreads} archived</span> : null };
       case 'harness-draft-transfer': return { description: '', control: <DraftTransfer references={draftReferences}/> };
-      case 'harness-export-diagnostics': return { description: `Accepted event ${data.sequence} Â· ${data.counts.threads} threads Â· ${data.counts.artifacts} artifacts Â· ${data.counts.resources} grants Â· ${data.counts.uncertainOperations} uncertain operations. Credentials and file contents are excluded.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void guardedRefresh().catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Refresh settings</button> };
-      case 'harness-licenses': return { description: 'Settings presentation and account selection adapted from T3 Code, pinned 8760d063. Copyright (c) 2026 T3 Tools Inc. Full MIT notice and selective source ranges/hashes: third-party/t3code.', control: <a href="https://github.com/pingdotgg/t3code/blob/8760d063e903406c8e8f695b0852c0a15fc1e00f/LICENSE" target="_blank" rel="noreferrer">MIT notice<ExternalLink size={12}/></a> };
-      case 'harness-hermes-license': return { description: 'Skill learning adapted from Hermes Agent. Copyright (c) 2025 Nous Research. Complete MIT notice retained in third-party/hermes-agent.', control: <a href="https://github.com/NousResearch/hermes-agent/blob/c627ec84664d43e0b18b95d9d86d8963747d56c7/LICENSE" target="_blank" rel="noreferrer">MIT notice<ExternalLink size={12}/></a> };
+      case 'harness-export-diagnostics': return { description: `Accepted event ${data.sequence} · ${data.counts.threads} threads · ${data.counts.artifacts} artifacts · ${data.counts.resources} grants · ${data.counts.uncertainOperations} uncertain operations. Credentials and file contents are excluded.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void withSettingsFocusRetention(() => guardedRefresh()).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Refresh settings</button> };
+      case 'harness-licenses': return { description: 'Settings presentation and account selection adapted from T3 Code, pinned 8760d063. Copyright (c) 2026 T3 Tools Inc. Full MIT notice and selective source ranges/hashes: third-party/t3code.', control: <a href="https://github.com/pingdotgg/t3code/blob/8760d063e903406c8e8f695b0852c0a15fc1e00f/LICENSE" target="_blank" rel="noreferrer" aria-label="T3 Code MIT notice">MIT notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> };
+      case 'harness-hermes-license': return { description: 'Skill learning adapted from Hermes Agent. Copyright (c) 2025 Nous Research. Complete MIT notice retained in third-party/hermes-agent.', control: <a href="https://github.com/NousResearch/hermes-agent/blob/c627ec84664d43e0b18b95d9d86d8963747d56c7/LICENSE" target="_blank" rel="noreferrer" aria-label="Hermes Agent MIT notice">MIT notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> };
       case 'harness-dependency-notices': return { description: 'Direct package notices are listed below. Full transitive distribution notices are not assembled in this interface.', control: <span className="settings-value">{DEPENDENCY_NOTICES.length} packages</span> };
       default: return { description: '', control: null };
     }
   };
-  const archiveRecords = <div className="settings-records">{data.counts.archivedThreads !== data.archivedThreads.length && <p className="settings-empty">Showing {data.archivedThreads.length} archived conversations available in navigation. The total also includes conversations outside this list.</p>}{data.archivedThreads?.length ? data.archivedThreads.map(thread => <section className="settings-row" key={thread.id}><div className="settings-row-copy"><h2>{thread.title}</h2><p>{thread.projectName ?? 'Conversation'} Â· {thread.status}</p></div><button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void settingsOperation(() => command('thread.restore', {}, thread.id).then(guardedRefresh)).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Restore thread</button></section>) : <div className="settings-empty-card"><p>{data.counts.archivedThreads ? 'No archived conversations are available in navigation.' : 'No archived threads.'}</p></div>}</div>;
+  const projectDefaultRecords = <div className="settings-records">{Object.keys(preferences.projectModelDefaults).length ? Object.entries(preferences.projectModelDefaults).map(([key, entry]) => { const projectId = (() => { try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[parsed.length - 1] === 'string' ? parsed[parsed.length - 1] as string : key; } catch { return key; } })(); const name = data.projects.find(project => project.id === projectId)?.name; return <div key={key}><strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong><span>{entry.modelId} · {entry.thinkingLevel ?? 'Model default'}</span><button type="button" className="quiet" aria-label={`Remove project default for ${name ?? projectId}`} disabled={busy} onClick={() => { const next = { ...preferences.projectModelDefaults }; delete next[key]; void persist({ preferences: { projectModelDefaults: next } }); }}><RotateCcw size={13} aria-hidden="true"/></button></div>; }) : <p className="settings-empty">No project defaults yet.</p>}</div>;
+  const grantRecords = <div className="settings-records"><GrantResources resources={data.resources} busy={busy} setBusy={setBusy} setError={setError} refresh={guardedRefresh}/></div>;
+  const archiveRecords = <div className="settings-records">{data.counts.archivedThreads !== data.archivedThreads.length && <p className="settings-empty">Showing {data.archivedThreads.length} archived conversations available in navigation. The total also includes conversations outside this list.</p>}{data.archivedThreads?.length ? data.archivedThreads.map(thread => <section className="settings-row" key={thread.id}><div className="settings-row-copy"><h2>{thread.title}</h2><p>{thread.projectName ?? 'Conversation'} · {thread.status}</p></div><button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void settingsOperation(() => command('thread.restore', {}, thread.id).then(guardedRefresh)).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Restore thread</button></section>) : <div className="settings-empty-card"><p>{data.counts.archivedThreads ? 'No archived conversations are available in navigation.' : 'No archived threads.'}</p></div>}</div>;
   return <div ref={settingsLayout} className={matches('harness-skills') ? 'settings-layout settings-skills' : 'settings-layout'} onKeyDownCapture={event => {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (cancelShortcutCapture(event.target)) { event.preventDefault(); event.stopPropagation(); }
@@ -420,11 +465,11 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       <DiscardAppearanceDialog open={!!leaveRequest} applying={applying} onKeep={keepEditing} onDiscard={() => { appearanceGuard.current?.discard(); const proceed = leaveRequest?.proceed; setLeaveRequest(null); proceed?.(); }} onApply={() => { const proceed = leaveRequest?.proceed; setApplying(true); void appearanceGuard.current?.apply().then(ok => { setApplying(false); if (ok) { setLeaveRequest(null); proceed?.(); } else keepEditing(); }).catch(() => { setApplying(false); keepEditing(); }); }}/>
       {searching ? <>
         <div className="settings-results">
-          {rows.map(item => <button type="button" key={item.id} className="settings-result" onClick={() => revealTarget(item)}><strong>{item.title}</strong><span className="settings-result-section">{item.group} Â· {item.sectionLabel}</span></button>)}
+          {rows.map(item => <button type="button" key={item.id} className="settings-result" onClick={() => revealTarget(item)}><strong>{item.title}</strong><span className="settings-result-section">{item.group} · {item.sectionLabel}</span></button>)}
         </div>
         {rows.length === 0 && <p className="settings-empty">No matching settings.</p>}
       </> : <>
-      {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' ? <div key={item.id} className="settings-row-group">{row}{archiveRecords}</div> : row; })}
+      {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
       {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={preferences.keybindings}/></div>}
       {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}
       {matches('harness-runtime') && <details className="settings-runtime-details" data-setting-id="harness-runtime"><summary>Environment variables and advanced runtime settings</summary>{environmentSettings ?? <p className="settings-card-intro">Environment controls are unavailable in this view.</p>}</details>}
@@ -434,10 +479,8 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('harness-paired-devices') && <div data-setting-id="harness-paired-devices"><PairedDevicesPanel/></div>}
       {newTaskModelError && rows.some(item => item.section === 'providers') && <p role="status" className="error-text">{newTaskModelError}</p>}
       {matches('agent-file-protection') && <AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/>}
-      {matches('project-model-defaults') && <div className="settings-records">{Object.keys(preferences.projectModelDefaults).length ? Object.entries(preferences.projectModelDefaults).map(([key, entry]) => { const projectId = (() => { try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[parsed.length - 1] === 'string' ? parsed[parsed.length - 1] as string : key; } catch { return key; } })(); const name = data.projects.find(project => project.id === projectId)?.name; return <div key={key}><strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong><span>{entry.modelId} Â· {entry.thinkingLevel ?? 'Model default'}</span><button type="button" className="quiet" aria-label={`Remove project default for ${name ?? projectId}`} disabled={busy} onClick={() => { const next = { ...preferences.projectModelDefaults }; delete next[key]; void persist({ preferences: { projectModelDefaults: next } }); }}><RotateCcw size={13} aria-hidden="true"/></button></div>; }) : <p className="settings-empty">No project defaults yet.</p>}</div>}
 
-      {matches('project-overview') && <div className="settings-records"><GrantResources resources={data.resources} busy={busy} setBusy={setBusy} setError={setError} refresh={guardedRefresh}/></div>}
-      {matches('app-version') && <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} Â· {desktop ? 'Windows desktop' : 'Browser build'}</p><UpdateControl/></div>}
+      {matches('app-version') && <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser build'}</p><UpdateControl/></div>}
       {matches('browser-start-page') && <section className="settings-card" data-setting-id="browser-start-page"><h2>Manual browser</h2>{openBrowser ? <form onSubmit={event => { event.preventDefault(); void persist({ preferences: { browserStartUrl: browserUrl } }); }}><label className="field">Start page<input aria-label="Browser start page" type="url" placeholder="Blank page" maxLength={2048} value={browserUrl} disabled={busy} onChange={event => setBrowserUrl(event.target.value)}/></label><div className="settings-inline-controls"><button className="secondary" data-setting-id="browser-save-start-page" disabled={busy || browserUrl === preferences.browserStartUrl}>Save start page</button><button type="button" className="secondary" data-setting-id="browser-open-browser" disabled={busy} onClick={() => { setBusy(true); void openBrowser(preferences.browserStartUrl).then(close).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Open browser</button></div></form> : <p className="settings-card-intro">Open the manual browser from the Windows desktop workspace. Navigation, reload and stop stay in its toolbar.</p>}</section>}
       </>}
     </main>

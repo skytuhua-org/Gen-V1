@@ -29,13 +29,12 @@ for (const width of [320, 1440]) test(`task source opens in place and restores i
     await expect(page.getByRole('menu', { name: 'More task actions' })).toBeVisible();
     await page.getByRole('menuitem', { name: 'View artifact source' }).press('Enter');
   } else await trigger.press('Enter');
-  const source = page.getByRole('dialog', { name: 'Artifact source', exact: true });
-  const heading = source.getByRole('heading', { name: 'Artifact source', exact: true });
-  await expect(heading).toBeInViewport();
-  await expect(heading).toBeFocused();
+  const source = card.getByRole('region', { name: `Immutable source for ${task.title}, revision 1`, exact: true });
   await expect(source.getByText('Immutable source · revision 1')).toBeInViewport();
-  const raw = source.getByRole('region', { name: 'Immutable artifact source', exact: true });
-  expect(await raw.locator('pre').textContent()).toEqual(JSON.stringify(task.spec, null, 2));
+  if (!narrow) await header.getByRole('button', { name: 'Hide artifact source' }).press('Tab');
+  await expect(source.getByRole('button', { name: 'Close source', exact: true })).toBeFocused();
+  const raw = source.getByLabel('Artifact source text', { exact: true });
+  expect(await raw.textContent()).toEqual(JSON.stringify(task.spec, null, 2));
   expect(await raw.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(20);
   expect(await raw.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(844);
   expect(await source.evaluate(node => node.getAnimations().length)).toBe(0);

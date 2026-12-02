@@ -1032,7 +1032,7 @@
         {
           "id": "pnpm test",
           "status": "FAIL",
-          "evidence": "m10-test-full-final.log"
+          "evidence": "m10-full-test.log (2026-12-01 clean candidate rerun: 52 failed / 9027 passed / 102 skipped; no M10-scoped file among failing files)"
         },
         {
           "id": "pnpm build",
@@ -1361,12 +1361,30 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-full-final.log",
           "logDigest": "39cbfd50cd73ee34662d9660acbfd0978f7cf4bb64f8e348cd98aa5872d76fd1"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T20:05:26.635Z",
+          "endedAt": "2026-12-01T20:25:23.649Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "logs/m10-current/m10-full-test.log",
+          "logDigest": "d3a738eb795e1e9ff652ddcc71cd7b6bdc431f77afd7728556fb91c0cd0bacff"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v6/M10/logs/m10-test-full-final.log",
         "docs/implementation/v6/M10/logs/m10-test-browser-full-final.log",
-        "docs/implementation/v6/M10/logs/outcome-comparison.json"
+        "docs/implementation/v6/M10/logs/outcome-comparison.json",
+        "logs/m10-current/m10-full-test.exit",
+        "logs/m10-current/m10-full-test.log",
+        "logs/m10-current/m10-full-test.times"
       ]
     },
     {
@@ -1782,7 +1800,7 @@
     },
     {
       "id": "m10.postmerge-v6-windows",
-      "status": "FAIL",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M10-C01",
@@ -1836,8 +1854,8 @@
         },
         {
           "id": "M10-S07",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_FORK_API unchanged; no callable fork API on the pinned wrapper (UNSUPPORTED_FORK)"
+          "status": "PASS",
+          "evidence": "Current pinned Hermes wrapper exposes runtime.fork; 194/194 focused tests pass, covering exact immutable source-cut migration, registered read-only tools, budget/call/token/deadline/one-run custody, confirmed teardown, production idle wiring, opt-in/preemption/permit custody, and parent-turn invalidation. Live approved auxiliary-model/native acceptance remains separate in the #576 phase."
         },
         {
           "id": "M10-S08",
@@ -1955,7 +1973,30 @@
           "evidence": "docs/implementation/v6/M10/logs-pm/win-verifier-report.md"
         }
       ],
-      "commands": [],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/hermes-runtime.test.ts",
+            "tests/hermes-idle-executor.test.ts",
+            "tests/background-work-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:47:43.859Z",
+          "endedAt": "2026-12-01T22:48:31.645Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t03-fork-api-current-tests.log",
+          "logDigest": "645450d6e9a5f8ec63f88b27afaf8c02bc510c7ca664725ba59b97fa1bc57e1e"
+        }
+      ],
       "artifactRefs": [
         "docs/implementation/v6/M10/receipts-windows.jsonl",
         "docs/implementation/v6/M10/logs-pm/win-verifier-report.md",
@@ -1964,17 +2005,20 @@
         "docs/implementation/v6/M10/logs-pm/ci-installed-lane/installed-verification.summary.md",
         "docs/implementation/v6/M10/logs-pm/ci-installed-lane/build-manifest.summary.md",
         "docs/implementation/v6/M10/logs-pm/provenance-map.json",
-        "docs/implementation/v6/M10/logs-pm/ci-installed-lane/default-off/default-off-verification.summary.md"
+        "docs/implementation/v6/M10/logs-pm/ci-installed-lane/default-off/default-off-verification.summary.md",
+        "logs/m10-current/t03-fork-api-current-tests.log",
+        "logs/m10-current/t03-fork-api-current-tests.times",
+        "logs/m10-current/t03-fork-api-current-tests.exit"
       ]
     },
     {
       "id": "m10.issue-2049-t04-postmerge-windows-live-intake",
-      "status": "FAIL",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "#2049-A01",
-          "status": "FAIL",
-          "evidence": "Post-merge review falsified the earlier PASS: unresolved intakeApprovalClaim rows did not pin thread/message command receipts, so retention could expire thread.create to result:null while the claim survived; recovery then dereferenced null and could not redispatch safely. The prior focused suite did not cover that cross-integration collision. Corrective repair and post-merge re-verification are required."
+          "status": "PASS",
+          "evidence": "Bounded crash-boundary inventory is now explicit in tests/external-intake-v3.test.ts and passes in t04-intake-a01-final-tests.log (73/73 with external-intake, store, and background-contract-decisions): after durable claim before thread creation, after thread creation before input admission, after input admission before decision, and after decision before delivery. The same real-Service matrix also covers rejection after durable input, exact same-command replay without redispatch, second-host/model/project conflicts, and retention recovery."
         },
         {
           "id": "#2049-A02",
@@ -2104,6 +2148,79 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/issue-2049-build.log",
           "logDigest": "26f3e370ca309d7786c41feb036f96e0d595212f8d76e8e18d62dbd39d5dd90a"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/external-intake-v3.test.ts",
+            "tests/background-contract-decisions-v6.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:11:38.517Z",
+          "endedAt": "2026-12-01T22:11:44.091Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-reverify.log",
+          "logDigest": "2a2c622d7db412eacde10a81fbf29b32805e5138f35967118659e22fedfff955"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/external-intake-v3.test.ts",
+            "tests/store.test.ts",
+            "tests/background-contract-decisions-v6.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:43:45.969Z",
+          "endedAt": "2026-12-01T22:43:53.066Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-final-tests.log",
+          "logDigest": "6b13c941b8851e342eed9a057fc0d23ccf285cdece001af915691bfb06bb386f"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:43:53.080Z",
+          "endedAt": "2026-12-01T22:43:54.397Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-final-typecheck.log",
+          "logDigest": "45f81c1b9bfe1af27578eb9d33d7a77fd1134f235812b3be67246b9ffadcb53c"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:41:59.045Z",
+          "endedAt": "2026-12-01T22:42:22.856Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t04-intake-a01-final-lint.log",
+          "logDigest": "ea9b8009f737f9b6cf2f571d2a9c915c8347401101e6092629ae14b1b23864f5"
         }
       ],
       "artifactRefs": [
@@ -2115,7 +2232,19 @@
         "docs/implementation/v6/M10/issue-2049-live-intake.log",
         "docs/implementation/v6/M10/issue-2049-typecheck.log",
         "docs/implementation/v6/M10/issue-2049-lint.log",
-        "docs/implementation/v6/M10/issue-2049-build.log"
+        "docs/implementation/v6/M10/issue-2049-build.log",
+        "logs/m10-current/t04-intake-a01-reverify.exit",
+        "logs/m10-current/t04-intake-a01-reverify.log",
+        "logs/m10-current/t04-intake-a01-reverify.times",
+        "logs/m10-current/t04-intake-a01-final-tests.times",
+        "logs/m10-current/t04-intake-a01-final-tests.exit",
+        "logs/m10-current/t04-intake-a01-final-tests.log",
+        "logs/m10-current/t04-intake-a01-final-typecheck.times",
+        "logs/m10-current/t04-intake-a01-final-typecheck.exit",
+        "logs/m10-current/t04-intake-a01-final-typecheck.log",
+        "logs/m10-current/t04-intake-a01-final-lint.times",
+        "logs/m10-current/t04-intake-a01-final-lint.exit",
+        "logs/m10-current/t04-intake-a01-final-lint.log"
       ]
     },
     {
@@ -2687,6 +2816,654 @@
         "logs/m10-current/postmerge-main-typecheck.log",
         "logs/m10-current/postmerge-main-browser-background.log"
       ]
+    },
+    {
+      "id": "m10.issue-2048-t05-r10-human-response-partial",
+      "status": "FAIL",
+      "requiredCases": [
+        {
+          "id": "R10-M10-05 composition Enter/Escape do not submit before composition end; post-composition Enter submits exact committed text once",
+          "status": "PASS",
+          "evidence": "t05-human-response-browser.log"
+        },
+        {
+          "id": "R10-M10-04 same-owner same-revision refresh retains a dirty answer draft without submitting it",
+          "status": "PASS",
+          "evidence": "t05-human-response-browser.log"
+        },
+        {
+          "id": "R10-M10-06 request-revision or owner-dimension change clears draft state instead of transferring it",
+          "status": "PASS",
+          "evidence": "t05-human-response-browser.log"
+        },
+        {
+          "id": "R10-M10-02 actual App binds one human response to the exact request, owner thread and durable follow-up without creating an approval",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-07 actual App decline settles cancellation without approval or follow-up",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-05 actual App browser composition Enter/Escape cannot submit during composition; post-composition Enter submits once",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-06 actual App superseding revision clears a dirty draft instead of transferring it",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-01 actual App empty state remains distinct from offline failure and retry recovers the real host view",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual App unavailable external-intake state is explicit without implying authenticated live intake",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-07 actual App cancellation settles live human work without approval or follow-up",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-08 actual App keyboard respond/decline/cancel restore focus to the acted-on work card; schedule pause and output disclosure preserve logical focus identity",
+          "status": "PASS",
+          "evidence": "t05-r10-focus-final-host.log; t05-r10-focus-final-direct.log"
+        },
+        {
+          "id": "R10-M10-01 actual App loading state remains distinct while real host data is gated",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-04 actual App same-owner same-revision refresh retains a dirty draft without submitting it",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual App stale response error is exposed without completing work and recovery submits once",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-09 actual App credential handoff exposes only the secure credential surface and no plaintext input",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual host rejects foreign-thread response and preserves replay identity/conflict without duplicate follow-up",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-07 actual App dismissal through Park current view neither submits nor approves human work and Recover preserves waiting state",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-02/03 deterministic exposed denial matrix covers foreign-thread, stale, replay/conflict, owner drift, unauthenticated, forged-CSRF, unknown, malformed and plaintext-credential cases",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-06 actual App denies dirty Respond and Decline after run/epoch/project/workspace/account owner drift and binds only the restored current revision",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-02 actual host denies unauthenticated and forged-CSRF human commands before service admission",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-03 actual host rejects unknown malformed and plaintext-credential responses without follow-up or approval",
+          "status": "PASS",
+          "evidence": "t05-actual-host-r10-owner-browser.log"
+        },
+        {
+          "id": "R10-M10-08 complete per-state keyboard/focus matrix across loading, empty, denied, stale, unavailable, cancelled, offline, reorder and removal transitions",
+          "status": "PASS",
+          "evidence": "t05-r10-focus-final-host.log and t05-r10-focus-final-direct.log cover loading, empty, unavailable, denied/stale error recovery, cancellation, offline retry, success/error transitions, refresh, reorder, and removal focus fallback; installed OS/native receipts remain separately NOT_RUN"
+        },
+        {
+          "id": "installed OS IME and native human-delivery receipts",
+          "status": "NOT_RUN",
+          "evidence": "requires separate installed/native environment proof"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "background-work"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T16:27:40.729Z",
+          "endedAt": "2026-12-01T16:27:56.351Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-human-response-browser.log",
+          "logDigest": "e190e52932fca9b438808a354730283167cf68d8f3e4963b8ded59eec76eaaff"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T16:27:56.364Z",
+          "endedAt": "2026-12-01T16:27:57.719Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-human-response-typecheck.log",
+          "logDigest": "a4f950a12643f88ec1f84563a42fc5b869150e1cb35753641cdf3d3b57347876"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/public-source.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T16:27:57.734Z",
+          "endedAt": "2026-12-01T16:28:02.779Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-human-response-public-source.log",
+          "logDigest": "82f06ff5e4195669a00c13ddffb019b6c3bea6e49dfdabea6e67e260cb6145d6"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:11:33.724Z",
+          "endedAt": "2026-12-01T17:11:43.480Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-build.log",
+          "logDigest": "d1b3101b070e0d47e2fd68fd432cd82da455f6a19e851e9ac366dec590259cf9"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "--config",
+            "playwright.config.ts",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1",
+            "--reporter=list"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T17:11:43.493Z",
+          "endedAt": "2026-12-01T17:11:54.732Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-browser.log",
+          "logDigest": "5bc3cdaff98c745bd5b2fd752d347459301685a203055856005510379ee79996"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T18:32:11.367Z",
+          "endedAt": "2026-12-01T18:32:12.718Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-typecheck.log",
+          "logDigest": "720b735eb80e72c5cc3e6b9a3fdd1f807f109bae93c723eff9786a6aeede2aeb"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "--config",
+            "playwright.config.ts",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1",
+            "--reporter=list"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T18:31:38.646Z",
+          "endedAt": "2026-12-01T18:32:02.402Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-browser.log",
+          "logDigest": "eaf40aff14e4ef22511becba4dd3cd16cc1b61037b7a64058d8307d937e0da31"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/public-source.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T18:32:12.731Z",
+          "endedAt": "2026-12-01T18:32:17.732Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-public-source.log",
+          "logDigest": "06c88889a345d42d64d9f7d74192e677fbb963af02daec3e892ada1dd9017094"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T21:35:57.051Z",
+          "endedAt": "2026-12-01T21:36:32.715Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-browser.log",
+          "logDigest": "4c95cdcbe3ae7bf859a139bc3fb2dc05a94130a78cafeb82ed461d24880020c3"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T21:37:25.984Z",
+          "endedAt": "2026-12-01T21:37:27.273Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-typecheck.log",
+          "logDigest": "58ce008405d9f1af41865a80c08c9bd7b7f3b680074a76184fab86a713c1b738"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/public-source.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T21:37:27.286Z",
+          "endedAt": "2026-12-01T21:37:32.266Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-public-source.log",
+          "logDigest": "bde87762700eea8921e4d8b694069ba0882c13b28601fe98aaa7d1274a7cd495"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/background-work-v3.test.ts",
+            "tests/human-handoff-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T21:36:43.150Z",
+          "endedAt": "2026-12-01T21:37:25.968Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-actual-host-r10-owner-core.log",
+          "logDigest": "a5122c8f09ceb850a7dbdbc76a8d403e01e3de8fd12e8213487c59da9a9c629b"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "background-work"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:00:03.343Z",
+          "endedAt": "2026-12-01T22:00:20.441Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-r10-focus-final-direct.log",
+          "logDigest": "b0d2b4b288daefd24400d98cf366ef76268d982cfb87cb472d1d5d62d626a6b6"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "tests/e2e/background-work-host.spec.ts",
+            "--workers=1"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:00:20.458Z",
+          "endedAt": "2026-12-01T22:01:00.144Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-r10-focus-final-host.log",
+          "logDigest": "5f85e4493aac7d748f5a204c8bd7ff54ee839bd4f8a959ea1c31ee01bcc2be12"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/background-work-v3.test.ts",
+            "tests/human-handoff-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:01:00.159Z",
+          "endedAt": "2026-12-01T22:01:42.371Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-r10-focus-final-core.log",
+          "logDigest": "73bf7e9aaa804b575cdf780181f6d137b6acb9b99bbea73d12cde6d058e31fa7"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:01:42.387Z",
+          "endedAt": "2026-12-01T22:01:43.816Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-r10-focus-final-typecheck.log",
+          "logDigest": "9bcb3e400c54a1555e3e7f1c700c066899ac253e4100bd357b4ff52ee6c23039"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/public-source.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-01T22:01:43.833Z",
+          "endedAt": "2026-12-01T22:01:49.319Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/t05-r10-focus-final-public.log",
+          "logDigest": "a4101dbce2fba649ac61377fcf78d588d3a99ce6792b5d312dffb35f397930ca"
+        }
+      ],
+      "artifactRefs": [
+        "logs/m10-current/t05-human-response-browser.exit",
+        "logs/m10-current/t05-human-response-browser.log",
+        "logs/m10-current/t05-human-response-browser.times",
+        "logs/m10-current/t05-human-response-public-source.exit",
+        "logs/m10-current/t05-human-response-public-source.log",
+        "logs/m10-current/t05-human-response-public-source.times",
+        "logs/m10-current/t05-human-response-typecheck.exit",
+        "logs/m10-current/t05-human-response-typecheck.log",
+        "logs/m10-current/t05-human-response-typecheck.times",
+        "logs/m10-current/t05-actual-host-typecheck.exit",
+        "logs/m10-current/t05-actual-host-typecheck.log",
+        "logs/m10-current/t05-actual-host-typecheck.times",
+        "logs/m10-current/t05-actual-host-build.exit",
+        "logs/m10-current/t05-actual-host-build.log",
+        "logs/m10-current/t05-actual-host-build.times",
+        "logs/m10-current/t05-actual-host-browser.exit",
+        "logs/m10-current/t05-actual-host-browser.log",
+        "logs/m10-current/t05-actual-host-browser.times",
+        "logs/m10-current/t05-actual-host-r10-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-browser.log",
+        "logs/m10-current/t05-actual-host-r10-browser.times",
+        "logs/m10-current/t05-actual-host-r10-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-public-source.times",
+        "logs/m10-current/t05-actual-host-r10-focus-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-focus-browser.log",
+        "logs/m10-current/t05-actual-host-r10-focus-browser.times",
+        "logs/m10-current/t05-actual-host-r10-focus-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-focus-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-focus-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-focus-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-focus-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-focus-public-source.times",
+        "logs/m10-current/t05-actual-host-r10-dismissal-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-dismissal-browser.log",
+        "logs/m10-current/t05-actual-host-r10-dismissal-browser.times",
+        "logs/m10-current/t05-actual-host-r10-dismissal-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-dismissal-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-dismissal-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-dismissal-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-dismissal-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-dismissal-public-source.times",
+        "logs/m10-current/t05-actual-host-r10-owner-browser.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-browser.log",
+        "logs/m10-current/t05-actual-host-r10-owner-browser.times",
+        "logs/m10-current/t05-actual-host-r10-owner-core.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-core.log",
+        "logs/m10-current/t05-actual-host-r10-owner-core.times",
+        "logs/m10-current/t05-actual-host-r10-owner-typecheck.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-typecheck.log",
+        "logs/m10-current/t05-actual-host-r10-owner-typecheck.times",
+        "logs/m10-current/t05-actual-host-r10-owner-public-source.exit",
+        "logs/m10-current/t05-actual-host-r10-owner-public-source.log",
+        "logs/m10-current/t05-actual-host-r10-owner-public-source.times",
+        "logs/m10-current/t05-r10-focus-final-direct.exit",
+        "logs/m10-current/t05-r10-focus-final-direct.log",
+        "logs/m10-current/t05-r10-focus-final-direct.times",
+        "logs/m10-current/t05-r10-focus-final-host.exit",
+        "logs/m10-current/t05-r10-focus-final-host.log",
+        "logs/m10-current/t05-r10-focus-final-host.times",
+        "logs/m10-current/t05-r10-focus-final-core.exit",
+        "logs/m10-current/t05-r10-focus-final-core.log",
+        "logs/m10-current/t05-r10-focus-final-core.times",
+        "logs/m10-current/t05-r10-focus-final-typecheck.exit",
+        "logs/m10-current/t05-r10-focus-final-typecheck.log",
+        "logs/m10-current/t05-r10-focus-final-typecheck.times",
+        "logs/m10-current/t05-r10-focus-final-public.exit",
+        "logs/m10-current/t05-r10-focus-final-public.log",
+        "logs/m10-current/t05-r10-focus-final-public.times",
+        "logs/m10-current/t05-r10-focus-final-evidence-validation.log",
+        "logs/m10-current/t05-r10-focus-final-lint.log",
+        "logs/m10-current/t05-r10-focus-final-build.log"
+      ]
+    },
+    {
+      "id": "m10.postmerge-pr3085-main",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "PR3085 exact head a7b24ccdd386aa7a58193e882bd8096fc1070c2a is an ancestor of merge commit 47185bcd49a903b63ea8784e0032a7406f5c046c on current main",
+          "status": "PASS",
+          "evidence": "pr3085-postmerge-ancestry.log"
+        },
+        {
+          "id": "exact-main external-intake/store/background-contract/human-handoff/run-admission core lane passes 86/86",
+          "status": "PASS",
+          "evidence": "pr3085-postmerge-core.log"
+        },
+        {
+          "id": "exact-main typecheck passes 1,890 files",
+          "status": "PASS",
+          "evidence": "pr3085-postmerge-typecheck.log"
+        },
+        {
+          "id": "exact-main actual host/App background-work browser lane passes 22/22",
+          "status": "PASS",
+          "evidence": "pr3085-postmerge-browser-host.log"
+        },
+        {
+          "id": "exact-main background-work browser lane passes 15/15",
+          "status": "PASS",
+          "evidence": "pr3085-postmerge-browser-background.log"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "git",
+            "merge-base",
+            "--is-ancestor",
+            "a7b24ccdd386aa7a58193e882bd8096fc1070c2a",
+            "47185bcd49a903b63ea8784e0032a7406f5c046c"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-02T02:24:32.300600Z",
+          "endedAt": "2026-12-02T02:24:32.374409Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/pr3085-postmerge-ancestry.log",
+          "logDigest": "77b342350a62089b45f1dab17eac3df0f36092634342767d11494bde061c09e8"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/external-intake-v3.test.ts",
+            "tests/store.test.ts",
+            "tests/background-contract-decisions-v6.test.ts",
+            "tests/human-handoff-v3.test.ts",
+            "tests/run-admission-v1.test.ts",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-02T02:24:32.374631Z",
+          "endedAt": "2026-12-02T02:24:39.610420Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/pr3085-postmerge-core.log",
+          "logDigest": "e9fba8a529cc7b1b3a1b6400946b0f92fb076010606a267f3891c5264fa85642"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-02T02:24:39.610672Z",
+          "endedAt": "2026-12-02T02:24:41.171103Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/pr3085-postmerge-typecheck.log",
+          "logDigest": "38c51d000160781bedcaadb416588702a97325ac18833154becc4e825224debb"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "--config",
+            "playwright.config.ts",
+            "tests/e2e/background-work-host.spec.ts",
+            "--reporter=line"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-02T02:24:41.171392Z",
+          "endedAt": "2026-12-02T02:25:17.082851Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/pr3085-postmerge-browser-host.log",
+          "logDigest": "b3ad4f6140c43b1fec07a5280f82dee851dbc29471c882b43b676bc5e4bb8d59"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "--config",
+            "tests/e2e/background-work.playwright.config.ts",
+            "tests/e2e/background-work.spec.ts",
+            "--reporter=line"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3; node v24.22.2",
+          "startedAt": "2026-12-02T02:25:17.083109Z",
+          "endedAt": "2026-12-02T02:25:32.863279Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/pr3085-postmerge-browser-background.log",
+          "logDigest": "4cdd4f76ee63a01aa050cfd55942f871adac0b25277df929bab7702be30e0a14"
+        }
+      ],
+      "artifactRefs": [
+        "logs/m10-current/pr3085-postmerge-ancestry.log",
+        "logs/m10-current/pr3085-postmerge-core.log",
+        "logs/m10-current/pr3085-postmerge-typecheck.log",
+        "logs/m10-current/pr3085-postmerge-browser-host.log",
+        "logs/m10-current/pr3085-postmerge-browser-background.log",
+        "logs/m10-current/pr3085-postmerge-build.log"
+      ]
     }
   ],
   "changedFiles": [
@@ -2695,6 +3472,7 @@
     "apps/server/hermes-service.ts",
     "apps/server/host.ts",
     "apps/web/src/App.tsx",
+    "apps/web/src/BackgroundWork.tsx",
     "docs/implementation/v3/M10-verification.json",
     "logs/m10-current/artifact-style-rerun.log",
     "logs/m10-current/browser-background.log",
@@ -2718,6 +3496,15 @@
     "logs/m10-current/public-final.log",
     "logs/m10-current/public-idle-tools.log",
     "logs/m10-current/static-final.exit",
+    "logs/m10-current/t05-human-response-browser.exit",
+    "logs/m10-current/t05-human-response-browser.log",
+    "logs/m10-current/t05-human-response-browser.times",
+    "logs/m10-current/t05-human-response-public-source.exit",
+    "logs/m10-current/t05-human-response-public-source.log",
+    "logs/m10-current/t05-human-response-public-source.times",
+    "logs/m10-current/t05-human-response-typecheck.exit",
+    "logs/m10-current/t05-human-response-typecheck.log",
+    "logs/m10-current/t05-human-response-typecheck.times",
     "logs/m10-current/targeted-current.exit",
     "logs/m10-current/targeted-current.log",
     "logs/m10-current/targeted-final.exit",
@@ -2748,11 +3535,47 @@
     "tests/background-work-v3.test.ts",
     "tests/binding-sql-validation.test.ts",
     "tests/desktop-host.test.ts",
+    "tests/e2e/background-work.spec.ts",
+    "tests/e2e/fixtures/background-work.tsx",
     "tests/hermes-idle-executor.test.ts",
     "tests/hermes-idle-tools.test.ts",
     "tests/hermes-runtime.test.ts",
     "tests/repository-test-binding-check.test.ts",
-    "tests/run-admission-v1.test.ts"
+    "tests/run-admission-v1.test.ts",
+    "logs/m10-current/t05-actual-host-browser.exit",
+    "logs/m10-current/t05-actual-host-browser.log",
+    "logs/m10-current/t05-actual-host-browser.times",
+    "logs/m10-current/t05-actual-host-build.exit",
+    "logs/m10-current/t05-actual-host-build.log",
+    "logs/m10-current/t05-actual-host-build.times",
+    "logs/m10-current/t05-actual-host-typecheck.exit",
+    "logs/m10-current/t05-actual-host-typecheck.log",
+    "logs/m10-current/t05-actual-host-typecheck.times",
+    "scripts/browser-suites.ts",
+    "tests/e2e/background-work-host.spec.ts",
+    "logs/m10-current/t05-actual-host-r10-browser.exit",
+    "logs/m10-current/t05-actual-host-r10-browser.log",
+    "logs/m10-current/t05-actual-host-r10-browser.times",
+    "logs/m10-current/t05-actual-host-r10-public-source.exit",
+    "logs/m10-current/t05-actual-host-r10-public-source.log",
+    "logs/m10-current/t05-actual-host-r10-public-source.times",
+    "logs/m10-current/t05-actual-host-r10-typecheck.exit",
+    "logs/m10-current/t05-actual-host-r10-typecheck.log",
+    "logs/m10-current/t05-actual-host-r10-typecheck.times",
+    "packages/core/external-intake.ts",
+    "tests/external-intake-v3.test.ts",
+    "logs/m10-current/t04-intake-a01-final-tests.log",
+    "logs/m10-current/t04-intake-a01-final-tests.times",
+    "logs/m10-current/t04-intake-a01-final-tests.exit",
+    "logs/m10-current/t04-intake-a01-final-typecheck.log",
+    "logs/m10-current/t04-intake-a01-final-typecheck.times",
+    "logs/m10-current/t04-intake-a01-final-typecheck.exit",
+    "logs/m10-current/t04-intake-a01-final-lint.log",
+    "logs/m10-current/t04-intake-a01-final-lint.times",
+    "logs/m10-current/t04-intake-a01-final-lint.exit",
+    "logs/m10-current/t03-fork-api-current-tests.log",
+    "logs/m10-current/t03-fork-api-current-tests.times",
+    "logs/m10-current/t03-fork-api-current-tests.exit"
   ],
   "dependencyContracts": [
     {
@@ -2867,7 +3690,7 @@
     }
   ],
   "remainingGates": [
-    "#2049-A01 retention/recovery collision: unresolved intakeApprovalClaim command receipts were not pinned on the verified main cut; corrective repair requires post-merge re-verification before PASS.",
+    "PR #3085 exact-main post-merge verification PASS: core lane 86/86, typecheck PASS, actual host/App browser 22/22, background-work browser 15/15 on merge commit 47185bcd49a903b63ea8784e0032a7406f5c046c.",
     "HOLD_SUPERVISOR: APPROVED_SERVICE lifetime unavailable; no installed supervisor with target-platform PASS evidence.",
     "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody passes on the merged cut (242/242 focused tests), and production idle review admits only finite registered read-only repository/import tools under exact authority/grant revalidation; no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance.",
     "HOLD_EXECUTION_PROFILE: production command launch requires an operator-approved M03 profile, trust and installed backend; none is configured on this host.",
@@ -2883,7 +3706,7 @@
     "#2016 residual: actual App installed-native browser acceptance of the foreground-transfer decision surface is NOT_RUN; synthetic background drawer coverage does not prove the integrated operation panel.",
     "HOLD_SUPERVISOR remains: no approved OS supervisor or Windows-container engine proof exists on this host.",
     "HOLD_EXECUTION_PROFILE remains for production command launch because no operator-approved installed backend/profile/trust tuple exists on this host; tests use synthetic approved backends.",
-    "#2049/#2014 residual live authenticated intake, cross-surface native custody and actual-App audits remain open as recorded in their issue checkpoints.",
+    "#2014 residual cross-surface native custody and actual-App audits remain open as recorded in its issue checkpoints; #2049 exact-main post-merge verification is PASS on main commit 47185bcd49a903b63ea8784e0032a7406f5c046c.",
     "Current merged-cut validation: origin/main 00a1dafee873c37dbfc1702f8b3afb7674ebd6dd merged into the branch; production idle forks admit only registered read-only repository/import tools under exact owner/run/epoch/account/project/workspace and resource-grant revalidation. Diff output now denies any changed path blocked by file policy, tool output remains outside foreground data panels, and tool execution is bounded by the fork deadline. Focused lane 242/242 PASS, typecheck/lint/public-source/build PASS. Live auxiliary-model, operator-approved supervisor/backend/profile, installed-native App and live intake gates remain open.",
     "PR #3034 merged through the repository merge queue as main commit 6c6e403636c5ebfa7c797a6178de1275b030cd42. Exact-head verification confirms 9e451fb054cf489af57c06c6aa29efa0dafe7124 is an ancestor of current main; post-merge focused lane passes 99/99 and typecheck passes. This verifies only the merged deterministic slice, not externally gated M10 acceptance."
   ],

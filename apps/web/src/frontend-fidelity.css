@@ -25,17 +25,6 @@
 }
 .artifact-save-feedback p { margin:0; min-width:0; overflow-wrap:anywhere; }
 .artifact-save-feedback button { flex-shrink:0; min-height:28px; padding:4px 8px; color:var(--text); }
-.artifact-source-inspector.ui-modal { width:min(680px,calc(100% - 20px)); }
-.artifact-source-inspector .ui-modal-header { margin-bottom:10px; }
-.artifact-source-inspector .ui-modal-header h2 { font-size:16px; }
-.artifact-source-meta { display:grid; gap:2px; font-size:13px; overflow-wrap:anywhere; }
-.artifact-source-meta span,.artifact-source-purpose { color:var(--muted); font-size:12px; }
-.artifact-source-purpose { margin:8px 0 0; overflow-wrap:anywhere; }
-.artifact-source-code {
- margin-top:14px; max-height:min(48dvh,28rem); overflow:auto; overscroll-behavior:contain;
- scrollbar-width:thin; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--subtle);
-}
-.artifact-source-inspector .artifact-source-code pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
 @supports (backdrop-filter:blur(1px)) {
  .artifact>.artifact-header[data-compact-card=true] {
   background:color-mix(in srgb,var(--surface) 84%,transparent);
@@ -53,13 +42,17 @@
  .artifact>.artifact-header[data-compact-card=true] { min-height:44px; }
  .artifact>.artifact-header[data-compact-card=true] .icon-button { width:30px; height:32px; }
  .artifact-header[data-compact-card=true] .artifact-compact-actions .ui-action-trigger { width:30px; min-height:32px; }
- .artifact-save-feedback button,.artifact-source-inspector .ui-modal-close { min-height:var(--ui-row-touch); }
+ .artifact-save-feedback button { min-height:var(--ui-row-touch); }
 }
 /* A real interaction ends the existing entry even if its final decode frame is queued. */
 :is(.artifact[data-entry-phase=settled] .artifact-title,.artifact-header:not([data-compact-card=true]) .artifact-title) .decode-text-real { color:inherit; }
 :is(.artifact[data-entry-phase=settled] .artifact-title,.artifact-header:not([data-compact-card=true]) .artifact-title) .decode-text-overlay { visibility:hidden; }
 
 .artifact[data-artifact-inline=true] :is(pre,.artifact-body,.table-scroll,.task-table-scroll,.task-history,.task-graph-viewport,.review-queue-layout nav,.review-queue-layout ol,.editable-table-scroll,.schedule-slots [role=listbox],.annotation-list,.log-events,.log-event-details pre,.software-list,.software-assertion pre,.software-code pre,.software-patch,.software-table-scroll,.trace-scroll,.evidence pre,.task-status-receipt pre) { max-height:none; overflow:visible; overscroll-behavior:auto; }
+.artifact[data-artifact-inline=true]>.artifact-source { overflow:hidden; }
+.artifact[data-artifact-inline=true]>.artifact-source.artifact-source pre { max-height:320px; overflow:auto; white-space:pre; overflow-wrap:normal; }
+.artifact.artifact-in-workspace>.artifact-source { max-height:none; }
+.artifact.artifact-in-workspace>.artifact-source pre { max-height:clamp(160px,calc(var(--artifact-source-body-height,600px) * .35),280px); }
 .artifact[data-artifact-inline=true] .task-history { mask-image:none; }
 .artifact[data-artifact-inline=true] :is(.schedule-days,.everyday-metric-nav) { flex-wrap:wrap; overflow:visible; }
 .artifact[data-artifact-inline=true] :is(pre,code,td,th) { white-space:pre-wrap; overflow-wrap:anywhere; }

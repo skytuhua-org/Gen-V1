@@ -201,6 +201,12 @@ export async function installPluginPackage(source:string,root:string,expectedDig
   if(gate==='BLOCK')throw Error(`Package screening denied activation: ${computation.record.reason}`);
  }
  return withIndexLock(rootPath,async()=>{
+  // Advisory lookup is asynchronous. Reverify the source under the index lock
+  // before any staged bytes can be promoted or the active index published.
+  if(screening){
+   const reverifiedManifest=await validatePluginPackage(sourcePath,expectedDigest);
+   if(reverifiedManifest.id!==verified.manifest.id||reverifiedManifest.version!==verified.manifest.version)throw Error('The plug-in package changed during advisory screening.');
+  }
   const index=await readPluginIndex(rootPath),parent=join(rootPath,verified.manifest.id),directory=join(parent,verified.manifest.version);await safeDirectory(parent,true);
   // An interrupted install can leave staging behind or promote the version
   // directory without publishing the index. The lock guarantees every

@@ -1,5 +1,5 @@
 import { authenticated, command, read } from './api.ts';
-import type { AdapterCapabilityV1, ForkCapability, ImportPreviewV1, ImportReceiptV1, ImportedConversationV1, SessionBranchV1, SessionCaptureV1 } from '../../../packages/contracts/session-branch.ts';
+import type { AdapterCapabilityV1, BranchRequestV1, ForkCapability, ImportPreviewV1, ImportReceiptV1, ImportedConversationV1, SessionBranchV1, SessionCaptureV1 } from '../../../packages/contracts/session-branch.ts';
 
 export interface SessionBranchOverview {
   enabled: { branch: boolean; import: boolean };
@@ -53,6 +53,7 @@ export const getImportedMessages = (conversationId: string, cursor?: string, sig
 
 export interface BranchCommandResult {
   intent: 'INSPECT' | 'START_NEW_WITH_QUOTE' | 'FORK_CONVERSATION';
+  request: BranchRequestV1 | null;
   capture: Pick<SessionCaptureV1, 'captureId' | 'sourceCut' | 'coverage' | 'truncated' | 'incompleteSource' | 'owner'> | null;
   branch: SessionBranchV1 | null;
   thread: { id: string } | null;
