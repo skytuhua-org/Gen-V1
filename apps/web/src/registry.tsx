@@ -9,6 +9,7 @@ export { ArtifactTitle } from './task-interface';
 import { DOCUMENT_SCHEMAS, type DocumentPreviewProps, type SignaturePadProps } from '../../../packages/ui-catalog/documents';
 import { useSecureArtifact } from './secure-artifact-context';
 import { useDocumentEvidence } from './document-evidence';
+import { useDocumentAssets } from './signature-assets';
 
 // Load task families on first use, rather than paying for every possible
 // interaction before the conversation and composer can become usable.
@@ -29,7 +30,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { committedVisualSignature, inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowArchitecture, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, SigningDocumentContext, SigningReviewContext, statePath, useChoiceValidation, useTaskAction, type ActionStatePreflight, type ReleaseFocus, type SigningDocument } from './task-context';
+import { committedVisualSignature, inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowArchitecture, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, SigningDocumentContext, SigningReviewContext, signingImageGrantFingerprint, statePath, useChoiceValidation, useTaskAction, type ActionStatePreflight, type ReleaseFocus, type SigningDocument, type SigningImageAccess } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -337,7 +338,35 @@ function linkedSigningDocument(element: ComponentRenderProps['element'], element
       confirm.props.disabled === true || typeof confirmationStateKey !== 'string' || [signatureStateKey, steps.stateKey].includes(confirmationStateKey) ||
       typeof actionId !== 'string' || !agentActions.includes(actionId) || !payloadBindings.includes(confirmationStateKey) ||
       !payloadBindings.includes(signatureStateKey)) return null;
-  return {stepStateKey: steps.stateKey, signatureStateKey, confirmationStateKey, signatureIndex, reviewIndex, reviewId, actionId, formChildren: review.children};
+  return {stepStateKey: steps.stateKey, signatureStateKey, confirmationStateKey, signatureIndex, reviewIndex, reviewId, actionId,
+    formChildren: review.children, pdfResourceId: preview.resourceId, pdfResourcePath: preview.resourcePath};
+}
+function LinkedSigningDocument({binding, children}: {binding: SigningDocument; children: ReactNode}) {
+  const store = useStateStore(), evidence = useDocumentEvidence(), assets = useDocumentAssets();
+  const saved = store.get(statePath(binding.signatureStateKey)), value = obj(saved);
+  const resourceId = value.kind === 'image' && typeof value.resourceId === 'string' ? value.resourceId : undefined;
+  const mark = committedVisualSignature(saved, evidence);
+  const grant = mark?.kind === 'image'
+    ? evidence?.resources.find(resource => resource.id === mark.resourceId && resource.threadId === evidence.threadId)
+    : undefined;
+  const fingerprint = grant && signingImageGrantFingerprint(grant);
+  const [current, setCurrent] = useState<{fingerprint: string; access: SigningImageAccess} | null>(null);
+  // Once access is absent, even an identical later grant starts a new lifetime.
+  if (fingerprint !== current?.fingerprint) {
+    const initialImageUrl = grant && fingerprint ? assets?.pendingImageUrl(binding.signatureStateKey, grant.id, fingerprint) : undefined;
+    setCurrent(grant && fingerprint ? {fingerprint, access: {resourceId: grant.id, initialImageUrl}} : null);
+  }
+  const imageAccess = current?.fingerprint === fingerprint ? current?.access ?? null : null;
+  const observeProjection = assets?.observeImageProjection, granted = Boolean(grant);
+  const pendingImageUrl = resourceId && !granted ? assets?.pendingImageUrl(binding.signatureStateKey, resourceId) : undefined;
+  // A receipt may arrive on an already-projected saved value, including journal replay.
+  useLayoutEffect(() => {
+    if (granted) observeProjection?.(binding.signatureStateKey, resourceId, fingerprint, imageAccess);
+  });
+  useLayoutEffect(() => {
+    if (!granted) observeProjection?.(binding.signatureStateKey, resourceId);
+  }, [observeProjection, binding.signatureStateKey, resourceId, granted]);
+  return <SigningDocumentContext value={{...binding, imageAccess, pendingImageUrl}}>{children}</SigningDocumentContext>;
 }
 function Split({ element, children }: ComponentRenderProps) {
   const elements = useContext(ArtifactElements), types = childTypes(element, elements, children);
@@ -383,7 +412,7 @@ function Split({ element, children }: ComponentRenderProps) {
   </DeliveryHandoffContext>;
   if (types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1) {
     const signing = linkedSigningDocument(element, elements, agentActions);
-    return <DocumentPair columns={columns} split>{signing ? <SigningDocumentContext value={signing}>{children}</SigningDocumentContext> : children}</DocumentPair>;
+    return <DocumentPair columns={columns} split>{signing ? <LinkedSigningDocument binding={signing}>{children}</LinkedSigningDocument> : children}</DocumentPair>;
   }
   return <div className="surface-split" style={{ gridTemplateColumns: columns, gap: recordsAndSource ? 8 : undefined }}>{children}</div>;
 }

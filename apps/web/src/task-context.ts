@@ -23,8 +23,13 @@ export const ReleaseInspectionContext = createContext<{
 export type SigningDocument = {
   stepStateKey: string; signatureStateKey: string; confirmationStateKey: string;
   signatureIndex: number; reviewIndex: number; reviewId: string; actionId: string; formChildren: string[];
+  pdfResourceId: string; pdfResourcePath?: string;
 };
-export const SigningDocumentContext = createContext<SigningDocument | null>(null);
+export type SigningImageAccess = {resourceId: string; initialImageUrl?: string};
+export const SigningDocumentContext = createContext<(SigningDocument & {imageAccess: SigningImageAccess | null; pendingImageUrl?: string}) | null>(null);
+export function signingImageGrantFingerprint(grant: DocumentEvidence['resources'][number]) {
+  return JSON.stringify([grant.id, grant.threadId, grant.path, grant.kind, grant.createdAt, grant.identity?.dev, grant.identity?.ino]);
+}
 export const SigningReviewContext = createContext<{
   binding: SigningDocument; isCurrent: () => boolean; openSignature: () => void;
 } | null>(null);

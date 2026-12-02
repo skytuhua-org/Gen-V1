@@ -1,16 +1,19 @@
-import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { storageKeys, readString, writeString, writeJson, remove, keysWithPrefix } from './local-store';
 import { useStateStore } from '@json-render/react';
 import type { ResourceGrant } from '../../../packages/contracts';
 import { MAX_SIGNATURE_PNG_BYTES, validateSignaturePng } from '../../../packages/ui-catalog/signature-data';
 import { bootstrap, command, getResourceContent } from './api';
+import { signingImageGrantFingerprint, type SigningImageAccess } from './task-context';
 
 type Pending = { id: string; stateKey: string; base64: string; resourceId?: string; error?: string };
+type PendingImageReceipt = {resourceId: string; url: string; bytes: Uint8Array; fingerprint?: string};
 const prefix = 'harness:signature-assets:v1:';
 const listeners = new Set<() => void>();
 const inFlight = new Set<string>();
 const preparationCounts=new Map<string,number>();
 const cache = new Map<string, Uint8Array>();
+const scopedCache = new WeakMap<SigningImageAccess, Uint8Array>();
 let version = 0;
 const emit = () => { version++; listeners.forEach(listener => listener()); };
 const keyFor = (threadId: string, stateId = '') => `${prefix}${encodeURIComponent(threadId)}:${encodeURIComponent(stateId)}`;
@@ -64,7 +67,13 @@ export async function fetchSignaturePng(resourceId: string, signal?: AbortSignal
   } finally { clearTimeout(timer); }
 }
 
-type Assets = { beginPreparation():()=>void; preview(stateKey: string): string | undefined; error(stateKey: string): string | undefined; save(stateKey: string, bytes: Uint8Array): void; clear(stateKey: string): void; retry(): void; get(resourceId: string, signal?: AbortSignal): Promise<Uint8Array> };
+type Assets = {
+  beginPreparation():()=>void; preview(stateKey: string): string | undefined; error(stateKey: string): string | undefined;
+  save(stateKey: string, bytes: Uint8Array): void; clear(stateKey: string): void; retry(): void;
+  get(resourceId: string, signal?: AbortSignal, access?: SigningImageAccess): Promise<Uint8Array>;
+  pendingImageUrl(stateKey: string, resourceId: string, fingerprint?: string): string | undefined;
+  observeImageProjection(stateKey: string, resourceId: string | undefined, fingerprint?: string, access?: SigningImageAccess | null): void;
+};
 const Context = createContext<Assets | null>(null);
 export const useDocumentAssets = () => useContext(Context);
 
@@ -72,6 +81,18 @@ export const useDocumentAssets = () => useContext(Context);
 export function DocumentAssetProvider({ threadId, stateId = '', active = true, children }: { threadId: string; stateId?: string; active?: boolean; children: ReactNode }) {
   const store = useStateStore(), key = keyFor(threadId, stateId);
   const revision = useSyncExternalStore(subscribe, () => version);
+  const projection = useMemo(() => ({ mounted: false, receipts: new Map<string, PendingImageReceipt>() }), [key]);
+  useLayoutEffect(() => {
+    projection.mounted = true;
+    return () => { projection.mounted = false; projection.receipts.clear(); };
+  }, [projection]);
+  const observeImageProjection = useCallback((stateKey: string, resourceId: string | undefined, fingerprint?: string, access?: SigningImageAccess | null) => {
+    const pending = projection.receipts.get(stateKey);
+    if (!pending) return;
+    if (fingerprint && pending.fingerprint === fingerprint && pending.resourceId === resourceId &&
+        access?.resourceId === resourceId && access.initialImageUrl === pending.url) scopedCache.set(access, pending.bytes);
+    if (pending.resourceId !== resourceId || fingerprint) projection.receipts.delete(stateKey);
+  }, [projection]);
   useEffect(() => {
     if (!active) return;
     let alive = true;
@@ -84,21 +105,55 @@ export function DocumentAssetProvider({ threadId, stateId = '', active = true, c
         if (!grant || grant.threadId !== threadId || grant.kind !== 'attachment' || typeof grant.id !== 'string') throw new Error('The host did not return a signature resource for this thread.');
         const current = read(key); if (!current.some(item => item.id === record.id)) return;
         if (cache.size >= 64) cache.delete(cache.keys().next().value!);
-        cache.set(`${threadId}:${grant.id}`, base64Bytes(record.base64));
+        const bytes = base64Bytes(record.base64);
+        cache.set(`${threadId}:${grant.id}`, bytes);
+        // The upload can be acknowledged before its grant reaches the snapshot.
+        // Until projection, the owner's local PNG is only a pending preview.
+        if (projection.mounted) {
+          const fingerprint = typeof grant.path === 'string' && typeof grant.createdAt === 'string' &&
+            (grant.identity === undefined || typeof grant.identity?.dev === 'string' && typeof grant.identity?.ino === 'string')
+            ? signingImageGrantFingerprint(grant) : undefined;
+          projection.receipts.set(record.stateKey, {resourceId: grant.id, url: `data:image/png;base64,${record.base64}`, bytes, fingerprint});
+        }
         if (alive) { store.set(pathFor(record.stateKey), { kind: 'image', resourceId: grant.id }); write(key, current.filter(item => item.id !== record.id)); }
         else write(key, current.map(item => item.id === record.id ? { ...item, resourceId: grant.id } : item));
       }).catch(error => { write(key, read(key).map(item => item.id === record.id ? { ...item, error: error instanceof Error ? error.message : 'Signature upload failed. Retry to continue.' } : item)); }).finally(() => { inFlight.delete(record.id); emit(); });
     }
     return () => { alive = false; };
-  }, [key, threadId, revision, store, active]);
+  }, [key, threadId, revision, store, active, projection]);
   const value = useMemo<Assets>(() => ({
     beginPreparation:()=>{preparationCounts.set(key,(preparationCounts.get(key)??0)+1);emit();let completed=false;return()=>{if(completed)return;completed=true;const remaining=(preparationCounts.get(key)??1)-1;if(remaining>0)preparationCounts.set(key,remaining);else preparationCounts.delete(key);emit();};},
     preview: stateKey => { const record = readSafe(key)?.find(item => item.stateKey === stateKey); return record ? `data:image/png;base64,${record.base64}` : undefined; },
     error: stateKey => readSafe(key)?.find(item => item.stateKey === stateKey)?.error,
-    save: (stateKey, bytes) => { validateSignaturePng(bytes); const record = { id: crypto.randomUUID(), stateKey, base64: pngDataUrl(bytes).split(',')[1] }; write(key, [...recover(key).filter(item => item.stateKey !== stateKey), record]); },
-    clear: stateKey => write(key, recover(key).filter(item => item.stateKey !== stateKey)),
+    save: (stateKey, bytes) => { validateSignaturePng(bytes); const record = { id: crypto.randomUUID(), stateKey, base64: pngDataUrl(bytes).split(',')[1] }; projection.receipts.delete(stateKey); write(key, [...recover(key).filter(item => item.stateKey !== stateKey), record]); },
+    clear: stateKey => { projection.receipts.delete(stateKey); write(key, recover(key).filter(item => item.stateKey !== stateKey)); },
     retry: () => write(key, recover(key).map(({ error: _error, ...record }) => record)),
-    get: async (resourceId, signal) => { const identity = `${threadId}:${resourceId}`; const saved = cache.get(identity); if (saved) return saved.slice(); const bytes = await fetchSignaturePng(resourceId, signal); if (cache.size >= 64) cache.delete(cache.keys().next().value!); cache.set(identity, bytes); return bytes.slice(); },
-  }), [key, threadId, revision]);
+    pendingImageUrl: (stateKey, resourceId, fingerprint) => {
+      const pending = projection.receipts.get(stateKey);
+      return pending?.resourceId === resourceId && (fingerprint === undefined || pending.fingerprint === fingerprint) ? pending.url : undefined;
+    },
+    observeImageProjection,
+    get: async (resourceId, signal, access) => {
+      if (access) {
+        if (access.resourceId !== resourceId) throw new Error('Choose a signature resource belonging to this thread.');
+        signal?.throwIfAborted();
+        const saved = scopedCache.get(access);
+        if (saved) return saved.slice();
+        const bytes = await fetchSignaturePng(resourceId, signal);
+        signal?.throwIfAborted();
+        // Use one validated version when parallel reads for the same grant finish.
+        const current = scopedCache.get(access) ?? bytes;
+        scopedCache.set(access, current);
+        return current.slice();
+      }
+      const identity = `${threadId}:${resourceId}`;
+      const saved = cache.get(identity);
+      if (saved) return saved.slice();
+      const bytes = await fetchSignaturePng(resourceId, signal);
+      if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+      cache.set(identity, bytes);
+      return bytes.slice();
+    },
+  }), [key, threadId, revision, projection, observeImageProjection]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
