@@ -92,6 +92,32 @@ Harness changes:
 
 A local structure-validation run of the hardened harness (not committed, and not proof for any merged head) used the 0.6.5 package built from `00a315f11`. It produced 70 rows: 68 PASS and the 2 BLOCKED-by-design rows above. Two temporary standard users installed the package per-user; both installs exited 0 and their manifests verified. The profiles-ON run had all three profiles ON. Both negative controls came out `BLOCKED`/`CONTROL_UNREACHABLE`. The firewall was restored to OFF with 0 proof rules left.
 
+## Install custody (#3247): trusted layout for the final run
+
+#3247 holds every per-user install as `INSTALL_CUSTODY_UNTRUSTED`: `%LOCALAPPDATA%\Programs` is owned and writable by the user. A final packaged proof therefore cannot run the matrix from the per-user installs alone. `drive --trusted-layout 1` adds an administrator step after the per-user installs:
+
+- **Provisioning.** The packaged `resources` tree is copied with `robocopy` to `%ProgramFiles%\GenV1M03Proof-<id>\resources`. The tree's owner is set to `BUILTIN\Administrators` (`icacls /setowner *S-1-5-32-544 /T`). The ACLs are then reset to inherit from Program Files (`icacls /reset /T`), which gives Users and ALL APPLICATION PACKAGES read/execute only. The copy's packaged inputs are re-verified. If any step fails, the driver aborts instead of falling back to user-writable resources.
+- **Matrix and pairs.** They run from the trusted copy as the same temporary Medium-integrity standard users.
+- **Rows run as standard user A** (`matrix --custody 1`):
+  - `trusted-layout-custody`: the packaged `windows-appcontainer-install-custody.ts` check accepts the trusted copy.
+  - `per-user-install-custody-held`: the same check refuses user A's own per-user install. This is the expected hold.
+  - `trusted-layout-user-write-denied`: an unconfined process of user A cannot create a file in the trusted host tree.
+- **Cleanup row.** `trusted-layout-removed`: the copy is deleted with `rd /s /q \\?\...`, because some package paths exceed `MAX_PATH`.
+- **Truthful holds.** A package built before #3247 has no install-custody module, so both custody rows are `BLOCKED`. A missing per-user install makes `per-user-install-custody-held` `BLOCKED`. An unclassified write error is `INCONCLUSIVE`. Without `--trusted-layout 1`, `trusted-layout-removed` is `BLOCKED`.
+
+Harness validation only (not proof): the #3247 module at `384d6e789` was copied into an administrator-provisioned copy of a 0.6.5 package built from `de3f793f5` and run as Administrator. It checked 42 objects in about 2.0 s and returned no problem. The same check refused the Administrator's per-user install because the launcher grants the owning account rights beyond read. The validation copy and the copied module were removed.
+
+### Synthetic HKLM provisioning: assessment
+
+#3247's synthetic anchor E2E stages under `HKCU\Software\GenM03Synthetic-<id>`, so it cannot show registry custody. `approvalPolicyPathsUnder(base)` in `scripts/windows-appcontainer-approval-tooling.ts` can place the same key layout under a throwaway `HKLM\SOFTWARE\GenM03Synthetic-<id>`, which is SYSTEM/Administrators-owned. The provisioning script, the revocation script and `trustAnchorSnapshotScript` would then exercise real HKLM ACLs and ownership, using per-run synthetic keys and `SYNTHETIC-NOT-A-*` refs.
+
+This is truthful only as synthetic registry-custody evidence, for three reasons:
+- Production reads only the fixed `HKLM\SOFTWARE\Policies` path, which is never written, so production composition still holds.
+- The output must be labelled `{synthetic: true, organizationalApproval: false}`.
+- Cleanup must delete the whole synthetic subtree and check that nothing remains.
+
+The packaged harness does not drive host composition or approval, so this belongs with #3247's gated synthetic E2E rather than with the packaged matrix. Nothing in this lane writes HKLM.
+
 ## Reproduce
 
 Packaging inputs (free): CPython 3.14.9 (NuGet), the pinned Hermes and integration wheels,
@@ -106,7 +132,7 @@ $R='C:/m03pkg/out/desktop-release-0.6.5/win-unpacked/resources'
 # Clean clone at the packaged commit, plus this harness file:
 & "$R/node/node.exe" --experimental-transform-types scripts/prove-windows-appcontainer-packaged.ts bind --resources $R --installed "$env:LOCALAPPDATA/Programs/generative-harness-desktop/resources" --repo . --out C:/m03pkg/bind.json
 # Elevated administrator driver. It creates and deletes two temporary standard accounts:
-& "$R/node/node.exe" --experimental-transform-types scripts/prove-windows-appcontainer-packaged.ts drive --resources $R --installer C:/m03pkg/out/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe --run C:/m03pkg/run --bind C:/m03pkg/bind.json --out docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json
+& "$R/node/node.exe" --experimental-transform-types scripts/prove-windows-appcontainer-packaged.ts drive --resources $R --installer C:/m03pkg/out/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe --run C:/m03pkg/run --bind C:/m03pkg/bind.json --firewall-runs 1 --trusted-layout 1 --out docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json
 ```
 
 The `matrix` and `pair` modes are what the driver runs as each standard user.

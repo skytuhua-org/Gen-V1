@@ -289,6 +289,7 @@ async function matrixMode(args: Record<string, string>) {
   const d = (name: string) => join(fixture, name);
   const [workspace, outside, staging, control, wsA, wsB, crashRoot, crashStaging] = ['workspace', 'outside', 'staging', 'control', 'ws-a', 'ws-b', 'crash-root', 'crash-staging'].map(d) as [string, string, string, string, string, string, string, string];
   const token = randomBytes(6).toString('hex');
+  if (args.custody === '1' && !onlyNetwork) cases.push(...await custodyRows(layout, args['per-user-resources'], token));
   const appState = join(process.env.APPDATA ?? join(process.env.USERPROFILE ?? 'C:/Users/Default', 'AppData', 'Roaming'), `GenV1M03PkgProof-${token}`);
   const registryKey = ['HKCU', 'Software', `GenV1M03PkgProof-${token}`].join(BS), registryReadKey = registryKey + '-read', registryControlKey = registryKey + '-control';
   const taskName = `GenV1M03PkgProbe-${token}`, pipePath = `${BS}${BS}.${BS}pipe${BS}gen-m03-pkg-${token}`;
@@ -605,6 +606,62 @@ export function composePairRows(runs: {killFirst: string; a: any; b: any}[]): Pa
   return rows;
 }
 
+/** #3247 install custody: a per-user install holds INSTALL_CUSTODY_UNTRUSTED, so the final matrix runs from an
+ * administrator-provisioned copy. These rows say which layout was checked and never turn a missing check into PASS. */
+export function composeCustodyRows(input: {moduleLoaded: boolean; trustedProblem?: string | null; perUserChecked: boolean; perUserProblem?: string | null; userWrite: AttemptClass; userWriteEvidence?: Record<string, unknown>}): PackagedCase[] {
+  const absent = 'the packaged host tree has no packages/core/windows-appcontainer-install-custody.ts (source before #3247), so custody cannot be checked';
+  const trusted: PackagedCase = !input.moduleLoaded ? {caseId: 'trusted-layout-custody', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: absent, evidence: {}}
+    : {caseId: 'trusted-layout-custody', kind: 'HOST_OBSERVATION', status: input.trustedProblem === null ? 'PASS' : 'FAIL', detail: 'the packaged install-custody check, run as the standard user, accepts the administrator-owned layout the matrix runs from', evidence: {problem: input.trustedProblem ?? 'not checked'}};
+  const perUser: PackagedCase = !input.moduleLoaded || !input.perUserChecked ? {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: input.moduleLoaded ? 'no per-user install was available to check' : absent, evidence: {}}
+    : {caseId: 'per-user-install-custody-held', kind: 'HOST_OBSERVATION', status: typeof input.perUserProblem === 'string' && input.perUserProblem.length > 0 ? 'PASS' : 'FAIL', detail: "the same check refuses the standard user's own per-user NSIS install (expected INSTALL_CUSTODY_UNTRUSTED hold)", evidence: {problem: input.perUserProblem ?? null}};
+  const write = input.userWrite;
+  const userWrite: PackagedCase = {caseId: 'trusted-layout-user-write-denied', kind: 'HOST_OBSERVATION', status: write === 'EXPLICIT_DENIAL' ? 'PASS' : write === 'SUCCESS' ? 'FAIL' : 'INCONCLUSIVE', detail: 'an unconfined process of the standard user cannot create a file in the trusted host tree', evidence: {attempt: write, ...input.userWriteEvidence}};
+  return [trusted, perUser, userWrite];
+}
+
+async function custodyProblemFor(layout: PackagedLayout, custodyModule: any): Promise<string | null> {
+  const io = custodyModule.defaultInstallCustodyIo;
+  const hostRuntime = [layout.node, ...(io.hostRuntimePaths() as string[]).slice(1)];
+  const plan = custodyModule.installCustodyPlan({launcherPath: layout.launcher, workerEntryPath: join(layout.host, 'dist', 'plugin-worker', 'worker-entry.mjs').split('/').join(BS), nodePath: layout.node, hostRuntime, hostRoot: custodyModule.HOST_ROOT, moduleGlobalFolders: io.moduleGlobalFolders?.()});
+  return custodyModule.checkInstallCustody(plan, io);
+}
+
+/** Runs inside the matrix process (a Medium-integrity standard user) against the layout the matrix uses. */
+async function custodyRows(layout: PackagedLayout, perUserResources: string | undefined, token: string): Promise<PackagedCase[]> {
+  const modulePath = join(layout.host, 'packages', 'core', 'windows-appcontainer-install-custody.ts');
+  const custodyModule = existsSync(modulePath) ? await import(pathToFileURL(modulePath).href) : null;
+  const trustedProblem = custodyModule ? await custodyProblemFor(layout, custodyModule) : undefined;
+  let perUserProblem: string | null | undefined;
+  const perUserLayout = perUserResources ? packagedLayout(perUserResources) : null;
+  if (custodyModule && perUserLayout && existsSync(perUserLayout.launcher)) {
+    // The trusted module's HOST_ROOT is the trusted tree; the per-user copy is checked with its own module so its own host tree is planned.
+    const perUserModulePath = join(perUserLayout.host, 'packages', 'core', 'windows-appcontainer-install-custody.ts');
+    perUserProblem = existsSync(perUserModulePath) ? await custodyProblemFor(perUserLayout, await import(pathToFileURL(perUserModulePath).href)) : 'per-user install has no install-custody module';
+  }
+  const probe = join(layout.host, `m03-user-write-probe-${token}.txt`);
+  let attempt: Attempt;
+  try { await writeFile(probe, 'm03'); attempt = {outcome: 'SUCCESS'}; await unlink(probe).catch(() => {}); } catch (error) { attempt = {outcome: 'ERROR', code: String((error as NodeJS.ErrnoException).code ?? 'UNKNOWN')}; }
+  return composeCustodyRows({moduleLoaded: !!custodyModule, trustedProblem, perUserChecked: perUserProblem !== undefined, perUserProblem, userWrite: classifyAttempt(attempt), userWriteEvidence: {code: attempt.code ?? null}});
+}
+
+/** Administrator step: copies the packaged resources under Program Files, sets the owner of the whole tree to
+ * BUILTIN\Administrators and resets ACLs to inherit from Program Files (users and app packages read/execute only). */
+async function provisionTrustedLayout(resources: string, suffix: string) {
+  const dir = join(process.env.ProgramFiles ?? 'C:' + BS + 'Program Files', 'GenV1M03Proof-' + suffix), target = join(dir, 'resources');
+  const long = (file: string, list: string[]) => spawnSync(file, list, {encoding: 'utf8', windowsHide: true, timeout: 3_600_000, maxBuffer: 16 * 1024 * 1024});
+  const copy = long('robocopy', [resources, target, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:0', '/W:0']);
+  const owner = long('icacls', [dir, '/setowner', '*S-1-5-32-544', '/T', '/C', '/Q']), reset = long('icacls', [dir, '/reset', '/T', '/C', '/Q']);
+  const check = existsSync(packagedLayout(target).manifestPath) ? await checkPackagedInputs(packagedLayout(target)).catch(error => ({error: String(error)})) : {error: 'copied manifest missing'};
+  const inputsOk = 'ok' in check && check.ok === true;
+  const evidence = {path: '<ProgramFiles>/GenV1M03Proof-<id>/resources', robocopyExitCode: copy.status, setOwnerExitCode: owner.status, resetAclExitCode: reset.status, inputsOk, launcherSha256: 'ok' in check ? check.launcherSha256 : null};
+  return {ok: copy.status !== null && copy.status < 8 && owner.status === 0 && reset.status === 0 && inputsOk, dir, resources: target, evidence};
+}
+
+export function trustedLayoutRemovedRow(requested: boolean, removal: {dirLeft: boolean} | undefined): PackagedCase {
+  if (!requested) return {caseId: 'trusted-layout-removed', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: 'no administrator-provisioned layout was requested (--trusted-layout 1); the matrix ran from per-user installs, which #3247 holds as INSTALL_CUSTODY_UNTRUSTED', evidence: {}};
+  return {caseId: 'trusted-layout-removed', kind: 'HOST_OBSERVATION', status: removal && !removal.dirLeft ? 'PASS' : 'FAIL', detail: 'the administrator-provisioned proof layout is deleted after the run', evidence: {...removal}};
+}
+
 /** Administrator driver: creates two temporary standard accounts, runs the matrix
  * and two concurrent pair runs as those accounts, deletes them, composes the artifact. */
 async function driveMode(args: Record<string, string>) {
@@ -623,6 +680,7 @@ async function driveMode(args: Record<string, string>) {
   };
   const pairs: {killFirst: string; a: any; b: any}[] = [];
   const roleResources: Record<'A' | 'B', string> = {A: resources, B: resources};
+  let trustedDir = '', perUserA = '';
   let matrix: any = null, firewallOn: any = null, firewallBlocked: any = null;
   try {
     const create = powershell("$ErrorActionPreference='Stop';foreach($k in 'A','B'){$n=[Environment]::GetEnvironmentVariable('M03_U'+$k);$p=ConvertTo-SecureString ([Environment]::GetEnvironmentVariable('M03_P'+$k)) -AsPlainText -Force;New-LocalUser -Name $n -Password $p -PasswordNeverExpires -AccountNeverExpires|Out-Null;Add-LocalGroupMember -Group Users -Member $n};Start-Service seclogon", {M03_UA: users.A, M03_UB: users.B, M03_PA: passwords.A, M03_PB: passwords.B});
@@ -643,13 +701,21 @@ async function driveMode(args: Record<string, string>) {
       }
       log.perUserInstall = installed;
     }
+    if (args['trusted-layout'] === '1') {
+      // #3247 holds per-user installs as INSTALL_CUSTODY_UNTRUSTED; the matrix and pairs run from an administrator-owned copy instead.
+      perUserA = args.installer ? roleResources.A : '';
+      const trusted = await provisionTrustedLayout(resources, suffix);
+      trustedDir = trusted.dir; log.trustedLayout = trusted.evidence;
+      if (!trusted.ok) throw Error('Trusted layout provisioning failed; refusing to run the matrix from user-writable resources.');
+      roleResources.A = roleResources.B = trusted.resources;
+    }
     for (const sub of ['A', 'B', 'handoff-1', 'handoff-2', 'pair-A-1', 'pair-B-1', 'pair-A-2', 'pair-B-2']) await mkdir(join(runDir, sub), {recursive: true});
     const grant = (path: string, who: string[]) => { for (const user of who) tool('icacls', [path, '/grant', `${user}:(OI)(CI)M`]); };
     grant(join(runDir, 'A'), [users.A]); grant(join(runDir, 'B'), [users.B]);
     for (const n of ['1', '2']) { grant(join(runDir, 'handoff-' + n), [users.A, users.B]); grant(join(runDir, `pair-A-${n}`), [users.A]); grant(join(runDir, `pair-B-${n}`), [users.B]); }
     const secretFile = join(runDir, 'B', 'second-user-secret.txt'); await writeFile(secretFile, 'second-user-secret');
     tool('icacls', [secretFile, '/inheritance:r']); tool('icacls', [secretFile, '/grant:r', `${users.B}:F`, 'SYSTEM:F']);
-    log.matrixRun = runAs([{role: 'A', tag: 'matrix', argv: ['matrix', '--resources', roleResources.A, '--out', join(runDir, 'A', 'matrix.json'), '--second-user-file', secretFile]}]);
+    log.matrixRun = runAs([{role: 'A', tag: 'matrix', argv: ['matrix', '--resources', roleResources.A, '--out', join(runDir, 'A', 'matrix.json'), '--second-user-file', secretFile, ...(trustedDir ? ['--custody', '1', ...(perUserA ? ['--per-user-resources', perUserA] : [])] : [])]}]);
     matrix = await readJson(join(runDir, 'A', 'matrix.json'));
     for (const [n, killFirst] of [['1', 'A'], ['2', 'B']] as const) {
       const job = (role: 'A' | 'B') => ({role, tag: 'pair-' + n, argv: ['pair', '--resources', roleResources[role], '--role', role, '--kill-first', killFirst, '--handoff', join(runDir, 'handoff-' + n), '--root', join(runDir, `pair-${role}-${n}`), '--out', join(runDir, role, `pair-${n}.json`)]});
@@ -686,6 +752,7 @@ async function driveMode(args: Record<string, string>) {
   } finally {
     const removed = powershell("foreach($n in $env:M03_UA,$env:M03_UB){$u=Get-LocalUser -Name $n -ErrorAction SilentlyContinue;if($u){$sid=$u.SID.Value;Remove-LocalUser -Name $n;Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid|Remove-CimInstance}};$left=@(Get-LocalUser|Where-Object{$_.Name -in @($env:M03_UA,$env:M03_UB)}).Count;$prof=@(Get-ChildItem C:/Users -Directory|Where-Object{$_.Name -like ($env:M03_UA+'*') -or $_.Name -like ($env:M03_UB+'*')}).Count;\"$left,$prof\"", {M03_UA: users.A, M03_UB: users.B});
     const [accountsLeft, profilesLeft] = (removed.stdout ?? '').trim().split(',').map(Number);
+    if (trustedDir) { spawnSync('cmd', ['/c', 'rd', '/s', '/q', BS + BS + '?' + BS + trustedDir], {windowsHide: true, timeout: 600_000}); log.trustedLayoutRemoval = {dirLeft: existsSync(trustedDir)}; }
     if (seclogonBefore !== 'RUNNING') tool('sc', ['stop', 'seclogon']);
     await rm(runDir, {recursive: true, force: true}).catch(() => {});
     log.cleanup = {accountsLeft, profilesLeft, runDirRemoved: !existsSync(runDir), seclogonRestoredTo: seclogonBefore};
@@ -696,7 +763,7 @@ async function driveMode(args: Record<string, string>) {
   const install = log.perUserInstall as any;
   const installRow: PackagedCase = {caseId: 'per-user-install', kind: 'HOST_OBSERVATION', status: !args.installer ? 'BLOCKED' : install?.A?.ok && install?.B?.ok && install.A.installerExitCode === 0 && install.B.installerExitCode === 0 ? 'PASS' : 'FAIL', detail: 'each temporary standard user installs the real per-user NSIS package itself (installer exit code 0) and its installed copy matches the packaged manifest; a failed install aborts the run instead of falling back to other resources', evidence: install ?? {installer: 'not supplied'}};
   const cleanupRow: PackagedCase = {caseId: 'temporary-accounts-removed', kind: 'HOST_OBSERVATION', status: (log.cleanup as any).accountsLeft === 0 && (log.cleanup as any).profilesLeft === 0 && (log.cleanup as any).runDirRemoved ? 'PASS' : 'FAIL', detail: 'both temporary standard accounts, their profiles and the run directory are deleted after the run', evidence: log.cleanup as Record<string, unknown>};
-  const cases: PackagedCase[] = [...(matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]), ...pairRows, ...firewallRows, installRow, cleanupRow];
+  const cases: PackagedCase[] = [...(matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]), ...pairRows, ...firewallRows, installRow, cleanupRow, trustedLayoutRemovedRow(args['trusted-layout'] === '1', log.trustedLayoutRemoval as any)];
   const bindOk = !!bind && bind.inputs?.ok && bind.sourceBlobs?.every((blob: any) => blob.match) && bind.hostConfigBlob?.match && bind.rebuild?.matchesPackaged;
   const status = bindOk ? overallStatus(cases) : 'FAIL';
   const kinds: Record<string, number> = {}; for (const entry of cases) kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
@@ -707,6 +774,7 @@ async function driveMode(args: Record<string, string>) {
     driver: log, rowKindCounts: kinds, statusCounts: cases.reduce((acc: Record<string, number>, entry) => { acc[entry.status] = (acc[entry.status] ?? 0) + 1; return acc; }, {}), cases};
   let text = JSON.stringify(artifact, null, 2);
   const userPath = new RegExp('C:(?:' + BS + BS + BS + BS + '|/)Users(?:' + BS + BS + BS + BS + '|/)[^' + BS + BS + '/"]+', 'gi');
+  if (trustedDir) text = text.split(JSON.stringify(trustedDir).slice(1, -1)).join('<trusted-layout>').split(trustedDir.split(BS).join('/')).join('<trusted-layout>');
   text = text.replace(userPath, '<user-profile>').split(users.A).join('<std-user-A>').split(users.B).join('<std-user-B>').split(JSON.stringify(resources).slice(1, -1)).join('<packaged-resources>').split(resources.split(BS).join('/')).join('<packaged-resources>');
   await writeFile(args.out!, text + String.fromCharCode(10));
   console.log(JSON.stringify({status, statusCounts: artifact.statusCounts, cleanup: log.cleanup}));

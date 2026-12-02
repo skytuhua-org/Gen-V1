@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composeFirewallRows, composePairRows, gitBlobOf, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles} from '../scripts/prove-windows-appcontainer-packaged.ts';
+import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composeCustodyRows, composeFirewallRows, composePairRows, gitBlobOf, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
 
 const repo = resolve(import.meta.dirname, '..');
 const error = (code: string) => ({outcome: 'ERROR', code});
@@ -178,5 +178,29 @@ describe('firewall profile rows', () => {
     expect(composeFirewallRows(true, {...on, ...fw('OFF')}, blocked, {exitCode: 0, rulesLeft: 0})[0]!.status).toBe('FAIL');
     expect(composeFirewallRows(true, on, blocked, null).at(-1)!.status).toBe('INCONCLUSIVE');
     expect(composeFirewallRows(true, on, blocked, {exitCode: 0, rulesLeft: 1}).at(-1)!.status).toBe('FAIL');
+  });
+});
+
+describe('install-custody rows (#3247 trusted layout)', () => {
+  const status = (rows: {caseId: string; status: string}[]) => Object.fromEntries(rows.map(row => [row.caseId, row.status]));
+  it('passes only when the trusted layout is accepted, the per-user install is refused and user writes are denied', () => {
+    expect(status(composeCustodyRows({moduleLoaded: true, trustedProblem: null, perUserChecked: true, perUserProblem: 'owner is the user', userWrite: 'EXPLICIT_DENIAL'})))
+      .toEqual({'trusted-layout-custody': 'PASS', 'per-user-install-custody-held': 'PASS', 'trusted-layout-user-write-denied': 'PASS'});
+  });
+  it('fails a refused trusted layout, an accepted per-user install and a successful user write', () => {
+    expect(status(composeCustodyRows({moduleLoaded: true, trustedProblem: 'Users write ACE', perUserChecked: true, perUserProblem: null, userWrite: 'SUCCESS'})))
+      .toEqual({'trusted-layout-custody': 'FAIL', 'per-user-install-custody-held': 'FAIL', 'trusted-layout-user-write-denied': 'FAIL'});
+  });
+  it('never turns a missing custody module, missing per-user install or unclassified write error into PASS', () => {
+    expect(status(composeCustodyRows({moduleLoaded: false, perUserChecked: false, userWrite: 'OTHER_ERROR'})))
+      .toEqual({'trusted-layout-custody': 'BLOCKED', 'per-user-install-custody-held': 'BLOCKED', 'trusted-layout-user-write-denied': 'INCONCLUSIVE'});
+    expect(status(composeCustodyRows({moduleLoaded: true, trustedProblem: null, perUserChecked: false, userWrite: 'NO_PROBE'})))
+      .toEqual({'trusted-layout-custody': 'PASS', 'per-user-install-custody-held': 'BLOCKED', 'trusted-layout-user-write-denied': 'INCONCLUSIVE'});
+  });
+  it('records the trusted layout removal truthfully', () => {
+    expect(trustedLayoutRemovedRow(false, undefined).status).toBe('BLOCKED');
+    expect(trustedLayoutRemovedRow(true, {dirLeft: false}).status).toBe('PASS');
+    expect(trustedLayoutRemovedRow(true, {dirLeft: true}).status).toBe('FAIL');
+    expect(trustedLayoutRemovedRow(true, undefined).status).toBe('FAIL');
   });
 });
