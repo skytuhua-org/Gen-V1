@@ -20,6 +20,7 @@ import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLaunc
 import {admitIsolatedPackage} from '../../packages/plugins/lifecycle.ts';
 import {readPluginIndex} from '../../packages/plugins/installation.ts';
 import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
+import {loadProvenWindowsContainerBackend} from '../../packages/workspace/managed-child.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import {configureHostCapabilityFlags,readCapabilityFlagOverrides,capabilityEnabled,type CapabilityFlagKey} from '../../packages/core/capability-flags.ts';
 import {createSidecarControlDriver,type ControlSidecarChannel} from '../../packages/core/control-sidecar-driver.ts';
@@ -124,7 +125,15 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  try {
   profile=make.acquireProfile(resolve(options.dataDir));
   releaseCapabilities=configureHostCapabilityFlags(options.capabilityFlags);
-  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
+  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});
+  // The committed M03 proof artifact is the source-lock approval input. It is
+  // accepted only when its backend/proof source blobs and live daemon/image/CLI
+  // custody still match exactly; otherwise no backend is synthesized.
+  const provenWindowsBackend=await loadProvenWindowsContainerBackend({});
+  const configuredBackends=[...(options.isolationBackends??[])];
+  if(provenWindowsBackend&&!configuredBackends.some(backend=>backend.backendId===provenWindowsBackend.backend.backendId))configuredBackends.push(provenWindowsBackend.backend);
+  const approvedBackendId=options.approvedBackendId??provenWindowsBackend?.backend.backendId??null;
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId,backends:configuredBackends});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
@@ -135,8 +144,8 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // recorded hold is what the catalog reports.
   isolated=new IsolatedExtensionHost({
    enabled:()=>capabilityEnabled('plugins.isolatedV1'),
-   approvedBackendId:()=>options.approvedBackendId,
-   backends:()=>options.isolationBackends??[],
+   approvedBackendId:()=>approvedBackendId,
+   backends:()=>configuredBackends,
    launcher:createSpawnWorkerLauncher({entryPath:fileURLToPath(new URL('../../packages/plugins/worker-entry.ts',import.meta.url)),genVersion:version}),
    // Production activation uses only the backend-bound confined transport.
    // The direct-spawn launcher above remains the explicit development/test
