@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "proofKind": "M13_ISOLATED_CONTAINER_WORKER_V1",
-  "startedAt": "2026-12-02T04:06:33.139Z",
-  "endedAt": "2026-12-02T04:06:47.963Z",
+  "startedAt": "2026-12-02T05:14:44.343Z",
+  "endedAt": "2026-12-02T05:14:58.771Z",
   "overall": "PASS",
   "checks": {
     "activation": true,
@@ -22,8 +22,8 @@
   "m03ProofRef": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\docs\\implementation\\v3\\m03-windows-container-proof.json",
   "backend": {
     "backendId": "windows-docker-container-v1",
-    "configurationSha256": "463aec7d4a33f78eb381d25ec1bc04cc29e54dead4b81a09ff6cf2020d7ab12d",
-    "backendSourceBlobSha": "8a24aa6873c8046c8bcc1902c4b154d50e899470",
+    "configurationSha256": "8cf37be52e74d9caa91fbcc83984265a33869b6e77e065731748c3fe33462439",
+    "backendSourceBlobSha": "2d4c96a02de76a99e9325cf6a8610577f37f7325",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
     "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd"
   },
@@ -37,11 +37,11 @@
     "synthetic package and data fixture"
   ],
   "source": {
-    "headSha": "5f1e23f46d1151981a8fd6112970f340d5bc7220",
+    "headSha": "800596d115e8582a6b23501d78abe3b71ea6883b",
     "m03Source": {
-      "headSha": "db2f657c9d8550397ed19e45a8a10bbfc298bb9a",
+      "headSha": "00e1004ddd4bd2a019025f7f5ca0fecf4fc02d7f",
       "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
-      "backendBlobSha": "8a24aa6873c8046c8bcc1902c4b154d50e899470",
+      "backendBlobSha": "2d4c96a02de76a99e9325cf6a8610577f37f7325",
       "worktreeCleanBeforeProof": true
     }
   }

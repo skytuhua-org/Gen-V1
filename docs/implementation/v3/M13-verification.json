@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M13-isolated-reversible-extension-lifecycle",
   "baseSha": "f11e31d2259f19cfedb139cf5a5d967dd75c778c",
-  "sourceLockDigest": "38fa96b64b7f955bdde6b32f880ba668b4252a1abbbbce022e830ed07ada8b6e",
+  "sourceLockDigest": "d783bf0137e501f3c79ebdf482c9a04d85d5cafa36cb7e80fd2633e4fbee0f67",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -161,10 +161,10 @@
             "tsx",
             "scripts/prove-windows-container-backend.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T03:58:33.516Z",
-          "endedAt": "2026-12-02T04:00:32.584Z",
+          "startedAt": "2026-12-02T05:12:36.336Z",
+          "endedAt": "2026-12-02T05:14:37.105Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -248,22 +248,20 @@
       "commands": [
         {
           "argv": [
-            "env",
-            "GIT_HEAD=5f1e23f46d1151981a8fd6112970f340d5bc7220",
             "pnpm",
             "exec",
             "tsx",
             "scripts/prove-isolated-container-worker.ts"
           ],
-          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m13",
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m13",
           "executableIdentity": "node v24.22.2 / pnpm 10.30.3 (win32-x64)",
-          "startedAt": "2026-12-02T04:06:33.139Z",
-          "endedAt": "2026-12-02T04:06:47.963Z",
+          "startedAt": "2026-12-02T05:14:44.343Z",
+          "endedAt": "2026-12-02T05:14:58.771Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/m13-proof.log",
-          "logDigest": "4e507b9f6fbe0a1513ce8dd162979279355c48975cb2373e99b2c7efd8e11599"
+          "logDigest": "6ccea1b6cf187bf7db70d3456c8c3e227fc3ac3bcb320576d95a3b3a2bc4510d"
         }
       ],
       "artifactRefs": [

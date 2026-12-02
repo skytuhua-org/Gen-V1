@@ -153,11 +153,11 @@
     },
     {
       "path": "docs/implementation/v3/m03-windows-container-proof.json",
-      "blobSha": "7eae89d2b57de2e77248397992529363c72bbc11"
+      "blobSha": "ee8cc4cd07f0fa41687c3f2a1bc438153cdbd69a"
     },
     {
       "path": "docs/implementation/v3/m13-isolated-container-worker-proof.json",
-      "blobSha": "c4c383253cc708c670ae1f2f5ec0dddcda340d7f"
+      "blobSha": "1d5341d59fe1b5f554032324792b8dd2e11ec73d"
     },
     {
       "path": "docs/implementation/v3/m13-isolated-container-worker-proof-attempt1.json",
