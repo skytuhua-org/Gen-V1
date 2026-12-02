@@ -7,9 +7,9 @@ import {HarnessError,type RunContext,type Thread,type ToolCall} from '../contrac
 import type {Store} from '../storage/store.ts';
 import {digest} from '../storage/store.ts';
 import type {AgentWorkV1} from '../contracts/agent-work.ts';
-import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
+import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend,type PlatformProof} from '../core/execution-policy.ts';
 import type {ObservedVerificationBackend} from '../core/verification-executor-binding.ts';
-import {probeWindowsDockerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
+import {probeWindowsDockerBackend,createWindowsContainerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
 import type {ManagedChildAllocationInput,ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 import type {ProjectTools} from './tools.ts';
 
@@ -65,6 +65,37 @@ export interface ManagedChildWorkspaceHooksOptions{
  proofScriptPath?:string;
  nodeExecutable?:string;
  stagingRoot?:string;
+}
+export interface ProvenWindowsContainerBackendOptions{
+ proofPath?:string;
+ backendSourcePath?:string;
+ proofScriptPath?:string;
+ stagingRoot?:string;
+}
+/** Load the exact source/proof-bound Windows container backend when the
+ * committed PASS artifact, current source blobs and live Docker custody all
+ * match. Returns null for absent, stale, ambiguous or unproven configuration;
+ * callers must fail closed rather than falling back. This synthesis is scoped
+ * to the M13 isolated-extension lane; managed-child execution still requires
+ * the independently approved backend selected above. */
+export async function loadProvenWindowsContainerBackend(options:ProvenWindowsContainerBackendOptions){
+ if(process.platform!=='win32')return null;
+ const proofPath=options.proofPath??fileURLToPath(new URL('../../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url));
+ const backendSourcePath=options.backendSourcePath??fileURLToPath(new URL('../core/windows-container-backend.ts',import.meta.url));
+ const proofScriptPath=options.proofScriptPath??fileURLToPath(new URL('../../scripts/prove-windows-container-backend.ts',import.meta.url));
+ let artifact:ProofArtifact;
+ try{artifact=JSON.parse(await readFile(proofPath,'utf8'));}catch{return null;}
+ if(!artifact||typeof artifact!=='object'||!artifact.source||typeof artifact.source!=='object'||artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
+ try{
+  if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
+  const configuration=proofBackendConfiguration(artifact.backend);
+  if(windowsContainerConfigurationSha256(configuration)!==artifact.backend.configurationSha256)return null;
+  const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
+  if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
+  const proof:PlatformProof={platformProofRef:configuration.platformProofRef,platform:'win32',status:'PASS',recordedAt:artifact.endedAt,evidenceRef:proofPath,backendId:configuration.backendId,backendConfigurationSha256:artifact.backend.configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha};
+  const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:options.stagingRoot??join(tmpdir(),'gen-m03-managed-child'),installed:true,approved:true,proof,approvedConfiguration:configuration});
+  return{backend,configuration,backendProofRef:configuration.platformProofRef,proofPath,backendConfigurationSha256:artifact.backend.configurationSha256};
+ }catch{return null;}
 }
 type ManagedChildProofBinding = Pick<WindowsContainerApprovedBackendConfiguration,'backendId'|'platformProofRef'|'backendSourceBlobSha'|'proofScriptBlobSha'>&{configurationSha256:string};
 /** Decision-only seam: no probe, allocation, or launch before independent host approval. */

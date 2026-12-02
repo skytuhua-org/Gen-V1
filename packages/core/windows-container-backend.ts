@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {spawn,type ChildProcess} from 'node:child_process';
 import {copyFile,lstat,mkdir,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
@@ -16,6 +16,20 @@ import {canonical,inside} from './security.ts';
 
 export interface BackendCommandResult{exitCode:number;stdout:Buffer;stderr:Buffer;truncated:boolean;terminationConfirmed?:boolean}
 export type BackendCommandRunner=(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>Promise<BackendCommandResult>;
+/** Interactive confined process channel exposed by backends that can bind a
+ * long-lived worker to private host-created byte pipes. Exit reporting is
+ * separate from cleanup: terminate resolves true only when backend-owned
+ * teardown was confirmed. */
+export interface InteractiveBackendProcess{
+ stdin:NodeJS.WritableStream;
+ stdout:NodeJS.ReadableStream;
+ stderr:NodeJS.ReadableStream;
+ onExit(handler:(exit:{code:number|null;signal:string|null})=>void):void;
+ terminate():Promise<boolean>;
+}
+export interface InteractiveExecutionBackend extends ExecutionBackend{
+ launchInteractive(request:ApprovedLaunch&{environment:Readonly<Record<string,string>>}):Promise<InteractiveBackendProcess>;
+}
 export interface WindowsContainerApprovedBackendConfiguration{
   backendId:'windows-docker-container-v1';
   dockerPath:string;
@@ -154,6 +168,7 @@ interface MountSpec{hostPath:string;containerPath:string;writable:boolean;kind:'
 interface PreparedLaunch{
   containerId:string;
   pid:number;
+  interactiveProcess?:ChildProcess;
   cleanup:()=>Promise<void>;
   waitForExit:()=>Promise<number|null>;
   readLog:()=>Promise<{text:string;truncated:boolean}>;
@@ -210,7 +225,7 @@ export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBac
   return{installed:complete&&image.exitCode===0&&info.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,daemonId:info.exitCode===0?text(info.stdout):null,dockerCliSha256};
 }
 
-export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend{
+export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend&InteractiveExecutionBackend{
   const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   if(options.backendId!=='windows-docker-container-v1')backendError('INVALID_INPUT','The backend id must exactly name the Windows Docker container backend.');
@@ -221,10 +236,6 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
   const proof=options.proof?Object.freeze({...options.proof}):null;
   if(proof)assertProofCustody(proof,approvedConfiguration,configurationSha256);
   const docker=(args:readonly string[],limitBytes=MAX_COMMAND_BYTES,timeoutMs=30_000)=>runner(dockerPath,['-H',dockerHost,...args],{limitBytes,timeoutMs});
-  const requireDocker=async(result:BackendCommandResult,operation:string):Promise<BackendCommandResult>=>{
-    if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED',`Docker ${operation} failed.`);
-    return result;
-  };
   const assertObservedConfiguration=async():Promise<void>=>{
     const observed=await probeWindowsDockerBackend({dockerPath,dockerHost,imageReference,runner});
     const mismatches=[
@@ -271,6 +282,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     timeoutMs:number;
     signal:AbortSignal;
     assertCurrent:()=>void;
+    interactive?:boolean;
   }):Promise<PreparedLaunch>{
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows container backend only runs on win32.');
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows container proof covers only networkPolicy=none; allowlist filtering is not certified.');
@@ -353,7 +365,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         return `${name}=${value}`;
       });
       await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',mode:0o600});
-      const args=['create','--name',name,'--isolation',isolation,'--network','none','--workdir',cwd,'--env-file',envFile];
+      const args=['create','--name',name,'--isolation',isolation,...(request.interactive?['--interactive']:[]),'--network','none','--workdir',cwd,'--env-file',envFile];
       for(const mount of mounts)args.push('--volume',`${mount.hostPath}:${mount.containerPath}:${mount.writable?'rw':'ro'}`);
       args.push(imageReference,executableContainer,...argv);
       request.assertCurrent();
@@ -389,21 +401,39 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       await assertSingleLinkMounts(mounts);
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
-      const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
-      if(started.exitCode!==0){
-        const state=await docker(['inspect','--format','{{.State.Status}}',id]);
-        const status=text(state.stdout);
-        if(started.exitCode!==124||started.terminationConfirmed===false||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
+      let interactiveProcess:ChildProcess|undefined;
+      if(request.interactive){
+        // `docker start --attach --interactive` atomically starts the confined
+        // process with its stdin/stdout/stderr endpoints already attached. A
+        // separate start followed by attach races worker startup: the worker
+        // can observe stdin EOF and exit before the host pipe exists.
+        interactiveProcess=spawn(dockerPath,['-H',dockerHost,'start','--attach','--interactive',id],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+        // Spawn errors are asynchronous; keep ownership here so validation can fail
+        // closed and clean the created container instead of crashing the host.
+        interactiveProcess.once('error',()=>{});
+      }else{
+        const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
+        if(started.exitCode!==0){
+          const state=await docker(['inspect','--format','{{.State.Status}}',id]);
+          const status=text(state.stdout);
+          if(started.exitCode!==124||started.terminationConfirmed===false||state.exitCode!==0||!['running','exited'].includes(status))backendError('VERIFICATION_BACKEND_FAILED','Docker container start failed.');
+        }
       }
-      const inspect=await requireDocker(await docker(['inspect','--format','{{.State.Pid}}',id]),'container inspect');
-      const pid=Number.parseInt(text(inspect.stdout),10);
+      let pid=Number.NaN;
+      for(let attempt=0;attempt<100;attempt++){
+        const inspect=await docker(['inspect','--format','{{.State.Pid}}',id],MAX_COMMAND_BYTES,5_000);
+        pid=inspect.exitCode===0?Number.parseInt(text(inspect.stdout),10):Number.NaN;
+        if(Number.isSafeInteger(pid)&&pid>0)break;
+        if(!request.interactive||interactiveProcess?.exitCode!==null)break;
+        await pause(50);
+      }
       // Docker erases State.Pid after a short-lived container exits. Failing
       // closed is intentional: the backend cannot truthfully reconstruct host
       // process identity, so proof payloads must remain observable long enough
       // for this inspection.
       if(!Number.isSafeInteger(pid)||pid<=0)backendError('INVALID_PROCESS_EVIDENCE','Docker did not expose a positive host process identity.');
       return{
-        containerId,pid,cleanup,
+        containerId,pid,interactiveProcess,cleanup,
         waitForExit:async()=>{
           const result=await docker(['wait',id],MAX_COMMAND_BYTES,Math.max(30_000,request.timeoutMs+5_000));
           if(result.exitCode!==0)backendError('VERIFICATION_BACKEND_FAILED','Docker wait failed.');
@@ -470,7 +500,55 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     };
   }
 
-  const backend:ObservedVerificationBackend={
+  async function launchInteractive(request:ApprovedLaunch&{
+    environment:Readonly<Record<string,string>>;
+  }):Promise<InteractiveBackendProcess>{
+    const prepared=await launchContainer({...request,interactive:true,timeoutMs:600_000,signal:new AbortController().signal,assertCurrent:()=>{}});
+    // `docker start --attach --interactive` owns the confined container's
+    // byte-pipe endpoint. It is not a shell and receives no host working
+    // directory, environment or account handle. The CLI endpoint itself is
+    // re-pinned immediately after startup evidence is observed. Post-start
+    // validation happens before ownership crosses the API boundary, so a
+    // mismatch or missing pipe must still tear down the confined container.
+    let attach:ChildProcess|undefined;
+    try{
+      await assertObservedConfiguration();
+      attach=prepared.interactiveProcess;
+      if(!attach?.stdin||!attach.stdout||!attach.stderr)backendError('VERIFICATION_BACKEND_FAILED','Docker did not expose interactive container pipes.');
+    }catch(error){
+      let cleanupFailure:unknown=null;
+      try{await prepared.cleanup();}catch(failure){cleanupFailure=failure;}
+      if(cleanupFailure)throw new HarnessError('CLEANUP_FAILED','Docker container cleanup could not be confirmed after interactive launch validation failed.',{launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
+      throw error;
+    }
+    const stdin=attach.stdin,stdout=attach.stdout,stderr=attach.stderr;
+    stderr.on('data',()=>{});
+    const exitHandlers:((exit:{code:number|null;signal:string|null})=>void)[]=[];
+    let exit:{code:number|null;signal:string|null}|null=null;
+    let cleanupPromise:Promise<boolean>|undefined;
+    const cleanup=()=>cleanupPromise??=prepared.cleanup().then(()=>true).catch(()=>false);
+    const finish=(attachCode:number|null,attachSignal:string|null)=>{
+      if(exit)return;
+      exit={code:attachSignal?null:attachCode,signal:attachSignal};
+      void cleanup();
+      for(const handler of exitHandlers.splice(0))handler(exit);
+    };
+    attach.once('error',()=>finish(null,null));
+    attach.once('exit',(code,signal)=>finish(code,signal));
+    return{
+      stdin,stdout,stderr,
+      onExit(handler){
+        if(exit)queueMicrotask(()=>handler(exit!));
+        else exitHandlers.push(handler);
+      },
+      terminate:async()=>{
+        if(!exit){try{attach.kill();}catch{/* Docker removal below is authoritative. */}}
+        return cleanup();
+      },
+    };
+  }
+
+  const backend:ObservedVerificationBackend&InteractiveExecutionBackend={
     backendId:options.backendId,
     platform:'win32',
     installed:options.installed===true,
@@ -483,6 +561,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       return{id:`windows-container-${process.pid}`,terminate:process.terminate};
     },
     launchObserved,
+    launchInteractive,
   };
   return Object.freeze(backend);
 }
