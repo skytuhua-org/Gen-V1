@@ -4,7 +4,7 @@ import {release,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {composeWindowsAppContainerHost,gitBlobSha,WINDOWS_APPCONTAINER_SOURCE_FILES,type WindowsAppContainerHostIo} from '../packages/core/windows-appcontainer-host-config.ts';
+import {composeWindowsAppContainerHost,defaultWindowsAppContainerHostIo,gitBlobSha,REQUIRED_NATIVE_PROOF_CASE_IDS,WINDOWS_APPCONTAINER_SOURCE_FILES,type WindowsAppContainerHostIo} from '../packages/core/windows-appcontainer-host-config.ts';
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
 import {appContainerHostOptions,boundAppContainerWorkerLauncher,readHostOptions} from '../apps/server/host.ts';
@@ -21,9 +21,9 @@ const evidence=new Map<string,Buffer>();
 type Approved={launcherSha256:string;launcherSourceBlobSha:string;backendSourceBlobSha:string;proofScriptBlobSha:string;osRelease:string};
 function artifact(approved:Approved,over:Record<string,unknown>={}){
   return{schemaVersion:2,proofKind:'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK',nativeTokenProof:true,backendId:'windows-appcontainer-v1',status:'PASS',worktreeCleanBeforeProof:true,
-    host:{platform:'win32',osRelease:approved.osRelease},hostTokenContext:{elevated:false},
+    candidateOnly:true,reviewerApproval:false,host:{platform:'win32',osRelease:approved.osRelease},hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false},
     approvedConfiguration:{launcherSha256:approved.launcherSha256,launcherSourceBlobSha:approved.launcherSourceBlobSha,backendSourceBlobSha:approved.backendSourceBlobSha,proofScriptBlobSha:approved.proofScriptBlobSha},
-    cases:[{status:'PASS'}],...over};
+    cases:REQUIRED_NATIVE_PROOF_CASE_IDS.map(caseId=>({caseId,status:'PASS'})),...over};
 }
 function hostConfig(over:{launcherPath?:string;launcherSha256?:string;worker?:unknown;stagingRoot?:string;blobs?:typeof BLOBS;evidencePath?:string;artifact?:Record<string,unknown>}={}){
   const blobs=over.blobs??BLOBS;
@@ -32,11 +32,13 @@ function hostConfig(over:{launcherPath?:string;launcherSha256?:string;worker?:un
   evidence.set(evidencePath,bytes);
   return{version:1,approved:true,stagingRoot:over.stagingRoot??'C:/gen/staging',approvedConfiguration,
     proof:{platformProofRef:'operator-proof-1',platform:'win32',status:'PASS',recordedAt:new Date().toISOString(),backendId:'windows-appcontainer-v1',backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha:blobs.backendSourceBlobSha,proofScriptBlobSha:blobs.proofScriptBlobSha,evidenceRef:evidencePath,evidenceSha256:sha256(bytes)},
+    // Synthetic approval record: tests inject a verifier; production has none.
+    approvalRecord:{securityReviewRef:'test-review',operatorSourceLockRef:'test-lock',evidenceSha256:sha256(bytes),launcherSha256:approvedConfiguration.launcherSha256,signature:'test-only'},
     ...(over.worker?{worker:over.worker}:{})};
 }
 const ENV={HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:CONFIG};
 function io(config:unknown,over:Partial<WindowsAppContainerHostIo>={}):WindowsAppContainerHostIo{
-  return{readConfig:()=>typeof config==='string'?config:JSON.stringify(config),readBytes:path=>evidence.get(path)??readFileSync(path),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
+  return{verifyApproval:()=>true,readConfig:()=>typeof config==='string'?config:JSON.stringify(config),readBytes:path=>evidence.get(path)??readFileSync(path),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
 }
 const hold=(env:NodeJS.ProcessEnv,config:unknown,over?:Partial<WindowsAppContainerHostIo>)=>{const c=composeWindowsAppContainerHost(env,io(config,over));return c.status==='HELD'?c.hold:c.status;};
 
@@ -89,8 +91,19 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,hostConfig({evidencePath:'C:/operator/missing-proof.json'}),{readBytes:path=>{if(path==='C:/operator/missing-proof.json')throw new Error('absent');return readFileSync(path);}})).toBe('EVIDENCE_UNREADABLE');
     const pinned=hostConfig();
     expect(hold(ENV,{...pinned,proof:{...pinned.proof,evidenceSha256:'0'.repeat(64)}})).toBe('EVIDENCE_MISMATCH');
-    for(const over of [{hostTokenContext:{elevated:true}},{cases:[{status:'PASS'},{status:'FAIL'}]},{cases:[]},{worktreeCleanBeforeProof:false},{proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK'},{host:{platform:'win32',osRelease:'0.0.0'}},{approvedConfiguration:{...BLOBS,launcherSha256:'f'.repeat(64)}}])
+    const cases=REQUIRED_NATIVE_PROOF_CASE_IDS.map(caseId=>({caseId,status:'PASS'}));
+    for(const over of [{hostTokenContext:{integrityLevel:'Medium',elevated:true,administratorsGroupMember:false}},{hostTokenContext:{integrityLevel:'High',elevated:false,administratorsGroupMember:false}},{hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:true}},{cases:[...cases.slice(1),{caseId:'extra',status:'PASS'}]},{cases:[...cases.slice(0,-1),{caseId:cases.at(-1)!.caseId,status:'FAIL'}]},{cases:[...cases.slice(1),cases[1]]},{cases:[]},{worktreeCleanBeforeProof:false},{proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK'},{host:{platform:'win32',osRelease:'0.0.0'}},{approvedConfiguration:{...BLOBS,launcherSha256:'f'.repeat(64)}}])
       expect(hold(ENV,hostConfig({artifact:over}))).toBe('EVIDENCE_MISMATCH');
+  });
+  it('never treats candidate proof evidence as approval: a verified, bound approval record is required',()=>{
+    const config=hostConfig() as Record<string,unknown>&{approvalRecord:Record<string,unknown>};
+    const {approvalRecord,...withoutApproval}=config;
+    expect(hold(ENV,withoutApproval)).toBe('APPROVAL_RECORD_ABSENT');
+    expect(hold(ENV,config,{verifyApproval:defaultWindowsAppContainerHostIo.verifyApproval})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,{...config,approvalRecord:{...approvalRecord,evidenceSha256:'0'.repeat(64)}})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,{...config,approvalRecord:{...approvalRecord,launcherSha256:'0'.repeat(64)}})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,config,{verifyApproval:()=>false})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,config)).toBe('COMPOSED');
   });
   it('holds the committed candidate proof: it predates this launcher source',()=>{
     const committed=join(process.cwd(),'docs','implementation','v3','m03-windows-appcontainer-native-proof.json');
@@ -138,7 +151,7 @@ describe.skipIf(!nativeAvailable)('windows-appcontainer-v1 confined worker trans
     const config=hostConfig({launcherPath:launcher,launcherSha256,worker,stagingRoot:staging,evidencePath});
     await writeFile(evidencePath,evidence.get(evidencePath)!);
     await writeFile(configPath,JSON.stringify(config));
-    const composed=composeWindowsAppContainerHost({HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:configPath});
+    const composed=composeWindowsAppContainerHost({HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:configPath},{...defaultWindowsAppContainerHostIo,verifyApproval:()=>true});
     if(composed.status!=='COMPOSED')throw new Error(composed.reason);
     const workerLauncher=boundAppContainerWorkerLauncher(composed,composed.backend,'1.0.0')!;
     const stagingLeft=()=>existsSync(staging)?readdirSync(staging).filter(entry=>entry.startsWith('gen-m03-')):[];

@@ -18,6 +18,7 @@ backend id and no backend, and keeps the recorded hold
 `UNSUPPORTED_PLATFORM`, `LAUNCHER_MISSING`, `LAUNCHER_DIGEST_MISMATCH`,
 `OS_RELEASE_MISMATCH`, `PROOF_BINDING_MISMATCH`, `SOURCE_UNVERIFIABLE`,
 `SOURCE_MISMATCH`, `EVIDENCE_UNREADABLE`, `EVIDENCE_MISMATCH`,
+`APPROVAL_RECORD_ABSENT`, `APPROVAL_RECORD_UNVERIFIED`,
 `WORKER_DIGEST_MISMATCH` and `BACKEND_REJECTED`.
 
 The isolated plug-in lane gets a production launcher only for the exact composed
@@ -84,8 +85,12 @@ The host verifies these at composition. Any failure holds.
   `evidenceSha256`. Its content must also show all of the following:
   - schema v2, `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
     `nativeTokenProof`
-  - `status: PASS`, with every case PASS
-  - a clean worktree, and a non-elevated standard user
+  - `status: PASS`
+  - every one of the 31 canonical case IDs (`REQUIRED_NATIVE_PROOF_CASE_IDS`)
+    present once and PASS
+  - a clean worktree
+  - `integrityLevel: Medium`, `elevated: false` and
+    `administratorsGroupMember: false`
   - the same launcher SHA-256, the same three blob ids and the same OS release
 
 The artifact is checked for content only. It is **not** signed, so the host
@@ -93,6 +98,34 @@ trusts the operator's choice of artifact. The operator config itself is trusted
 the same way:
 - it is read once at host start
 - its file ownership and ACL are not checked
+
+## Approval is separate from proof
+
+The proof artifact is candidate evidence. The proof script always writes:
+- `candidateOnly: true`
+- `reviewerApproval: false`
+- `independentSecurityReview: ABSENT`
+- `operatorSourceLockApproval: ABSENT`
+
+The host never reads any approval from the proof artifact. Composition also
+requires a separate `approvalRecord` in the operator config, with:
+- `securityReviewRef`
+- `operatorSourceLockRef`
+- `evidenceSha256`: must equal the proof's digest
+- `launcherSha256`: must equal the approved launcher
+- `signature`
+
+The record must also pass `verifyApproval`, which checks it against a trust
+anchor. **No trust anchor or signing process exists yet.** The default verifier
+therefore always rejects, and production composition holds with
+`APPROVAL_RECORD_ABSENT` or `APPROVAL_RECORD_UNVERIFIED`. Tests inject a
+synthetic verifier only.
+
+Before activation, someone must still:
+- define the signer identity and trust anchor
+- record an actual independent security review and an operator source-lock
+  approval
+- implement `verifyApproval`
 
 ## Worker lifecycle
 
