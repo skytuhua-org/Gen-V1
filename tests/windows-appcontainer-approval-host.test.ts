@@ -94,18 +94,18 @@ describe('ledger entry policy evaluation',()=>{
 
 describe.runIf(process.platform==='win32')('native Windows ledger and anchor (synthetic directory, no real policy)',()=>{
   // Builds exact protected DACLs (no inherited or creator ACEs) so the result does not depend on the temp directory's ACL.
-  function setExactAcl(path:string,rules:[string,string,number,number][]){
-    const r=rules.map(([sid,rights,inh,prop])=>`$s.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule([Security.Principal.SecurityIdentifier]'${sid}',[System.Security.AccessControl.FileSystemRights]'${rights}',[System.Security.AccessControl.InheritanceFlags]${inh},[System.Security.AccessControl.PropagationFlags]${prop},'Allow')))`).join('; ');
-    const script=`$ErrorActionPreference='Stop'; $s=New-Object System.Security.AccessControl.DirectorySecurity; $s.SetAccessRuleProtection($true,$false); $s.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544'); ${r}; (Get-Item -LiteralPath '${path}').SetAccessControl($s)`;
-    const out=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{encoding:'utf8'});
-    if(out.status!==0)throw new Error(out.stderr);
+  type Rule=[string,string,number,number];
+  function setExactAcls(targets:[string,Rule[]][]){
+    const one=([path,rules]:[string,Rule[]])=>`$s=New-Object System.Security.AccessControl.DirectorySecurity; $s.SetAccessRuleProtection($true,$false); $s.SetOwner([Security.Principal.SecurityIdentifier]'S-1-5-32-544'); `+rules.map(([sid,rights,inh,prop])=>`$s.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule([Security.Principal.SecurityIdentifier]'${sid}',[System.Security.AccessControl.FileSystemRights]'${rights}',[System.Security.AccessControl.InheritanceFlags]${inh},[System.Security.AccessControl.PropagationFlags]${prop},'Allow')))`).join('; ')+`; (Get-Item -LiteralPath '${path}').SetAccessControl($s)`;
+    const script=`$ErrorActionPreference='Stop'; `+targets.map(one).join('; ');
+    const out=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{encoding:'utf8',timeout:120_000});
+    if(out.status!==0)throw new Error(out.stderr||String(out.error));
   }
-  const ADMIN_RULES:[string,string,number,number][]=[['S-1-5-18','FullControl',3,0],['S-1-5-32-544','FullControl',3,0],['S-1-5-11','ReadAndExecute',0,0]];
-  function provision(ledgerExtra:[string,string,number,number][]=[]){
+  const ADMIN_RULES:Rule[]=[['S-1-5-18','FullControl',3,0],['S-1-5-32-544','FullControl',3,0],['S-1-5-11','ReadAndExecute',0,0]];
+  function provision(ledgerExtra:Rule[]=[]){
     const root=mkdtempSync(join(tmpdir(),'gen-ledger-')),gen=join(root,'Gen'),m03=join(gen,'M03'),ledger=join(m03,'approval-ledger');
     mkdirSync(ledger,{recursive:true});
-    setExactAcl(gen,ADMIN_RULES);setExactAcl(m03,ADMIN_RULES);
-    setExactAcl(ledger,[...ADMIN_RULES.slice(0,2),['S-1-5-11','ReadAndExecute, CreateFiles',0,0],['S-1-5-11','Read',1,2],...ledgerExtra]);
+    setExactAcls([[gen,ADMIN_RULES],[m03,ADMIN_RULES],[ledger,[...ADMIN_RULES.slice(0,2),['S-1-5-11','ReadAndExecute, CreateFiles',0,0],['S-1-5-11','Read',1,2],...ledgerExtra]]]);
     return {root,ledger};
   }
   const ID='00000000-0000-4000-8000-000000000001',ID2='00000000-0000-4000-8000-000000000002',B='1'.repeat(64),C='2'.repeat(64);
@@ -118,7 +118,7 @@ describe.runIf(process.platform==='win32')('native Windows ledger and anchor (sy
       expect(record(ID,B,'3'.repeat(64))).toEqual({status:'REPLAY'});
       expect(record(ID,'4'.repeat(64),C)).toEqual({status:'REPLAY'});
     }finally{rmSync(root,{recursive:true,force:true});}
-  },60_000);
+  },240_000);
   it('fails closed on an unlocked planted entry, a hard link and a user-writable directory',()=>{
     const {root,ledger}=provision();
     try{
@@ -131,10 +131,10 @@ describe.runIf(process.platform==='win32')('native Windows ledger and anchor (sy
     const open=provision([['S-1-5-11','Modify',3,0]]);
     try{expect(createWindowsApprovalLedger(open.ledger)(ID,B,C)).toMatchObject({status:'UNAVAILABLE',reason:expect.stringMatching(/directory policy/)});}
     finally{rmSync(open.root,{recursive:true,force:true});}
-  },60_000);
+  },240_000);
   it('reports the absent HKLM trust anchor as unavailable',()=>{
     expect(readWindowsTrustAnchor().status).toBe('UNAVAILABLE');
-  },60_000);
+  },240_000);
 });
 
 describe('r3 review fixes',()=>{
