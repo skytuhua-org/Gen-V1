@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 async function chooseField(page:Page,name:string,label:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();}
 import {mkdir,writeFile} from 'node:fs/promises';
 import {taskFixture,serveTaskFixture} from './task-interface-fixture';
@@ -81,10 +81,66 @@ test('desktop delivery records fit untouched rows to their controls and preserve
 });
 
 
-for (const motion of ['no-preference','reduce'] as const) {
- test(`desktop saved delivery records keep one review action and receipt (${motion})`,async({page})=>{
+async function watchEditableReviewPaint(action:Locator){
+ return action.evaluateHandle(button=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=1;
+  const context=canvas.getContext('2d',{willReadFrequently:true})!;
+  const rgba=(css:string)=>{
+   context.clearRect(0,0,1,1);
+   context.fillStyle=css;
+   context.fillRect(0,0,1,1);
+   const [r,g,b,alpha]=context.getImageData(0,0,1,1).data;
+   return {channels:[r,g,b],alpha:alpha/255};
+  };
+  const over=(front:ReturnType<typeof rgba>,back:number[])=>front.channels.map((channel,i)=>channel*front.alpha+back[i]*(1-front.alpha));
+  const luminance=(rgb:number[])=>rgb.map(channel=>channel/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4)
+   .reduce((sum,channel,i)=>sum+channel*[.2126,.7152,.0722][i],0);
+  const colors=(foreground:string,background:string)=>{
+   const probe=document.createElement('span');
+   probe.style.cssText=`position:absolute;color:${foreground};background-color:${background}`;
+   button.parentElement!.append(probe);
+   const style=getComputedStyle(probe),result={foreground:style.color,background:style.backgroundColor};
+   probe.remove();
+   return result;
+  };
+  const read=()=>{
+   const layers:string[]=[];
+   for(let ancestor=button.parentElement;ancestor;ancestor=ancestor.parentElement)layers.unshift(getComputedStyle(ancestor).backgroundColor);
+   const surface=layers.reduce((back,fill)=>over(rgba(fill),back),[255,255,255]);
+   const buttonStyle=getComputedStyle(button),labelStyle=getComputedStyle(button.querySelector('span[data-active]')!);
+   const foreground=labelStyle.color,background=buttonStyle.backgroundColor,opacity=Number(buttonStyle.opacity);
+   const fill=over(rgba(background),surface),label=rgba(foreground);
+   const ink=over({...label,alpha:label.alpha*Number(labelStyle.opacity)},fill);
+   const fadedFill=luminance(over({channels:fill,alpha:opacity},surface));
+   const fadedInk=luminance(over({channels:ink,alpha:opacity},surface));
+   return {foreground,background,opacity,contrast:(Math.max(fadedFill,fadedInk)+.05)/(Math.min(fadedFill,fadedInk)+.05)};
+  };
+  const frames:ReturnType<typeof read>[]=[];
+  let frame=0;
+  const sample=()=>{
+   if(button.getAttribute('data-phase')==='sending')frames.push(read());
+   frame=requestAnimationFrame(sample);
+  };
+  return {read,start:sample,finish(){cancelAnimationFrame(frame);return {frames,held:read()};},tokens(){return {
+   ready:colors('var(--accent-ink,#fff)','var(--accent-solid)'),
+   sending:colors('var(--accent-fg)','var(--accent-bg)'),
+   sent:colors('var(--success)','transparent'),
+  };}};
+ });
+}
+
+const recordAppearances=[
+ {name:'dark full',theme:'dark',motion:'full',customAccent:null},
+ {name:'light full',theme:'light',motion:'full',customAccent:null},
+ {name:'dark custom reduced',theme:'dark',motion:'reduced',customAccent:'#7C5AC8'},
+ {name:'light custom off',theme:'light',motion:'off',customAccent:'#6B8CD3'},
+] as const;
+
+for (const {name,theme,motion,customAccent} of recordAppearances) {
+ test(`desktop saved delivery records keep one review action and receipt (${name})`,async({page})=>{
   await page.setViewportSize({width:1920,height:1080});
-  await page.emulateMedia({reducedMotion:motion});
+  await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
   await page.addInitScript(()=>{
    const animate=Element.prototype.animate;
    const receiptCues:{duration:number;opacity:(number | string | null | undefined)[]}[]=[];
@@ -100,6 +156,8 @@ for (const motion of ['no-preference','reduce'] as const) {
   });
   const scene=taskDesignScenes().find(entry=>entry.id==='records')!;
   const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+  snapshot.settings.theme=theme;
+  snapshot.settings.preferences={...(customAccent?{customAccent}:{}),...(motion==='off'?{motion:'off' as const}:{})};
   snapshot.artifacts[0].title=scene.title;
   snapshot.artifacts[0].actions.submitRecords={kind:'agent'};
   snapshot.messages[0].role='user';
@@ -126,6 +184,12 @@ for (const motion of ['no-preference','reduce'] as const) {
    const status=table.getByRole('status');
    await expect(quantity).toHaveValue('4');
    await expect(action).toBeDisabled();
+   await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+   if(customAccent)expect(await page.locator('html').evaluate(node=>node.style.getPropertyValue('--project-accent-ink'))).toBe(customAccent);
+   const palette=await watchEditableReviewPaint(action);
+   const paint=()=>palette.evaluate(recording=>recording.read());
+   const tokens=await palette.evaluate(recording=>recording.tokens());
+   expect(await paint()).toMatchObject({...tokens.ready,opacity:.55});
    await expect.soft(action).toHaveAccessibleName('Send changes for review',{timeout:750});
    await expect.soft(activeLabel).toHaveText('Send changes for review',{timeout:750});
    await expect(activeLabel).toBeVisible();
@@ -149,6 +213,8 @@ for (const motion of ['no-preference','reduce'] as const) {
    expect.soft(await table.getByText(/1 cell changed/).count()).toBe(0);
 
    const control=await action.elementHandle();
+   await expect.poll(paint).toMatchObject({...tokens.ready,opacity:1});
+   await palette.evaluate(recording=>recording.start());
    await page.keyboard.press('Enter');
    const pending=table.getByRole('button',{name:'Sending…',exact:true});
    await expect(activeLabel).toHaveText('Sending…');
@@ -160,6 +226,13 @@ for (const motion of ['no-preference','reduce'] as const) {
    expect(await pending.evaluate((current,original)=>current===original,control)).toBe(true);
    const expected=[{actionId:'submitRecords',payload:{changes:[{rowId:'prints',columnId:'quantity',value:6}]}}];
    await expect.poll(submitted).toEqual(expected);
+   await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+   const {frames,held:heldPaint}=await palette.evaluate(recording=>recording.finish());
+   expect(frames.length).toBeGreaterThan(0);
+   const pendingPaint=[...frames,heldPaint];
+   expect.soft(heldPaint).toMatchObject({...tokens.sending,opacity:1});
+   expect.soft(Math.min(...pendingPaint.map(frame=>frame.contrast)),
+    'Sending remains readable from its first painted frame').toBeGreaterThanOrEqual(4.5);
    await page.keyboard.press('Enter');
 
    release();
@@ -178,9 +251,12 @@ for (const motion of ['no-preference','reduce'] as const) {
    expect(await announced.evaluate((current,original)=>current===original,announcement)).toBe(true);
    expect.soft(await announced.evaluate(node=>getComputedStyle(node).clip)).toBe('rect(0px, 0px, 0px, 0px)');
    const receiptCues=()=>page.evaluate(()=>(window as unknown as {receiptCues:unknown[]}).receiptCues);
-   await expect.configure({soft:true}).poll(receiptCues,{timeout:1200}).toEqual([{duration:motion==='reduce'?80:160,opacity:['0.5','1']}]);
+   const expectedCue=motion==='off'?[]:[{duration:motion==='reduced'?80:160,opacity:['0.5','1']}];
+   await expect.configure({soft:true}).poll(receiptCues,{timeout:1200}).toEqual(expectedCue);
    await expect.poll(()=>accepted.evaluate(node=>node.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
    expect.soft(await paintedLabels()).toEqual(['Sent for review']);
+   expect(await paint()).toMatchObject({...tokens.sent,opacity:1});
+   await palette.dispose();
    await page.keyboard.press('Enter');
    expect(submitted()).toEqual(expected);
 

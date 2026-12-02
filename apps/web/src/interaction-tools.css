@@ -224,7 +224,11 @@
 .editable-table .editable-review-action {display:inline-grid;align-items:center;justify-items:center;min-width:0;max-width:100%;margin-left:auto;white-space:normal;overflow-wrap:anywhere;}
 .editable-review-action > span {grid-area:1 / 1;visibility:hidden;min-width:0;}
 .editable-review-action > span[data-active] {visibility:visible;}
-.editable-table .editable-review-action[aria-disabled=true] {opacity:.55;cursor:default;background:var(--accent-solid);}
+.editable-table .editable-review-action[aria-disabled=true] {cursor:default;}
+.editable-table .editable-review-action[data-phase=ready][aria-disabled=true] {opacity:.55;background:var(--accent-solid);}
+.editable-table button.primary.editable-review-action[data-phase=sending] {
+ opacity:1;color:var(--accent-fg);background:var(--accent-bg);transition-duration:0s;
+}
 .editable-table button.primary.editable-review-action[data-phase=sent] {opacity:1;color:var(--success);background:transparent;}
 
 .editable-record-proposal {display:grid;gap:5px;padding:0 9px 8px;}
