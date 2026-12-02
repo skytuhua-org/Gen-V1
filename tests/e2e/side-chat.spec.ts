@@ -83,6 +83,8 @@ test('main and side messages expose absolute local send-time metadata',async({pa
  const html=await sideMessage.innerHTML();expect(html.indexOf('data-message-time')).toBeLessThan(html.indexOf('Why does this fail?'));
  host.snapshot.settings.preferences={...host.snapshot.settings.preferences,timeFormat:'12h'};await page.reload();
  await expect(page.locator('.message[data-message-id="reply"] time[data-message-time]')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
+ await main.fill('/side');await main.press('Enter');
+ await expect(side.locator('.side-message').first().locator('time[data-message-time]')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
 });
 
 test('activity rows do not render send-time metadata',async({page})=>{

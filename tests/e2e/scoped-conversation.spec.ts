@@ -1,7 +1,7 @@
 import {test, expect, type Page} from '@playwright/test';
 import {scopedContext as context, scopedMessage as message, scopedEnvelope as envelope} from '../scoped-conversation-fixture';
 
-async function fixture(page: Page, count = 15, long = false, strict = false) {
+async function fixture(page: Page, count = 15, long = false, strict = false, activity = false, timeFormat: '12h' | '24h' = '24h') {
   let epoch = 37, admittedEpoch = 37, sequence = 10, changed = false, revoked = false, working = false;
   let contextGate: Promise<void> | undefined, release: (() => void) | undefined;
   const reads: string[] = [];
@@ -16,7 +16,7 @@ async function fixture(page: Page, count = 15, long = false, strict = false) {
     }
     if (url.pathname.endsWith('/transcript')) {
       const older = url.searchParams.has('cursor');
-      const messages = Array.from({length: older ? 8 : count}, (_, index) => long ? {...message('long', 'A😀'), contentLength: 5, nextContentCursor: 'part-2'} : message((older ? 'old-' : 'm-') + index, `Synthetic ${older ? 'older' : 'current'} message ${index}\n` + 'Reading content. '.repeat(15)));
+      const messages = Array.from({length: older ? 8 : count}, (_, index) => long ? {...message('long', 'A😀'), contentLength: 5, nextContentCursor: 'part-2'} : {...message((older ? 'old-' : 'm-') + index, `Synthetic ${older ? 'older' : 'current'} message ${index}\n` + 'Reading content. '.repeat(15)), ...(activity && index === 0 ? {role: 'activity' as const} : {})});
       await route.fulfill({json: {...envelope, sequence, messages, nextCursor: older ? null : 'older'}}); return;
     }
     if (url.pathname.endsWith('/content')) {await route.fulfill({json: {...envelope, sequence, message: {...message('long', 'é𐐀'), contentOffset: 2, contentLength: 5}}}); return;}
@@ -24,7 +24,7 @@ async function fixture(page: Page, count = 15, long = false, strict = false) {
     admittedEpoch = epoch;
     await route.fulfill({json: {...context, owner: {...context.owner, epoch}, sequence, checkpoint: 'cp' + sequence}});
   });
-  await page.goto('/tests/e2e/fixtures/scoped-conversation.html' + (strict ? '?strict=1' : ''));
+  await page.goto('/tests/e2e/fixtures/scoped-conversation.html?' + (strict ? 'strict=1&' : '') + 'timeFormat=' + timeFormat);
   await expect(page.getByRole('textbox', {name: 'Supplied composer'})).toBeVisible();
   await expect(page.locator('[data-message-id]')).toHaveCount(count);
   return {reads, change: () => {changed = true; count++;}, epoch: () => {epoch++;}, activity: () => {working = true;}, holdContext: () => {contextGate = new Promise<void>(done => {release = done;}); return () => release?.();}, revoke: () => {revoked = true;}};
@@ -41,6 +41,20 @@ test('exposes absolute local send-time metadata on scoped messages', async ({pag
   expect(await time.getAttribute('aria-label')).toBe(await time.getAttribute('title'));
   await expect(article).toHaveAttribute('aria-label',/Assistant, .*2026/);
   expect(await time.evaluate(el=>el.tabIndex)).toBe(-1);
+});
+test('honors the 12-hour preference on scoped messages', async ({page}) => {
+  await fixture(page, 15, false, false, false, '12h');
+  const time = page.locator('[data-message-id="m-0"] time[data-message-time]');
+  const expected = await page.evaluate(() => new Date('2026-11-06T00:00:00Z').toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit', hour12: true}));
+  await expect(time).toHaveText(expected);
+  expect((await time.textContent()) ?? '').toMatch(/[AP]M/);
+});
+test('scoped activity rows do not expose send-time metadata', async ({page}) => {
+  await fixture(page, 1, false, false, true);
+  const article = page.locator('[data-message-id="m-0"]');
+  await expect(article).toBeVisible();
+  await expect(article.locator('time[data-message-time]')).toHaveCount(0);
+  await expect(article).toHaveAttribute('aria-label', 'Activity');
 });
 test('uses the actual module with a supplied composer and real epoch, with no global reads', async ({page}) => {
   const f = await fixture(page); await expect(page.getByLabel('Parent epoch')).toHaveText('37');
