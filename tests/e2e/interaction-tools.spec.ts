@@ -74,8 +74,8 @@ test('desktop delivery records fit untouched rows to their controls and preserve
  expect(Math.max(...await unchangedRows())).toBeLessThanOrEqual(before!.height+16);
  const proposal=table.getByRole('region',{name:'Proposed record changes',exact:true});
  await expect(proposal.getByRole('group',{name:'Prints',exact:true})).toContainText('Proposed: 6');
- await table.getByRole('button',{name:'Review changes',exact:true}).click();
- await expect(table.getByRole('button',{name:'Review sent',exact:true})).toBeVisible();
+ await table.getByRole('button',{name:'Send changes for review',exact:true}).click();
+ await expect(table.getByRole('button',{name:'Sent for review',exact:true})).toBeVisible();
  expect(host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload))
   .toEqual([{changes:[{rowId:'prints',columnId:'quantity',value:6}]}]);
 });
@@ -91,7 +91,7 @@ for (const motion of ['no-preference','reduce'] as const) {
    Object.assign(window,{receiptCues});
    Element.prototype.animate=function(frames,options){
     const animation=animate.call(this,frames,options);
-    if(this.closest('.editable-review-action')&&this.textContent==='Review sent'){
+    if(this.matches('.editable-review-action[data-phase="sent"] > span[data-active]')){
      const effect=animation.effect as KeyframeEffect;
      receiptCues.push({duration:Number(effect.getTiming().duration),opacity:effect.getKeyframes().map(frame=>frame.opacity)});
     }
@@ -116,12 +116,20 @@ for (const motion of ['no-preference','reduce'] as const) {
    expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
    const table=page.locator('.editable-table');
    const quantity=table.getByRole('spinbutton',{name:'Prints · Quantity',exact:true});
-   const action=(name:string)=>table.getByRole('button',{name,exact:true});
-   const review=action('Review changes');
+   const action=table.locator('.editable-review-action');
+   const activeLabel=action.locator('span[data-active]');
+   const paintedLabels=()=>action.locator('span').evaluateAll(labels=>labels.filter(label=>{
+    const style=getComputedStyle(label),box=label.getBoundingClientRect();
+    return style.visibility==='visible'&&Number(style.opacity)>0&&box.width>0&&box.height>0;
+   }).map(label=>label.textContent));
    const proposal=table.getByRole('region',{name:'Proposed record changes',exact:true});
    const status=table.getByRole('status');
    await expect(quantity).toHaveValue('4');
-   await expect(review).toBeDisabled();
+   await expect(action).toBeDisabled();
+   await expect.soft(action).toHaveAccessibleName('Send changes for review',{timeout:750});
+   await expect.soft(activeLabel).toHaveText('Send changes for review',{timeout:750});
+   await expect(activeLabel).toBeVisible();
+   expect.soft(await paintedLabels()).toEqual(['Send changes for review']);
    const announcement=await status.elementHandle();
    expect.soft(await table.getByText(/0 cells changed|Edit a value to review it/).count()).toBe(0);
    await expect(proposal).toHaveCount(0);
@@ -133,16 +141,19 @@ for (const motion of ['no-preference','reduce'] as const) {
    await expect(changed).toContainText('Current: 4');
    await expect(changed).toContainText('Proposed: 6');
    await expect(table.locator('.task-motion-region')).toHaveAttribute('data-motion-phase','open');
-   await review.focus();
-   const before=(await review.boundingBox())!;
+   await action.focus();
+   const before=(await action.boundingBox())!;
    const changedRow=(await changed.boundingBox())!;
    expect.soft(before.y+before.height,'The action should appear above the proposed row values').toBeLessThanOrEqual(changedRow.y);
-   expect.soft(await proposal.getByRole('button',{name:'Review changes',exact:true}).count()).toBe(1);
+   await expect(proposal.locator('.editable-review-action').and(proposal.getByRole('button'))).toHaveCount(1);
    expect.soft(await table.getByText(/1 cell changed/).count()).toBe(0);
 
-   const control=await review.elementHandle();
+   const control=await action.elementHandle();
    await page.keyboard.press('Enter');
-   const pending=action('Sending…');
+   const pending=table.getByRole('button',{name:'Sending…',exact:true});
+   await expect(activeLabel).toHaveText('Sending…');
+   await expect(activeLabel).toBeVisible();
+   expect(await paintedLabels()).toEqual(['Sending…']);
    await expect(pending).toBeFocused();
    await expect(pending).toHaveAttribute('aria-busy','true');
    expect(await pending.boundingBox()).toEqual(before);
@@ -152,12 +163,15 @@ for (const motion of ['no-preference','reduce'] as const) {
    await page.keyboard.press('Enter');
 
    release();
-   const accepted=action('Review sent');
+   const accepted=table.locator('.editable-review-action[data-phase="sent"]');
+   await expect(accepted).toBeVisible();
+   await expect.soft(accepted).toHaveAccessibleName('Sent for review',{timeout:750});
    await expect(accepted).toBeFocused();
    await expect(accepted).toBeDisabled();
    expect(await accepted.boundingBox()).toEqual(before);
    expect(await accepted.evaluate((current,original)=>current===original,control)).toBe(true);
-   expect.soft(await table.getByText('Review sent',{exact:true}).filter({visible:true}).count()).toBe(1);
+   await expect.soft(activeLabel).toHaveText('Sent for review',{timeout:750});
+   expect.soft(await table.getByText('Sent for review',{exact:true}).filter({visible:true}).count()).toBe(1);
    expect.soft(await status.count()).toBe(1);
    const announced=status.filter({hasText:'1 change sent for review'});
    await expect(announced).toHaveText('1 change sent for review');
@@ -166,6 +180,7 @@ for (const motion of ['no-preference','reduce'] as const) {
    const receiptCues=()=>page.evaluate(()=>(window as unknown as {receiptCues:unknown[]}).receiptCues);
    await expect.configure({soft:true}).poll(receiptCues,{timeout:1200}).toEqual([{duration:motion==='reduce'?80:160,opacity:['0.5','1']}]);
    await expect.poll(()=>accepted.evaluate(node=>node.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
+   expect.soft(await paintedLabels()).toEqual(['Sent for review']);
    await page.keyboard.press('Enter');
    expect(submitted()).toEqual(expected);
 
@@ -179,6 +194,74 @@ for (const motion of ['no-preference','reduce'] as const) {
  });
 }
 
+test('editable records without an action keep and revert a local draft',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ const snapshot=taskFixture({root:'records',elements:{records:{type:'EditableTable',props:{dataBinding:'data',stateKey:'draft'}}}},{data:records});
+ const host=await serveTaskFixture(page,snapshot);
+ await page.goto('/');
+ const table=page.locator('.editable-table'),hours=table.getByRole('spinbutton',{name:'Design · Hours',exact:true});
+ const action=table.locator('.editable-review-toolbar').getByRole('button');
+ const proposal=table.getByRole('region',{name:'Proposed record changes',exact:true});
+ await expect(hours).toHaveValue('4');
+ await expect(action).toHaveCount(0);
+ await hours.fill('7');
+ await expect.poll(()=>host.snapshot.userStates[0].values.draft).toMatchObject({edits:{design:{hours:'7'}}});
+ await page.reload();
+ await expect(hours).toHaveValue('7');
+ await expect(proposal.getByRole('group',{name:'Design',exact:true})).toContainText('Current: 4');
+ await expect(proposal.getByRole('group',{name:'Design',exact:true})).toContainText('Proposed: 7');
+ await expect(action).toHaveCount(0);
+ await expect(table.getByRole('status')).toHaveCount(0);
+ await proposal.getByRole('button',{name:'Revert changes to Design',exact:true}).click();
+ await expect(table.getByRole('textbox',{name:'Design · Task',exact:true})).toBeFocused();
+ await expect(hours).toHaveValue('4');
+ await expect(proposal).toHaveCount(0);
+ expect(host.snapshot.data[0].value).toEqual(records);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+});
+
+test('editable records mapped to a request receive a submission acknowledgment',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ const snapshot=taskFixture({root:'records',elements:{records:{type:'EditableTable',props:{dataBinding:'data',stateKey:'draft',actionId:'submitDraft'}}}},{data:records});
+ const artifact=snapshot.artifacts[0];
+ const request={id:'planning-request',threadId:artifact.threadId,artifactId:artifact.id,revision:2,title:'Planning hours response',prompt:'Supply the proposed hours.',responseSchema:{
+  type:'object',required:['changes'],properties:{changes:{type:'array',items:{type:'object',required:['rowId','columnId','value'],properties:{rowId:{type:'string'},columnId:{type:'string'},value:{type:'number'}}}}},
+ },basis:[{id:'input-data',revision:1}],status:'pending' as const};
+ snapshot.requests=[request];
+ artifact.actions.submitDraft={kind:'request',requestId:request.id,requestRevision:request.revision};
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async command=>{
+  await held;
+  const accepted={...request,revision:3,status:'accepted' as const,response:command.payload.payload};
+  snapshot.requests=[accepted];
+  return {request:accepted,inputId:'fixture-request-response'};
+ });
+ const submitted=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+ try{
+  await page.goto('/');
+  const table=page.locator('.editable-table'),hours=table.getByRole('spinbutton',{name:'Design · Hours',exact:true});
+  const action=table.locator('.editable-review-action'),status=table.getByRole('status');
+  await expect(action).toBeDisabled();
+  await expect.soft(action).toHaveAccessibleName('Submit changes',{timeout:750});
+  await hours.fill('7');
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Sending…');
+  await expect(action).toBeDisabled();
+  await expect(status).toBeEmpty();
+  const expected=[{actionId:'submitDraft',payload:{changes:[{rowId:'design',columnId:'hours',value:7}]}}];
+  await expect.poll(submitted).toEqual(expected);
+  release();
+  await expect(action).toHaveAttribute('data-phase','sent');
+  await expect.soft(action).toHaveAccessibleName('Changes submitted',{timeout:750});
+  await expect.soft(status).toHaveText('1 change submitted',{timeout:750});
+  await expect(hours).toHaveValue('7');
+  await expect(table.locator('.editable-original')).toHaveText('Was 4');
+  expect(host.snapshot.data[0].value).toEqual(records);
+  expect(submitted()).toEqual(expected);
+ }finally{release();}
+});
+
 test('narrow editable records retain accessible headers and readable row labels after editing',async({page})=>{
  await page.setViewportSize({width:390,height:844});await open(page,'EditableTable');await page.goto('/');const hours=page.getByRole('spinbutton',{name:'Design \u00b7 Hours',exact:true});await hours.fill('7');await expect(hours.locator('..').locator('.editable-original')).toHaveText('Was 4');await page.evaluate(()=>Promise.all(document.getAnimations().filter(animation=>animation.playState==='running').map(animation=>animation.finished.catch(()=>{}))));
  const geometry=await page.locator('.editable-table').evaluate(node=>{const table=node.querySelector('table')!,header=table.querySelector('thead')!,row=table.querySelector('tbody tr')!,label=row.querySelector('th')!;return{header:header.getBoundingClientRect().height,row:row.getBoundingClientRect().height,label:label.getBoundingClientRect().width};});expect(geometry.header).toBeLessThan(65);expect(geometry.row).toBeLessThan(300);expect(geometry.label).toBeGreaterThan(60);
@@ -191,7 +274,7 @@ test('delivery fixture keeps every narrow typed field visible without an inner s
  const snapshot=taskFixture({root:'records',elements:{records:{type:'EditableTable',props:{dataBinding:'delivery',stateKey:'draft',actionId:'ask'}}}},{delivery});
  const host=await serveTaskFixture(page,snapshot);await page.goto('/');const table=page.locator('.editable-table');await expect(table).toBeVisible();
  const assertVisible=async()=>{const geometry=await table.evaluate(node=>{const artifact=node.getBoundingClientRect(),scroll=node.querySelector('.editable-table-scroll')!;return{overflow:scroll.scrollWidth>scroll.clientWidth+1||scroll.scrollHeight>scroll.clientHeight+1,fields:[...node.querySelectorAll('input,button[role="combobox"]')].map(control=>{const box=control.getBoundingClientRect();return{label:control.getAttribute('aria-label'),visible:box.width>20&&box.height>=30&&box.left>=artifact.left&&box.right<=artifact.right&&box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight};})};});expect(geometry.overflow).toBe(false);expect(geometry.fields).toHaveLength(6);expect(geometry.fields.filter(field=>!field.visible)).toEqual([]);};
- await expect(table.getByRole('columnheader')).toHaveCount(5);await assertVisible();const quantity=page.getByRole('spinbutton',{name:'Prints \u00b7 Quantity',exact:true});await quantity.fill('6');await chooseField(page,'Prints \u00b7 Priority','Urgent');await chooseField(page,'Prints \u00b7 Ready','Yes');await assertVisible();await page.reload();await expect(quantity).toHaveValue('6');await assertVisible();await page.getByRole('button',{name:'Review changes',exact:true}).click();await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({changes:[{rowId:'prints',columnId:'quantity',value:6},{rowId:'prints',columnId:'priority',value:'urgent'},{rowId:'prints',columnId:'ready',value:true}]});await page.setViewportSize({width:1440,height:1000});await table.evaluate(node=>(node as HTMLElement).style.width='320px');await assertVisible();
+ await expect(table.getByRole('columnheader')).toHaveCount(5);await assertVisible();const quantity=page.getByRole('spinbutton',{name:'Prints \u00b7 Quantity',exact:true});await quantity.fill('6');await chooseField(page,'Prints \u00b7 Priority','Urgent');await chooseField(page,'Prints \u00b7 Ready','Yes');await assertVisible();await page.reload();await expect(quantity).toHaveValue('6');await assertVisible();await page.getByRole('button',{name:'Send changes for review',exact:true}).click();await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({changes:[{rowId:'prints',columnId:'quantity',value:6},{rowId:'prints',columnId:'priority',value:'urgent'},{rowId:'prints',columnId:'ready',value:true}]});await page.setViewportSize({width:1440,height:1000});await table.evaluate(node=>(node as HTMLElement).style.width='320px');await assertVisible();
 });
 
 test('review navigation moves only the arriving material and leaves unchanged snapshots and comment focus quiet',async({page})=>{
@@ -268,7 +351,7 @@ test('editable table acknowledges the exact review without resizing its button o
   await expect(pending).toBeFocused();
   expect((await pending.boundingBox())!.width).toBeCloseTo(before,0);
   release();
-  const accepted=table.getByRole('button',{name:'Review sent',exact:true});
+  const accepted=table.getByRole('button',{name:'Sent for review',exact:true});
   await expect(accepted).toBeFocused();
   await expect(table.getByRole('status').filter({hasText:'1 change sent for review'})).toHaveCount(1);
   expect((await accepted.boundingBox())!.width).toBeCloseTo(before,0);
@@ -303,7 +386,7 @@ test('an older editable review receipt does not acknowledge a newer draft',async
   await hours.fill('8');
   release();
   await expect(table.getByRole('button',{name:'Review changes',exact:true})).toBeEnabled();
-  await expect(table.getByRole('button',{name:'Review sent',exact:true})).toHaveCount(0);
+  await expect(table.getByRole('button',{name:'Sent for review',exact:true})).toHaveCount(0);
   await expect(hours).toHaveValue('8');
   await expect(hours).toBeFocused();
   await expect(table.getByRole('region',{name:'Proposed record changes',exact:true})).toBeVisible();
@@ -336,7 +419,7 @@ test('editable review rejection leaves the latest typed draft and an actionable 
   release();
   await expect(table.getByRole('status').filter({hasText:'The review could not be sent. Try again.'})).toBeVisible();
   await expect(table.getByRole('button',{name:'Review changes',exact:true})).toBeEnabled();
-  await expect(table.getByRole('button',{name:'Review sent',exact:true})).toHaveCount(0);
+  await expect(table.getByRole('button',{name:'Sent for review',exact:true})).toHaveCount(0);
   await expect(hours).toHaveValue('8');
   await expect(hours).toBeFocused();
   expect(submitted).toEqual({changes:[{rowId:'design',columnId:'hours',value:7}]});

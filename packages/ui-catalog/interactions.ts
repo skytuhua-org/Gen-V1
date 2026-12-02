@@ -6,7 +6,7 @@ const label=z.string().trim().min(1).max(200),source=z.string().max(4000).option
 const scalar=z.union([z.string().max(2000),z.number().finite(),z.boolean(),z.null()]);
 const actionProps={dataBinding:key,stateKey:key,actionId:key.optional(),actionLabel:label.optional()};
 export const INTERACTION_SCHEMAS={ReviewQueue:z.strictObject({...actionProps,presentation:z.enum(['passages','patch-notes']).optional()}),EditableTable:z.strictObject(actionProps),ParameterControls:z.strictObject(actionProps)};
-export const INTERACTION_EXAMPLES={ReviewQueue:{dataBinding:'reviewItems',stateKey:'review',actionId:'submitReview',actionLabel:'Send review'},EditableTable:{dataBinding:'records',stateKey:'recordEdits',actionId:'submitChanges',actionLabel:'Review changes'},ParameterControls:{dataBinding:'parameters',stateKey:'parameterDraft',actionId:'applyParameters',actionLabel:'Apply settings'}};
+export const INTERACTION_EXAMPLES={ReviewQueue:{dataBinding:'reviewItems',stateKey:'review',actionId:'submitReview',actionLabel:'Send review'},EditableTable:{dataBinding:'records',stateKey:'recordEdits',actionId:'submitChanges',actionLabel:'Send changes for review'},ParameterControls:{dataBinding:'parameters',stateKey:'parameterDraft',actionId:'applyParameters',actionLabel:'Apply settings'}};
 const option=z.strictObject({value:z.string().min(1).max(160),label});
 const unique=(items:{id:string}[])=>new Set(items.map(item=>item.id)).size===items.length;
 const choices=z.array(option).min(1).max(20).refine(items=>new Set(items.map(item=>item.value)).size===items.length,'Choice values must be unique');

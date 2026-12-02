@@ -65,7 +65,7 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
   sources:node('Disclosure',{title:'Source files',stateKey:'bundleSources'},['evidence']),
   evidence:node('EvidenceList',{rowsBinding:'evidence',title:'Supplied sources'}),
  }}},
- {id:'records',purpose:'Review original and proposed field values at the edited row, then save the exact changed records.',components:['EditableTable'],spec:{root:'records',elements:{
+ {id:'records',purpose:'Compare original and proposed values at the edited row, then send only the changed values for review.',components:['EditableTable'],spec:{root:'records',elements:{
   records:node('EditableTable',{dataBinding:'records',stateKey:'edits',actionId:'submitRecords'}),
  }}},
 

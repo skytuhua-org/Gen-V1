@@ -305,7 +305,8 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
  },[phase]);
  if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
  const unavailable=phase!=='ready'||!hasChanges;
- const labels={ready:p.actionLabel??'Review changes',sending:'Sending…',sent:'Review sent'};
+ const forReview=p.actionId&&artifact?.agentActionIds?.includes(p.actionId);
+ const labels={ready:p.actionLabel??(forReview?'Send changes for review':'Submit changes'),sending:'Sending…',sent:forReview?'Sent for review':'Changes submitted'};
 
  const update=(rowId:string,columnId:string,next:InteractionScalar)=>{
   reviewGeneration.current++;
@@ -369,7 +370,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
      })}
     </div>}
    </MotionRegion>
-   {p.actionId&&<span className="sr-only" role="status">{acknowledged?`${changes.length} ${changes.length===1?'change':'changes'} sent for review`:''}</span>}
+   {p.actionId&&<span className="sr-only" role="status">{acknowledged?`${changes.length} ${changes.length===1?'change':'changes'} ${forReview?'sent for review':'submitted'}`:''}</span>}
   </section>
   {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
 }
