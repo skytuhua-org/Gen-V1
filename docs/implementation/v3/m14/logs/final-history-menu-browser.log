@@ -1,0 +1,15 @@
+
+> gen-v1@0.6.5 test:browser C:\Users\Administrator\repos\Gen-V1-m14
+> node --import tsx scripts/test-browser.ts "--suite" "history-menu"
+
+Browser results: C:\Users\Administrator\repos\Gen-V1-m14\test-results\browser\run-1796178186979-a02377fb-bb0b-4afe-83b0-b83bb52ccec4
+
+Browser suite: history-menu (1 spec files)
+
+Running 3 tests using 1 worker
+
+  ok 1 tests\e2e\history-menu.spec.ts:27:1 › the History menu omits Fork when the engine can never support it (7.5s)
+  ok 2 tests\e2e\history-menu.spec.ts:58:1 › the History menu shows an enabled Fork when the engine supports it (1.8s)
+  ok 3 tests\e2e\history-menu.spec.ts:78:1 › the History menu keeps full entries legible and restores trigger focus (3.1s)
+
+  3 passed (20.7s)

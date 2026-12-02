@@ -1,0 +1,9 @@
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m14
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 15 skipped (16)
+   Start at  02:28:04
+   Duration  1.08s (import 52%, transform 47%)
+

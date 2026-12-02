@@ -135,7 +135,7 @@ on `agent/m14-v3` at `30b5d649`.
   inside `<custody-root>`, a repo copy owned by a third uid. **27 of 42
   custody-adjacent files fully pass** under live custody, including
   `linux-path-guard` 23/23, `memory-storage-boundary-v3` 9/9,
-  `session-branch-v3` 11/11, `history-import-v3` 12/12,
+  `session-branch-v3` 16/16, `history-import-v3` 13/13,
   `hermes-client` 13/13, `service-workspace-admission` 14/14. The 16
   files retaining failures all trace to one class: grant types the
   Linux contract denies (`readOnly`/`tree`/`leaf`/`empty`/
@@ -186,18 +186,33 @@ on `agent/m14-v3` at `30b5d649`.
   (`win-native-save-bisection.log`). Deterministic across runs;
   a harness/app issue, not M14 code.
 
-## Holds
+## Declared unsupported boundaries
 
-- `HOLD_NATIVE_FORK` — testing the five `RuntimeAdapter` implementations
+These are satisfied fail-closed negative requirements, not missing implementation:
+
+- `HOLD_NATIVE_FORK` — testing the actual Pi, official and Hermes task-runtime implementations
   found no callable fork API (recorded `UNSUPPORTED`, fail-closed —
   independent of whether a real native fork or fixed-cut native history
   could ever be proven); `RuntimeAdapter.history` returns receipt IDs
   only. `FORK_CONVERSATION` stays `FORK_UNSUPPORTED`.
 - `HOLD_EXTERNAL_FORMAT` — only strict ArchiveV1 JSON is admitted;
-  ZIP/gzip/binary payloads reject `UNSUPPORTED_IMPORT_FORMAT` pending a
-  pinned parser/license/dependency manifest.
+  ZIP/gzip/binary payloads reject `UNSUPPORTED_IMPORT_FORMAT`; no other
+  product format is advertised without a pinned parser/license/dependency manifest.
 - `HOLD_IMMUTABLE_SOURCE` — projected UI messages are not a native
   transcript; Inspect captures a host-copied fixed cut.
+
+## Current completion correction (2026-12-02)
+
+The stale claims that `branchRequestV1Schema` and `historicalCursorV1Schema`
+already existed are now true in source: both schemas are exported from
+`packages/contracts/session-branch.ts`; signed historical cursors carry owner,
+source session, immutable snapshot upper sequence, record/filter identity,
+schema version and position; import staging persists only redacted ArchiveV1
+content. The Hermes/Pi/official task-runtime objects were instantiated in
+`tests/session-branch-v3.test.ts` and structurally have no callable fork API.
+This does not claim native fork support: Pi SDK fork primitives remain
+unintegrated and untested through Gen-V1 task custody, so native fork remains
+fail-closed `UNSUPPORTED`.
 
 ## Evidence
 

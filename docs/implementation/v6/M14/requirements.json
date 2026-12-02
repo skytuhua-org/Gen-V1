@@ -75,7 +75,7 @@
       "testIds": [
         "tests/session-branch-v3.test.ts"
       ],
-      "reason": "captureSession freezes a bounded message copy at store.sequence; captureMessages pages the frozen rows; coverage/truncated/incompleteSource (TRUNCATED_HISTORY, NATIVE_TRANSCRIPT_UNAVAILABLE, ATTACHMENTS_NOT_CAPTURED) are recorded explicitly."
+      "reason": "captureThreadHistory freezes a bounded message copy at store.sequence; captureMessages pages the frozen rows; coverage/truncated/incompleteSource (TRUNCATED_HISTORY, NATIVE_TRANSCRIPT_UNAVAILABLE, ATTACHMENTS_NOT_CAPTURED) are recorded explicitly."
     },
     {
       "id": "M14-S03",
@@ -170,7 +170,7 @@
         "tests/history-import-v3.test.ts",
         "tests/history-import-decisions-v6.test.ts"
       ],
-      "reason": "scanForSensitiveContent reports secretFields (commit blocked with IMPORT_SECRET_CONTENT) and accessLinks without fetching; preview returns counts/warnings/destination + IMPORT_PREVIEW_HEURISTIC_NOTE; no memory-write path exists in import."
+      "reason": "inspectArchiveSafety reports nested secretFields and accessLinks without fetching; scrubArchiveDocument redacts those values before staging so originals never persist, and preview returns counts/warnings/destination + IMPORT_PREVIEW_HEURISTIC_NOTE. Legacy unscrubbed blocked staging cannot publish; no memory-write path exists in import."
     },
     {
       "id": "M14-S10",
@@ -183,7 +183,7 @@
         "tests/history-import-v3.test.ts",
         "tests/history-import-decisions-v6.test.ts"
       ],
-      "reason": "digestKey dedupes per owner scope inside one Store transaction; cancel removes only the staging importId pre-commit and returns the committed receipt post-commit. D03 asserts both branches."
+      "reason": "the deterministic whole-document content digest dedupes per owner scope inside one Store transaction; cancel removes only the staging importId pre-commit and returns the committed receipt post-commit. D03 asserts both branches."
     },
     {
       "id": "M14-S11",
@@ -232,7 +232,7 @@
       "testIds": [
         "tests/history-import-v3.test.ts"
       ],
-      "reason": "stageImport returns format/counts/warnings/omittedAttachments/destination; the menu shows them pre-commit and renders a persistent 'Imported archive' badge on imported conversations."
+      "reason": "stageImport returns format/counts/warnings/attachment omission counts/destination; the menu shows them pre-commit and renders a persistent 'Imported archive' badge on imported conversations."
     },
     {
       "id": "M14-T01",
@@ -430,7 +430,7 @@
       "testIds": [
         "tests/session-branch-v3.test.ts"
       ],
-      "reason": "HOLD_NATIVE_FORK: testing the five RuntimeAdapter implementations found no callable fork API (hermes sessions are owner-bound, pi exposes start/followUp only, official-* are scripted transports); RuntimeAdapter.history returns receipt IDs. Fork stays UNSUPPORTED — a fail-closed refusal, independent of whether a real native fork or fixed-cut native history could ever be proven."
+      "reason": "HOLD_NATIVE_FORK: testing the actual Pi, official and Hermes task-runtime implementations found no callable fork API (the Hermes review/idle pool fork is read-only and not exposed on task runtimes; Pi SDK fork primitives are not exposed or tested through Gen-V1 task runtimes; official-* are scripted transports); RuntimeAdapter.history returns receipt IDs. Fork stays UNSUPPORTED — a fail-closed refusal, independent of whether a real native fork or fixed-cut native history could ever be proven."
     },
     {
       "id": "HOLD_EXTERNAL_FORMAT",

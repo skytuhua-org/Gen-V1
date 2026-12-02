@@ -138,8 +138,8 @@ function ImportPreview({ thread, staged, onDone, onClose }: { thread: Thread; st
         <p className="muted">Format: <strong>{preview.format} JSON</strong> · Source: <strong>{preview.source.sourceProduct}</strong> exported {preview.source.exportedAt}</p>
         <p className="muted">{preview.counts.conversations} conversation(s), {preview.counts.messages} message(s), {preview.counts.attachmentRefs} inert attachment reference(s) (omitted, nothing is fetched). Destination: this conversation{preview.destination.projectId ? ` (project ${preview.destination.projectId})` : ''}.</p>
         {preview.warnings.map((warning, index) => <p key={index} className="notice" role="status">{warning}</p>)}
-        {preview.secretFields.map((field, index) => <p key={index} className="error-text">Secret-bearing field reported: {field.path}</p>)}
-        {preview.accessLinks.map((link, index) => <p key={index} className="notice" role="status">Access-bearing link reported ({link.kind}{link.host ? `, ${link.host}` : ''}) at {link.path} (not opened).</p>)}
+        {preview.secretFields.map((field, index) => <p key={index} className="error-text">Secret-bearing field redacted before staging: {field.path}</p>)}
+        {preview.accessLinks.map((link, index) => <p key={index} className="notice" role="status">Access credentials redacted ({link.kind}{link.host ? `, ${link.host}` : ''}) at {link.path}; the link was not opened.</p>)}
         <p className="muted">{preview.heuristicNote}</p>
         <p className="muted">Importing never executes imported text, creates approvals, populates project memory or changes files.</p>
         {error && <p role="alert" className="error-text">{error}</p>}
@@ -147,7 +147,7 @@ function ImportPreview({ thread, staged, onDone, onClose }: { thread: Thread; st
           <button type="button" className="quiet" disabled={busy} onClick={cancel}>Cancel import</button>
           <button className="primary" disabled={busy || preview.blocked || !staged.staged} onClick={commit}>{preview.blocked ? 'Import blocked' : busy ? 'Importing…' : 'Import archive'}</button>
         </footer>
-        {preview.blocked && <p role="alert" className="error-text">Publication is blocked: the archive declares fields classified as secret-bearing.</p>}
+        {preview.blocked && <p role="alert" className="error-text">Publication is blocked because this staged archive cannot be safely redacted.</p>}
       </>}
     </>}
   </Modal>;
@@ -191,7 +191,7 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onChanged, o
       onSelect: () => run(inspectPoint(thread.id)),
     },
     {
-      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages, not a replay. Files don\'t change.',
+      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages — not a replay. Files don\'t change.',
       icon: <GitBranch size={14} />, disabled: !branchEnabled || !messages.some(message => message.role !== 'activity'),
       onSelect: () => setQuoteOpen(true),
     },

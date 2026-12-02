@@ -162,6 +162,10 @@ const linkKind = (raw: string): { kind: ImportAccessLinkV1['kind']; host: string
     const url = new URL(raw);
     if (url.username || url.password) return { kind: 'USERINFO', host: url.host.slice(0, 200) };
     for (const key of url.searchParams.keys()) if (CREDENTIAL_QUERY.test(key)) return { kind: 'CREDENTIAL_PARAM', host: url.host.slice(0, 200) };
+    if (url.hash.length > 1) {
+      const fragment = new URLSearchParams(url.hash.slice(1));
+      for (const key of fragment.keys()) if (CREDENTIAL_QUERY.test(key)) return { kind: 'CREDENTIAL_PARAM', host: url.host.slice(0, 200) };
+    }
   } catch { /* malformed URL text is not an access-bearing link */ }
   return null;
 };
@@ -177,25 +181,120 @@ function inspectArchiveSafety(doc: ArchiveV1Document): ImportSafetyReport {
   const secretFields: ImportFieldReportV1[] = [];
   const accessLinks: ImportAccessLinkV1[] = [];
   const push = <T>(list: T[], item: T) => { if (list.length < 256) list.push(item); };
-  const scanText = (path: string, value: unknown) => {
+  const scanText = (pathFor: () => string, value: unknown) => {
     if (typeof value !== 'string' || !value) return;
     URL_PATTERN.lastIndex = 0;
     for (const match of value.matchAll(URL_PATTERN)) {
       const found = linkKind(match[0]);
-      if (found) push(accessLinks, { path, kind: found.kind, host: found.host });
+      if (found) push(accessLinks, { path: pathFor(), kind: found.kind, host: found.host });
     }
   };
-  scanText('sourceProduct', doc.sourceProduct);
-  if (doc.provenance)
-    for (const [field, value] of Object.entries(doc.provenance)) {
-      if (secretField(field)) push(secretFields, { path: `provenance.${field}`, field });
-      scanText(`provenance.${field}`, value);
+  type ScanFrame = { value: unknown; segment: string; parent: ScanFrame | null };
+  const scanValue = (rootSegment: string, value: unknown): void => {
+    // Iterative because hostile provenance may be deeply nested within the
+    // byte budget. Parent links keep memory linear; full paths are materialized
+    // only for a reported secret field or access-bearing link.
+    const root: ScanFrame = { value, segment: rootSegment, parent: null };
+    const pathFor = (frame: ScanFrame): string => {
+      const parts: string[] = [];
+      for (let current: ScanFrame | null = frame; current; current = current.parent) parts.unshift(current.segment);
+      return parts.join('.');
+    };
+    const stack: ScanFrame[] = [root];
+    while (stack.length) {
+      const frame = stack.pop()!;
+      const current = frame.value;
+      if (typeof current === 'string') { scanText(() => pathFor(frame), current); continue; }
+      if (Array.isArray(current)) {
+        for (let index = 0; index < current.length; index++) stack.push({ value: current[index], segment: `[${index}]`, parent: frame });
+        continue;
+      }
+      if (current && typeof current === 'object')
+        for (const [field, nested] of Object.entries(current)) {
+          const child: ScanFrame = { value: nested, segment: field, parent: frame };
+          if (secretField(field)) push(secretFields, { path: pathFor(child), field });
+          stack.push(child);
+        }
     }
-  doc.importWarnings?.forEach((warning, index) => scanText(`importWarnings[${index}]`, warning));
+  };
+  scanText(() => 'sourceProduct', doc.sourceProduct);
+  scanText(() => 'exportedAt', doc.exportedAt);
+  if (doc.provenance) scanValue('provenance', doc.provenance);
+  doc.importWarnings?.forEach((warning, index) => scanText(() => `importWarnings[${index}]`, warning));
   for (const conversation of doc.conversations)
     for (const message of conversation.messages)
-      scanText(`conversations.${conversation.externalId}.${message.id}`, message.text);
+      scanText(() => `conversations.${conversation.externalId}.${message.id}`, message.text);
   return { secretFields, accessLinks };
+}
+
+const REDACTED_SECRET = '[redacted-secret-field]';
+
+/** Redact credentials inside access-bearing URL text. Safe URLs and ordinary
+ * text pass through unchanged; no URL is opened or resolved. */
+function scrubAccessUrls(text: string): string {
+  URL_PATTERN.lastIndex = 0;
+  return text.replace(URL_PATTERN, raw => {
+    if (!linkKind(raw)) return raw;
+    try {
+      const url = new URL(raw);
+      if (url.username || url.password) return `[redacted-access-url host=${url.host}]`;
+      for (const key of [...url.searchParams.keys()])
+        if (CREDENTIAL_QUERY.test(key)) url.searchParams.set(key, 'redacted');
+      if (url.hash.length > 1) {
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        let changed = false;
+        for (const key of [...fragment.keys()])
+          if (CREDENTIAL_QUERY.test(key)) { fragment.set(key, 'redacted'); changed = true; }
+        if (changed) url.hash = fragment.toString();
+      }
+      return url.toString();
+    } catch { return '[redacted-access-url]'; }
+  });
+}
+
+function scrubValue(value: unknown): unknown {
+  if (typeof value === 'string') return scrubAccessUrls(value);
+  if (!value || typeof value !== 'object') return value;
+  // Iterative post-order-free copy: children are allocated before being pushed,
+  // so parent assignment is already complete when nested containers finish.
+  const copy: unknown[] | Record<string, unknown> = Array.isArray(value) ? [] : {};
+  const stack: Array<[unknown, unknown[] | Record<string, unknown>]> = [[value, copy]];
+  while (stack.length) {
+    const [sourceValue, target] = stack.pop()!;
+    const entries = Array.isArray(sourceValue)
+      ? sourceValue.map((item, index) => [String(index), item] as const)
+      : Object.entries(sourceValue as Record<string, unknown>);
+    for (const [field, nested] of entries) {
+      if (!Array.isArray(sourceValue) && secretField(field)) { (target as Record<string, unknown>)[field] = REDACTED_SECRET; continue; }
+      if (typeof nested === 'string') (target as Record<string, unknown>)[field] = scrubAccessUrls(nested);
+      else if (!nested || typeof nested !== 'object') (target as Record<string, unknown>)[field] = nested;
+      else {
+        const child: unknown[] | Record<string, unknown> = Array.isArray(nested) ? [] : {};
+        (target as Record<string, unknown>)[field] = child;
+        stack.push([nested, child]);
+      }
+    }
+  }
+  return copy;
+}
+
+/** Create the only persistable representation of an admitted archive. The
+ * original digest remains the source dedup key, but original secret field
+ * values and access credentials never enter staging, receipts or history. */
+function scrubArchiveDocument(doc: ArchiveV1Document): ArchiveV1Document {
+  const scrubbed: ArchiveV1Document = {
+    ...doc,
+    sourceProduct: scrubAccessUrls(doc.sourceProduct),
+    exportedAt: scrubAccessUrls(doc.exportedAt),
+    conversations: doc.conversations.map(conversation => ({
+      ...conversation,
+      messages: conversation.messages.map(message => ({ ...message, text: scrubAccessUrls(message.text) })),
+    })),
+    ...(doc.provenance !== undefined ? { provenance: scrubValue(doc.provenance) as Record<string, unknown> } : {}),
+    ...(doc.importWarnings !== undefined ? { importWarnings: doc.importWarnings.map(scrubAccessUrls) } : {}),
+  };
+  validateArchiveSemantics(scrubbed);
+  return scrubbed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -210,8 +309,10 @@ export interface PreparedImport {
 
 /** Pure admission: validate and measure before the staging transaction. */
 export function prepareImport(bytes: Uint8Array): PreparedImport {
-  const document = decodeArchiveBytes(bytes);
-  return { document, digest: archiveContentDigest(document), safety: inspectArchiveSafety(document) };
+  const source = decodeArchiveBytes(bytes);
+  const digest = archiveContentDigest(source);
+  const safety = inspectArchiveSafety(source);
+  return { document: scrubArchiveDocument(source), digest, safety };
 }
 
 function previewFor(importId: string, owner: ImportOwner, prepared: PreparedImport): ImportPreviewV1 {
@@ -220,7 +321,8 @@ function previewFor(importId: string, owner: ImportOwner, prepared: PreparedImpo
   const attachmentRefs = prepared.document.conversations.reduce((sum, item) => sum + item.messages.reduce((inner, message) => inner + message.attachmentRefs.length, 0), 0);
   const warnings: string[] = [...(prepared.document.importWarnings ?? [])];
   if (attachmentRefs) warnings.push(`${attachmentRefs} attachment reference(s) are inert identifiers; no attachment content is imported or fetched.`);
-  if (prepared.safety.accessLinks.length) warnings.push(`${prepared.safety.accessLinks.length} access-bearing link(s) were reported without being opened.`);
+  if (prepared.safety.secretFields.length) warnings.push(`${prepared.safety.secretFields.length} secret-bearing field(s) were redacted before staging.`);
+  if (prepared.safety.accessLinks.length) warnings.push(`${prepared.safety.accessLinks.length} access-bearing link(s) were redacted before staging; originals were not opened.`);
   return importPreviewV1Schema.parse({
     version: 1, format: 'ArchiveV1', importId, digest: prepared.digest,
     source: { sourceProduct: prepared.document.sourceProduct, exportedAt: prepared.document.exportedAt },
@@ -228,7 +330,7 @@ function previewFor(importId: string, owner: ImportOwner, prepared: PreparedImpo
     warnings: warnings.slice(0, 300),
     secretFields: prepared.safety.secretFields,
     accessLinks: prepared.safety.accessLinks,
-    blocked: prepared.safety.secretFields.length > 0,
+    blocked: false,
     heuristicNote: IMPORT_PREVIEW_HEURISTIC_NOTE,
     destination: { threadId: owner.threadId, projectId: owner.projectId },
   });
@@ -249,7 +351,7 @@ export function stageImport(store: Store, owner: ImportOwner, prepared: Prepared
   const preview = previewFor(importId, owner, prepared);
   const staging = importStagingV1Schema.parse({
     version: 1, importId, owner, ownerKey, digest: prepared.digest, document: prepared.document,
-    secretFields: prepared.safety.secretFields.length, blocked: prepared.safety.secretFields.length > 0,
+    secretFields: prepared.safety.secretFields.length, blocked: false, scrubbed: true,
     createdAt: new Date().toISOString(),
   });
   store.put('importStaging', staging.importId, owner.threadId, staging);
@@ -281,8 +383,8 @@ export function commitImport(store: Store, owner: ImportOwner, importId: string)
     store.remove('importStaging', importId);
     return { receipt: existing, conversations: [], deduplicated: true };
   }
-  if (staging.blocked || staging.secretFields > 0)
-    throw error('IMPORT_SECRET_CONTENT', 'Publication is blocked: the archive declares fields classified as secret-bearing. Remove them and import again.');
+  if (staging.blocked || (staging.secretFields > 0 && staging.scrubbed !== true))
+    throw error('IMPORT_SECRET_CONTENT', 'Publication is blocked: this staged import predates secret redaction. Cancel it, remove the secret-bearing fields, and import again.');
   const receipt = importReceiptV1Schema.parse({
     version: 1,
     receiptId: receiptIdFor(ownerKey, staging.digest),
@@ -304,6 +406,7 @@ export function commitImport(store: Store, owner: ImportOwner, importId: string)
       exportedAt: staging.document.exportedAt,
       messages: conversation.messages,
       attachmentOmissions: conversation.messages.reduce((sum, message) => sum + message.attachmentRefs.length, 0),
+      commitSequence: store.sequence + 1,
       ...(staging.document.provenance !== undefined ? { provenance: staging.document.provenance } : {}),
       ...(staging.document.importWarnings !== undefined ? { importWarnings: staging.document.importWarnings } : {}),
     });
