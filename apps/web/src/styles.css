@@ -254,7 +254,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .artifact-source pre:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:2px; }
 .artifact-expanded>.artifact-source pre { max-height:240px; }
 .artifact .artifact-source.artifact-source>p { font-size:11px; line-height:16px; color:var(--muted); padding:0 16px 8px; margin:0; }
-:root[data-motion=reduced] .artifact-source { animation-duration:1ms!important; }
+:root[data-motion=reduced] .artifact-source { animation:artifact-source-open 1ms cubic-bezier(.22,1,.36,1)!important; }
 :root[data-motion=off] .artifact-source { animation:none!important; }
 :root[data-motion=off] .artifact-source[data-closing=true] { opacity:0; }
 .artifact-archived { opacity:.7; }

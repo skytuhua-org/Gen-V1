@@ -212,6 +212,7 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
     return { borderTop: regionStyle.borderTopWidth, borderBottom: regionStyle.borderBottomWidth, padding: regionStyle.padding, animationName: regionStyle.animationName, animationDuration: regionStyle.animationDuration, animationTimingFunction: regionStyle.animationTimingFunction, headingMinHeight: heading.minHeight, headingPadding: heading.padding, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight, preMargin: pre.margin, prePadding: pre.padding, preFontSize: pre.fontSize, preLineHeight: pre.lineHeight, preWhiteSpace: pre.whiteSpace, preOverflowX: pre.overflowX, preMaxHeight: pre.maxHeight };
   });
   expect(sourceStyles).toMatchObject({ borderTop: '0px', borderBottom: '1px', padding: '0px', animationName: 'artifact-source-open', animationDuration: '0.12s', animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)', headingMinHeight: '32px', headingPadding: '6px 16px', headingFontSize: '11px', headingLineHeight: '16px', preMargin: '0px', prePadding: '0px 16px 12px', preFontSize: '11px', preLineHeight: '16px', preWhiteSpace: 'pre', preOverflowX: 'auto', preMaxHeight: '320px' });
+  expect(await page.getByLabel('Artifact source text', { exact: true }).textContent()).toBe(JSON.stringify(sourceSpec, null, 2));
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Close source', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -267,6 +268,74 @@ test('workspace artifact source pre height follows the artifact body allowance',
     const expected = Math.min(280, Math.max(160, (body as HTMLElement).offsetHeight * .35));
     return Math.abs(Number.parseFloat(getComputedStyle(preElement).maxHeight) - expected);
   })).toBeLessThanOrEqual(2);
+});
+
+test('artifact source preserves exact widget HTML characters', async ({ page }) => {
+  const html = '<section data-widget="source"><h2>Widget exact &amp; immutable</h2><button id="continue">Continue</button><script>console.log("widget source");</script></section>';
+  const snapshot = fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: 'unused' } } } }, 'Widget source');
+  const artifact = snapshot.artifacts[0];
+  artifact.kind = 'widget';
+  artifact.spec = null;
+  artifact.bindings = {};
+  artifact.widget = { hash: 'source-widget', html, inputSchema: { type: 'object' }, eventSchema: { type: 'object' }, stateSchema: { type: 'object' }, stateSchemaVersion: 1 };
+  await host(page, snapshot);
+  await openApp(page);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const pre = page.getByLabel('Artifact source text', { exact: true });
+  await expect(pre).toBeVisible();
+  expect(await pre.textContent()).toBe(html);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) test(`artifact source uses ${colorScheme} theme surface colors`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
+  await host(page, fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: `${colorScheme} theme` } } } }, `${colorScheme} source`));
+  await openApp(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const colors = await page.getByRole('region', { name: `Immutable source for ${colorScheme} source, revision 1` }).evaluate(element => {
+    const region = getComputedStyle(element), pre = getComputedStyle(element.querySelector('pre')!);
+    return { background: region.backgroundColor, border: region.borderBottomColor, text: pre.color };
+  });
+  expect(colors).toEqual(colorScheme === 'light'
+    ? { background: 'rgb(245, 245, 245)', border: 'rgb(229, 229, 229)', text: 'rgb(32, 32, 32)' }
+    : { background: 'rgb(23, 23, 23)', border: 'rgb(40, 40, 40)', text: 'rgb(230, 230, 230)' });
+});
+
+for (const motion of ['reduced', 'off'] as const) test(`artifact source honors ${motion} motion`, async ({ page }) => {
+  const snapshot = fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: `${motion} motion` } } } }, `${motion} source`);
+  snapshot.settings.preferences = { motion };
+  await host(page, snapshot);
+  await openApp(page);
+  await expect(page.locator('html')).toHaveAttribute('data-motion', motion);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const region = page.getByRole('region', { name: `Immutable source for ${motion} source, revision 1` });
+  await expect(region).toBeVisible();
+  const animation = await region.evaluate(element => ({ name: getComputedStyle(element).animationName, duration: getComputedStyle(element).animationDuration }));
+  expect(animation).toEqual(motion === 'reduced' ? { name: 'artifact-source-open', duration: '0.001s' } : { name: 'none', duration: '0s' });
+  await page.getByLabel('Artifact source text', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(region).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'View artifact source', exact: true })).toBeFocused();
+});
+
+test('artifact source keeps the expanded artifact focus containment intact', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await host(page, fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: 'Expanded source focus fixture' } } } }, 'Expanded source'));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  expect(await page.locator('.artifact').evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Immutable source for Expanded source, revision 1' })).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  expect(await page.locator('.artifact').evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await page.getByLabel('Artifact source text', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Expanded source' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View artifact source', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Expand artifact', exact: true })).toBeFocused();
 });
 
 test('tall inline artifact chrome stays within its own scroll bounds', async ({ page }) => {
