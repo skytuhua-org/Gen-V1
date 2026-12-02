@@ -173,6 +173,30 @@
 @container compact-stats (max-width:320px) {
  .everyday-stats[data-measurement-tabs] .everyday-selected-stat[data-has-trend][data-has-comparison] {grid-template-columns:minmax(0,1fr);gap:8px;}
 }
+@container compact-stats (width > 320px) {
+ .everyday-stats[data-measurement-tabs] .everyday-selected-stat[data-has-trend][data-has-comparison][data-plot-with-comparison] {
+  grid-template-columns:minmax(0,1fr) fit-content(45%);gap:0 12px;
+ }
+ .everyday-selected-stat[data-plot-with-comparison] .everyday-stat-evidence {display:contents;}
+ .everyday-selected-stat[data-plot-with-comparison] .everyday-trend {grid-area:1 / 1 / auto / -1;}
+ .everyday-selected-stat[data-plot-with-comparison] .everyday-trend-labels {grid-area:2 / 1 / auto / -1;}
+ .everyday-selected-stat[data-plot-with-comparison] > .everyday-stat-comparison {grid-area:3 / 1;margin-top:5px;}
+ .everyday-selected-stat[data-plot-with-comparison] .everyday-source-values {grid-area:3 / 2;min-width:0;}
+ .everyday-selected-stat[data-plot-with-comparison] .everyday-source-values:where([open]) {grid-area:4 / 1 / auto / -1;}
+ .everyday-selected-stat[data-plot-with-comparison] .everyday-source-values > summary {margin-inline-start:auto;}
+ @supports (grid-template-columns:subgrid) and selector(details::details-content) {
+  .everyday-selected-stat[data-plot-with-comparison] .everyday-source-values {
+   /* Keep the body in the full-width row through the native closing transition. */
+   grid-area:3 / 1 / span 2 / -1;display:grid;grid-template:subgrid / subgrid;margin:0;pointer-events:none;
+  }
+  .everyday-selected-stat[data-plot-with-comparison] .everyday-source-values > summary {
+   grid-area:1 / 2;align-self:start;justify-self:end;min-width:0;max-width:100%;margin-top:5px;pointer-events:auto;
+  }
+  .everyday-selected-stat[data-plot-with-comparison] .everyday-source-values::details-content {
+   grid-area:2 / 1 / auto / -1;min-width:0;pointer-events:auto;
+  }
+ }
+}
 
 .everyday-measurements-toggle {
  display:flex;align-items:center;justify-content:flex-start;gap:6px;width:100%;min-height:36px;padding:8px 0;color:var(--text);font-weight:550;text-align:start;

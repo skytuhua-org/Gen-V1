@@ -3,6 +3,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {taskFixture,serveTaskFixture,linkedMapSpec,linkedMapData} from './task-interface-fixture';
 import {openApp} from './app-ready';
 import {taskDesignScenes} from '../../scripts/task-design-scenes';
+import {EVERYDAY_REVIEW_DATA} from '../../scripts/review-fixtures';
 
 const metrics={title:'Site performance',period:'Past seven days',metrics:[{id:'latency',label:'Response time',value:184,unit:'ms',comparison:{value:-12,label:'vs previous seven days',unit:'percent',favorable:true},series:[{label:'Mon',value:210},{label:'Tue',value:205},{label:'Wed',value:null},{label:'Thu',value:190},{label:'Fri',value:184}]},{id:'requests',label:'Requests',value:1280},{id:'missing',label:'Error budget',value:null}],source:'Supplied synthetic telemetry; no monitoring service is connected.'};
 const choices={title:'Choose hosting',criteria:[{id:'price',label:'Monthly price',unit:'credits'},{id:'capacity',label:'Project slots'},{id:'region',label:'Region'}],options:[{id:'small',label:'Starter',summary:'For one active project.',values:{price:12,capacity:1,region:'EU'}},{id:'large',label:'Team',summary:'Room for the shared workspace.',values:{price:28,capacity:6,region:'EU'}},{id:'unknown',label:'Custom',values:{price:null,capacity:null,region:'EU'}}],source:'Synthetic supplied plan comparison; no purchase is performed.'};
@@ -161,6 +162,183 @@ function authoredMeasurementsSnapshot(){
  snapshot.settings.theme='dark';
  return snapshot;
 }
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop Project options measurements keep a full-width trend and native source values (${motion})`,async({page})=>{
+ const snapshot=authoredMeasurementsSnapshot();
+ if(motion==='off')snapshot.settings.preferences={motion:'off'};
+ const host=await serveTaskFixture(page,snapshot);
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ await page.addInitScript(()=>{
+  const animate=Element.prototype.animate;
+  const trendCues:{duration:number;frames:Keyframe[]}[]=[];
+  Object.assign(window,{trendCues});
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.matches('.everyday-selected-stat')&&Array.isArray(frames)){
+    trendCues.push({duration:Number(animation.effect?.getTiming().duration),frames});
+   }
+   return animation;
+  };
+ });
+ const cues=()=>page.evaluate(()=>(window as unknown as {trendCues:{duration:number;frames:Keyframe[]}[]}).trendCues);
+ await openApp(page);
+ expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+
+ const comparison=page.getByRole('region',{name:'Choose a project plan',exact:true});
+ const detail=comparison.getByRole('region',{name:'Selected statistic',exact:true});
+ const requests=comparison.getByRole('tab',{name:'Requests',exact:true});
+ const latency=comparison.getByRole('tab',{name:'Response time',exact:true});
+ await comparison.getByRole('button',{name:'Measurements',exact:true}).press('Enter');
+ await expect(comparison.locator('.everyday-measurements-region')).toHaveAttribute('data-motion-phase','open');
+ await requests.press('ArrowRight');
+ await expect(latency).toBeFocused();
+ await expect(latency).toHaveAttribute('aria-selected','true');
+ const plot=detail.getByRole('img',{name:'Response time trend',exact:true});
+ const scale=detail.getByRole('group',{name:'Trend scale',exact:true});
+ const comparisonCaption=detail.locator('.everyday-stat-comparison');
+ const values=detail.locator('.everyday-source-values');
+ const summary=values.locator('summary');
+ const raw=values.getByRole('table',{name:'Response time source values',exact:true});
+ await expect(plot).toBeVisible();
+ await expect(scale.locator('span')).toHaveText(['230 ms','184 ms']);
+ await expect(comparisonCaption).toHaveCount(1);
+ await expect(comparisonCaption.locator('span')).toHaveText('-26');
+ await expect(comparisonCaption).toContainText('versus the previous 7 days');
+ await expect(summary).toHaveText('View source values');
+ await expect(values).toHaveJSProperty('open',false);
+ const expectedCues=motion==='off'?[]:motion==='reduced'
+  ?[{duration:80,frames:[{opacity:.7},{opacity:1}]}]
+  :[{duration:200,frames:[{opacity:.7,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}]}];
+ await expect.poll(cues).toEqual(expectedCues);
+ await page.evaluate(()=>document.fonts.ready);
+ await expect.poll(()=>detail.evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
+
+ const geometry=()=>detail.evaluate(node=>{
+  const panel=node.getBoundingClientRect();
+  const box=(selector:string)=>{
+   const {x,y,width,height}=node.querySelector(selector)!.getBoundingClientRect();
+   return {x:x-panel.x,y:y-panel.y,width,height};
+  };
+  return {width:panel.width,trend:box('.everyday-trend'),svg:box('.everyday-trend svg'),scale:box('.everyday-trend-scale'),
+   days:box('.everyday-trend-labels'),delta:box('.everyday-stat-comparison'),summary:box('.everyday-source-values summary')};
+ });
+ const {width,trend,svg,scale:axis,days,delta,summary:control}=await geometry();
+ expect(trend.width,'The trend scale and plot share the full evidence width').toBeGreaterThanOrEqual(width-1);
+ expect(trend.x,'The scale starts at the evidence edge').toBeCloseTo(0,0);
+ expect(svg.width,'The plot gets the lane after the actual scale and its gap').toBeGreaterThanOrEqual(width-axis.width-9);
+ expect(days.x).toBeCloseTo(svg.x,0);
+ expect(delta.y,'The previous-period delta follows the plot and day labels').toBeGreaterThanOrEqual(days.y+days.height-1);
+ expect(Math.abs((delta.y+delta.height/2)-(control.y+control.height/2)),'Delta and the existing native summary share a line').toBeLessThanOrEqual(2);
+
+ const summaryNode=await summary.elementHandle();
+ const tableNode=await values.locator('table').elementHandle();
+ await summary.press('Enter');
+ await expect(summary).toBeFocused();
+ await expect(values).toHaveJSProperty('open',true);
+ await expect(raw).toBeVisible();
+ expect(await raw.evaluate((node,original)=>node===original,tableNode)).toBe(true);
+ const lane=await values.locator('.everyday-comparison-scroll').evaluate(node=>{
+  const panel=node.closest('.everyday-selected-stat')!.getBoundingClientRect(),box=node.getBoundingClientRect();
+  return {start:box.x-panel.x,offset:box.y-panel.y,width:box.width};
+ });
+ expect(lane.start).toBeCloseTo(0,0);
+ expect(lane.offset).toBeGreaterThanOrEqual(control.y+control.height-1);
+ expect(lane.width,'The open table scroll area spans the full evidence width').toBeGreaterThanOrEqual(width-1);
+ await expect(raw.getByRole('rowheader')).toHaveText(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']);
+ await expect(raw.getByRole('cell')).toHaveText(['230','215','224','196','200','190','184']);
+ const stationaryEvidence={trend,svg,scale:axis,days,summary:control};
+ expect(await geometry(),'Opening values leaves the plot and native summary stationary').toMatchObject(stationaryEvidence);
+ await summary.press('Space');
+ await expect(summary).toBeFocused();
+ await expect(values).toHaveJSProperty('open',false);
+ await expect(raw).toBeHidden();
+ expect(await summary.evaluate((node,original)=>node===original,summaryNode)).toBe(true);
+ expect(await geometry(),'Closing values leaves the plot and native summary stationary').toMatchObject(stationaryEvidence);
+ await expect(latency).toHaveAttribute('aria-selected','true');
+
+ const provenance=comparison.locator('.everyday-source > summary').filter({hasText:'Measurement source'});
+ await provenance.press('Enter');
+ await expect(provenance).toBeFocused();
+ await expect(comparison.getByText('Bundled illustrative project observations; no live monitoring connection.',{exact:true})).toBeVisible();
+ await expect(values).toHaveJSProperty('open',false);
+ await expect(latency).toHaveAttribute('aria-selected','true');
+ expect(await cues()).toEqual(expectedCues);
+ await expect.poll(()=>host.snapshot.userStates[0].values.metric).toBe('latency');
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
+test('desktop Project options keeps zero comparisons and exact missing measurement fallback',async({page})=>{
+ const snapshot=authoredMeasurementsSnapshot();
+ snapshot.settings.preferences={motion:'off'};
+ const host=await serveTaskFixture(page,snapshot);
+ const supplied=EVERYDAY_REVIEW_DATA.Stats;
+ const latencySource=supplied.metrics.find(metric=>metric.id==='latency')!;
+ const replaceLatency=async(metric:typeof latencySource)=>{
+  host.setInput('metrics',{...supplied,metrics:supplied.metrics.map(item=>item.id===metric.id?metric:item)});
+  await host.publish();
+ };
+ await openApp(page);
+ const comparison=page.getByRole('region',{name:'Choose a project plan',exact:true});
+ const latency=comparison.getByRole('tab',{name:'Response time',exact:true});
+ const detail=comparison.getByRole('region',{name:'Selected statistic',exact:true});
+ const comparisonCaption=detail.locator('.everyday-stat-comparison');
+ const values=detail.locator('.everyday-source-values');
+ const summary=values.locator('summary');
+ const plot=detail.getByRole('img',{name:'Response time trend',exact:true});
+ await comparison.getByRole('button',{name:'Measurements',exact:true}).press('Enter');
+ await comparison.getByRole('tab',{name:'Requests',exact:true}).press('ArrowRight');
+ await expect(latency).toBeFocused();
+ await expect(summary).toBeVisible();
+ const naturalSummaryHeight=(await summary.boundingBox())!.height;
+ const longLabel='Compared with the preceding period '+ 'reference'.repeat(16);
+ await replaceLatency({...latencySource,comparison:{...latencySource.comparison!,value:0,label:longLabel}});
+ await expect(comparisonCaption.locator('span')).toHaveText('0');
+ await expect(comparisonCaption).toContainText(longLabel);
+ const longLayout=await detail.evaluate(node=>{
+  const panel=node.getBoundingClientRect(),trend=node.querySelector('.everyday-trend')!.getBoundingClientRect();
+  const caption=node.querySelector('.everyday-stat-comparison')!,text=document.createRange();
+  text.selectNodeContents(caption);
+  const summary=node.querySelector('.everyday-source-values summary')!.getBoundingClientRect();
+  return {width:panel.width,trendWidth:trend.width,summaryHeight:summary.height,lines:[...text.getClientRects()].map(rect=>rect.y),
+   fits:summary.left>=panel.left&&summary.right<=panel.right+1&&node.scrollWidth<=node.clientWidth+1};
+ });
+ expect(longLayout.trendWidth).toBeGreaterThanOrEqual(longLayout.width-1);
+ expect(new Set(longLayout.lines).size).toBeGreaterThan(1);
+ expect(longLayout.fits).toBe(true);
+ expect(longLayout.summaryHeight,'Native summary retains its own height beside a wrapped comparison')
+  .toBeLessThanOrEqual(Math.min(naturalSummaryHeight+1,24));
+ await expect(summary).toBeVisible();
+
+ await replaceLatency({...latencySource,comparison:{...latencySource.comparison!,value:null}});
+ await expect(comparisonCaption).toContainText('Change unavailable');
+ await expect(plot).toBeVisible();
+ const legacyWidth=await detail.evaluate(node=>node.querySelector('.everyday-trend')!.getBoundingClientRect().width/node.getBoundingClientRect().width);
+ expect(legacyWidth).toBeLessThan(.8);
+ const {comparison:unusedComparison,...withoutComparison}=latencySource;
+ await replaceLatency(withoutComparison);
+ await expect(comparisonCaption).toHaveCount(0);
+ await expect(detail.getByRole('group',{name:'Trend scale',exact:true})).toBeVisible();
+ await expect(summary).toBeVisible();
+ await replaceLatency({...latencySource,value:null,series:latencySource.series!.map(point=>({...point,value:null}))});
+ await expect(detail.getByText('Trend unavailable',{exact:true})).toBeVisible();
+ await expect(detail.getByRole('group',{name:'Trend scale',exact:true})).toHaveCount(0);
+ await expect(detail.locator('.everyday-trend-line')).toHaveCount(0);
+ await expect(comparisonCaption.locator('span')).toHaveText('-26');
+ await summary.press('Enter');
+ const raw=values.getByRole('table',{name:'Response time source values',exact:true});
+ await expect(raw.getByRole('cell')).toHaveText(Array<string>(7).fill('Unavailable'));
+ await expect(summary).toBeFocused();
+ await expect(latency).toHaveAttribute('aria-selected','true');
+
+ await latency.press('End');
+ const cost=comparison.getByRole('tab',{name:'Cost',exact:true});
+ await expect(cost).toBeFocused();
+ await expect(cost).toHaveAttribute('aria-selected','true');
+ await expect(detail).toContainText('Unavailable');
+ await expect(detail.getByRole('img')).toHaveCount(0);
+ await expect(summary).toHaveCount(0);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
 
 type MeasurementMotion={phases:string[];partialHeights:string[];receipts:{insideAction:boolean;duration:number;frames:Keyframe[]}[]};
 

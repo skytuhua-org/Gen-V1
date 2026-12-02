@@ -56,6 +56,7 @@ function StatsView({dataBinding,stateKey,compact=false,measurementReadings=false
   const title=latencyTrend?`${selected.label} trend`:parsed.data.title;
   const heading=title&&(latencyTrend||title!==outer)?title:undefined;
   const hasTrend=Boolean(selected.series?.length);
+  const plotWithComparison=showReadings&&delta?.value!=null&&selected.series?.some(point=>point.value!==null);
   return <section className="everyday-stats" data-compact={compact} data-measurement-tabs={showReadings||undefined} aria-label={title??'Statistics'}>
     {(heading||parsed.data.period)&&<header className="everyday-heading">{heading?<h3>{heading}</h3>:<span/>}{parsed.data.period&&<span>{parsed.data.period}</span>}</header>}
     {metrics.length>1&&<div className="everyday-metric-nav" role="tablist" aria-label="Statistics">{metrics.map((metric,index)=>{
@@ -67,7 +68,8 @@ function StatsView({dataBinding,stateKey,compact=false,measurementReadings=false
       </button>;
     })}</div>}
     <div className="everyday-selected-stat" ref={detail} role="region" aria-label="Selected statistic" id={`${id}-selected`}
-      data-has-trend={showReadings&&hasTrend||undefined} data-has-comparison={showReadings&&Boolean(delta)||undefined}>
+      data-has-trend={showReadings&&hasTrend||undefined} data-has-comparison={showReadings&&Boolean(delta)||undefined}
+      data-plot-with-comparison={plotWithComparison||undefined}>
       {showReadings?<><span className="sr-only">{selected.label} {metricValue(selected)}{unit(selected)&&` ${unit(selected)}`}</span>{comparison}</>:<div className="everyday-stat-summary">
         {!latencyTrend&&<p className="everyday-stat-label">{selected.label}</p>}
         <div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{unit(selected)&&<span>{unit(selected)}</span>}</div>
