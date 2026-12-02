@@ -1,0 +1,151 @@
+name: M12 evidence
+
+on:
+  push:
+    branches: [agent/m12-v3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: true
+
+jobs:
+  linux-python-native:
+    name: M12 Linux x64 Python native qualification
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/agent/m12-v3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the exact branch head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact source custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          test -z "$(git status --porcelain)"
+          mkdir -p test-results/m12
+          printf '%s\n' "$(git rev-parse HEAD)" > test-results/m12/tested-sha.txt
+          printf '%s\n' "$(git rev-parse 'HEAD^{tree}')" > test-results/m12/tested-tree.txt
+
+      - name: Install toolchain
+        uses: ./.github/actions/setup
+
+      - name: Verify qualification staging bytes
+        shell: bash
+        working-directory: tests/fixtures/m12-python-qualification
+        run: |
+          set -euo pipefail
+          echo '99d9503571207e84089aed32d37c55ffd2fe8f5ebe9526e6b14be8defcc74e8c  staging-manifest.json' | sha256sum --check
+          echo 'adbb2c1fe5a1d667c3b72e0a56e112757e3bbc6832319be51d64e5b41096b257  stage.sh' | sha256sum --check
+          echo '97bc7b2cdba4d05003deb28641650b33d15914849f91aa1967b4ab485d2d0730  treelist.py' | sha256sum --check
+
+      - name: Stage the hash-verified disposable Debian runtime
+        shell: bash
+        working-directory: tests/fixtures/m12-python-qualification
+        run: sh stage.sh staging-manifest.json 99d9503571207e84089aed32d37c55ffd2fe8f5ebe9526e6b14be8defcc74e8c debian13-security-current
+
+      - name: Record the native execution platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "uname=$(uname -a)"
+            echo "machine=$(uname -m)"
+            echo "node=$(node --version)"
+            echo "pnpm=$(pnpm --version)"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "image=${ImageVersion:-unknown}"
+          } | tee test-results/m12/platform.txt
+          test "$(uname -m)" = x86_64
+
+      - name: Run Linux x64 Python native qualification and focused M12 suites
+        shell: bash
+        env:
+          M12_PYTHON_QUALIFICATION_MANIFEST: ${{ github.workspace }}/tests/fixtures/m12-python-qualification/staging-manifest.json
+          M12_PYTHON_QUALIFICATION_MANIFEST_SHA256: 99d9503571207e84089aed32d37c55ffd2fe8f5ebe9526e6b14be8defcc74e8c
+          M12_PYTHON_QUALIFICATION_PROFILE: debian13-security-current
+        run: |
+          set -euo pipefail
+          mkdir -p test-results/m12
+          pnpm exec vitest run \
+            tests/python-m03-platform-projection-v6.test.ts \
+            tests/python-qualification-profile-v6.test.ts \
+            tests/python-retained-data-v6.test.ts \
+            tests/python-retained-data-native-v6.test.ts \
+            tests/python-program-backend-v3.test.ts \
+            tests/python-program-integration-v3.test.ts \
+            tests/tool-program-v3.test.ts \
+            tests/tool-program-replay-v3.test.ts \
+            tests/python-kernel-v3.test.ts \
+            tests/tool-program-backend-v3.test.ts \
+            tests/tool-program-integration-v3.test.ts \
+            tests/tool-program-recovery-v3.test.ts \
+            tests/tool-program-diagnostics-v3.test.ts \
+            tests/tool-program-benchmark-v3.test.ts \
+            tests/tool-program-continuation-v6.test.ts \
+            --maxWorkers=1 --reporter=default --reporter=json --outputFile=test-results/m12/native-vitest.json 2>&1 | tee test-results/m12/native-vitest.log
+
+      - name: Create the native evidence receipt
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'EOF'
+          import { createHash } from 'node:crypto';
+          import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+          const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
+          const file = path => existsSync(path) ? { path, sha256: sha(path), bytes: readFileSync(path).length } : null;
+          const receipt = {
+            schema: 'm12-linux-x64-native-evidence/v1',
+            testedSha: readFileSync('test-results/m12/tested-sha.txt', 'utf8').trim(),
+            testedTree: readFileSync('test-results/m12/tested-tree.txt', 'utf8').trim(),
+            github: {
+              event: process.env.GITHUB_EVENT_NAME,
+              ref: process.env.GITHUB_REF,
+              runId: process.env.GITHUB_RUN_ID,
+              runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+              runUrl: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+              jobUrl: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/job/${process.env.GITHUB_RUN_JOB_ID}`,
+            },
+            runner: { os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH, image: process.env.ImageVersion ?? null },
+            platformLog: existsSync('test-results/m12/platform.txt') ? readFileSync('test-results/m12/platform.txt', 'utf8').trim().split('\n') : [],
+            qualification: {
+              profile: 'debian13-security-current',
+              manifest: file('tests/fixtures/m12-python-qualification/staging-manifest.json'),
+              stageScript: file('tests/fixtures/m12-python-qualification/stage.sh'),
+              treeListScript: file('tests/fixtures/m12-python-qualification/treelist.py'),
+              root: '/var/tmp/m12-qual-debian13-20261107T144357Z/root',
+              runtimeFingerprint: '774ce46096b31b1869fdbe01adc5cc3aa64efd3d9810001de3957d0f761744fd',
+            },
+            results: {
+              vitestJson: file('test-results/m12/native-vitest.json'),
+              vitestLog: file('test-results/m12/native-vitest.log'),
+            },
+            recordedAt: new Date().toISOString(),
+          };
+          writeFileSync('test-results/m12/linux-x64-native-evidence.json', JSON.stringify(receipt, null, 2) + '\n');
+          EOF
+          cat test-results/m12/linux-x64-native-evidence.json
+
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m12-linux-x64-native-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 30
+          if-no-files-found: error
+          path: test-results/m12/
