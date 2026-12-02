@@ -88,8 +88,9 @@ export function systemToolEnv(): NodeJS.ProcessEnv {
 /** Runs a PowerShell script (Windows PowerShell 5.1 in System32) that writes one JSON document. */
 const powerShellArgs = (script: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')];
 const POWERSHELL = () => systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe');
+// PowerShell startup can be delayed well beyond 30s on a heavily parallel Windows host.
 export function runPowerShellJson(script: string): unknown {
-  const result = spawnSync(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 30_000});
+  const result = spawnSync(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 120_000});
   if (result.status !== 0 || !result.stdout.trim()) throw new Error(`PowerShell query failed (${result.status ?? result.error?.message ?? "no status"}): ${(result.stderr ?? "").trim().replace(/_x000D__x000A_/g, " ").replace(/<[^>]*>/g, " ").slice(-400) ?? ""}`);
   return JSON.parse(result.stdout);
 }
