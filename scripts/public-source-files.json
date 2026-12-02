@@ -3478,6 +3478,7 @@
     "scripts/build-desktop.ts",
     "scripts/build-plugin-api.mjs",
     "scripts/build-plugin-runtime.mjs",
+    "scripts/build-plugin-worker.mjs",
     "scripts/build-review-index.ts",
     "scripts/build-task-design-review.mjs",
     "scripts/build-widgets.mjs",

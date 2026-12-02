@@ -1,4 +1,4 @@
-// Runs the three independent build steps concurrently instead of serially.
+// Runs the independent build steps concurrently instead of serially.
 import { spawn } from 'node:child_process';
 
 const steps = [
