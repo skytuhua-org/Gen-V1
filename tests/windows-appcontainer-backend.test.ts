@@ -47,6 +47,15 @@ describe('Windows AppContainer backend configuration',()=>{
     for(const mutate of [{backendConfigurationSha256:'1'.repeat(64)},{backendSourceBlobSha:'b'.repeat(40)},{proofScriptBlobSha:'b'.repeat(40)},{platformProofRef:'other'},{backendId:'windows-docker-container-v1'}])
       expect(()=>createWindowsAppContainerBackend(options({proof:{...proof,...mutate}}) as never)).toThrow(/not bound/);
   });
+  it('refuses nonempty secretRefs before any launcher call on every launch path',async()=>{
+    const backend=createWindowsAppContainerBackend(options() as never);
+    expect(backend.secretDelivery).toBe('none');
+    const secret=request({secretRefs:['api-token'],environment:{API_TOKEN:'must-not-be-delivered'}});
+    await expect(backend.launchObserved(secret as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
+    await expect(backend.launchInteractive(secret as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
+    await expect(backend.launch({...secret} as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
+    await expect(backend.launchObserved(request({secretRefs:undefined}) as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
+  });
   it.skipIf(process.platform!=='win32')('fails closed for network allowlists before any launcher call',async()=>{
     const backend=createWindowsAppContainerBackend(options() as never);
     await expect(backend.launchObserved(request({networkPolicy:{mode:'allowlist',origins:['https://example.com']}}) as never)).rejects.toMatchObject({code:'UNSUPPORTED_BACKEND'});

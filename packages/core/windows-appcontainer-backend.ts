@@ -43,6 +43,8 @@ export interface WindowsAppContainerBackendOptions{
   approvedConfiguration:WindowsAppContainerApprovedBackendConfiguration;
   /** Live approval fence (host composition). On lapse every owned live launch is terminated. */
   fence?:{assertCurrent():void;onLapse(handler:(lapse:unknown)=>void):()=>void};
+  /** Host check run immediately before every spawn (install custody + digests); throwing refuses the launch. */
+  beforeSpawn?:()=>Promise<void>;
 }
 
 const SHA256=/^[a-f0-9]{64}$/i,GIT_OBJECT=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
@@ -192,6 +194,8 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     return (await launchInternal(request,false)).launched;
   }
   async function launchInternal(request:Parameters<ObservedVerificationBackend['launchObserved']>[0],interactive:boolean):Promise<{launched:LaunchedProcess;run:LauncherRun}>{
+    // Credential delivery is deferred to security.secretRefsV1: any secret reference is refused before spawn.
+    if(!Array.isArray(request.secretRefs)||request.secretRefs.length)backendError('SECRET_REFS_UNSUPPORTED','The Windows AppContainer backend delivers no secret material; secret references are refused.');
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
     if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
@@ -264,6 +268,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
       await assertObservedLauncher();
       await sweepOrphans(launcherPath,ledgerDir);
+      await options.beforeSpawn?.();
       request.assertCurrent();
       assertApproval();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
@@ -342,6 +347,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     approved:options.approved===true,
     proof,
     configurationDigest:configurationSha256,
+    secretDelivery:'none',
     launch:async request=>{
       const controller=new AbortController();
       const launched=await launchObserved({...request,environment:{},timeoutMs:600_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:assertApproval});

@@ -89,7 +89,7 @@ export function createBackendStderrTail(){
  const append=(text:string)=>{tail=(tail+text).slice(-8000);};
  return {write:(bytes:Buffer)=>append(decoder.write(bytes)),end:()=>append(decoder.end()),read:()=>tail};
 }
-export function nodeSidecarArguments(hostRoot:string):string[]{return ['--import',pathToFileURL(join(hostRoot,'node_modules/tsx/dist/loader.mjs')).href,join(hostRoot,'apps/server/main.ts')];}
+export function nodeSidecarArguments(hostRoot:string):string[]{return ['--import',pathToFileURL(join(hostRoot,'node_modules/tsx/dist/loader.mjs')).href,'--import',pathToFileURL(join(hostRoot,'packages/core/trusted-module-resolution-preload.ts')).href,join(hostRoot,'apps/server/main.ts')];}
 export function requestBackendShutdown(child:Pick<ChildProcess,'connected'|'send'>,token:string,failed:()=>void):void{
  if(!child.connected){failed();return;}
  // IPC errors arrive asynchronously; a try/catch alone lets EPIPE escape cleanup.
