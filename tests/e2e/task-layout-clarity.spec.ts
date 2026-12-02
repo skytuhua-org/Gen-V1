@@ -3,8 +3,9 @@ import { migrationSpec } from '../../scripts/review-fixtures';
 import { taskDesignScenes } from '../../scripts/task-design-scenes';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
-for (const width of [320, 1440]) test(`task source opens in place and restores its ${width}px trigger`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 844 });
+for (const width of [320, 1440, 1920]) test(`task source opens in place and restores its ${width}px trigger`, async ({ page }) => {
+  const height = width === 1920 ? 1080 : 844;
+  await page.setViewportSize({ width, height });
   const code = Array.from({ length: 72 }, (_, index) => `checkout request #${index} with source evidence`).join('\n');
   const snapshot = taskFixture({ root: 'content', elements: { content: { type: 'Code', props: { code } } } });
   const task = snapshot.artifacts[0];
@@ -35,12 +36,12 @@ for (const width of [320, 1440]) test(`task source opens in place and restores i
   await expect(source.getByRole('button', { name: 'Close source', exact: true })).toBeFocused();
   const raw = source.getByLabel('Artifact source text', { exact: true });
   expect(await raw.textContent()).toEqual(JSON.stringify(task.spec, null, 2));
-  expect(await raw.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(20);
-  expect(await raw.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(844);
+  expect(await raw.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(20);
+  expect(await raw.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(height);
   expect(await source.evaluate(node => node.getAnimations().length)).toBe(0);
   await raw.focus();
-  await raw.press('PageDown');
-  await expect.poll(() => raw.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await raw.press('ArrowRight');
+  await expect.poll(() => raw.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
   await raw.press('Escape');
   await expect(source).toBeHidden();
   await expect(trigger).toBeFocused();

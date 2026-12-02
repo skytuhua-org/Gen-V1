@@ -65,6 +65,8 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const [compactTools, setCompactTools] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const sourceClose = useRef<HTMLButtonElement>(null);
+  const sourcePanel = useRef<HTMLDivElement>(null);
+  const sourceReturnScroll = useRef<{ viewport: HTMLElement; top: number } | null>(null);
   const sourceCloseTimer = useRef<number | null>(null);
   const [sourceClosing, setSourceClosing] = useState(false);
   const [archiveGuard, setArchiveGuard] = useState(false);
@@ -94,6 +96,24 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const standaloneEditor=embedded||desktop?.context.surface.kind==='artifact'||desktop?.context.surface.kind==='workspace'&&desktop.context.surface.tab==='artifact';
   const expanded = incoming.placement === 'expanded'&&!editorHeld&&!standaloneEditor;
   const inline = !expanded && !inWorkspace && !standaloneEditor;
+  useLayoutEffect(() => {
+    if (sourceClosing) return;
+    if (!sourceOpen) {
+      const saved = sourceReturnScroll.current;
+      sourceReturnScroll.current = null;
+      if (saved?.viewport.isConnected) saved.viewport.scrollTop = saved.top;
+      return;
+    }
+    const panel = sourcePanel.current, header = chromeHeader.current;
+    const viewport = panel?.closest<HTMLElement>('.conversation-scroll, .scoped-conversation-transcript');
+    if (!inline || !panel || !header || !viewport) return;
+    const bounds = viewport.getBoundingClientRect();
+    const panelTop = panel.getBoundingClientRect().top;
+    const visibleTop = Math.max(bounds.top, header.getBoundingClientRect().bottom);
+    if (panelTop >= visibleTop && panelTop + header.offsetHeight <= bounds.bottom) return;
+    sourceReturnScroll.current ??= { viewport, top: viewport.scrollTop };
+    viewport.scrollTop += panelTop - visibleTop;
+  }, [inline, sourceClosing, sourceOpen]);
   const compactCard = inline && artifact.kind === 'structured' && artifact.presentation?.frame !== 'canvas';
   useLayoutEffect(() => {
     const artifactElement = section.current, header = chromeHeader.current;
@@ -239,7 +259,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
         {showSaveFeedback && state.dirty.current && !editorHeld && <button className="quiet" type="button" onClick={retrySave}>Retry save</button>}
       </div>}
     </header>
-    {(sourceOpen || sourceClosing) && <div id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
+    {(sourceOpen || sourceClosing) && <div ref={sourcePanel} id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}
