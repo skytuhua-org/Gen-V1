@@ -464,6 +464,7 @@ test('a pending post-save refresh does not hold closing or reopening Settings', 
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(() => commands.filter(command => command.type === 'settings.update').length).toBe(1);
   await expect.poll(() => getPreferences(snapshot.settings).chatFontSize).toBe(19);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
