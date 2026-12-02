@@ -4280,6 +4280,7 @@
     "tests/native-context-projection.test.ts",
     "tests/native-dock-regression.test.ts",
     "tests/native-persistence.test.ts",
+    "tests/network-proxy-contract.test.ts",
     "tests/network-proxy-inventory.test.ts",
     "tests/network-proxy-settings.test.ts",
     "tests/network-proxy-transport.test.ts",
