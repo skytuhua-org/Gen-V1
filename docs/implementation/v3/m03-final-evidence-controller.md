@@ -18,7 +18,7 @@ manifest. It builds five phases and computes the status with the shared
 | Phase | Required cases | Binding checks |
 |---|---|---|
 | `repository-native-proof` | the 31 `REQUIRED_NATIVE_PROOF_CASE_IDS` | pinned sha256; `gitHead` = base; clean worktree; win32 + `osRelease`; Medium, non-elevated, non-admin token; launcher/backend/proof-script blobs = current sources; rebuilt launcher bytes = proven `launcherSha256`; recorded status = roll-up; PASS receipt that brackets the run |
-| `packaged-launcher-proof` | the #774 S09 rows in `REQUIRED_PACKAGED_CASE_IDS`; every other row must also be PASS | pinned sha256; harness blob = current; `gitHead` = base; clean, reproducible, installed binding; source and host-config blobs = current; one launcher digest across packaged, installed, matrix and native; standard-user token; roll-up via `overallStatus`; PASS receipt that brackets `matrixRun` |
+| `packaged-launcher-proof` | every PASS-designed row of the #3232 packaged harness in `REQUIRED_PACKAGED_CASE_IDS`; every other row must also be PASS | pinned sha256; harness blob = current; `gitHead` = base; clean, reproducible, installed binding; source and host-config blobs = current; one launcher digest across packaged, installed, matrix and native; standard-user token; roll-up via `overallStatus`; PASS receipt that brackets `matrixRun` |
 | `host-wiring-live-revocation` | PASS vitest receipts for the fence, host-wiring, worker-lifecycle and backend suites | `packages/core/windows-appcontainer-approval-fence.ts` (#3224) present and locked |
 | `validation-commands` | `pnpm build:widgets`, `build:credential-lease`, focused M03 vitest, `typecheck`, `lint`, `test`, `build`, `test:browser` | exact argv; only an optional `corepack` / `pnpm@x` prefix and trailing `--flags` are allowed |
 | `independent-security-review` | review and operator source-lock approval | always `HOLD_CONTRACT_SHAPE` (see below) |
@@ -43,10 +43,32 @@ The native proof `schemaVersion` follows the host-config owner:
 - On main it is v2 with 31 cases.
 - When #3232 lands, it becomes `NATIVE_PROOF_SCHEMA_VERSION` 3 with 39 cases.
 
-`REQUIRED_PACKAGED_CASE_IDS` still names the committed `junction-swap` row.
-The #3232 harness splits that row into `runtime-junction-create` and
-`host-junction-swap-midrun`. A regenerated artifact therefore fails safe as a
-missing case until that list is updated to the final #3232 shape.
+`REQUIRED_PACKAGED_CASE_IDS` lists every row that the packaged harness at
+#3232 head `8840ce6a8` is designed to PASS. That harness is the
+trusted-layout version and still writes packaged artifact `schemaVersion` 1.
+The list covers:
+- the matrix rows, including `runtime-junction-create`,
+  `host-junction-swap-midrun`, `preexisting-junction-refused` and the T04
+  env/cwd/secret rows;
+- the trusted-layout custody rows: `trusted-layout-custody`,
+  `per-user-install-custody-held`, `trusted-layout-user-write-denied` and
+  `trusted-layout-removed`;
+- both kill-first pair runs, with overlap, read, staging, profile, write and
+  kill-isolation for each user;
+- `per-user-install` and `temporary-accounts-removed`;
+- the firewall-run rows (`firewall-profiles-on-state`, `profiles-on-*`,
+  `negative-control-*`, `firewall-state-restored`).
+
+The old `junction-swap` row is no longer required. The committed packaged
+artifact therefore fails as missing cases.
+
+The harness marks `secret-ref-revocation-isolation` and
+`restart-approval-revocation` as BLOCKED by design. Any non-PASS extra row
+keeps the phase BLOCKED, so those two rows hold the packaged phase until they
+have a real PASS. A missing, BLOCKED or INCONCLUSIVE required row is never
+PASS.
+
+This list may need one more refresh once #3232 is final.
 
 Status rules:
 - A phase is PASS only when it has no issue, no missing input, every required

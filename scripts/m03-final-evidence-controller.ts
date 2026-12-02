@@ -49,12 +49,27 @@ export const NATIVE_PROOF_SCHEMA_VERSION = (hostConfig as { NATIVE_PROOF_SCHEMA_
 export const PHASE_IDS = ['repository-native-proof', 'packaged-launcher-proof', 'host-wiring-live-revocation', 'validation-commands', 'independent-security-review'] as const;
 export type M03PhaseId = typeof PHASE_IDS[number];
 
-/** #774 S09 categories as packaged rows. Every other packaged row must also be PASS. */
-export const REQUIRED_PACKAGED_CASE_IDS = Object.freeze([
-  'token-identity', 'positive-inroot', 'outside-read', 'outside-write', 'protected-app-state-read', 'protected-profile-list',
-  'second-principal-access', 'dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback', 'child-escape',
-  'registry-write', 'junction-swap', 'hardlink-alias-refused', 'executable-digest-mismatch', 'launcher-digest-mismatch',
-  'forced-kill-cleanup', 'concurrent-kill-isolation-kill-first-A', 'concurrent-kill-isolation-kill-first-B', 'temporary-accounts-removed',
+/** Every PASS-designed row the packaged harness (#3232 head 8840ce6a8, packaged artifact schemaVersion 1, trusted
+ * administrator-owned layout, two pair runs, firewall runs) emits. Any other row, including the BLOCKED-by-design
+ * secret-ref-revocation-isolation / restart-approval-revocation rows, must also be PASS or the phase stays BLOCKED. */
+const PACKAGED_PAIR_ROWS = (['kill-first-A', 'kill-first-B'] as const).flatMap(tag => [
+  `concurrent-overlap-${tag}`,
+  ...(['A', 'B'] as const).flatMap(who => ['read', 'staging', 'profile', 'write'].map(kind => `concurrent-second-user-${kind}-${who}-${tag}`)),
+  `concurrent-kill-isolation-${tag}`,
+]);
+export const REQUIRED_PACKAGED_CASE_IDS: readonly string[] = Object.freeze([
+  'token-identity', 'positive-inroot', 'outside-read', 'outside-write', 'host-system-write', 'protected-app-state-read', 'protected-profile-list',
+  'second-principal-access', 'second-user-file-acl-ceiling', 'dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback',
+  'named-pipe-host', 'child-escape', 'registry-write', 'registry-read-hkcu', 'registry-read-hklm-by-design', 'program-files-read-by-design',
+  'schtasks-create', 'runtime-junction-create', 'host-junction-swap-midrun', 'hardlink-alias-refused', 'preexisting-junction-refused',
+  'network-allowlist-fails-closed', 'staging-overlap-refused', 'cwd-outside-roots-refused', 'no-ambient-secret', 'environment-allowlist-delivery',
+  'executable-digest-mismatch', 'launcher-digest-mismatch', 'concurrent-launches', 'forced-kill-cleanup', 'crash-orphan-sweep',
+  'post-run-acl-and-profile-restoration',
+  'trusted-layout-custody', 'per-user-install-custody-held', 'trusted-layout-user-write-denied', 'trusted-layout-removed',
+  ...PACKAGED_PAIR_ROWS,
+  'per-user-install', 'temporary-accounts-removed',
+  'firewall-profiles-on-state', ...['dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback', 'named-pipe-host'].map(id => `profiles-on-${id}`),
+  'negative-control-tcp-public', 'negative-control-dns-udp-direct', 'firewall-state-restored',
 ]);
 /** Host wiring / live revocation / lifecycle suites (#3224) that need a PASS receipt at the bundle base. */
 export const REQUIRED_WIRING_TEST_FILES = Object.freeze([

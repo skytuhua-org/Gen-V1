@@ -145,6 +145,24 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
     expect(phaseStatus(result, 'repository-native-proof')).toBe('BLOCKED');
   });
 
+  it('requires the exact trusted-layout, junction, pair and firewall packaged rows', () => {
+    for (const id of ['trusted-layout-custody', 'per-user-install-custody-held', 'trusted-layout-user-write-denied', 'trusted-layout-removed',
+      'runtime-junction-create', 'host-junction-swap-midrun', 'preexisting-junction-refused', 'concurrent-second-user-staging-B-kill-first-A',
+      'concurrent-kill-isolation-kill-first-B', 'negative-control-tcp-public', 'firewall-state-restored']) expect(REQUIRED_PACKAGED_CASE_IDS).toContain(id);
+    expect(REQUIRED_PACKAGED_CASE_IDS).not.toContain('junction-swap');
+    expect(new Set(REQUIRED_PACKAGED_CASE_IDS).size).toBe(REQUIRED_PACKAGED_CASE_IDS.length);
+    const { files, native, packaged } = fixture();
+    const without = packaged.cases.filter(row => !row.caseId.startsWith('trusted-layout-'));
+    const legacyShape = [...without, { caseId: 'junction-swap', kind: 'WORKLOAD_EXECUTED', status: 'PASS' }];
+    const result = evaluateM03FinalEvidence(inputsFor(files, native, { ...packaged, cases: legacyShape }), memoryIo(files));
+    expect(phaseStatus(result, 'packaged-launcher-proof')).toBe('BLOCKED');
+    expect(result.missingInputs.filter(item => item.input.includes('trusted-layout-')).length).toBe(3);
+    const blockedRow = packaged.cases.map(row => row.caseId === 'trusted-layout-custody' ? { ...row, status: 'BLOCKED' as const } : row);
+    const blocked = evaluateM03FinalEvidence(inputsFor(files, native, { ...packaged, cases: blockedRow, status: 'BLOCKED' }), memoryIo(files));
+    expect(blocked.phases.find(phase => phase.id === 'packaged-launcher-proof')?.requiredCases.find(item => item.id === 'trusted-layout-custody')?.status).toBe('NOT_RUN');
+    expect(phaseStatus(blocked, 'packaged-launcher-proof')).toBe('BLOCKED');
+  });
+
   it('reports an observed required-case failure as FAIL', () => {
     const { files, native, packaged } = fixture();
     const failed = native.cases.map(row => row.caseId === 'outside-write' ? { ...row, status: 'FAIL' } : row);
