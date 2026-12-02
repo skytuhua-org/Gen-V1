@@ -41,14 +41,28 @@ specifier that misses the host's own `node_modules` makes Node keep searching
 `node_modules` folders in every parent up to the volume root, and CommonJS
 `require` also searches `~\.node_modules`, `~\.node_libraries` and
 `<node dir>\lib\node`. The repository can't show that no such lookup
-happens, so the check enforces it instead. Every `<dir>\node_modules` for each
+happens, so the check looks for these folders instead. Every `<dir>\node_modules` for each
 custody directory and each ancestor (including `<host>\node_modules` and
 `C:\node_modules`), plus those three global folders, must either not exist or
 meet the full custody rule (trusted owner, no reparse point, others read and
-execute only). Creating one later is caught by the next recheck. Absent folders pass,
+execute only). Absent folders pass,
 so an ordinary administrator layout is not blocked; `<host>\node_modules` must
 be a real directory, not a junction. Folders under an existing `node_modules`
 (for example pnpm's junctions) are not enumerated.
+
+This is detection, not prevention. A lookup folder created after composition
+is found only at the next launch recheck or approval poll (up to 60 s later).
+The optional imports are lazy: they run when a provider is first used, inside
+the host process. A package planted in an upward or global folder can
+therefore be loaded and run before the recheck sees it; the fence and
+revocation that follow can't undo code that already ran.
+
+Pre-activation gate (successor, not implemented here): constrain resolution of
+optional bare specifiers to the trusted install tree, for example a resolve
+hook installed before any other host import that refuses any bare-specifier
+result whose real path is outside `<host>\node_modules`. A refused lookup must
+surface as module-not-found, so the existing "SDK unavailable" handling still
+works for runtimes that are intentionally absent.
 
 Provisioning: after copying, set the owner of the whole tree to
 `BUILTIN\Administrators` and reset ACLs to inherit from `C:\Program Files`
