@@ -28,7 +28,7 @@ export function restoreSettingsFocus(root: HTMLElement, token: SettingsFocusToke
       token.active.focus({ preventScroll: true });
       return true;
     }
-    if (!deferred && token.active.matches(':disabled')) return false;
+    if (!deferred) return false;
   }
   const row = token.settingId ? root.querySelector<HTMLElement>(`[data-setting-id="${escapeSelector(token.settingId)}"]`) : null;
   if (row) {
