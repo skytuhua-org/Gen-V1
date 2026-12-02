@@ -74,6 +74,7 @@ export function FilesView({
 	dirtyPath,
 	onPreviewKeyDown,
 	copyTarget,
+	contentCopy,
 	limitNote,
 	projectSearch,
 	projectPreviews,
@@ -98,6 +99,7 @@ export function FilesView({
 	/** Scoped key handling for the preview region (files.edit on E). */
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
 	copyTarget?: { text: string; label: string };
+	contentCopy?: { text: string; label: string };
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
@@ -562,6 +564,13 @@ export function FilesView({
 										<CopyButton
 											text={copyTarget.text}
 											label={copyTarget.label}
+											failureMessage="Copy failed. Try again."
+										/>
+									)}
+									{source === "project" && contentCopy && (
+										<CopyButton
+											text={contentCopy.text}
+											label={contentCopy.label}
 											failureMessage="Copy failed. Try again."
 										/>
 									)}

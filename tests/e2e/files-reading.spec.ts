@@ -1044,6 +1044,34 @@ test("an accepted project read copies the exact relative path; failure is retrya
 	});
 });
 
+test("an accepted text read copies the exact file contents and retries clipboard failure", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	const go = await fixture(page);
+	await project(page);
+	await go();
+	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	const copy = page.getByRole("button", { name: "Copy file contents" });
+	await expect(copy).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Copy relative path" }),
+	).toBeVisible();
+	await page.evaluate(() => {
+		window.__clipboardFixture.failures = 1;
+	});
+	await copy.click();
+	await expect(page.locator(".ui-toast")).toContainText(
+		"Copy failed. Try again.",
+	);
+	await copy.click();
+	await expect(copy).toHaveAttribute("title", "Copied");
+	expect(await clipboard(page)).toEqual(["Current file", "Current file"]);
+});
+
 test("binary and empty accepted reads still copy the path only", async ({
 	page,
 }) => {
@@ -1075,6 +1103,9 @@ test("binary and empty accepted reads still copy the path only", async ({
 	);
 	await copy.click();
 	expect(await clipboard(page)).toEqual(["empty.txt", "blob.bin"]);
+	await expect(
+		page.getByRole("button", { name: "Copy file contents" }),
+	).toHaveCount(0);
 });
 
 for (const blocker of ["held", "failed", "inactive", "granted"] as const)
