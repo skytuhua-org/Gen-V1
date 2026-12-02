@@ -5,6 +5,7 @@ import {HarnessError} from '../contracts/index.ts';
 import {digestFileSha256,hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
 import type {InteractiveBackendProcess,InteractiveExecutionBackend} from '../core/windows-container-backend.ts';
 import {processEnvironment} from '../capabilities/process.ts';
+import {canonical,inside} from '../core/security.ts';
 import {
  WORKER_DRAIN_SETTLE_MS,WORKER_FRAME_MAX_BYTES,WORKER_HANDSHAKE_DEADLINE_MS,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,WORKER_SHUTDOWN_GRACE_MS,
  workerErrorPayloadSchema,workerFrameV1Schema,workerHelloPayloadSchema,workerReadyPayloadSchema,workerResponsePayloadSchema,
@@ -212,6 +213,15 @@ const containerWorkerEnvironment=():Record<string,string>=>({
  TEMP:'C:/m03/write0',TMP:'C:/m03/write0',
  GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'NUL',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
 });
+const overlapKey=(path:string)=>process.platform==='win32'?path.toLowerCase():path;
+async function assertWritableNamespaceDisjoint(readRoots:readonly string[],writeRoots:readonly string[]):Promise<void>{
+ const reads=await Promise.all(readRoots.map(path=>canonical(path)));
+ const writes=await Promise.all(writeRoots.map(path=>canonical(path)));
+ for(const read of reads)for(const write of writes){
+  const readKey=overlapKey(read),writeKey=overlapKey(write);
+  if(inside(readKey,writeKey)||inside(writeKey,readKey))throw new HarnessError('CAPABILITY_DENIED','The isolated extension writable data namespace overlaps a read-only package or runtime root.');
+ }
+}
 /** Production launcher bound to the approved M03 Windows container backend.
  * Returns undefined for a backend that does not expose an interactive pipe
  * launch, so activation remains fail-closed instead of silently falling back
@@ -225,6 +235,7 @@ export function createBackendWorkerLauncher(options:BackendWorkerOptions):Worker
  return{async launch(spec){
   const executable=options.executable??process.execPath;
   const runtimeRoot=dirname(options.entryPath);
+  await assertWritableNamespaceDisjoint([spec.packageDir,runtimeRoot],[spec.dataDir]);
   const launched=await backend.launchInteractive!({
    profileId:'ISOLATED_EXTENSION_NO_NETWORK',profileVersion:1,
    executable,executableSha256:await digestFileSha256(executable),
