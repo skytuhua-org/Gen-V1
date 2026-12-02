@@ -19,7 +19,7 @@
 
 .prompt-history-match { background: transparent; color: var(--accent); font-weight: 600; }
 .prompt-history-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prompt-history-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--border); height: 32px; }
+.prompt-history-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--control-border); height: 32px; }
 .prompt-history-search input { flex: 1; height: 100%; background: transparent; border: 0; outline: 0; font-size: 13px; color: var(--text); }
 .prompt-history-popover .composer-command-source { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
