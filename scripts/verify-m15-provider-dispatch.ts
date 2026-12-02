@@ -37,6 +37,11 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
   try {
     const result = await verifyInstalledDesktop(setup, unpacked, {
       installedBuildBinding: binding,
+      integrationDisclosure: {
+        scope: 'The M15 integration uses a disposable opencode-go account with a literal non-secret fixture key and sends inference API requests only to the verification-owned loopback TLS endpoint.',
+        inference: 'owned-loopback-fixture-only',
+        auth: 'literal-nonsecret-fixture-key-only',
+      },
       scenarioEnvironment: {
         NODE_EXTRA_CA_CERTS: fixture.caPath,
         HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1: 'true',
