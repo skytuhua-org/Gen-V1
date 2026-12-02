@@ -160,7 +160,7 @@ The host-wiring/live-revocation change (#3224) changed
 The proof-hardening change (#3232) then moved the artifact to schema v3 (39
 cases). The committed proof was regenerated with
 `scripts/prove-windows-appcontainer-backend.ts --two-user` at the #3232 head
-`ce09565a5`, with #3224 head `6496b9d4f` merged in:
+`fa6580ca7`, rebased on `main` `e7e17244c` (which contains #3224 `dacd7bb09`):
 - **Accounts:** two temporary `Users`-only accounts at Medium integrity, not
   elevated and not administrators. Both were deleted afterwards.
 - **Result:** 39/39 PASS, including the unconfined network controls and both
