@@ -146,6 +146,10 @@
     {
       "path": "third-party/hermes-agent/upstream/tools/interpreter_shutdown.py",
       "blobSha": "770010fad18d3b04c03a048b7fa39ac1d439b252"
+    },
+    {
+      "path": "scripts/m11-live-benchmark.ts",
+      "blobSha": "6a4c9e43b56eadc94be7e60f187d1c115b7064a1"
     }
   ],
   "publicContracts": [

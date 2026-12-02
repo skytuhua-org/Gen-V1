@@ -1,0 +1,358 @@
+{
+  "schemaVersion": 1,
+  "status": "PASS",
+  "generatedAt": "2026-12-02T05:33:22.656Z",
+  "toolchain": {
+    "llamaCppRelease": "b12774",
+    "serverSha256": "e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3",
+    "modelSha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+    "serverLogTail": "0.00.002.897 I srv  llama_server: initializing ...\r\n0.00.021.210 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)\r\n0.00.022.019 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)\r\n0.00.033.907 I srv    load_model: loading model 'C:\\Users\\Administrator\\m11-live-benchmark\\model.gguf'\r\n0.00.194.574 I cmn          init: llama threadpool init, n_threads = 8\r\n0.00.252.749 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 2048, kv_unified = 'false'\r\n0.00.255.700 I srv  server_run_i: model loaded\r\n0.00.255.773 I srv  server_on_li: listening on http://127.0.0.1:18091\r\n"
+  },
+  "record": {
+    "fixture": "long-session",
+    "model": "SmolLM2-135M-Instruct-Q8_0.gguf",
+    "account": null,
+    "config": "llama.cpp b12774 Windows CPU x64, one slot, context 2048, temperature 0; cold first request after real server/model startup versus repeated identical admitted context on the same warm slot",
+    "seed": 42,
+    "baseline": {
+      "role": "baseline",
+      "status": "PASS",
+      "measurement": {
+        "elapsedMs": 984.3778999999998,
+        "coldStartMs": 334.44449999999995,
+        "firstPublicResponseMs": 640.7153,
+        "requests": 1,
+        "inputBytes": 1467,
+        "outputBytes": 16,
+        "cacheInputBytes": null,
+        "cacheOutputBytes": null,
+        "totalCostBytes": 1483,
+        "backgroundCostBytes": 0,
+        "completionQuality": 1
+      }
+    },
+    "candidate": {
+      "role": "candidate",
+      "status": "PASS",
+      "measurement": {
+        "elapsedMs": 51.710799999999836,
+        "coldStartMs": null,
+        "firstPublicResponseMs": 48.68399999999997,
+        "requests": 1,
+        "inputBytes": 1467,
+        "outputBytes": 16,
+        "cacheInputBytes": null,
+        "cacheOutputBytes": null,
+        "totalCostBytes": 1483,
+        "backgroundCostBytes": 0,
+        "completionQuality": 1
+      }
+    },
+    "notes": [
+      "Real local inference executed through the M11 Hermes broker and a live OpenAI-compatible llama.cpp server; no mock or synthetic inference is used.",
+      "Baseline elapsed includes measured server/model cold startup; candidate repeats the byte-identical admitted context on the same warm server slot.",
+      "Cost fields are byte budgets, not dollars. Provider dollar cost is unknown and remains null; there were no auxiliary model calls, so background cost bytes are measured zero.",
+      "Cache byte input/output are unmeasured and remain null. Separately, the provider usage record exposed 871 cached input tokens on the repeated request; token counts are never relabelled as bytes."
+    ]
+  },
+  "cold": {
+    "measurement": {
+      "elapsedMs": 984.3778999999998,
+      "coldStartMs": 334.44449999999995,
+      "firstPublicResponseMs": 640.7153,
+      "requests": 1,
+      "inputBytes": 1467,
+      "outputBytes": 16,
+      "cacheInputBytes": null,
+      "cacheOutputBytes": null,
+      "totalCostBytes": 1483,
+      "backgroundCostBytes": 0,
+      "completionQuality": 1
+    },
+    "result": {
+      "content": "M01_BENCHMARK_OK",
+      "usage": {
+        "contextTokens": null,
+        "contextWindow": null,
+        "inputTokens": 872,
+        "outputTokens": 12,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "cost": null,
+        "activity": "idle",
+        "sessionPercent": null,
+        "weeklyPercent": null
+      }
+    },
+    "observation": {
+      "version": 1,
+      "requestId": "e4166df2-2190-4baa-adc5-4939ff013967",
+      "owner": {
+        "threadId": "m11-live-benchmark",
+        "runId": "benchmark-run",
+        "epoch": 1,
+        "sequence": 1,
+        "inputIds": [
+          "benchmark-input-cold"
+        ],
+        "phase": "foreground"
+      },
+      "binding": {
+        "providerId": "local",
+        "modelId": "local/model.gguf",
+        "accountId": null
+      },
+      "measurementSource": "hermes-broker",
+      "timings": {
+        "queued": 1796189601957,
+        "acquired": 0.5570000000000164,
+        "runtimeReady": 0.5980999999999312,
+        "requestSent": 0.6002999999999474,
+        "firstProviderDelta": 638.8562000000001,
+        "firstPublicDelta": 640.7153,
+        "settled": 638.9354999999999,
+        "teardownConfirmed": 638.968
+      },
+      "usage": {
+        "inputTokens": 872,
+        "outputTokens": 12,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": null,
+        "cost": null
+      },
+      "usageConvention": "provider-reported",
+      "outcome": "completed"
+    },
+    "observations": [
+      {
+        "version": 1,
+        "requestId": "e4166df2-2190-4baa-adc5-4939ff013967",
+        "owner": {
+          "threadId": "m11-live-benchmark",
+          "runId": "benchmark-run",
+          "epoch": 1,
+          "sequence": 1,
+          "inputIds": [
+            "benchmark-input-cold"
+          ],
+          "phase": "foreground"
+        },
+        "binding": {
+          "providerId": "local",
+          "modelId": "local/model.gguf",
+          "accountId": null
+        },
+        "measurementSource": "hermes-broker",
+        "timings": {
+          "queued": 1796189601957,
+          "acquired": 0.5570000000000164,
+          "runtimeReady": 0.5980999999999312,
+          "requestSent": 0.6002999999999474,
+          "firstProviderDelta": 638.8562000000001,
+          "firstPublicDelta": null,
+          "settled": 638.9354999999999,
+          "teardownConfirmed": 638.968
+        },
+        "usage": {
+          "inputTokens": 872,
+          "outputTokens": 12,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "cost": null
+        },
+        "usageConvention": "provider-reported",
+        "outcome": "completed"
+      },
+      {
+        "version": 1,
+        "requestId": "e4166df2-2190-4baa-adc5-4939ff013967",
+        "owner": {
+          "threadId": "m11-live-benchmark",
+          "runId": "benchmark-run",
+          "epoch": 1,
+          "sequence": 1,
+          "inputIds": [
+            "benchmark-input-cold"
+          ],
+          "phase": "foreground"
+        },
+        "binding": {
+          "providerId": "local",
+          "modelId": "local/model.gguf",
+          "accountId": null
+        },
+        "measurementSource": "hermes-broker",
+        "timings": {
+          "queued": 1796189601957,
+          "acquired": 0.5570000000000164,
+          "runtimeReady": 0.5980999999999312,
+          "requestSent": 0.6002999999999474,
+          "firstProviderDelta": 638.8562000000001,
+          "firstPublicDelta": 640.7153,
+          "settled": 638.9354999999999,
+          "teardownConfirmed": 638.968
+        },
+        "usage": {
+          "inputTokens": 872,
+          "outputTokens": 12,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "cost": null
+        },
+        "usageConvention": "provider-reported",
+        "outcome": "completed"
+      }
+    ],
+    "responseStatus": 200
+  },
+  "repeated": {
+    "measurement": {
+      "elapsedMs": 51.710799999999836,
+      "coldStartMs": null,
+      "firstPublicResponseMs": 48.68399999999997,
+      "requests": 1,
+      "inputBytes": 1467,
+      "outputBytes": 16,
+      "cacheInputBytes": null,
+      "cacheOutputBytes": null,
+      "totalCostBytes": 1483,
+      "backgroundCostBytes": 0,
+      "completionQuality": 1
+    },
+    "result": {
+      "content": "M01_BENCHMARK_OK",
+      "usage": {
+        "contextTokens": null,
+        "contextWindow": null,
+        "inputTokens": 872,
+        "outputTokens": 12,
+        "cacheReadTokens": 871,
+        "cacheWriteTokens": null,
+        "cost": null,
+        "activity": "idle",
+        "sessionPercent": null,
+        "weeklyPercent": null
+      }
+    },
+    "observation": {
+      "version": 1,
+      "requestId": "d1ebffe4-ee93-4567-b06c-fcca9c47adf5",
+      "owner": {
+        "threadId": "m11-live-benchmark",
+        "runId": "benchmark-run",
+        "epoch": 1,
+        "sequence": 2,
+        "inputIds": [
+          "benchmark-input-repeated"
+        ],
+        "phase": "foreground"
+      },
+      "binding": {
+        "providerId": "local",
+        "modelId": "local/model.gguf",
+        "accountId": null
+      },
+      "measurementSource": "hermes-broker",
+      "timings": {
+        "queued": 1796189602603,
+        "acquired": 0.09539999999992688,
+        "runtimeReady": 0.10750000000007276,
+        "requestSent": 0.11040000000002692,
+        "firstProviderDelta": 48.5,
+        "firstPublicDelta": 48.68399999999997,
+        "settled": 48.53919999999994,
+        "teardownConfirmed": 48.5474999999999
+      },
+      "usage": {
+        "inputTokens": 872,
+        "outputTokens": 12,
+        "cacheReadTokens": 871,
+        "cacheWriteTokens": null,
+        "cost": null
+      },
+      "usageConvention": "provider-reported",
+      "outcome": "completed"
+    },
+    "observations": [
+      {
+        "version": 1,
+        "requestId": "d1ebffe4-ee93-4567-b06c-fcca9c47adf5",
+        "owner": {
+          "threadId": "m11-live-benchmark",
+          "runId": "benchmark-run",
+          "epoch": 1,
+          "sequence": 2,
+          "inputIds": [
+            "benchmark-input-repeated"
+          ],
+          "phase": "foreground"
+        },
+        "binding": {
+          "providerId": "local",
+          "modelId": "local/model.gguf",
+          "accountId": null
+        },
+        "measurementSource": "hermes-broker",
+        "timings": {
+          "queued": 1796189602603,
+          "acquired": 0.09539999999992688,
+          "runtimeReady": 0.10750000000007276,
+          "requestSent": 0.11040000000002692,
+          "firstProviderDelta": 48.5,
+          "firstPublicDelta": null,
+          "settled": 48.53919999999994,
+          "teardownConfirmed": 48.5474999999999
+        },
+        "usage": {
+          "inputTokens": 872,
+          "outputTokens": 12,
+          "cacheReadTokens": 871,
+          "cacheWriteTokens": null,
+          "cost": null
+        },
+        "usageConvention": "provider-reported",
+        "outcome": "completed"
+      },
+      {
+        "version": 1,
+        "requestId": "d1ebffe4-ee93-4567-b06c-fcca9c47adf5",
+        "owner": {
+          "threadId": "m11-live-benchmark",
+          "runId": "benchmark-run",
+          "epoch": 1,
+          "sequence": 2,
+          "inputIds": [
+            "benchmark-input-repeated"
+          ],
+          "phase": "foreground"
+        },
+        "binding": {
+          "providerId": "local",
+          "modelId": "local/model.gguf",
+          "accountId": null
+        },
+        "measurementSource": "hermes-broker",
+        "timings": {
+          "queued": 1796189602603,
+          "acquired": 0.09539999999992688,
+          "runtimeReady": 0.10750000000007276,
+          "requestSent": 0.11040000000002692,
+          "firstProviderDelta": 48.5,
+          "firstPublicDelta": 48.68399999999997,
+          "settled": 48.53919999999994,
+          "teardownConfirmed": 48.5474999999999
+        },
+        "usage": {
+          "inputTokens": 872,
+          "outputTokens": 12,
+          "cacheReadTokens": 871,
+          "cacheWriteTokens": null,
+          "cost": null
+        },
+        "usageConvention": "provider-reported",
+        "outcome": "completed"
+      }
+    ],
+    "responseStatus": 200
+  }
+}

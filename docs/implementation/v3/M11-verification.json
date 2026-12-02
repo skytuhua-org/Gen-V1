@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M11",
   "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
-  "sourceLockDigest": "e8354ae9077aec29dad44ba6e5e7b5653c57037fdb30375ea7287eccb6717c61",
+  "sourceLockDigest": "97b0e52d9cca06fd203d7dc3bda06990d817b3040b9ea3142c3e970d25cf0ad2",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -457,16 +457,46 @@
     },
     {
       "id": "m11.platform.paired-benchmark",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "cold-vs-repeated-identical-context",
-          "status": "NOT_RUN",
-          "evidence": "NOT_RUN externally gated: the paired cold-vs-repeated identical-context benchmark requires an authorized live provider host/model/account/budget. None is available in this environment or Devin secrets; no offline/mock number is represented as live evidence."
+          "status": "PASS",
+          "evidence": "PASS real local live inference through the M11 Hermes broker: cold request elapsed 984.378 ms including measured 334.445 ms llama.cpp server/model startup; repeated byte-identical admitted context elapsed 51.711 ms on the warm slot. Both requests returned exact quality sentinel, input 1467 bytes/output 16 bytes, no auxiliary calls; repeated provider usage reported 871 cached input tokens (tokens are not relabelled as bytes). Dollar cost and cache bytes remain unknown/null; byte-budget cost fields are not dollars."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m11-live-benchmark.ts",
+            "--server",
+            "C:/Users/Administrator/m11-live-benchmark/llama/llama-server.exe",
+            "--model",
+            "C:/Users/Administrator/m11-live-benchmark/model.gguf",
+            "--out",
+            "docs/implementation/v3/logs/m11-live-benchmark.json",
+            "--port",
+            "18091"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion on branch devin/m11-completion-7f41c2",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; llama.cpp b12774 Windows CPU x64 server sha256 e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3; SmolLM2-135M-Instruct-Q8_0.gguf sha256 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+          "startedAt": "2026-12-02T05:33:14.656000Z",
+          "endedAt": "2026-12-02T05:33:22.656Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-live-benchmark.log",
+          "logDigest": "dbc6236c5373696e33ea7d6236d4a507dcbc87a17c229a780b0d576f9c418ebe"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/logs/m11-live-benchmark.json",
+        "docs/implementation/v3/logs/m11-live-benchmark.log",
+        "docs/implementation/v3/logs/m11-live-evidence-validation.log"
+      ]
     },
     {
       "id": "m11.platform.public-streaming",
@@ -856,7 +886,11 @@
     "third-party/hermes-agent/upstream/agent/timeout_error_summary.py",
     "third-party/hermes-agent/upstream/hermes_cli/local_runtime/capabilities.py",
     "third-party/hermes-agent/upstream/tools/interpreter_shutdown.py",
-    "docs/implementation/v3/M11-source-lock.json"
+    "docs/implementation/v3/M11-source-lock.json",
+    "scripts/m11-live-benchmark.ts",
+    "docs/implementation/v3/logs/m11-live-benchmark.json",
+    "docs/implementation/v3/logs/m11-live-benchmark.log",
+    "docs/implementation/v3/logs/m11-live-evidence-validation.log"
   ],
   "dependencyContracts": [
     {
@@ -911,7 +945,6 @@
     "models.publicStreamingV1 is implemented and parser-gated but remains host-flag off by default; activation is an operator/host decision after reviewing this evidence.",
     "models.newTaskProfilesV1 is implemented for explicit new agent-work children but remains host-flag off by default and requires an operator-populated static taskModelProfiles mapping.",
     "models.statelessPoolExperimentV1 remains off and unsupported: the Hermes ACP adapter retains per-session conversation state, so no stateless adapter proof exists.",
-    "the paired cold-vs-repeated identical-context benchmark remains NOT_RUN because no authorized live provider host/model/account/budget exists in this environment; no synthetic result is claimed as live.",
     "full-suite parity on this Windows box remains environmentally blocked as classified in the prior baseline; focused M11, typecheck, lint and build evidence is recorded separately.",
     "reviewerApproval remains false because ImplementationEvidenceV3 defines it as independent release permission, not self-approval; the maintainer-authorized self-review is recorded on the PR rather than in this field."
   ],
