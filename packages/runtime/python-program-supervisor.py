@@ -202,5 +202,11 @@ def _main():
 if __name__ == "__main__":
     try:
         _main()
-    except BaseException:
+    except BaseException as fatal:
+        try:
+            detail = type(fatal).__name__ + ": " + str(fatal)
+            os.write(2, ("M12 supervisor fatal: " + detail[:240] + "
+").encode("utf8", "replace"))
+        except BaseException:
+            pass
         os._exit(72)

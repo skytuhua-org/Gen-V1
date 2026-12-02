@@ -384,7 +384,7 @@ class PythonProgramWorker implements ProgramExecutor {
     child.stdout.on('data', (chunk: Buffer) => this.receive(chunk));
     child.stderr.on('data', (chunk: Buffer) => {
       const active = this.active;
-      if (active) { active.outputBytes += chunk.length; if (active.outputBytes > active.request.limits.maxOutputBytes) void this.fail(failure('OUTPUT_LIMIT', 'Python output exceeded its byte limit')); }
+      if (active) { active.outputBytes += chunk.length; if (active.outputBytes > active.request.limits.maxOutputBytes) void this.fail(failure('OUTPUT_LIMIT', `Python output exceeded its byte limit; diagnostic stderr prefix ${JSON.stringify(chunk.subarray(0, 240).toString('utf8'))}`)); }
     });
     child.stdin.on('error', () => { void this.fail(failure('KERNEL_RESET_REQUIRED', 'The Python kernel input pipe closed')); });
     child.stdout.on('error', () => { void this.fail(failure('KERNEL_RESET_REQUIRED', 'The Python kernel output pipe closed')); });
