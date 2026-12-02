@@ -96,6 +96,137 @@ test('desktop delivery keeps the form reachable beside the same docked and float
   });
 });
 
+type HandoffCue = { target: 'editor' | 'preview' | 'window'; duration: number; opacity: unknown[]; travels: boolean };
+
+for (const motion of ['full', 'reduced', 'off'] as const) {
+  test(`desktop floating delivery preview fits the supplied prose (${motion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      const cues: HandoffCue[] = [];
+      Object.assign(window, { handoffCues: cues });
+      Element.prototype.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options);
+        if (this.matches('.document-text-window, .document-text-editor, .document-window-prose') && Array.isArray(frames)) {
+          const target = this.matches('.document-text-editor') ? 'editor' : this.matches('.document-window-prose') ? 'preview' : 'window';
+          cues.push({ target, duration: Number(animation.effect?.getTiming().duration),
+            opacity: frames.map(frame => frame.opacity), travels: frames.some(frame => frame.transform !== undefined) });
+        }
+        return animation;
+      };
+    });
+    const scene = taskDesignScenes().find(item => item.id === 'delivery')!;
+    const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+    snapshot.settings.theme = 'dark';
+    if (motion === 'off') snapshot.settings.preferences = { motion: 'off' };
+    snapshot.artifacts[0].title = scene.title;
+    snapshot.artifacts[0].actions.proposeDelivery = { kind: 'agent' };
+    snapshot.messages[0].role = 'user';
+    snapshot.messages[0].content = scene.request;
+    snapshot.threads[0].title = scene.threadTitle!;
+    const host = await serveTaskFixture(page, snapshot);
+    await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+    await page.goto('/');
+    expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+    const panel = page.getByRole('region', { name: 'Delivery handoff document window', exact: true });
+    const button = (name: string) => panel.getByRole('button', { name, exact: true });
+    const prose = panel.locator('.document-window-prose'), editor = panel.locator('textarea.document-text-editor');
+    const paragraph = (text: string) => prose.getByText(text, { exact: true });
+    const lastLine = paragraph('Confirm the recipient and delivery note, then prepare the local download.');
+    const header = panel.locator(':scope > header'), footer = panel.locator(':scope > footer');
+    const cues = () => page.evaluate(() => (window as unknown as { handoffCues: HandoffCue[] }).handoffCues);
+    const expectedCues = (...targets: HandoffCue['target'][]): HandoffCue[] => motion === 'off' ? [] : targets.map(target => ({
+      target, duration: motion === 'reduced' ? 80 : 180, opacity: [.65, 1], travels: motion === 'full',
+    }));
+    const tail = (text: ReturnType<typeof paragraph>) => text.evaluate(node =>
+      node.closest('.document-text-window')!.querySelector(':scope > footer')!.getBoundingClientRect().top - node.getBoundingClientRect().bottom);
+    await expect(lastLine).toBeVisible();
+    const paneNode = await panel.elementHandle(), proseNode = await prose.elementHandle(), editorNode = await editor.elementHandle();
+    await button('Dock document').press('Enter');
+    await expect(panel).toHaveAttribute('data-placement', 'docked');
+    const docked = (await panel.boundingBox())!;
+    expect(docked.height).toBeGreaterThan(640);
+    await button('Float document').press('Enter');
+    await expect(panel).toHaveAttribute('data-placement', 'floating');
+    await expect(button('Dock document')).toBeFocused();
+    await expect(lastLine).toBeInViewport({ ratio: 1 });
+    const initial = (await panel.boundingBox())!;
+    expect(initial.height, 'The short floating preview fits its supplied prose').toBeLessThan(500);
+    expect(await tail(lastLine)).toBeCloseTo(20, 0);
+    expect(await cues()).toEqual([]);
+
+    await button('Edit draft').press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(prose).toBeHidden();
+    expect((await panel.boundingBox())!).toEqual({ ...initial, height: 640 });
+    await expect.poll(cues).toEqual(expectedCues('editor'));
+    const lines = Array.from({ length: 34 }, (_, i) => `Delivery detail ${i + 1}. Keep the reviewed agreement and its original together.`);
+    await editor.fill(lines.join('\n\n'));
+    await button('Preview draft').press('Enter');
+    await expect(button('Edit draft')).toBeFocused();
+    await expect(editor).toBeHidden();
+    await expect(paragraph(lines.at(-1)!)).toBeAttached();
+    await expect.poll(cues).toEqual(expectedCues('editor', 'preview'));
+    expect((await panel.boundingBox())!).toEqual({ ...initial, height: 640 });
+    const canScroll = () => prose.evaluate(node => ({ scrollTop: node.scrollTop, overflow: node.scrollHeight - node.clientHeight }));
+    expect((await canScroll()).overflow).toBeGreaterThan(300);
+    const headerBox = await header.boundingBox(), footerBox = await footer.boundingBox();
+    await prose.hover();
+    await page.mouse.wheel(0, 4000);
+    await expect.poll(async () => (await canScroll()).scrollTop).toBeGreaterThan(0);
+    await expect(paragraph(lines.at(-1)!)).toBeInViewport({ ratio: 1 });
+    expect(await header.boundingBox()).toEqual(headerBox);
+    expect(await footer.boundingBox()).toEqual(footerBox);
+    await expect(header).toBeInViewport({ ratio: 1 });
+    await expect(footer).toBeInViewport({ ratio: 1 });
+
+    await button('Edit draft').press('Enter');
+    await expect(editor).toBeFocused();
+    expect((await panel.boundingBox())!).toEqual({ ...initial, height: 640 });
+    const trimmed = 'Keep the signed copy in the delivery bundle.';
+    await editor.fill(trimmed);
+    await button('Preview draft').press('Enter');
+    await expect(button('Edit draft')).toBeFocused();
+    await expect(paragraph(trimmed)).toBeVisible();
+    await expect.poll(() => panel.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+    await expect.poll(cues).toEqual(expectedCues('editor', 'preview', 'editor', 'preview'));
+    const short = (await panel.boundingBox())!;
+    expect(short).toMatchObject({ x: initial.x, y: initial.y, width: initial.width });
+    expect(short.height).toBeLessThan(initial.height - 100);
+    expect(await tail(paragraph(trimmed))).toBeCloseTo(20, 0);
+    expect(await canScroll()).toEqual({ scrollTop: 0, overflow: 0 });
+
+    const move = button('Move Delivery handoff');
+    const grip = (await move.boundingBox())!;
+    await page.mouse.move(grip.x + 25, grip.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(grip.x - 35, grip.y + 45, { steps: 4 });
+    await page.mouse.up();
+    const moved = (await panel.boundingBox())!;
+    expect(moved).toEqual({ ...short, x: short.x - 60, y: short.y + 33 });
+    await button('Dock document').press('Enter');
+    await expect(panel).toHaveAttribute('data-placement', 'docked');
+    expect(await panel.boundingBox()).toEqual(docked);
+    await button('Float document').press('Enter');
+    await expect(panel).toHaveAttribute('data-placement', 'floating');
+    expect(await panel.boundingBox()).toEqual(short);
+    await button('Return to handoff').press('Escape');
+    await expect(panel).toHaveAttribute('data-placement', 'embedded');
+    await expect(button('Edit draft')).toBeFocused();
+    expect(await panel.evaluate((node, prior) => node === prior, paneNode)).toBe(true);
+    expect(await prose.evaluate((node, prior) => node === prior, proseNode)).toBe(true);
+    expect(await editor.evaluate((node, prior) => node === prior, editorNode)).toBe(true);
+    await expect(editor).toHaveValue(trimmed);
+    await expect(paragraph(trimmed)).toBeVisible();
+    expect(await cues()).toEqual(expectedCues('editor', 'preview', 'editor', 'preview'));
+    await expect.poll(() => host.snapshot.userStates[0].values.handoffDraft).toMatchObject({
+      text: trimmed, sourceId: 'binding:handoff',
+    });
+    expect(host.snapshot.data.find(item => item.id === 'input-handoff')?.value).toBe(scene.inputs.handoff);
+    expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
+  });
+}
+
 test('desktop saved delivery keeps compact source, exact choices and the same handoff draft together', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const scene = taskDesignScenes().find(item => item.id === 'delivery')!;
@@ -234,4 +365,10 @@ test('desktop source uses the ordinary renderer without a linked handoff form', 
   await expect(sourceBranch.getByText('Agreement bundle', { exact: true })).toHaveCount(2);
   await expect(sourceBranch.getByRole('link', { name: 'Open source PDF', exact: true })).toHaveAttribute('href', '/api/resources/agreement/content');
   await expect(sourceBranch.getByText('The original file stays attached.', { exact: true })).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Delivery handoff document window', exact: true });
+  await panel.getByRole('button', { name: 'Dock document', exact: true }).press('Enter');
+  await panel.getByRole('button', { name: 'Float document', exact: true }).press('Enter');
+  await expect(panel).toHaveAttribute('data-placement', 'floating');
+  await expect(panel.locator('.document-window-prose')).toBeVisible();
+  expect((await panel.boundingBox())!.height).toBe(640);
 });

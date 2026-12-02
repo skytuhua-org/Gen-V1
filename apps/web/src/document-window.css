@@ -30,6 +30,10 @@
  .app-shell[data-document-docked=true] .shell-workarea:has(.shell-workarea .document-embedded>.document-text-window[data-placement=docked]):not(:has(>.floating-rail[data-plan-open=true][data-plan-collapsed=false])) {padding-right:0;}
  .surface-split:has(>.document-embedded>.document-text-window:is([data-placement=docked],[data-placement=floating])):has(>form,>.surface-layout>form)>.document-embedded {display:contents;}
  .surface-split:has(>.document-embedded>.document-text-window:is([data-placement=docked],[data-placement=floating])):has(>form,>.surface-layout>form)>:not(.document-embedded) {grid-column:1/-1;}
+ .surface-split[data-delivery-handoff] > .document-embedded > .document-text-window[data-placement=floating]:not([data-native-owner=true]):has(>.document-window-prose:not([hidden])) {
+  height:auto;
+  max-height:min(640px,calc(100dvh - 110px));
+ }
 }
 .document-text-window[data-placement=embedded] {position:relative;inset:auto;z-index:auto;width:100%;max-width:none;height:auto;box-shadow:none;}
 .document-text-window[data-placement=embedded] .document-text-editor {field-sizing:content;min-height:11rem;max-height:28rem;padding:12px;overflow-wrap:anywhere;}

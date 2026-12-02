@@ -505,3 +505,13 @@ The first candidate removed the 30 px repeated heading, but its exact 1920 × 10
 |Task|Scope and acceptance|
 |---|---|
 | T162 | Own the linked passive selector in `apps/web/src/software-development.css`. Depend on T159's guarded detail marker in `SoftwareDevelopment.tsx`. At 1920 × 1080, summary top relative to endpoint strip bottom must be 16 px with summary or no-summary examples. Use the same route strip, exact example content, active/standalone fallback geometry, and selection motion. Native candidate :5951 and final matched recordings supersede the first :5950 candidate. |
+
+### R42 — Fit the floating delivery preview to the document
+
+Continue draft #3087 at `912092a444babdbc1698597256d34ce315352b97`. In the linked delivery handoff, a short floating document has 247.375 px below its last paragraph before the footer at 1920 × 1080. The legacy fixed 640 px window suits the editor and long prose. Let the visible prose preview fit its supplied content up to that same cap. A smaller fixed height would waste room for shorter content and force more scrolling on longer documents. Scope content sizing to the existing authored delivery handoff on desktop.
+
+|Task|Scope and acceptance|
+|---|---|
+| T163 | Own `apps/web/src/document-window.css`. Fit only the loaded, visible prose of the floating non-native window in the linked delivery surface. Use normal content padding, preserve the existing 640 px/available-height cap, let prose scroll independently if its content exceeds the cap, and keep actual toolbar/footer reachable. Keep docked, embedded, editing, unavailable/loading and generic window sizing. Use existing document anchors, focus, journal and motion policy. |
+| T164 | Own `tests/e2e/delivery-handoff-placement.spec.ts`. Prove exact desktop baseline RED for the short preview's blank tail before production edits. Check fixed edit size, draft/focus continuity, same nodes, long scroll and dock/float/drag, and current full/reduced/off preview and editor motion. Run tests at 1920 × 1080 DPR1 only. |
+| T165 | Own canonical plan, matched native desktop media and draft publication. Replay the short stock handoff from docked to floating, edit and preview, then close to the inline handoff. Verify the frame's geometry, keyboard focus and decoded motion. Share clips and stills directly in conversation. Keep the issue, draft and overall design acceptance open. |
