@@ -558,7 +558,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['
 });
 
 
-for (const theme of ['dark','light'] as const) test(`keyboard focus stays neutral without section frames or composer glow in ${theme}`,async({page})=>{
+for (const theme of ['dark','light'] as const) test(`keyboard focus keeps section frames neutral and composer glass accent-free in ${theme}`,async({page})=>{
   const host=await openSettings(page,theme);
   host.snapshot.settings.preferences={...getPreferences(host.snapshot.settings),customAccent:'#c026d3'};await host.publish();
   await expect.poll(()=>page.locator('html').evaluate(node=>node.style.getPropertyValue('--project-accent-ink'))).toBe('#c026d3');
@@ -568,11 +568,17 @@ for (const theme of ['dark','light'] as const) test(`keyboard focus stays neutra
   const button=host.nav.getByRole('tab',{name:'General',exact:true});await button.focus();
   expect(await button.evaluate(node=>getComputedStyle(node).outlineColor)).toBe(search.neutral);
   await page.keyboard.press('Escape');await expect(host.dialog).toHaveCount(0);await host.composer.focus();
-  const composer=await host.composer.evaluate(node=>{const style=getComputedStyle(node.closest('.composer')!);return{border:style.borderColor,shadow:style.boxShadow};});
-  expect(composer).toEqual({border:search.neutral,shadow:'none'});await expect(host.composer).toHaveValue('Retain this conversation draft');
+  const readComposer=()=>host.composer.evaluate(node=>{const style=getComputedStyle(node.closest('.composer')!);return{border:style.borderColor,shadow:style.boxShadow};});
+  await expect.poll(readComposer,{timeout:1000}).toMatchObject({border:theme==='dark'?'rgba(145, 167, 255, 0.48)':'rgba(59, 91, 219, 0.42)'});
+  const composer=await readComposer();
+  expect(composer.shadow).toContain(theme==='dark'?'24px 58px -16px':'18px 46px -16px');
+  expect(composer.border).not.toBe('rgb(192, 38, 211)');expect(composer.shadow).not.toContain('192, 38, 211');await expect(host.composer).toHaveValue('Retain this conversation draft');
   await host.composer.blur();const box=page.locator('form.composer:visible');await box.dispatchEvent('dragover');await expect(box).toHaveClass(/dragging/);
-  expect(await box.evaluate(node=>getComputedStyle(node).borderColor)).toBe(search.neutral);
-  const drop=await box.evaluate(node=>{const probe=document.createElement('span');probe.style.background='var(--hover)';node.append(probe);const neutral=getComputedStyle(probe).backgroundColor;probe.remove();return{neutral,paint:getComputedStyle(node).backgroundColor};});expect(drop.paint).toBe(drop.neutral);
+  const readDrag=()=>box.evaluate(node=>{const probe=document.createElement('span');probe.style.borderColor='var(--composer-focus-border)';node.append(probe);const neutral=getComputedStyle(probe).borderColor;probe.remove();return{neutral,paint:getComputedStyle(node).borderColor};});
+  await expect.poll(async()=>{const drag=await readDrag();return drag.paint===drag.neutral;},{timeout:1000}).toBe(true);
+  const drag=await readDrag();expect(drag.paint).not.toBe('rgb(192, 38, 211)');
+  const readDrop=()=>box.evaluate(node=>{const probe=document.createElement('span');probe.style.background='var(--hover)';node.append(probe);const neutral=getComputedStyle(probe).backgroundColor;probe.remove();return{neutral,paint:getComputedStyle(node).backgroundColor};});
+  await expect.poll(async()=>{const drop=await readDrop();return drop.paint===drop.neutral;},{timeout:1000}).toBe(true);
   await box.dispatchEvent('dragleave');await expect(box).not.toHaveClass(/dragging/);await expect(host.composer).toHaveValue('Retain this conversation draft');
 });
 
