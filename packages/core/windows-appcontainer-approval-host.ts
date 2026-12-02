@@ -138,7 +138,7 @@ $rev=$null; if(Test-Path -LiteralPath ${psQuote(p.revocations)}){ $k=Get-Item -L
 ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`;
 }
 export const readTrustAnchorSnapshot = (): TrustAnchorSnapshot => runPowerShellJson(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
-export const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => await runPowerShellJsonAsync(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
+export const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => await runPowerShellJsonAsync(trustAnchorSnapshotScript(), 30_000) as TrustAnchorSnapshot;
 
 const STATEMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PUBLIC_KEY = /^[0-9a-f]{64}$/;
