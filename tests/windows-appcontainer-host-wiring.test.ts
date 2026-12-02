@@ -25,7 +25,7 @@ const BLOBS={
 const evidence=new Map<string,Buffer>();
 type Approved={launcherSha256:string;launcherSourceBlobSha:string;backendSourceBlobSha:string;proofScriptBlobSha:string;osRelease:string};
 function artifact(approved:Approved,over:Record<string,unknown>={}){
-  return{schemaVersion:2,proofKind:'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK',nativeTokenProof:true,backendId:'windows-appcontainer-v1',status:'PASS',worktreeCleanBeforeProof:true,
+  return{schemaVersion:3,proofKind:'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK',nativeTokenProof:true,backendId:'windows-appcontainer-v1',status:'PASS',worktreeCleanBeforeProof:true,
     candidateOnly:true,reviewerApproval:false,host:{platform:'win32',osRelease:approved.osRelease},hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false},
     approvedConfiguration:{launcherSha256:approved.launcherSha256,launcherSourceBlobSha:approved.launcherSourceBlobSha,backendSourceBlobSha:approved.backendSourceBlobSha,proofScriptBlobSha:approved.proofScriptBlobSha},
     cases:REQUIRED_NATIVE_PROOF_CASE_IDS.map(caseId=>({caseId,status:'PASS'})),...over};
@@ -130,6 +130,17 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     for(const field of Object.keys(BLOBS) as (keyof typeof BLOBS)[])
       expect(hold(ENV,hostConfig({blobs:{...BLOBS,[field]:'a'.repeat(40)}}))).toBe('SOURCE_MISMATCH');
     expect(hold(ENV,hostConfig(),{readBytes:path=>{if(path===WINDOWS_APPCONTAINER_SOURCE_FILES.backendSourceBlobSha)throw new Error('absent');return evidence.get(path)??readFileSync(path);}})).toBe('SOURCE_UNVERIFIABLE');
+  });
+  it('rejects a schemaVersion 2 (31-case) native proof and asks for regeneration',()=>{
+    const hardened=['runtime-junction-create','host-junction-swap-midrun','cwd-outside-roots-refused','no-ambient-secret','environment-allowlist-delivery','concurrent-second-user-workspace','concurrent-second-user-staging','concurrent-second-user-profile','concurrent-kill-isolation'];
+    expect(hardened.every(id=>(REQUIRED_NATIVE_PROOF_CASE_IDS as readonly string[]).includes(id))).toBe(true);
+    const legacy=[...REQUIRED_NATIVE_PROOF_CASE_IDS.filter(id=>!hardened.includes(id)),'junction-swap'].map(caseId=>({caseId,status:'PASS'}));
+    expect(legacy).toHaveLength(31);
+    const composed=composeWindowsAppContainerHost(ENV,io(hostConfig({artifact:{schemaVersion:2,cases:legacy}})));
+    expect(composed).toMatchObject({status:'HELD',hold:'EVIDENCE_MISMATCH'});
+    expect(composed.status==='HELD'?composed.reason:'').toContain('schemaVersion 2; schemaVersion 3');
+    expect(hold(ENV,hostConfig({artifact:{cases:legacy}}))).toBe('EVIDENCE_MISMATCH');
+    expect(hold(ENV,hostConfig())).toBe('COMPOSED');
   });
   it('requires a digest-pinned all-PASS standard-user native proof artifact for the same launcher and sources',()=>{
     expect(hold(ENV,hostConfig({evidencePath:'C:/operator/missing-proof.json'}),{readBytes:path=>{if(path==='C:/operator/missing-proof.json')throw new Error('absent');return readFileSync(path);}})).toBe('EVIDENCE_UNREADABLE');
