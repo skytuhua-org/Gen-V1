@@ -266,7 +266,7 @@ describe('private key DACL on Windows', () => {
     const keyPath = join(dir, 'secret.pem');
     writeRestrictedSecretFile(keyPath, 'synthetic secret');
     const acl = spawnSync('icacls.exe', [keyPath], {encoding: 'utf8'}).stdout;
-    expect(acl).not.toMatch(/NT AUTHORITY\SYSTEM|BUILTIN\Administrators|\(I\)/);
+    expect(acl).not.toMatch(/NT AUTHORITY\\SYSTEM|BUILTIN\\Administrators|\(I\)/);
     expect(readFileSync(keyPath, 'utf8')).toBe('synthetic secret');
   });
 });
