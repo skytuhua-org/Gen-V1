@@ -158,8 +158,8 @@ production flag change.
   alternative is the app-owned chooser with held-item binding
   (`listWindows`/`candidates` → `windowIdentity`/`captureWindow` by
   bindingId). Fixture qualification receipts landed @ `e4531ae2`.
-- HOLD_PLATFORM_PROOF stays until remaining Windows box receipts land:
-  installed-app browser-tab consent/capture/Stop (env-blocked:
+- HOLD_PLATFORM_PROOF (historical; superseded by the final completion record below):
+  earlier installed-app browser-tab consent/capture/Stop work was env-blocked (env-blocked:
   `backend-deadline` + port-9222 collision) and one clean-box re-run of the
   owned fixture for teardown-exit confirmation (all assertions passed; the
   fixture process hung at exit on the degraded box — environmental anomaly,
@@ -279,3 +279,63 @@ production flag change.
   declaration), `.cc` compile fixes (`winrt/Windows.Foundation.h`,
   namespaced `IDirect3DDxgiInterfaceAccess`, 3-arg `CreateStreamOnHGlobal`,
   `user32.lib`), unused-binding cleanup, and test drain/close hygiene.
+
+
+---
+
+# Final completion record — clean Windows installed proof (`agent/m16-completion`)
+
+Final implementation/proof source `5be6fa1c0ea778d67cf1ee65cce7d80c1fd3fdc1` was
+packaged and validated on a clean interactive Windows verifier. The exact installer
+SHA-256 was `86f4dc9d8ee53bd8a7e9d3aadadd03ea90d0b209c7f0b6b74dbf53d32b9461c2`;
+the packaged control addon SHA-256 was
+`c0f4d2f92412be60cca966263e5c8ad86820e539b84aa3aa6ffa092d7b6106ff`.
+
+## Completed platform evidence
+
+- Installed browser-control proof: PASS, exit 0 / termination NONE,
+  2026-12-02T20:50:04Z–21:01:54Z. Launch 1 stayed default-off; launch 2 received
+  the control flag only in its owned child environment. Both launches verified
+  the owned executable and exited 0. The production command surface completed
+  pending consent → exact browser-tab grant → bounded capture → consent-scope
+  CLICK denial → independent Stop → post-stop `CAPABILITY_DENIED`.
+- Capture identity: exact target `tab:b8449c5c-2435-4a39-b83d-f8a935c3fe51@3`,
+  artifact SHA-256 `0492f52297820e056f7e7b0fd2ea5c4776198bc0bbb4b39207caecb25ae22e47`,
+  2872 bytes, 499×821.
+- Packaged native-window fixture: PASS, exit 0 / termination NONE,
+  2026-12-02T21:02:16Z–21:02:20Z. Enumeration, initial capture, focus stealing,
+  geometry-drift fail-closed identity, destruction, process replacement, drop,
+  clean process exit, and picker refusal passed. Minimization invalidated the
+  original WGC binding and restoration required a fresh exact binding; this is
+  recorded as correct fail-closed behavior.
+- Evidence checker `corepack pnpm exec tsx scripts/check_m16_evidence.mts`:
+  0 issues after curation.
+- Focused validation on the final evidence cut: `vitest` installed-desktop/control-bridge/control-runtime 95/95 PASS; `pnpm typecheck` 0 errors in 1976 files; `pnpm lint` exit 0.
+- Machine evidence files: `docs/implementation/v6/M16/logs/m16-installed-browser-control.log`,
+  `docs/implementation/v6/M16/logs/m16-windows-control-fixture.log`,
+  `docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json`,
+  `docs/implementation/v6/M16/artifacts/m16-windows-control-fixture-5be6fa1c.json`.
+
+## Final holds
+
+The completion does not enable production control and does not waive these
+boundaries: system-picker binding remains refused; native-window input remains
+unsupported; multi-monitor and separate-OS-session permission-loss acceptance are
+unproven on this one-monitor/single-session verifier; real-account write
+acceptance was not run or authorized; production flags remain false and
+`reviewerApproval` remains false.
+
+## Integration reconciliation after PR #2328
+
+PR #2328 (`fix(control): revoke live authority during service shutdown`) merged
+into main at 2026-12-02T20:57:16Z from head
+`a7d3fb0b34bad362805902a105043bfc7c83fc53`. The M16 branch was then integrated
+with current main `22da4d77a4e9adc14443a369176774770a6653e6`, producing local
+merge head `9a234eefbcc65036593d1d31a3939fdcd6cf7032` before evidence
+reconciliation. At that integrated head the focused control/installed suites
+passed 121/121, including `tests/interactive-control-decisions-v6.test.ts`;
+`pnpm typecheck` reported 0 errors in 1985 files and `pnpm lint` exited 0. The
+installed platform proof remains exactly bound to implementation source
+`5be6fa1c0ea778d67cf1ee65cce7d80c1fd3fdc1`; the upstream delta is reviewed
+separately here and through required merge-gate CI rather than represented as
+having been inside that earlier installed package.
