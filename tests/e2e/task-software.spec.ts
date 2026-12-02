@@ -99,14 +99,20 @@ test.describe('native passive failed assertion',()=>{
 
     await expect(comparison.locator('code')).toHaveText(['12','3']);
     await expect(checks.getByRole('tab')).toHaveCount(3);
-    const [surfaceBox,checkBox,comparisonBox]=await Promise.all([surface.boundingBox(),checks.boundingBox(),comparison.boundingBox()]);
-    expect(checkBox!.y+checkBox!.height,'checks precede the full-width assertion').toBeLessThan(comparisonBox!.y);
-    expect(comparisonBox!.width/surfaceBox!.width).toBeGreaterThan(.9);
+    // Compare positions in one frame while the artifact can still be moving.
+    const layout=await surface.evaluate(node=>{
+      const checks=node.querySelector('.software-check-inventory')!.getBoundingClientRect();
+      const comparison=node.querySelector('.software-assertion')!.getBoundingClientRect();
+      const location=node.querySelector('.software-file-location')!.getBoundingClientRect();
+      return {surfaceWidth:node.getBoundingClientRect().width,checksBottom:checks.bottom,
+        comparisonTop:comparison.top,comparisonBottom:comparison.bottom,comparisonWidth:comparison.width,locationTop:location.top};
+    });
+    expect(layout.checksBottom,'checks precede the full-width assertion').toBeLessThan(layout.comparisonTop);
+    expect(layout.comparisonWidth/layout.surfaceWidth).toBeGreaterThan(.9);
+    expect(layout.comparisonBottom,'assertion comes before file and duration').toBeLessThanOrEqual(layout.locationTop);
     await expect(surface.getByRole('heading',{name:'Test failures',exact:true})).toBeVisible();
     await expect(surface.getByLabel('Recorded results')).toHaveCount(0);
     await expect(evidence.locator('.software-detail-heading,.software-check-state')).toHaveCount(0);
-    const location=await evidence.locator('.software-file-location').boundingBox();
-    expect(comparisonBox!.y+comparisonBox!.height,'assertion comes before file and duration').toBeLessThanOrEqual(location!.y);
     for(const [tab,title,status] of [
       [failing,'includes item quantity','Failed'],
       [empty,'empty basket returns zero','Passed'],

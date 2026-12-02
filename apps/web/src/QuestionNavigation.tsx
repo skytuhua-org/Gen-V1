@@ -50,6 +50,9 @@ export function QuestionNavigation({element, elements, children}: {
   const descendants = (questions: Question[]): Question[] => questions.flatMap(question => [question, ...descendants(question.children)]);
   const questions = descendants(roots);
   const navigationKeys = new Set(questions.map(question => question.ancestors.at(-1)!.key));
+  const titles = questions.map(question => question.title.trim().replace(/\s+/g, ' '));
+  const compact = roots.length <= 3 && questions.length <= 4 && navigationKeys.size === questions.length &&
+    questions.every(question => question.ancestors.length <= 2) && titles.every(Boolean) && new Set(titles).size === titles.length;
   const selection = statePath(element.props.stateKey);
   const saved = store.get(selection);
   const openQuestions = questions.filter(question => question.ancestors.every(({key, defaultOpen}) =>
@@ -63,6 +66,9 @@ export function QuestionNavigation({element, elements, children}: {
     if (arrived && artifact?.editable !== false && artifact?.active !== false) store.set(selection, arrived.id);
   }, [artifact?.active, artifact?.editable, openQuestions, roots, selection, store]);
   const active = questions.find(question => question.id === saved && openQuestions.includes(question)) ?? openQuestions.at(-1);
+  const answerDescription = compact && active
+    ? [active.title, active.parentTitle && `Follow-up to ${active.parentTitle}`].filter(Boolean).join(' ')
+    : undefined;
   const trail = new Set(active?.ancestors.map(({key}) => key));
   const activeKey = active?.ancestors.at(-1)?.key;
   const select = (question: Question) => {
@@ -80,13 +86,13 @@ export function QuestionNavigation({element, elements, children}: {
   if (!roots.length || rendered.length !== ids.length) return <>{children}</>;
 
   return <div className="question-navigation">
-    <div className="question-navigation-layout" data-answer-selected={Boolean(active)}>
+    <div className="question-navigation-layout" data-answer-selected={Boolean(active)} data-compact-questions={compact || undefined}>
       <nav aria-label="Questions" className="question-navigation-index">{index(roots)}</nav>
-      <section aria-label="Selected answer" className="question-navigation-answer">
-        {active ? <header>
+      <section aria-label="Selected answer" aria-description={answerDescription} className="question-navigation-answer">
+        {!compact && (active ? <header>
           {active.parentTitle && <p className="question-navigation-path">Follow-up to <span>{active.parentTitle}</span></p>}
           <h3>{active.title}</h3>
-        </header> : <p className="muted">Select a question to read its answer.</p>}
+        </header> : <p className="muted">Select a question to read its answer.</p>)}
         <QuestionNavigationFocus value={{keys:navigationKeys,trail,activeKey}}>
           {roots.map(root => <div key={root.id} className="question-navigation-panel" hidden={root.id !== active?.rootId}>
             {rendered[ids.indexOf(root.id)]}

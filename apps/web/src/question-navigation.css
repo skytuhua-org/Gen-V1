@@ -105,6 +105,14 @@
 @container (max-width:490px) {
  .question-navigation-layout {grid-template-columns:minmax(0,1fr);}
 }
+.question-navigation-layout[data-compact-questions] { grid-template-columns:minmax(0,1fr); gap:8px; }
+.question-navigation-layout[data-compact-questions] .question-navigation-index > ul {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));
+}
+.question-navigation-layout[data-compact-questions] .question-navigation-answer {
+  min-height:0; padding:6px 0 0; border:0; border-top:1px solid var(--border); border-radius:0; background:none;
+}
+.question-navigation-layout[data-compact-questions][data-answer-selected=false] .question-navigation-answer { display:none; }
 @media (pointer:coarse) {
  .question-navigation-index button {min-height:44px;}
 }
