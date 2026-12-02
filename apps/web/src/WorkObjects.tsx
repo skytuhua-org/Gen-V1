@@ -6,6 +6,7 @@ import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readB
 import {EXPLORATION_DATA_SCHEMAS,boundedExplorationData} from '../../../packages/ui-catalog/exploration';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,LinkedWorkflowTrace,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
+import {useSecureArtifact} from './secure-artifact-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {createSpringValue} from './motion-spring';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -58,9 +59,21 @@ function linkedTrace(raw:unknown,evidence:WorkflowEvidence['trace']){
  return data&&span?{data,span}:undefined;
 }
 
+type BoardMoveRow={cardId:string;title:string;route:string};
+function boardMoveRows(data:WorkflowData,proposal:NonNullable<ReturnType<typeof boardProposal>>):BoardMoveRow[]{
+ return proposal.moves.map(({cardId,fromLaneId,toLaneId})=>({
+  cardId,title:data.cards.find(card=>card.id===cardId)!.title,
+  route:`${data.lanes.find(lane=>lane.id===fromLaneId)!.label} → ${data.lanes.find(lane=>lane.id===toLaneId)!.label}`,
+ }));
+}
+
 export function WorkflowBoard({element:{props}}:ComponentRenderProps){
- const inline=useContext(ArtifactInline);
- const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
+ const inline=useContext(ArtifactInline),linkedTraceLayout=useContext(LinkedWorkflowTrace),artifact=useSecureArtifact();
+ const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
+ const inlineProposal=linkedTraceLayout&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
+ const moveScope=inlineProposal?(artifact?.active===false||artifact?.editable===false?null:
+  JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.actionId,p.dataBinding,p.stateKey])):undefined;
+ const action=useTaskAction(moveScope);
  const parsed=useMemo(()=>boundedWorkObjectData('WorkflowBoard',raw)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=data?readBoardDraft(store.get(statePath(p.stateKey)),data):null;
  const stale=Boolean(data&&saved&&!boardDraftMatchesSource(saved,data)),placements=new Map(stale?data?.cards.map(card=>[card.id,card.laneId]):saved?.placements.map(row=>[row.cardId,row.laneId])),selected=data?.cards.find(card=>card.id===saved?.selectedId),proposal=data?boardProposal(saved,data):null;
@@ -70,6 +83,25 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const traceRaw=traceTarget?store.get(inputPath(traceTarget.dataBinding)):undefined;
  const architecture=useMemo(()=>linkedArchitecture(architectureRaw,architectureEvidence),[architectureRaw,architectureEvidence]);
  const trace=useMemo(()=>linkedTrace(traceRaw,traceEvidence),[traceRaw,traceEvidence]);
+ const proposalReady=Boolean(proposal&&!stale);
+ const proposalKey=moveScope&&proposalReady?JSON.stringify([moveScope,proposal]):undefined;
+ const liveProposal=useRef(proposalKey),proposalGeneration=useRef(0);
+ const [acceptedProposal,setAcceptedProposal]=useState<string>();
+ const [submittedMove,setSubmittedMove]=useState<{scope:string;rows:BoardMoveRow[]}>();
+ const moveInFlight=useRef<typeof submittedMove>(undefined);
+ const proposalReceipt=useRef<HTMLSpanElement>(null);
+ const proposed=Boolean(proposalKey&&proposalKey===acceptedProposal);
+ useLayoutEffect(()=>{
+  if(liveProposal.current===proposalKey)return;
+  liveProposal.current=proposalKey;
+  proposalGeneration.current++;
+  setAcceptedProposal(undefined);
+ },[proposalKey]);
+ useLayoutEffect(()=>{
+  if(!proposed)return;
+  const motion=animateTask(proposalReceipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  return ()=>motion?.cancel();
+ },[proposed]);
  useBoardMotion(stage,JSON.stringify([data?.revision,saved?.placements]));
  if(!data||!saved)return <p role="status" className="work-object-empty">Workflow data is unavailable from the connected source.</p>;
  const current=()=>readBoardDraft(store.get(statePath(p.stateKey)),data);
@@ -84,9 +116,23 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   if(!event.altKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const index=data.lanes.findIndex(lane=>lane.id===placements.get(card.id)),next=index+(event.key==='ArrowRight'?1:-1);if(data.lanes[next])move(card.id,data.lanes[next].id);
  };
  const submit=()=>{
+  if(inlineProposal&&(!moveScope||!proposalReady||proposed||moveInFlight.current?.scope===moveScope))return;
   const latest=store.get(inputPath(p.dataBinding)),source=boundedWorkObjectData('WorkflowBoard',latest)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(latest):null,payload=source?.success?boardProposal(readBoardDraft(store.get(statePath(p.stateKey)),source.data),source.data):null;
-  if(!payload){setSelectionError('The source or local draft changed. Review the current cards before sending.');return;}
-  if(p.actionId)void action.run(p.actionId,payload);
+  if(!source?.success||!payload||inlineProposal&&JSON.stringify([moveScope,payload])!==proposalKey){
+   setSelectionError('The source or local draft changed. Review the current cards before sending.');
+   return;
+  }
+  if(!p.actionId)return;
+  if(!moveScope){void action.run(p.actionId,payload);return;}
+  setSelectionError('');
+  const request={scope:moveScope,rows:boardMoveRows(source.data,payload)},generation=proposalGeneration.current;
+  moveInFlight.current=request;
+  setSubmittedMove(request);
+  void action.run(p.actionId,payload).then(accepted=>{
+   if(accepted&&generation===proposalGeneration.current&&liveProposal.current===proposalKey)setAcceptedProposal(proposalKey);
+   if(moveInFlight.current===request)moveInFlight.current=undefined;
+   setSubmittedMove(previous=>previous===request?undefined:previous);
+  });
  };
  const inspectArchitecture=()=>{
   if(!related||!architectureTarget||!architectureEvidence)return;
@@ -112,7 +158,34 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   {architecture&&<button className="secondary" type="button" aria-label={`Inspect architecture: ${architecture.label}`} onClick={inspectArchitecture}><Workflow size={13}/>{architecture.label}<ArrowRight size={12}/></button>}
   {trace&&<button className="secondary" type="button" aria-label={`Inspect trace: ${trace.span.name}`} onClick={inspectTrace}><span>{trace.span.name}</span><ArrowRight size={12}/></button>}
  </div>;
- const proposalReady=Boolean(proposal&&!stale);
+ const details=selected&&<><strong>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}{relatedLinks}</>;
+ const moveControl=selected&&<label><span>Move to</span><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>move(selected.id,laneId)} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></label>;
+ const activeSubmission=action.busy&&submittedMove?.scope===moveScope?submittedMove:undefined;
+ const proofRows=inlineProposal?(activeSubmission?.rows??(proposalReady&&proposal?boardMoveRows(data,proposal):[])):[];
+ const selectedMove=proofRows.find(row=>row.cardId===selected?.id);
+ const otherMoves=proofRows.filter(row=>row!==selectedMove);
+ const phase=action.busy?'sending':proposed?'sent':'ready';
+ const phaseLabels={ready:p.actionLabel??'Send move proposal',sending:'Sending…',sent:'Proposal sent'};
+ const compactControls=<MotionRegion open={Boolean(selected)||proofRows.length>0}>
+  <section className="workflow-selected workflow-inline-proposal" aria-label={proofRows.length?'Proposed lane changes':undefined}>
+   {selected&&<div className="workflow-inline-copy">
+    <div className="workflow-inline-title"><strong>{selected.title}</strong>{selectedMove&&<span className="workflow-inline-route">{selectedMove.route}</span>}</div>
+    {selected.detail&&<p>{selected.detail}</p>}{relatedLinks}
+   </div>}
+   <div className="workflow-inline-controls">{moveControl}
+    {(proposalReady||activeSubmission)&&<button type="button" className="primary workflow-proposal-action" data-phase={phase}
+     aria-label={phaseLabels[phase]} aria-busy={action.busy||undefined}
+     aria-disabled={action.busy||!proposalReady||!moveScope||proposed||undefined} onClick={submit}>
+     {Object.entries(phaseLabels).map(([key,label])=><span key={key} ref={key==='sent'?proposalReceipt:undefined}
+      data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
+    </button>}
+    <span className="sr-only" role="status">{proposed?'Proposal sent':''}</span>
+   </div>
+   {otherMoves.length>0&&<ul className="workflow-inline-moves" aria-label="Lane changes">
+    {otherMoves.map(row=><li key={row.cardId}><strong>{row.title}</strong><span>{row.route}</span></li>)}
+   </ul>}
+  </section>
+ </MotionRegion>;
  const proposalSummary=<MotionRegion open={proposalReady}>
   {proposal&&!stale&&<section className="workflow-move-proposal" aria-label={related?undefined:'Proposed lane changes'}>
    <h4>Proposed lane changes</h4>
@@ -126,7 +199,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   {(!related||!proposalReady)&&<span>{proposal?`${proposal.moves.length} local ${proposal.moves.length===1?'move':'moves'}`:related?'Move a card to preview a change.':'Drag cards or use Alt + Left / Right'}</span>}
   {p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Send move proposal'}</button></>}
  </footer>;
- return <section className="work-object workflow-board" data-related-evidence={Boolean(related)||undefined} aria-label={data.title??'Workflow board'}>
+ return <section className="work-object workflow-board" data-related-evidence={Boolean(related)||undefined} data-inline-proposal={inlineProposal||undefined} aria-label={data.title??'Workflow board'}>
   <Heading title={data.title} caption={related?`${data.cards.length} ${data.cards.length===1?'card':'cards'}`:`${data.cards.length} cards \u00b7 local draft`}/>
   <div className="workflow-lanes-scroll"><div className="workflow-lanes" ref={stage} style={{gridTemplateColumns:inline?'repeat(auto-fit,minmax(min(100%,170px),1fr))':`repeat(${data.lanes.length},minmax(170px,1fr))`}}>
    {data.lanes.map((lane,index)=>{
@@ -139,12 +212,11 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
     </section>;
    })}
   </div></div>
-  <MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<>
-   <div><strong>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}{relatedLinks}</div>
-   <label><span>Move to</span><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>move(selected.id,laneId)} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></label>
-  </>}</div></MotionRegion>
+  {inlineProposal?compactControls:<MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<>
+   <div>{details}</div>{moveControl}
+  </>}</div></MotionRegion>}
   {stale&&<div className="workflow-stale"><p>The source changed. Reset the local draft before proposing moves.</p><button type="button" className="secondary" onClick={()=>{const {previous,...checkpoint}=current();save({sourceRevision:data.revision,selectedId:null,placements:data.cards.map(card=>({cardId:card.id,laneId:card.laneId})),previous:checkpoint});}}>Reset to source</button></div>}
-  {related?<section className="workflow-change-control" data-proposed={proposalReady} aria-label={proposalReady?'Proposed lane changes':undefined}>{proposalSummary}{moveAction}</section>:<>{proposalSummary}{moveAction}</>}
+  {!inlineProposal&&(related?<section className="workflow-change-control" data-proposed={proposalReady} aria-label={proposalReady?'Proposed lane changes':undefined}>{proposalSummary}{moveAction}</section>:<>{proposalSummary}{moveAction}</>)}
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>
  </section>;
 }

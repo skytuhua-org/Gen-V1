@@ -151,3 +151,36 @@
   .workflow-board[data-related-evidence=true] .workflow-selected { flex-direction:row; align-items:flex-start; flex-wrap:wrap }
   .workflow-board[data-related-evidence=true] .workflow-related button { min-height:44px }
 }
+
+.workflow-board[data-inline-proposal] .workflow-inline-proposal {
+ display:grid;grid-template-columns:minmax(0,1fr) fit-content(57%);align-items:start;gap:6px 12px;padding:5px 2px 3px;
+}
+.workflow-inline-copy {grid-area:1 / 1;min-width:0;overflow-wrap:anywhere;}
+.workflow-inline-title {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;}
+.workflow-inline-title > strong,.workflow-inline-moves li > strong {min-width:0;overflow-wrap:anywhere;}
+.workflow-inline-route,.workflow-inline-moves li > span {min-width:0;color:var(--muted);font-size:11px;overflow-wrap:anywhere;}
+.workflow-board[data-inline-proposal] .workflow-inline-copy > p {margin-top:3px;}
+.workflow-inline-controls {
+ grid-area:1 / 2;display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:6px 8px;min-width:0;
+}
+.workflow-inline-controls > label {display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;}
+.workflow-inline-controls > label > span:first-child {flex:none;color:var(--muted);font-size:11px;}
+.workflow-inline-controls .ui-select-trigger {min-height:36px;text-align:start;}
+.workflow-inline-controls .ui-select-trigger > span {white-space:normal;overflow-wrap:anywhere;}
+.workflow-inline-controls .workflow-proposal-action {
+ display:inline-grid;place-items:center;min-width:0;min-height:36px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.workflow-proposal-action > span {grid-area:1 / 1;visibility:hidden;min-width:0;}
+.workflow-proposal-action > span[data-active] {visibility:visible;}
+.workflow-inline-controls .workflow-proposal-action[aria-disabled=true] {cursor:default;}
+.workflow-inline-controls .workflow-proposal-action[data-phase=ready][aria-disabled=true] {opacity:.55;background:var(--accent-solid);}
+.workflow-inline-controls .workflow-proposal-action[data-phase=sending] {color:var(--accent-fg);background:var(--accent-bg);}
+.workflow-inline-controls .workflow-proposal-action[data-phase=sent] {color:var(--success-fg);background:var(--success-bg);}
+.workflow-inline-proposal :is(.workflow-proposal-action,.ui-select-trigger,.workflow-related button):focus-visible {outline-offset:-2px;}
+.workflow-inline-moves {grid-column:1 / -1;display:grid;gap:4px;min-width:0;padding:0;margin:0;list-style:none;}
+.workflow-inline-moves li {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;}
+.workflow-inline-proposal:not(:has(>.workflow-inline-copy)) .workflow-inline-moves {grid-area:1 / 1;}
+@container work-object (max-width:520px) {
+ .workflow-board[data-inline-proposal] .workflow-inline-proposal {grid-template-columns:minmax(0,1fr);}
+ .workflow-inline-controls {grid-area:auto / 1;justify-content:flex-start;}
+}

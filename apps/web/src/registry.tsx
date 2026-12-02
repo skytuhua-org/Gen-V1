@@ -231,7 +231,10 @@ function Layout({ element, children }: ComponentRenderProps) {
         }
         const traceIndex = linkedTraceTab(first, second, elements);
         if (traceIndex >= 0) {
-          grouped.push(nodes[index], <WorkflowTraceTab.Provider key={element.children?.[index + 1]} value={traceIndex}>{nodes[index + 1]}</WorkflowTraceTab.Provider>);
+          grouped.push(
+            <LinkedWorkflowTrace.Provider key={element.children?.[index]} value>{nodes[index]}</LinkedWorkflowTrace.Provider>,
+            <WorkflowTraceTab.Provider key={element.children?.[index + 1]} value={traceIndex}>{nodes[index + 1]}</WorkflowTraceTab.Provider>,
+          );
           index++;
           continue;
         }

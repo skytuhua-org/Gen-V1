@@ -2,6 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {taskDesignScenes} from '../../scripts/task-design-scenes';
+import type {WorkflowData} from '../../packages/ui-catalog/work-objects';
 import {taskFixture,serveTaskFixture,type TaskSpec} from './task-interface-fixture';
 
 async function choose(page:Page,name:string,label:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();}
@@ -638,6 +639,250 @@ test('desktop linked workflow keeps its proposed move and selected trace in view
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
  await proposal.getByRole('button',{name:'Send move proposal',exact:true}).click();
  await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({sourceRevision:'review-board-1',moves:[{cardId:'grant',fromLaneId:'ready',toLaneId:'review'}]});
+});
+
+type WorkflowMotion='full'|'reduced'|'off';
+type WorkflowCue={duration:number;frames:Keyframe[];insideAction:boolean};
+
+async function savedWorkflowFixture(page:Page,motion:WorkflowMotion,action?:Parameters<typeof serveTaskFixture>[2]){
+ const scene=taskDesignScenes().find(item=>item.id==='work-objects')!;
+ const snapshot=taskFixture(structuredClone(scene.spec),structuredClone(scene.inputs),structuredClone(scene.values??{}));
+ snapshot.artifacts[0].title=scene.title;
+ for(const actionId of ['proposeMove','inspectNode','inspectSpan'])snapshot.artifacts[0].actions[actionId]={kind:'agent'};
+ snapshot.messages[0].role='user';
+ snapshot.messages[0].content=scene.request;
+ snapshot.threads[0].title=scene.threadTitle??scene.title;
+ snapshot.threads[0].projectName='Task-specific interface review';
+ snapshot.settings.theme='dark';
+ if(motion==='off')snapshot.settings.preferences={motion:'off'};
+ await page.setViewportSize({width:1920,height:1080});
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ return {scene,snapshot,host:await serveTaskFixture(page,snapshot,action)};
+}
+
+const savedMovePayload={sourceRevision:'review-board-1',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]};
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop saved workflow anchors its exact move proposal (${motion})`,async({page})=>{
+ let release!:()=>void;
+ const hold=new Promise<void>(resolve=>{release=resolve;});
+ const {host}=await savedWorkflowFixture(page,motion,async()=>{await hold;return {accepted:true};});
+ const submissions=()=>host.commands.filter(command=>command.type==='action.submit');
+ await page.addInitScript(()=>{
+  const cues:WorkflowCue[]=[];
+  Object.assign(window,{workflowCues:cues});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.closest('.workflow-board')&&this.textContent?.trim()==='Proposal sent'&&Array.isArray(frames)){
+    cues.push({duration:Number(animation.effect?.getTiming().duration),frames,insideAction:Boolean(this.closest('button'))});
+   }
+   return animation;
+  };
+ });
+ const cues=()=>page.evaluate(()=>(window as unknown as {workflowCues:WorkflowCue[]}).workflowCues);
+ try{
+  await page.goto('/');
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const board=page.locator('.workflow-board');
+  const button=(name:string)=>board.getByRole('button',{name,exact:true});
+  const retry=button('Keep retries ordered');
+  await expect(retry).toBeVisible();
+  expect.soft(await board.getAttribute('data-inline-proposal')).toBe('true');
+  expect.soft(await button('Send move proposal').count(),'There is no proposal action before a move').toBe(0);
+  expect.soft(await board.getByText('Move a card to preview a change.',{exact:true}).count()).toBe(0);
+  await retry.press('Enter');
+  await expect(board.getByRole('combobox',{name:'Move selected card',exact:true})).toBeVisible();
+  const ready=button('Send move proposal');
+  expect.soft(await ready.count(),'An unchanged selected card has only its Move control').toBe(0);
+  expect(submissions()).toHaveLength(0);
+  await expect(board.locator('.error-text')).toHaveCount(0);
+  await retry.press('Alt+ArrowRight');
+  await expect(retry).toBeFocused();
+  await expect(board.getByRole('region',{name:'In review',exact:true}).getByRole('button',{name:'Keep retries ordered',exact:true})).toBeVisible();
+  const proposal=board.getByRole('region',{name:'Proposed lane changes',exact:true});
+  const route=proposal.getByText('Ready → In review',{exact:true});
+  await expect(route).toHaveCount(1);
+  expect.soft(await proposal.getAttribute('class')).toContain('workflow-inline-proposal');
+  expect.soft(await proposal.getByRole('combobox',{name:'Move selected card',exact:true}).count(),'The destination control is part of the proposed change').toBe(1);
+  expect.soft(await board.getByText('Keep retries ordered',{exact:true}).count(),'Card title appears on the card and once in its selected details').toBe(2);
+  const titleBox=await proposal.getByText('Keep retries ordered',{exact:true}).boundingBox(),routeBox=await route.boundingBox();
+  expect.soft(Math.abs(titleBox!.y-routeBox!.y),'The move is read next to its selected card title').toBeLessThan(10);
+  const original=await ready.elementHandle();
+  const rect=() => original!.evaluate(node=>{
+   const box=node.getBoundingClientRect(),boardBox=node.closest('.workflow-board')!.getBoundingClientRect();
+   return [box.x-boardBox.x,box.y-boardBox.y,box.width,box.height].map(value=>Math.round(value*4)/4);
+  });
+  const status=board.getByRole('status');
+  const live=await status.count()?await status.elementHandle():null;
+  expect.soft(Boolean(live),'A live status is already mounted when the user submits').toBe(true);
+  await expect(ready).toBeEnabled();
+  await ready.focus();
+  const readyBox=await rect();
+  await page.keyboard.press('Enter');
+  const pending=button('Sending…');
+  await expect(pending).toBeDisabled();
+  expect.soft(await pending.getAttribute('aria-disabled')).toBe('true');
+  expect.soft(await original!.evaluate(node=>node===document.activeElement),'Submitting retains keyboard focus').toBe(true);
+  expect.soft(await rect()).toEqual(readyBox);
+  await expect.poll(()=>submissions().map(command=>command.payload.payload)).toEqual([savedMovePayload]);
+  await page.keyboard.press('Enter');
+  expect(submissions()).toHaveLength(1);
+  release();
+  const finished=board.getByRole('button',{name:/^(?:Send move proposal|Proposal sent)$/});
+  await expect(finished).toBeVisible();
+  expect.soft(await finished.textContent()).toMatch(/Proposal sent/);
+  expect.soft(await button('Proposal sent').count()).toBe(1);
+  expect.soft(await original!.evaluate(node=>node===document.activeElement)).toBe(true);
+  expect.soft(await rect()).toEqual(readyBox);
+  if(await button('Proposal sent').count()){
+   await expect(button('Proposal sent')).toBeDisabled();
+   await expect(status).toHaveText('Proposal sent');
+   expect(await live!.evaluate(node=>node.matches('[role=status].sr-only')||Boolean(node.closest('.sr-only')))).toBe(true);
+   await page.keyboard.press('Enter');
+   await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/snapshot'),host.publish()]);
+   await expect(button('Proposal sent')).toBeFocused();
+  }else await finished.press('Enter');
+  await page.waitForTimeout(250);
+  const receiptCues=await cues();
+  expect.soft(receiptCues,'Acceptance cue belongs to the stable action').toEqual(motion==='off'?[]:[{duration:motion==='full'?160:80,frames:[{opacity:expect.any(Number)},{opacity:1}],insideAction:true}]);
+  if(receiptCues.length)expect(receiptCues[0].frames[0].opacity).toBeLessThan(1);
+  expect.soft(submissions().map(command=>command.payload.payload),'An accepted draft cannot be sent twice').toEqual([savedMovePayload]);
+  expect(host.commands.some(command=>command.type.startsWith('operation.'))).toBe(false);
+ }finally{release();}
+});
+
+for(const change of ['source','draft'] as const)test(`desktop saved workflow rejects an acknowledged ${change} round trip while pending`,async({page})=>{
+ let release!:()=>void;
+ const hold=new Promise<void>(resolve=>{release=resolve;});
+ let requests=0;
+ const {host,scene}=await savedWorkflowFixture(page,'off',async()=>{if(++requests===1)await hold;return {accepted:true};});
+ const actions=()=>host.commands.filter(command=>command.type==='action.submit');
+ const board=page.locator('.workflow-board');
+ const proposal=board.getByRole('region',{name:'Proposed lane changes',exact:true});
+ const ready=board.getByRole('button',{name:'Send move proposal',exact:true});
+ const pending=board.getByRole('button',{name:'Sending…',exact:true});
+ const accepted=board.getByRole('button',{name:'Proposal sent',exact:true});
+ const retry=board.getByRole('button',{name:'Keep retries ordered',exact:true});
+ const reviewLane=board.getByRole('region',{name:'In review',exact:true});
+ const source=scene.inputs.board as WorkflowData;
+ try{
+  await page.goto('/');
+  await retry.press('Alt+ArrowRight');
+  await expect(reviewLane.getByRole('button',{name:'Keep retries ordered',exact:true})).toBeVisible();
+  await ready.press('Enter');
+  await expect(pending).toBeDisabled();
+  await expect.poll(()=>actions().map(command=>command.payload.payload)).toEqual([savedMovePayload]);
+  if(change==='source'){
+   host.setInput('board',{...source,revision:'review-board-2'});
+   await host.publish();
+   await expect(board.getByText('The source changed. Reset the local draft before proposing moves.',{exact:true})).toBeVisible();
+   await expect(board.getByRole('button',{name:'Reset to source',exact:true})).toBeVisible();
+   await expect(proposal.getByText('Ready → In review',{exact:true})).toBeVisible();
+   host.setInput('board',source);
+   await host.publish();
+   await expect(board.getByRole('button',{name:'Reset to source',exact:true})).toHaveCount(0);
+  }else{
+   await retry.press('Alt+ArrowRight');
+   await expect(board.getByRole('region',{name:'Prepared',exact:true}).getByRole('button',{name:'Keep retries ordered',exact:true})).toBeVisible();
+   await expect(pending).toBeDisabled();
+   await expect(proposal.getByText('Ready → In review',{exact:true})).toBeVisible();
+   await expect(proposal.getByText('Ready → Prepared',{exact:true})).toHaveCount(0);
+   await retry.press('Alt+ArrowLeft');
+  }
+  await expect(reviewLane.getByRole('button',{name:'Keep retries ordered',exact:true})).toBeVisible();
+  await expect(proposal.getByText('Ready → In review',{exact:true})).toHaveCount(1);
+  expect(actions()).toHaveLength(1);
+  release();
+  await expect(pending).toHaveCount(0);
+  await expect(accepted).toHaveCount(0);
+  await expect(ready).toBeEnabled();
+  await ready.press('Enter');
+  await expect(accepted).toBeDisabled();
+  await expect(accepted).toBeFocused();
+  expect(actions().map(command=>({payload:command.payload.payload,revision:(command.payload.dataRevisions as Record<string,number>)['input-board']})))
+   .toEqual([{payload:savedMovePayload,revision:1},{payload:savedMovePayload,revision:change==='source'?3:1}]);
+ }finally{release();}
+});
+
+test('desktop saved workflow keeps unselected moves and retries the exact proposal through linked inspection',async({page})=>{
+ let release!:()=>void;
+ const hold=new Promise<void>(resolve=>{release=resolve;});
+ let requests=0;
+ const {host,snapshot,scene}=await savedWorkflowFixture(page,'off',async()=>{
+  if(++requests===1)throw Error('The move proposal could not be sent.');
+  await hold;
+  return {accepted:true};
+ });
+ const payload={sourceRevision:savedMovePayload.sourceRevision,moves:[...savedMovePayload.moves,{cardId:'grant',fromLaneId:'ready',toLaneId:'prepared'}]};
+ snapshot.userStates[0].values.board={sourceRevision:payload.sourceRevision,selectedId:null,placements:[{cardId:'retry',laneId:'review'},{cardId:'grant',laneId:'prepared'},{cardId:'notes',laneId:'review'}]};
+ const source='The supplied board does not update release tickets.';
+ snapshot.data.find(row=>row.id==='input-board')!.value={...scene.inputs.board as WorkflowData,source};
+ const board=page.locator('.workflow-board');
+ const proposal=board.getByRole('region',{name:'Proposed lane changes',exact:true});
+ const ready=proposal.getByRole('button',{name:'Send move proposal',exact:true});
+ const accepted=proposal.getByRole('button',{name:'Proposal sent',exact:true});
+ const actions=()=>host.commands.filter(command=>command.type==='action.submit');
+ try{
+  await page.goto('/');
+  await expect(proposal.getByRole('combobox',{name:'Move selected card',exact:true})).toHaveCount(0);
+  await expect(proposal.getByText('Keep retries ordered',{exact:true})).toBeVisible();
+  await expect(proposal.getByText('Bound document grants',{exact:true})).toBeVisible();
+  await expect(proposal.getByText('Ready → In review',{exact:true})).toHaveCount(1);
+  await expect(proposal.getByText('Ready → Prepared',{exact:true})).toHaveCount(1);
+  await ready.press('Enter');
+  await expect(board.getByText('The move proposal could not be sent.',{exact:true})).toBeVisible();
+  await expect(ready).toBeFocused();
+  await expect(ready).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect(proposal.getByRole('button',{name:'Sending…',exact:true})).toBeDisabled();
+  await expect.poll(()=>actions().map(command=>command.payload.payload)).toEqual([payload,payload]);
+  await board.getByRole('button',{name:'Bound document grants',exact:true}).press('Enter');
+  await expect(proposal.getByRole('combobox',{name:'Move selected card',exact:true})).toBeVisible();
+  await expect(proposal.getByText('Bound document grants',{exact:true})).toHaveCount(1);
+  await expect(proposal.getByText('Ready → Prepared',{exact:true})).toHaveCount(1);
+  await expect(proposal.getByText('Keep retries ordered',{exact:true})).toBeVisible();
+  await board.getByRole('button',{name:'Inspect architecture: Bounded parser',exact:true}).press('Enter');
+  await expect(page.getByRole('button',{name:'Bounded parser',exact:true})).toHaveAttribute('aria-pressed','true');
+  const follow=board.getByRole('button',{name:'Inspect trace: Validate grant',exact:true});
+  await follow.press('Enter');
+  await expect(follow).toBeFocused();
+  release();
+  await expect(accepted).toBeDisabled();
+  await expect(follow).toBeFocused();
+  await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page.locator('.trace-detail')).toContainText('32 ms');
+  await expect(proposal.getByText('Ready → In review',{exact:true})).toHaveCount(1);
+  await board.getByText('Source',{exact:true}).press('Enter');
+  await expect(board.getByText(source,{exact:true})).toBeVisible();
+  expect(actions()).toHaveLength(2);
+ }finally{release();}
+});
+
+for(const fallback of ['mismatched trace','native operation','passive'] as const)test(`desktop saved workflow preserves ${fallback} board controls`,async({page})=>{
+ const {host,snapshot}=await savedWorkflowFixture(page,'off');
+ const artifact=snapshot.artifacts[0];
+ if(fallback==='native operation')artifact.actions.proposeMove={kind:'operation',operationId:'synthetic-move-operation'};
+ if(fallback==='mismatched trace')artifact.spec!.elements.trace.props.stateKey='independentTrace';
+ if(fallback==='passive')delete artifact.spec!.elements.board.props.actionId;
+ await page.goto('/');
+ const board=page.locator('.workflow-board');
+ const ready=board.getByRole('button',{name:'Send move proposal',exact:true});
+ await expect(board).toBeVisible();
+ expect(await board.getAttribute('data-inline-proposal')).toBeNull();
+ if(fallback==='passive')await expect(ready).toHaveCount(0);
+ else await expect(ready).toBeDisabled();
+ await board.getByRole('button',{name:'Keep retries ordered',exact:true}).press('Alt+ArrowRight');
+ const proposal=board.getByRole('region',{name:'Proposed lane changes',exact:true});
+ await expect(proposal.getByText('Ready → In review',{exact:true})).toBeVisible();
+ await expect(proposal.locator('.workflow-move-proposal')).toBeVisible();
+ await expect(proposal.getByRole('combobox',{name:'Move selected card',exact:true})).toHaveCount(0);
+ if(fallback!=='passive')await expect(ready).toBeEnabled();
+ await page.getByRole('tab',{name:'Trace',exact:true}).press('Enter');
+ const trace=page.getByRole('tabpanel',{name:'Trace',exact:true}).locator('.trace-waterfall');
+ await expect(trace).toBeVisible();
+ expect(await trace.getAttribute('data-workflow-linked')).toBe(fallback==='mismatched trace'?null:'true');
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 
 const navigationTrace={revision:'navigation-1',spans:[{id:'parent',name:'Parent',status:'ok'},{id:'branch',parentId:'parent',name:'Branch',status:'ok'},{id:'leaf',parentId:'branch',name:'Leaf',status:'error'},{id:'other',name:'Other root',status:'unknown'}]};
