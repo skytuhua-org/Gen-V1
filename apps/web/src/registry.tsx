@@ -1,6 +1,6 @@
 import {SentenceReveal} from './SentenceReveal';
 import {documentDraftForSubmission, WindowDocument} from './DocumentWindow';
-import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Markdown } from './Markdown';
@@ -27,7 +27,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { inputPath, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, statePath, useTaskAction, type ReleaseFocus } from './task-context';
+import { inputPath, LinkedPlaceComparison, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, statePath, useTaskAction, type ReleaseFocus } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -35,7 +35,8 @@ import { TaskHistory } from './TaskHistory';
 import { QuestionNavigation } from './QuestionNavigation';
 import { animateTask, reducedMotion } from './task-motion';
 import type { SurfaceSpec } from '../../../packages/contracts';
-import { tabStateData } from '../../../packages/ui-catalog/workflow';
+import { mapData, tabStateData } from '../../../packages/ui-catalog/workflow';
+import { boundedEverydayData, EVERYDAY_DATA_SCHEMAS } from '../../../packages/ui-catalog/everyday';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
 const string = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback;
@@ -266,6 +267,24 @@ function Layout({ element, children }: ComponentRenderProps) {
   const layout = <div className={`surface-layout layout-${string(props.direction, 'column')}`} style={{ gap, gridTemplateColumns: props.columns ? `repeat(${Math.min(6, Math.max(1, Number(props.columns) || 1))}, minmax(0, 1fr))` : undefined, alignItems: string(props.align) === 'start' ? 'flex-start' : string(props.align) === 'end' ? 'flex-end' : string(props.align) === 'center' ? 'center' : undefined }}>{content}</div>;
   return props.scroll === 'bounded' ? <TaskHistory label={string(props.label, 'Question history')}>{layout}</TaskHistory> : layout;
 }
+function PlaceComparisonPair({ placesBinding, factsBinding, columns, children }: {
+  placesBinding: string; factsBinding: string; columns: string; children: ReactNode;
+}) {
+  const store = useStateStore();
+  const placeInput = store.get(inputPath(placesBinding));
+  const comparisonInput = store.get(inputPath(factsBinding));
+  const linked = useMemo(() => {
+    if (!boundedEverydayData('Comparison', comparisonInput)) return false;
+    const places = mapData.safeParse(placeInput);
+    const facts = EVERYDAY_DATA_SCHEMAS.Comparison.safeParse(comparisonInput);
+    if (!places.success || !facts.success || places.data.points.length !== facts.data.options.length) return false;
+    const labels = new Map(facts.data.options.map(option => [option.id, option.label]));
+    return places.data.points.every(point => labels.get(point.id) === point.label);
+  }, [placeInput, comparisonInput]);
+  return <LinkedPlaceComparison value={linked}>
+    <div className="surface-split" data-linked-place-comparison={linked || undefined} style={{ gridTemplateColumns: columns }}>{children}</div>
+  </LinkedPlaceComparison>;
+}
 function Split({ element, children }: ComponentRenderProps) {
   const elements = useContext(ArtifactElements), types = childTypes(element, elements, children);
   const migrationGraph = useContext(SavedMigrationGraph);
@@ -280,6 +299,17 @@ function Split({ element, children }: ComponentRenderProps) {
   }
   const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5));
   const columns = recordsAndSource ? 'minmax(0, 1fr)' : `${ratio}fr ${1 - ratio}fr`;
+  if (types.length === 2 && types[0] === 'MapView' && types[1] === 'Comparison') {
+    const [map, comparison] = (element.children ?? []).map(id => elements[id]);
+    const placesBinding = map?.props.dataBinding, factsBinding = comparison?.props.dataBinding;
+    const placeSelection = obj(comparison?.props.placeSelection);
+    const selectionKey = map?.props.stateKey;
+    if (typeof placesBinding === 'string' && typeof factsBinding === 'string' && placesBinding !== factsBinding &&
+      typeof selectionKey === 'string' && placeSelection.dataBinding === placesBinding && placeSelection.stateKey === selectionKey &&
+      !map?.props.feedbackActionId && !comparison?.props.measurements) {
+      return <PlaceComparisonPair placesBinding={placesBinding} factsBinding={factsBinding} columns={columns}>{children}</PlaceComparisonPair>;
+    }
+  }
   const delivery = types.length === 2 ? deliveryHandoff(element, elements) : null;
   if (delivery) return <DeliveryHandoffContext value={delivery}>
     <div className="surface-split" data-delivery-handoff style={{ gridTemplateColumns: columns }}>{children}</div>

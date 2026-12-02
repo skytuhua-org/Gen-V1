@@ -123,6 +123,21 @@
 .everyday-comparison[data-inline-choices=true] .everyday-comparison-footer > p {flex-wrap:wrap;gap:4px;}
 .everyday-comparison[data-inline-choices=true] .everyday-diff-row>span {padding-block:5px;}
 .everyday-comparison[data-inline-choices=true] .everyday-option-card {padding-block:6px;}
+
+.surface-split[data-linked-place-comparison=true] .everyday-comparison > .everyday-heading {
+ min-block-size:30px;align-items:center;gap:8px;
+}
+.surface-split[data-linked-place-comparison=true] .everyday-difference-toggle {margin-inline-start:auto;}
+.surface-split[data-linked-place-comparison=true] .everyday-comparison-footer {
+ display:grid;grid-template-columns:minmax(0,1fr) fit-content(55%);align-items:start;gap:6px 8px;
+}
+.surface-split[data-linked-place-comparison=true] .everyday-comparison-footer > p {
+ align-self:center;min-inline-size:0;overflow-wrap:anywhere;
+}
+.surface-split[data-linked-place-comparison=true] .everyday-comparison-footer > .primary {
+ grid-column:2;grid-row:1;min-inline-size:0;white-space:normal;overflow-wrap:anywhere;
+}
+
 .everyday-stats[data-compact=true] {padding:9px 12px;}
 .everyday-stats[data-compact=true] .everyday-metric-nav button {padding-block:5px 7px;}
 .everyday-stats[data-compact=true] .everyday-selected-stat {padding-top:8px;gap:10px;}

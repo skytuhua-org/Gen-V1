@@ -4,7 +4,7 @@ import {ArrowUpRight,Check,Minus} from 'lucide-react';
 import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type ComparisonData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
 import {mapData} from '../../../packages/ui-catalog/workflow';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactTitle,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactTitle,LinkedPlaceComparison,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask} from './task-motion';
 import {CredentialEntry} from './CredentialEntry';
 import './everyday-data.css';
@@ -80,6 +80,7 @@ function comparisonIdentity(dataBinding:string,actionId:string|undefined,option:
 
 export function Comparison({element:{props}}:ComponentRenderProps){
   const p=EVERYDAY_SCHEMAS.Comparison.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),action=useTaskAction();
+  const linkedPlace=useContext(LinkedPlaceComparison)&&Boolean(p.placeSelection);
   const raw=store.get(inputPath(p.dataBinding)),rawPlaces=p.placeSelection?store.get(inputPath(p.placeSelection.dataBinding)):undefined;
   const data=useMemo(()=>readComparison(raw),[raw]),options=data?.options??[];
   const points=useMemo(()=>readComparisonPoints(rawPlaces),[rawPlaces]);
@@ -178,13 +179,17 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </div>)}
   </div>;
   return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison} aria-label={data.title??'Comparison'}>
-    <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Hide matching values</label></header>
+    <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:!linkedPlace&&<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Hide matching values</label></header>
     {!inlineChoices&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
     {p.placeSelection?<TableScroll label="Place comparison columns">{comparisonTable}</TableScroll>:comparisonTable}
     {!criteria.length&&<p className="everyday-empty"><Minus size={13}/>The supplied values are the same for every option.</p>}
     {p.placeSelection&&!selected&&<p className="everyday-place-notice" role="status">Select a place with comparison evidence.</p>}
     {p.actionId&&<footer className="everyday-comparison-footer">
-      {inlineChoices&&selected&&<p aria-live="polite"><span>{p.placeSelection?'Selected place':'Selected plan'}</span><strong>{selectedPoint?.label??selected.label}</strong>{proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}</p>}
+      {inlineChoices&&selected&&<p aria-live="polite">
+        {!linkedPlace&&<span>{p.placeSelection?'Selected place':'Selected plan'}</span>}
+        <strong>{selectedPoint?.label??selected.label}</strong>
+        {proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}
+      </p>}
       <button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>
     </footer>}
     {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}<Source text={data.source}/>

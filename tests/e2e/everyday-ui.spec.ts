@@ -2,6 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {taskFixture,serveTaskFixture,linkedMapSpec,linkedMapData} from './task-interface-fixture';
 import {openApp} from './app-ready';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
 
 const metrics={title:'Site performance',period:'Past seven days',metrics:[{id:'latency',label:'Response time',value:184,unit:'ms',comparison:{value:-12,label:'vs previous seven days',unit:'percent',favorable:true},series:[{label:'Mon',value:210},{label:'Tue',value:205},{label:'Wed',value:null},{label:'Thu',value:190},{label:'Fri',value:184}]},{id:'requests',label:'Requests',value:1280},{id:'missing',label:'Error budget',value:null}],source:'Supplied synthetic telemetry; no monitoring service is connected.'};
 const choices={title:'Choose hosting',criteria:[{id:'price',label:'Monthly price',unit:'credits'},{id:'capacity',label:'Project slots'},{id:'region',label:'Region'}],options:[{id:'small',label:'Starter',summary:'For one active project.',values:{price:12,capacity:1,region:'EU'}},{id:'large',label:'Team',summary:'Room for the shared workspace.',values:{price:28,capacity:6,region:'EU'}},{id:'unknown',label:'Custom',values:{price:null,capacity:null,region:'EU'}}],source:'Synthetic supplied plan comparison; no purchase is performed.'};
@@ -174,6 +175,189 @@ test('the credential scope panel retains its identity across local save and remo
  await scope.getByRole('button',{name:'Remove token',exact:true}).click();
  await expect(scope).toContainText('No token saved');
  expect(await scope.evaluate((node,prior)=>node===prior,original)).toBe(true);
+});
+
+function authoredPlaceSnapshot(){
+ const scene=taskDesignScenes().find(item=>item.id==='place-comparison')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.artifacts[0].actions.proposePlace={kind:'agent'};
+ return {snapshot,scene};
+}
+
+async function openPlaceComparison(page:Page){
+ await page.setViewportSize({width:1920,height:1080});
+ expect(await page.evaluate(()=>devicePixelRatio)).toBe(1);
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ await openApp(page);
+}
+
+type PlaceMotion={target:'selection'|'receipt';text:string;duration:number;properties:string[]};
+for(const policy of ['full','reduced'] as const)test(`the authored place comparison keeps evidence and its proposal anchored with ${policy} motion`,async({page})=>{
+ const {snapshot}=authoredPlaceSnapshot();
+ const host=await serveTaskFixture(page,snapshot);
+ await page.emulateMedia({reducedMotion:policy==='reduced'?'reduce':'no-preference'});
+ await page.addInitScript(()=>{
+  const original=Element.prototype.animate;
+  const samples:PlaceMotion[]=[];
+  Object.assign(window,{placeMotion:samples});
+  Element.prototype.animate=function(frames,options){
+   const animation=original.call(this,frames,options);
+   const target=this.matches('.everyday-diff [role="columnheader"]')?'selection':this.matches('.everyday-preference-receipt')?'receipt':undefined;
+   if(target&&Array.isArray(frames))samples.push({target,text:this.textContent??'',duration:Number(animation.effect?.getTiming().duration),properties:[...new Set(frames.flatMap(frame=>Object.keys(frame)))]});
+   return animation;
+  };
+ });
+ const recorded=()=>page.evaluate(()=>(window as unknown as {placeMotion:PlaceMotion[]}).placeMotion);
+ await openPlaceComparison(page);
+ const map=page.getByRole('region',{name:'Places and route',exact:true});
+ const table=page.getByRole('table',{name:'Compare options',exact:true});
+ const details=map.locator('summary:not([inert] *)').filter({hasText:/^Place details$/});
+ const source=map.locator('summary').filter({hasText:/^Source$/});
+ const boatPin=map.getByRole('button',{name:'Select The Boathouse',exact:true});
+ const coffeePin=map.getByRole('button',{name:'Select Lumen Coffee',exact:true});
+ const boatOption=table.getByRole('radio',{name:'The Boathouse',exact:true});
+ const coffeeOption=table.getByRole('radio',{name:'Lumen Coffee',exact:true});
+ const footer=page.locator('.everyday-comparison-footer');
+ const proposal=footer.getByRole('button',{name:'Propose place',exact:true});
+ const receipt=footer.getByText('Place proposed',{exact:true});
+ await expect(proposal).toBeEnabled();
+ const initial=(await proposal.boundingBox())!;
+ const initialCoffeePin=(await coffeePin.boundingBox())!;
+ await expect(map.getByLabel('Place carousel',{exact:true})).toHaveCount(0);
+ await expect(map.getByRole('button',{name:/^(Previous|Next) place$/})).toHaveCount(0);
+ await expect(map.getByText('Places along the route',{exact:true})).toHaveCount(0);
+ await expect(map.getByRole('group',{name:'Map style',exact:true})).toBeVisible();
+ await expect(footer.getByText('Selected place',{exact:true})).toHaveCount(0);
+ const detailsBox=(await details.boundingBox())!;
+ const sourceBox=(await source.boundingBox())!;
+ expect(Math.abs(sourceBox.y-detailsBox.y)).toBeLessThanOrEqual(1);
+ const evidenceGap=sourceBox.x-detailsBox.x-detailsBox.width;
+ expect(evidenceGap).toBeGreaterThanOrEqual(0);
+ expect(evidenceGap,'Related map disclosures stay together at native desktop width').toBeLessThanOrEqual(20);
+ expect(await recorded()).toEqual([]);
+
+ await coffeePin.focus();
+ await page.keyboard.press('Tab');
+ await expect(details).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(map.getByText('Bakery café',{exact:true})).toBeVisible();
+ await expect(map.getByText('West entrance',{exact:true})).toBeVisible();
+ await expect(map.getByText('Bright tables · Outlets · Good espresso',{exact:true})).toBeVisible();
+ await page.keyboard.press('Tab');
+ await expect(source).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(map.getByText('Bundled illustrative locations and routes; not live places or routing.',{exact:true})).toBeVisible();
+ expect(await proposal.boundingBox(),'Opening map evidence leaves the comparison action anchored').toEqual(initial);
+ expect(await coffeePin.boundingBox()).toEqual(initialCoffeePin);
+ await source.press('Enter');
+ await details.press('Enter');
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+
+ await boatPin.click();
+ await expect(boatPin).toBeFocused();
+ await expect(boatOption).toHaveAttribute('aria-checked','true');
+ await boatOption.focus();
+ await page.keyboard.press('ArrowLeft');
+ await expect(coffeeOption).toBeFocused();
+ await expect(coffeeOption).toHaveAttribute('aria-checked','true');
+ await expect(coffeePin).toHaveAttribute('aria-pressed','true');
+ await expect(coffeePin.locator('.task-map-point-label')).toBeVisible();
+ expect(await coffeePin.boundingBox()).toEqual(initialCoffeePin);
+ await expect(table.getByRole('cell',{name:'Coffee shop',exact:true})).toBeVisible();
+ await expect(table.getByRole('cell',{name:'North entrance',exact:true})).toBeVisible();
+ await expect(table.getByRole('cell',{name:'Fast Wi-Fi · Outlets · Open late',exact:true})).toBeVisible();
+ await expect(footer.getByText('Lumen Coffee',{exact:true})).toBeVisible();
+ await expect.poll(()=>host.snapshot.userStates[0].values.selectedPlace).toBe('lumen');
+ await expect.poll(async()=>(await recorded()).map(item=>[item.target,item.text])).toEqual([['selection','The Boathouse'],['selection','Lumen Coffee']]);
+
+ expect(await proposal.boundingBox()).toEqual(initial);
+ await proposal.click();
+ await expect(receipt).toBeVisible();
+ await expect(proposal).toBeDisabled();
+ expect(await proposal.boundingBox(),'An accepted proposal leaves its button at the same native coordinates').toEqual(initial);
+ await expect(coffeePin).toHaveAttribute('aria-pressed','true');
+ await expect(coffeeOption).toHaveAttribute('aria-checked','true');
+ const submits=host.commands.filter(command=>command.type==='action.submit');
+ expect(submits.map(({payload})=>({actionId:payload.actionId,payload:payload.payload}))).toEqual([{actionId:'proposePlace',payload:{optionId:'lumen',label:'Lumen Coffee'}}]);
+ await expect.poll(async()=>(await recorded()).map(item=>[item.target,item.text])).toEqual([['selection','The Boathouse'],['selection','Lumen Coffee'],['receipt','Place proposed']]);
+ for(const cue of await recorded()){
+  expect(cue.properties).toEqual(['opacity']);
+  expect(cue.duration).toBeGreaterThan(0);
+  if(policy==='reduced')expect(cue.duration).toBeLessThanOrEqual(80);
+  else expect(cue.duration).toBeGreaterThan(80);
+ }
+});
+
+test('the authored place comparison keeps mounted evidence and rejects a stale proposal receipt',async({page})=>{
+ const {snapshot,scene}=authoredPlaceSnapshot();
+ let accept!:()=>void;
+ const pending=new Promise<void>(resolve=>{accept=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{await pending;return {accepted:true};});
+ await openPlaceComparison(page);
+ const map=page.getByRole('region',{name:'Places and route',exact:true});
+ const table=page.getByRole('table',{name:'Compare options',exact:true});
+ const pin=map.getByRole('button',{name:'Select Fern & Fig',exact:true});
+ const details=map.getByText('Place details',{exact:true});
+ const proposal=page.getByRole('button',{name:'Propose place',exact:true});
+ await details.click();
+ await expect(map.getByText('West entrance',{exact:true})).toBeVisible();
+ const mountedDetails=await details.elementHandle();
+ const mountedTable=await table.elementHandle();
+ const mountedMap=await map.elementHandle();
+ try{
+  await proposal.click();
+  await expect(page.getByRole('button',{name:'Submitting…',exact:true})).toBeDisabled();
+  const facts=structuredClone(scene.inputs.placeFacts) as {options:Array<{id:string;label:string;values:Record<string,string>}>};
+  host.setInput('placeFacts',{...facts,options:facts.options.map(item=>item.id==='fern'?{...item,values:{...item.values,arrival:'Use the north gate'}}:item)});
+  await host.publish();
+  await expect(table.getByRole('cell',{name:'Use the north gate',exact:true})).toBeVisible();
+  expect(await map.evaluate((node,prior)=>node===prior,mountedMap)).toBe(true);
+  expect(await details.evaluate((node,prior)=>node===prior,mountedDetails)).toBe(true);
+  await expect(map.getByText('West entrance',{exact:true})).toBeVisible();
+ }finally{accept();}
+ await expect(proposal).toBeEnabled();
+ await expect(page.getByText('Place proposed',{exact:true})).toHaveCount(0);
+ expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>payload.payload)).toEqual([{optionId:'fern',label:'Fern & Fig'}]);
+
+ const current=host.snapshot.data.find(item=>item.id==='input-placeFacts')!.value as {options:Array<{id:string;label:string}>};
+ await pin.focus();
+ host.setInput('placeFacts',{...current,options:current.options.map(item=>item.id==='fern'?{...item,label:'A different display label'}:item)});
+ await host.publish();
+ await expect(table.getByRole('radio',{name:'A different display label',exact:true})).toBeVisible();
+ await expect(map.getByLabel('Place carousel',{exact:true})).toBeVisible();
+ await expect(map.getByRole('button',{name:'Next place',exact:true})).toBeVisible();
+ expect(await map.evaluate((node,prior)=>node===prior,mountedMap)).toBe(true);
+ expect(await table.evaluate((node,prior)=>node===prior,mountedTable)).toBe(true);
+ await expect(pin).toBeFocused();
+ await expect(pin).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByText('Place proposed',{exact:true})).toHaveCount(0);
+
+ host.setInput('placeFacts',{...current,options:current.options.filter(item=>item.id!=='fern')});
+ await host.publish();
+ await expect(table.getByRole('radio',{name:'Fern & Fig',exact:true})).toHaveCount(0);
+ await expect(map.getByLabel('Place carousel',{exact:true})).toBeVisible();
+ await expect(proposal).toBeDisabled();
+ host.setInput('placeFacts',current);
+ await host.publish();
+ await expect(map.getByLabel('Place carousel',{exact:true})).toHaveCount(0);
+ await expect(proposal).toBeEnabled();
+ await expect(pin).toBeFocused();
+ expect(await table.evaluate((node,prior)=>node===prior,mountedTable)).toBe(true);
+});
+
+test('a place comparison with a declared map feedback action keeps the ordinary map controls',async({page})=>{
+ const {snapshot,scene}=authoredPlaceSnapshot();
+ scene.spec.elements.map.props.label='Around Linden Park';
+ scene.spec.elements.map.props.feedbackActionId='feedback';
+ const host=await serveTaskFixture(page,snapshot);
+ await openPlaceComparison(page);
+ const map=page.getByRole('region',{name:'Around Linden Park',exact:true});
+ await expect(map.getByRole('heading',{name:'Around Linden Park',exact:true})).toBeVisible();
+ await expect(map.getByLabel('Place carousel',{exact:true})).toBeVisible();
+ await map.getByRole('button',{name:'Send feedback request',exact:true}).click();
+ await expect(map.getByText('Feedback requested for Fern & Fig.',{exact:true})).toBeVisible();
+ expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}))).toEqual([{actionId:'feedback',payload:{pointId:'fern'}}]);
 });
 
 test('a place comparison shares exact map selection and keeps filters in its own saved state', async ({page}) => {

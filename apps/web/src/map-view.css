@@ -75,3 +75,10 @@
 .surface-split:has(.schedule-picker[data-visit=true],.everyday-comparison[data-place-comparison=true]) .task-map:not(:has(.task-map-footer>.quiet)) .task-map-footer {
  align-self:center;
 }
+.task-map-disclosures { display:contents; }
+.surface-split[data-linked-place-comparison] .task-map[data-compact-place-map] .task-map-plan { height:clamp(170px,20vw,194px); }
+.task-map[data-compact-place-map] .task-map-disclosures { display:flex; grid-column:1/-1; flex-wrap:wrap; align-items:baseline; gap:4px 14px; margin-top:5px; }
+.task-map[data-compact-place-map] .task-map-disclosures:empty { display:none; }
+.surface-split[data-linked-place-comparison] .task-map .task-map-disclosures>details { min-width:0; margin:0; font-size:11px; overflow-wrap:anywhere; }
+.task-map[data-compact-place-map] .task-map-disclosures>details[open] { flex-basis:100%; }
+.task-map[data-compact-place-map] .task-map-disclosures summary { width:fit-content; padding-block:2px; cursor:pointer; }

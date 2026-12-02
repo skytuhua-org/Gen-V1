@@ -2,19 +2,20 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
 import { ArrowLeft, ArrowRight, MapPin, MessageSquare } from 'lucide-react';
 import { mapData } from '../../../packages/ui-catalog/workflow';
-import { ArtifactTitle, inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
+import { ArtifactTitle, inputPath, LinkedPlaceComparison, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { reducedMotion } from './task-motion';
 import { mapSourceContent } from './map-source';
 import './map-view.css';
 
 export function MapView({ element: { props } }: ComponentRenderProps) {
   const store = useStateStore(), title = useContext(ArtifactTitle), action = useTaskAction();
+  const compact = useContext(LinkedPlaceComparison);
   const raw = typeof props.dataBinding === 'string' ? store.get(inputPath(props.dataBinding)) : undefined;
   const parsed = useMemo(() => mapData.safeParse(raw), [raw]);
   const points = parsed.success ? parsed.data.points : [];
   const saved = store.get(statePath(props.stateKey));
   const index = Math.max(0, points.findIndex(point => point.id === saved));
-  const selected = points[index], hasCarousel = Boolean(selected);
+  const selected = points[index], hasCarousel = Boolean(selected) && !compact;
   const [localTheme, setLocalTheme] = useState<string>();
   const [shellTheme, setShellTheme] = useState(() => document.documentElement.dataset.theme);
   useEffect(() => {
@@ -34,7 +35,12 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
   }, [selected?.id, saved, store, props.stateKey, points]);
   useLayoutEffect(() => {
     const container = carousel.current;
-    if (!container) return;
+    if (!hasCarousel || !container) {
+      userScrolling.current = false;
+      aligned.current = false;
+      selectionIntent.current = undefined;
+      return;
+    }
     const align = (animate=false) => {
       if (!container.clientWidth || userScrolling.current) return;
       container.scrollTo({ left: index * container.clientWidth, behavior: animate&&!reducedMotion() ? 'smooth' : 'instant' });
@@ -44,11 +50,13 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
     return () => observer.disconnect();
   }, [index, hasCarousel]);
   if (!parsed.success || !selected) return <p className="task-unavailable">Map points are unavailable from the connected source.</p>;
-  const choose = (next: number) => { userScrolling.current = false;const point=points[(next + points.length) % points.length];selectionIntent.current=point.id;store.set(statePath(props.stateKey), point.id); };
+  const choose = (next: number) => { userScrolling.current = false;const point=points[(next + points.length) % points.length];selectionIntent.current=hasCarousel?point.id:undefined;store.set(statePath(props.stateKey), point.id); };
   const finishScroll = () => { const area = carousel.current; if (!area?.clientWidth) return;const point=points[Math.round(area.scrollLeft / area.clientWidth)];if(point)store.set(statePath(props.stateKey),point.id);userScrolling.current=false; };
-  return <section className="task-map" data-map-theme={theme} aria-label={String(props.label ?? 'Places and route')}>
+  const source = mapSourceContent(parsed.data.source);
+  const label = typeof props.label === 'string' && props.label;
+  return <section className="task-map" data-map-theme={theme} data-compact-place-map={compact || undefined} aria-label={String(props.label ?? 'Places and route')}>
     <span className="sr-only" role="status">{'Map style ' + theme[0].toUpperCase() + theme.slice(1)}</span>
-    <header className="task-map-heading">{props.label && props.label !== title ? <h4>{String(props.label)}</h4> : <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
+    <header className="task-map-heading">{label && label !== title ? <h4>{label}</h4> : !compact && <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
     <div className="task-map-plan">
       <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true" className="task-map-vector">
         <rect width="1000" height="520" className="map-land" />
@@ -60,11 +68,18 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
       </svg>
       <div className="task-map-points" role="group" aria-label="Map points">{points.map((point, pointIndex) => <button type="button" key={point.id} className={`task-map-point ${selected.id === point.id ? 'is-selected' : ''}`} aria-label={`Select ${point.label}`} aria-pressed={selected.id === point.id} style={{ left: `${point.x}%`, top: `${point.y}%` }} onClick={() => choose(pointIndex)}><MapPin size={18} fill="currentColor" /><span className="task-map-point-label">{point.label}</span></button>)}</div>
     </div>
-    <div className="task-map-carousel" ref={carousel} tabIndex={0} aria-label="Place carousel" onPointerDown={() => { userScrolling.current = true; }} onKeyDown={event=>{if(['ArrowLeft','ArrowRight','Home','End','PageUp','PageDown',' '].includes(event.key))userScrolling.current=true;}} onWheel={() => { userScrolling.current = true; }} onScrollEnd={() => { if (userScrolling.current) finishScroll(); }} onScroll={event => { if (!userScrolling.current || !event.currentTarget.clientWidth) return; const next = Math.round(event.currentTarget.scrollLeft / event.currentTarget.clientWidth); if (points[next] && next !== index) store.set(statePath(props.stateKey), points[next].id); }}>
+    {hasCarousel && <div className="task-map-carousel" ref={carousel} tabIndex={0} aria-label="Place carousel" onPointerDown={() => { userScrolling.current = true; }} onKeyDown={event=>{if(['ArrowLeft','ArrowRight','Home','End','PageUp','PageDown',' '].includes(event.key))userScrolling.current=true;}} onWheel={() => { userScrolling.current = true; }} onScrollEnd={() => { if (userScrolling.current) finishScroll(); }} onScroll={event => { if (!userScrolling.current || !event.currentTarget.clientWidth) return; const next = Math.round(event.currentTarget.scrollLeft / event.currentTarget.clientWidth); if (points[next] && next !== index) store.set(statePath(props.stateKey), points[next].id); }}>
       {points.map((point, pointIndex) => <div key={point.id} className="task-map-place" role={pointIndex === index ? 'region' : undefined} aria-label={pointIndex === index ? 'Selected place' : undefined} aria-hidden={pointIndex !== index} inert={pointIndex !== index}><span className="task-map-category">{point.category ?? 'Place'}<span>{pointIndex + 1} / {points.length}</span></span><h4>{point.label}</h4>{(point.address || point.detail) && <details className="task-map-place-details"><summary>Place details</summary>{point.address && <small>{point.address}</small>}{point.detail && <p>{point.detail}</p>}</details>}</div>)}
-    </div>
-    <footer className="task-map-footer"><div className="task-map-navigation"><button type="button" className="icon-button" aria-label="Previous place" onClick={() => choose(index - 1)}><ArrowLeft size={15} /></button><div className="task-map-dots" aria-hidden="true">{points.map(point => <span key={point.id} className={point.id === selected.id ? 'is-selected' : ''} />)}</div><button type="button" className="icon-button" aria-label="Next place" onClick={() => choose(index + 1)}><ArrowRight size={15} /></button></div>{Boolean(props.feedbackActionId) && <button type="button" className="quiet" disabled={action.busy || sentFor.has(selected.id)} onClick={() => { const point = selected; void action.run(String(props.feedbackActionId), { ...mapActionPayload(props, store.getSnapshot().values), pointId: point.id }).then(accepted => { if (accepted) setSentFor(previous => new Set(previous).add(point.id)); }); }}><MessageSquare size={13} />{action.busy ? 'Sending request…' : sentFor.has(selected.id) ? 'Request sent' : 'Send feedback request'}</button>}</footer>
+    </div>}
+    {!compact && <footer className="task-map-footer"><div className="task-map-navigation"><button type="button" className="icon-button" aria-label="Previous place" onClick={() => choose(index - 1)}><ArrowLeft size={15} /></button><div className="task-map-dots" aria-hidden="true">{points.map(point => <span key={point.id} className={point.id === selected.id ? 'is-selected' : ''} />)}</div><button type="button" className="icon-button" aria-label="Next place" onClick={() => choose(index + 1)}><ArrowRight size={15} /></button></div>{Boolean(props.feedbackActionId) && <button type="button" className="quiet" disabled={action.busy || sentFor.has(selected.id)} onClick={() => { const point = selected; void action.run(String(props.feedbackActionId), { ...mapActionPayload(props, store.getSnapshot().values), pointId: point.id }).then(accepted => { if (accepted) setSentFor(previous => new Set(previous).add(point.id)); }); }}><MessageSquare size={13} />{action.busy ? 'Sending request…' : sentFor.has(selected.id) ? 'Request sent' : 'Send feedback request'}</button>}</footer>}
     {action.error && <p className="error-text" role="status">{action.error}</p>}{sentFor.has(selected.id) && <p key={selected.id} className="task-map-feedback" role="status">{`Feedback requested for ${selected.label}.`}</p>}
-    {(() => { const source = mapSourceContent(parsed.data.source); return source && <details className="task-map-source"><summary>Source</summary>{source.kind === 'link' ? <a className="task-map-source-link" href={source.text} target="_blank" rel="noopener" onClick={event => { const desktop = window.harnessDesktop; if (!desktop?.browser) return; event.preventDefault(); void desktop.browser({ type: 'open' }).then(() => desktop.browser({ type: 'navigate', url: source.text })).catch(() => {}); }}>{source.text}</a> : <p>{source.text}</p>}</details>; })()}
+    <div className="task-map-disclosures">
+      {compact && (selected.category || selected.address || selected.detail) && <details className="task-map-place-details"><summary>Place details</summary>
+        {selected.category && <small>{selected.category}</small>}
+        {selected.address && <small>{selected.address}</small>}
+        {selected.detail && <p>{selected.detail}</p>}
+      </details>}
+      {source && <details className="task-map-source"><summary>Source</summary>{source.kind === 'link' ? <a className="task-map-source-link" href={source.text} target="_blank" rel="noopener" onClick={event => { const desktop = window.harnessDesktop; if (!desktop?.browser) return; event.preventDefault(); void desktop.browser({ type: 'open' }).then(() => desktop.browser({ type: 'navigate', url: source.text })).catch(() => {}); }}>{source.text}</a> : <p>{source.text}</p>}</details>}
+    </div>
   </section>;
 }
