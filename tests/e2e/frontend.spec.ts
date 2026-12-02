@@ -1093,8 +1093,11 @@ test('archived artifact restores from the workspace list after reload', async ({
   await expect(row).toBeVisible();
   await page.clock.runFor(8141);
   await expect(row).toHaveCount(0);
-  await page.reload();
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Archived', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restore Review workspace', exact: true })).toBeVisible();
+  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('harness:shell-layout:v1') || 'null')?.rightPanelOpen === true)).toBe(true);
+  await page.reload();
   await expect(page.getByRole('heading', { name: 'Archived', exact: true })).toBeVisible();
   const restore = page.getByRole('button', { name: 'Restore Review workspace', exact: true });
   await expect(restore).toBeVisible();
@@ -1119,6 +1122,7 @@ test('failed workspace restore keeps focus on Retry until restore succeeds', asy
   expect(state.snapshot.artifacts[0]!.lifecycle).toBe('archived');
   await page.setViewportSize({ width: 360, height: 720 });
   expect(await page.locator('.workspace-archived').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   state.failRestore = false;
   await retry.click();
   await expect(page.locator('.artifact-in-workspace[data-artifact-id="artifact-one"]')).toBeVisible();
@@ -1136,6 +1140,45 @@ test('workspace archived list sorts by recency then title', async ({ page }) => 
   await host(page, initial); await page.goto('/');
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
   await expect.poll(async () => page.locator('.workspace-archived-row .workspace-archived-title').allTextContents()).toEqual(['Zulu 10', 'Alpha', 'Zulu 1', 'Zulu 2']);
+});
+
+test('keyboard-only workspace restore completes with a visible focus ring', async ({ page }) => {
+  const initial = populated(); initial.artifacts[0]!.lifecycle = 'archived';
+  await host(page, initial); await page.goto('/');
+  const openPanel = page.getByRole('button', { name: 'Open workspace panel', exact: true });
+  for (let index = 0; index < 100 && !await openPanel.evaluate(element => document.activeElement === element); index += 1) await page.keyboard.press('Tab');
+  await expect(openPanel).toBeFocused();
+  await page.keyboard.press('Enter');
+  const restore = page.getByRole('button', { name: 'Restore Review workspace', exact: true });
+  for (let index = 0; index < 60 && !await restore.evaluate(element => document.activeElement === element); index += 1) await page.keyboard.press('Tab');
+  await expect(restore).toBeFocused();
+  await page.keyboard.press('Enter');
+  const returnButton = page.getByRole('button', { name: 'Return artifact to conversation', exact: true });
+  await expect(returnButton).toBeFocused();
+  expect(await returnButton.evaluate(element => { const style = getComputedStyle(element); return { width: style.outlineWidth, line: style.outlineStyle }; })).toEqual({ width: '2px', line: 'solid' });
+  await expect(page.locator('.artifact-in-workspace[data-artifact-id="artifact-one"]')).toBeVisible();
+});
+
+test('reduced motion makes the archive undo row effectively instant', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await host(page, populated()); await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
+  await expect(row).toBeVisible();
+  const duration = await row.evaluate(element => parseFloat(getComputedStyle(element).animationDuration));
+  expect(duration).toBeLessThanOrEqual(0.001);
+  await expect(page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true })).toBeVisible();
+});
+
+for (const protection of ['pinned', 'edit lease'] as const) test(`archive remains refused for ${protection} protection`, async ({ page }) => {
+  const initial = populated(); if (protection === 'pinned') initial.artifacts[0]!.pinned = true;
+  const state = await host(page, initial); if (protection === 'edit lease') state.leases.set('state-one', 'other-client');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Unpin and finish editing before archiving.' })).toBeVisible();
+  await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Review workspace archived.' })).toHaveCount(0);
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('active');
 });
 
 test('dirty widget artifact archive retains its mount until explicit discard', async ({ page }) => {
