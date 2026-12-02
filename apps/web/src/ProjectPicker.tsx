@@ -35,7 +35,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
 function ProjectPickerDialog({ authority, projects, selectedProjectId, initialActiveProjectId = selectedProjectId, recentProjectIds = [], colors, busy = false, error,
   title = 'Select project', onClose, onSelect, onAddProject, onColorChange }: ProjectPickerProps) {
   const id = useId(), search = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null);
-  const colorAnchor = useRef<HTMLButtonElement>(null), colorInput = useRef<HTMLInputElement>(null);
+  const colorAnchor = useRef<HTMLButtonElement>(null), colorInput = useRef<HTMLInputElement>(null), dialogRef = useRef<HTMLElement | null>(null);
   const restoreColorFocus = useRef(false);
   const pending = useRef(false);
   const [working, setWorking] = useState(false), [failure, setFailure] = useState('');
@@ -65,6 +65,7 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, initialAc
   const optionId = (index: number) => `${id}-project-${index}`;
 
   useLayoutEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => { dialogRef.current = colorAnchor.current?.closest<HTMLElement>('.ui-modal.project-picker') ?? null; });
 
   useLayoutEffect(() => {
     const container = list.current, row = container?.children[activeIndex] as HTMLElement | undefined;
@@ -140,7 +141,7 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, initialAc
       <button type="button" disabled={locked} onClick={onClose}>Cancel</button>
     </footer>
     <p className="project-picker-hint">↑↓ navigate · Enter select · Esc cancel</p>
-    <Popover anchor={colorAnchor} open={Boolean(editing)} width={280} height={248} initialFocus={colorInput} onDismiss={closeColor}
+    <Popover anchor={colorAnchor} open={Boolean(editing)} width={296} height={248} initialFocus={colorInput} onDismiss={closeColor} getBoundary={() => dialogRef.current?.getBoundingClientRect() ?? null}
       role="group" aria-label="Project color" tabIndex={-1} className="ui-control-popup project-picker-colors" onKeyDown={event => {
         if (isComposing(event) && event.key === 'Escape') { event.preventDefault(); return; }
         if (event.key === 'Escape' && locked) { event.preventDefault(); event.stopPropagation(); }
