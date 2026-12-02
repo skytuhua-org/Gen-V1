@@ -29,6 +29,25 @@ header that records the exact argv/cwd/exit/termination/times, and an
 `executableIdentity` naming the bundle's Node version. A receipt that fails any
 check is rejected and never counted.
 
+The log header must also record:
+- `gitHead` equal to the bundle base, so a receipt from another commit is
+  rejected;
+- `worktreeClean: true`.
+
+A run narrowed by `-t`, `--testNamePattern`, `--shard`, `--changed`,
+`--related`, `--exclude`, `--passWithNoTests`, `--project`, `--config` /
+`--root` / `--dir` or similar flags never stands for a whole suite or a
+required command.
+
+The native proof `schemaVersion` follows the host-config owner:
+- On main it is v2 with 31 cases.
+- When #3232 lands, it becomes `NATIVE_PROOF_SCHEMA_VERSION` 3 with 39 cases.
+
+`REQUIRED_PACKAGED_CASE_IDS` still names the committed `junction-swap` row.
+The #3232 harness splits that row into `runtime-junction-create` and
+`host-junction-swap-midrun`. A regenerated artifact therefore fails safe as a
+missing case until that list is updated to the final #3232 shape.
+
 Status rules:
 - A phase is PASS only when it has no issue, no missing input, every required
   case PASS, and a verified receipt.
@@ -43,9 +62,14 @@ Status rules:
 Proof artifacts are referenced as `path#sha256=<hex>` in `artifactRefs`. This
 is the only way to pin artifact bytes without changing the schema.
 
-`consumeM03FinalBundle` re-checks a published bundle against current bytes. An
-altered proof, lock, log, backend source or launcher executable, or an enabled
-flag, fails consumption.
+`consumeM03FinalBundle(bundle, inputs, io)` takes the published bundle and its
+inputs manifest. It re-runs the full evaluation against current bytes, then
+requires the bundle to equal the re-derived bundle exactly. The bundle's own
+phases, cases, flags and gates are never trusted. Consumption fails for:
+- an altered proof, lock, log, backend source or launcher executable;
+- a removed phase or hold;
+- a forged PASS;
+- an enabled flag.
 
 `publishM03FinalBundle` writes only an accepted bundle, only to a new
 `docs/implementation/v3/M03-verification-final-<id>.json`. It never

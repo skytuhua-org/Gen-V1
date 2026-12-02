@@ -10,7 +10,7 @@ import {
 } from '../packages/contracts/implementation-evidence.ts';
 import { Sha256Hex } from '../packages/contracts/hashing.ts';
 import { HOST_FLAG_REGISTRY } from '../packages/core/host-flags.ts';
-import { gitBlobSha, REQUIRED_NATIVE_PROOF_CASE_IDS } from '../packages/core/windows-appcontainer-host-config.ts';
+import * as hostConfig from '../packages/core/windows-appcontainer-host-config.ts';
 import { overallStatus as packagedRollUp } from './prove-windows-appcontainer-packaged.ts';
 
 // M03 final ImplementationEvidenceV3 controller. It consumes recorded inputs and
@@ -42,6 +42,9 @@ export const M03_BOUND_SOURCES = Object.freeze({
   approvalFenceBlobSha: 'packages/core/windows-appcontainer-approval-fence.ts',
 });
 export type BoundSourceField = keyof typeof M03_BOUND_SOURCES;
+const { gitBlobSha, REQUIRED_NATIVE_PROOF_CASE_IDS } = hostConfig;
+/** Follows the host-config owner: v2 on main, v3 once the hardened native proof (#3232) lands. */
+export const NATIVE_PROOF_SCHEMA_VERSION = (hostConfig as { NATIVE_PROOF_SCHEMA_VERSION?: number }).NATIVE_PROOF_SCHEMA_VERSION ?? 2;
 
 export const PHASE_IDS = ['repository-native-proof', 'packaged-launcher-proof', 'host-wiring-live-revocation', 'validation-commands', 'independent-security-review'] as const;
 export type M03PhaseId = typeof PHASE_IDS[number];
@@ -116,8 +119,12 @@ const parseJson = (bytes: Buffer | null): unknown => { try { return bytes ? JSON
 const sameArgv = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, index) => item === b[index]);
 const MAX_LOG_BYTES = 65536;
 
-/** Same bounded-log convention as the M12 controller: a JSON header, a blank line, then output. */
-export function verifyReceipt(command: CommandEvidence, io: ControllerIo, nodeVersion: string, phase: string): EvidenceIssue[] {
+/** Arguments that narrow a suite; a filtered run never stands for the whole suite or command. */
+const FILTER_FLAGS = ['-t', '--testNamePattern', '--grep', '--shard', '--changed', '--related', '--exclude', '--passWithNoTests', '--project', '--config', '-c', '--root', '-r', '--dir', '--filter', '--include'];
+export const isFilteringArg = (arg: string) => FILTER_FLAGS.some(flag => arg === flag || arg.startsWith(`${flag}=`));
+
+/** M12 bounded-log convention (JSON header, blank line, output) plus the commit and clean tree it ran on. */
+export function verifyReceipt(command: CommandEvidence, io: ControllerIo, nodeVersion: string, baseSha: string, phase: string): EvidenceIssue[] {
   const issues: EvidenceIssue[] = validateCommandEvidence(command).map(item => ({ ...item, phase }));
   const bytes = io.readBytes(command.boundedLogRef);
   if (!bytes) return [...issues, issue('LOG_MISSING', `Bounded log ${command.boundedLogRef} is not present.`, phase)];
@@ -128,6 +135,8 @@ export function verifyReceipt(command: CommandEvidence, io: ControllerIo, nodeVe
     || header.exitCode !== command.exitCode || header.termination !== command.termination
     || header.startedAt !== command.startedAt || header.endedAt !== command.endedAt)
     issues.push(issue('LOG_HEADER_MISMATCH', `${command.boundedLogRef} header does not record this exact command.`, phase));
+  if (header?.gitHead !== baseSha) issues.push(issue('RECEIPT_BASE_MISMATCH', `${command.boundedLogRef} did not run at the bundle base ${baseSha}.`, phase));
+  if (header?.worktreeClean !== true) issues.push(issue('RECEIPT_DIRTY_WORKTREE', `${command.boundedLogRef} does not record a clean tracked worktree.`, phase));
   const start = Date.parse(command.startedAt), end = Date.parse(command.endedAt);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) issues.push(issue('RECEIPT_TIME_INVALID', `${command.boundedLogRef} has invalid timestamps.`, phase));
   if (!command.executableIdentity.includes(nodeVersion)) issues.push(issue('EXECUTABLE_IDENTITY_MISMATCH', `${command.boundedLogRef} was not run by node ${nodeVersion}.`, phase));
@@ -143,7 +152,8 @@ export function normalizePnpmArgv(argv: readonly string[]): string[] {
 /** Exact required argv, optionally followed only by `--flag` options. */
 export function matchesRequiredCommand(argv: readonly string[], required: readonly string[]): boolean {
   const actual = normalizePnpmArgv(argv);
-  return sameArgv(actual.slice(0, required.length), required) && actual.slice(required.length).every(item => item.startsWith('--'));
+  const extra = actual.slice(required.length);
+  return sameArgv(actual.slice(0, required.length), required) && extra.every(item => item.startsWith('--') && item !== '--' && !isFilteringArg(item));
 }
 
 interface PhaseDraft { id: M03PhaseId; cases: Map<string, 'PASS' | 'FAIL' | 'EXPECTED_NEGATIVE' | 'NOT_RUN'>; commands: CommandEvidence[]; artifactRefs: string[]; issues: EvidenceIssue[]; missing: string[] }
@@ -163,7 +173,7 @@ function finishPhase(phase: PhaseDraft): PhaseEvidence {
 function takeReceipts(phase: PhaseDraft, inputs: M03FinalInputs, io: ControllerIo): CommandEvidence[] {
   const accepted: CommandEvidence[] = [];
   for (const receipt of inputs.receipts.filter(item => item.phase === phase.id)) {
-    const problems = verifyReceipt(receipt.command, io, inputs.nodeVersion, phase.id);
+    const problems = verifyReceipt(receipt.command, io, inputs.nodeVersion, inputs.baseSha, phase.id);
     if (problems.length) { phase.issues.push(...problems); continue; }
     accepted.push(receipt.command);
     phase.commands.push(receipt.command);
@@ -205,7 +215,7 @@ export function bindSources(baseSha: string, lockPath: string | null, io: Contro
 const tokenContext = z.object({ integrityLevel: z.string(), elevated: z.boolean(), administratorsGroupMember: z.boolean() });
 const standardUser = (token: z.infer<typeof tokenContext>) => token.integrityLevel === 'Medium' && !token.elevated && !token.administratorsGroupMember;
 const nativeProofShape = z.object({
-  schemaVersion: z.literal(2), proofKind: z.literal('WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK'), nativeTokenProof: z.literal(true),
+  schemaVersion: z.number().refine(version => version === NATIVE_PROOF_SCHEMA_VERSION), proofKind: z.literal('WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK'), nativeTokenProof: z.literal(true),
   backendId: z.literal(BACKEND_ID), reviewerApproval: z.boolean(), status: z.string(), gitHead: sha1, worktreeCleanBeforeProof: z.boolean(),
   startedAt: z.string(), completedAt: z.string(), host: z.object({ platform: z.string(), osRelease: z.string() }), hostTokenContext: tokenContext,
   approvedConfiguration: z.object({ backendId: z.string(), launcherSha256: Sha256Hex, launcherSourceBlobSha: sha1, backendSourceBlobSha: sha1, proofScriptBlobSha: sha1, osRelease: z.string() }),
@@ -252,7 +262,7 @@ function nativePhase(inputs: M03FinalInputs, io: ControllerIo, ctx: SourceContex
   const raw = readPinned(phase, inputs.nativeProof, io, 'Repository native proof: 31-case scripts/prove-windows-appcontainer-backend.ts run as a standard user at the final base.');
   if (raw === undefined) return { phase };
   const parsed = nativeProofShape.safeParse(raw);
-  if (!parsed.success) { phase.issues.push(issue('PROOF_SHAPE_INVALID', 'Native proof is not a schemaVersion 2 windows-appcontainer-v1 native-token artifact.', phase.id)); return { phase }; }
+  if (!parsed.success) { phase.issues.push(issue('PROOF_SHAPE_INVALID', `Native proof is not a schemaVersion ${NATIVE_PROOF_SCHEMA_VERSION} windows-appcontainer-v1 native-token artifact.`, phase.id)); return { phase }; }
   const proof = parsed.data, approved = proof.approvedConfiguration;
   const bad = (code: string, message: string) => phase.issues.push(issue(code, message, phase.id));
   if (proof.reviewerApproval) bad('SELF_APPROVAL_CLAIM', 'A proof artifact cannot carry reviewer approval.');
@@ -309,6 +319,7 @@ function wiringPhase(inputs: M03FinalInputs, io: ControllerIo, ctx: SourceContex
   if (!ctx.current.approvalFenceBlobSha) phase.missing.push('Host wiring with live revocation (#3224) merged into the bundle base.');
   for (const command of takeReceipts(phase, inputs, io)) {
     if (!normalizePnpmArgv(command.argv).includes('vitest')) continue;
+    if (command.argv.some(isFilteringArg)) { phase.issues.push(issue('FILTERED_SUITE_RECEIPT', `${command.boundedLogRef} narrows the suites and cannot stand for them.`, phase.id)); continue; }
     for (const file of REQUIRED_WIRING_TEST_FILES) if (command.argv.includes(file))
       phase.cases.set(file, command.status === 'FAIL' ? 'FAIL' : command.status === 'PASS' && phase.cases.get(file) !== 'FAIL' ? 'PASS' : phase.cases.get(file)!);
   }
@@ -389,37 +400,18 @@ export function evaluateM03FinalEvidence(rawInputs: unknown, io: ControllerIo): 
 }
 
 export interface ConsumptionResult { accepted: boolean; status: BundleStatus | null; issues: EvidenceIssue[] }
-/** Re-checks a published bundle against current bytes: altered proofs, logs, lock, backend source or launcher fail. */
-export function consumeM03FinalBundle(bytes: Buffer, io: ControllerIo, launcherPath: string | null): ConsumptionResult {
+/** Re-derives the bundle from its inputs and current bytes; the bundle's own phases, cases and gates are never trusted.
+ * Any altered proof, lock, log, backend source or launcher therefore fails, and so does any edited field. */
+export function consumeM03FinalBundle(bytes: Buffer, rawInputs: unknown, io: ControllerIo): ConsumptionResult {
   const parsed = implementationEvidenceV3Schema.safeParse(parseJson(bytes));
   if (!parsed.success) return { accepted: false, status: null, issues: [issue('BUNDLE_SHAPE_INVALID', 'Not an ImplementationEvidenceV3 bundle.')] };
-  const bundle = parsed.data, issues: EvidenceIssue[] = [];
-  const refs = bundle.phases.flatMap(phase => phase.artifactRefs.map(ref => ({ phase: phase.id, ref, pin: parseDigestRef(ref) })));
-  for (const { phase, pin } of refs) if (pin) {
-    const actual = io.readBytes(pin.path);
-    if (!actual || sha256(actual) !== pin.sha256) issues.push(issue('ARTIFACT_DIGEST_MISMATCH', `${pin.path} differs from its pinned sha256.`, phase));
-  }
-  const lockPin = refs.map(item => item.pin).find(pin => pin?.sha256 === bundle.sourceLockDigest);
-  const ctx = bindSources(bundle.baseSha, lockPin?.path ?? null, io);
-  if (!lockPin || ctx.lockDigest !== bundle.sourceLockDigest) issues.push(issue('SOURCE_LOCK_MISMATCH', 'The pinned source lock is absent or altered.'));
-  issues.push(...ctx.issues);
-  if (ctx.lock) issues.push(...validateImplementationEvidence(bundle, { expectedBaseSha: ctx.lock.executionBaseSha, requiredContracts: ctx.lock.publicContracts }));
-  for (const phase of bundle.phases) for (const command of phase.commands) issues.push(...verifyReceipt(command, io, bundle.nodeVersion, phase.id));
-  const native = refs.find(item => item.phase === 'repository-native-proof' && item.pin);
-  const proof = native?.pin ? nativeProofShape.safeParse(parseJson(io.readBytes(native.pin.path))) : null;
-  if (!proof?.success) issues.push(issue('NATIVE_PROOF_UNREADABLE', 'The pinned native proof cannot be re-read.'));
-  else {
-    for (const field of ['launcherSourceBlobSha', 'backendSourceBlobSha', 'proofScriptBlobSha'] as const)
-      if (proof.data.approvedConfiguration[field] !== ctx.current[field]) issues.push(issue('STALE_BACKEND_SOURCE', `Current ${M03_BOUND_SOURCES[field]} is not the proven source.`));
-    const launcher = launcherPath ? io.readBytes(launcherPath) : null;
-    if (!launcher || sha256(launcher) !== proof.data.approvedConfiguration.launcherSha256) issues.push(issue('EXECUTABLE_DIGEST_MISMATCH', 'The launcher executable is absent or differs from the proven launcher.'));
-  }
-  const flagKeys = bundle.flags.map(flag => flag.key).sort();
-  if (flagKeys.join() !== [...M03_FLAGS].sort().join() || bundle.flags.some(flag => flag.enabled) || !flagsDefaultOff()) issues.push(issue('FLAG_STATE_INVALID', 'M03 bundles carry exactly the three security flags, all disabled.'));
-  if (!checkLegacyRecord(io).preserved) issues.push(issue('LEGACY_RECORD_ALTERED', `${LEGACY_M03_RECORD.path} changed.`));
-  const status = bundleStatus(bundle.phases);
-  const accepted = status === 'PASS' && !issues.length && !bundle.remainingGates.some(gate => gate.startsWith('HOLD_'));
-  return { accepted, status, issues };
+  const inputs = m03FinalInputsSchema.safeParse(rawInputs);
+  if (!inputs.success) return { accepted: false, status: null, issues: [issue('INPUTS_INVALID', 'The bundle inputs manifest is missing or invalid.')] };
+  const derived = evaluateM03FinalEvidence(inputs.data, io);
+  const issues = [...derived.issues];
+  if (!derived.bundle || JSON.stringify(derived.bundle) !== JSON.stringify(parsed.data))
+    issues.push(issue('BUNDLE_NOT_REDERIVED', 'The bundle differs from the one its inputs and the current bytes produce.'));
+  return { accepted: derived.accepted && !issues.length, status: derived.status, issues };
 }
 
 /** Writes a new accepted bundle file; never the legacy record, an earlier bundle, or an existing path. */

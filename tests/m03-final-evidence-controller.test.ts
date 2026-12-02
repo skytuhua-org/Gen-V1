@@ -21,9 +21,9 @@ const NATIVE = 'synthetic/native-proof.json', PACKAGED = 'synthetic/packaged-pro
 function memoryIo(files: Map<string, Buffer>): ControllerIo { return { readBytes: path => files.get(path) ?? null }; }
 const token = { integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false };
 
-function receipt(files: Map<string, Buffer>, name: string, argv: string[], startedAt: string, endedAt: string, status: CommandEvidence['status'] = 'PASS'): CommandEvidence {
+function receipt(files: Map<string, Buffer>, name: string, argv: string[], startedAt: string, endedAt: string, status: CommandEvidence['status'] = 'PASS', gitHead = BASE): CommandEvidence {
   const exitCode = status === 'FAIL' ? 1 : 0, termination = 'NONE' as const;
-  const log = Buffer.from(`${JSON.stringify({ argv, cwd: '<REPO_ROOT>', exitCode, termination, startedAt, endedAt })}\n\nsynthetic output\n`);
+  const log = Buffer.from(`${JSON.stringify({ argv, cwd: '<REPO_ROOT>', exitCode, termination, startedAt, endedAt, gitHead, worktreeClean: true })}\n\nsynthetic output\n`);
   const boundedLogRef = `synthetic/logs/${name}.log`;
   files.set(boundedLogRef, log);
   return { argv, cwdIdentity: '<REPO_ROOT>', executableIdentity: `node ${NODE}; pnpm 10.30.3`, startedAt, endedAt, exitCode, termination, status, boundedLogRef, logDigest: sha256(log) };
@@ -171,6 +171,25 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
     expect(phaseStatus(result, 'validation-commands')).toBe('BLOCKED');
   });
 
+  it('binds every receipt to the bundle base and a clean tree', () => {
+    const { files, inputs } = complete();
+    const stale = receipt(files, 'typecheck-old', ['pnpm', 'typecheck'], '2030-01-01T02:00:00.000Z', '2030-01-01T02:00:30.000Z', 'PASS', 'b'.repeat(40));
+    const receipts = [...inputs.receipts.filter(item => item.id !== 'typecheck'), { phase: 'validation-commands' as const, id: 'typecheck', command: stale }];
+    const result = evaluateM03FinalEvidence({ ...inputs, receipts }, memoryIo(files));
+    expect(codes(result.issues)).toEqual(['RECEIPT_BASE_MISMATCH']);
+    expect(phaseStatus(result, 'validation-commands')).toBe('BLOCKED');
+  });
+
+  it('never counts a filtered test run as the whole suite', () => {
+    const { files, inputs } = complete();
+    const filtered = receipt(files, 'wiring-filtered', ['pnpm', 'exec', 'vitest', 'run', ...REQUIRED_WIRING_TEST_FILES, '-t', 'one case'], '2030-01-01T00:06:00.000Z', '2030-01-01T00:07:00.000Z');
+    const result = evaluateM03FinalEvidence({ ...inputs, receipts: [...inputs.receipts.filter(item => item.id !== 'wiring'), { phase: 'host-wiring-live-revocation', id: 'wiring', command: filtered }] }, memoryIo(files));
+    expect(codes(result.issues)).toEqual(['FILTERED_SUITE_RECEIPT']);
+    expect(phaseStatus(result, 'host-wiring-live-revocation')).toBe('BLOCKED');
+    expect(matchesRequiredCommand(['pnpm', 'test', '--testNamePattern=one'], ['pnpm', 'test'])).toBe(false);
+    expect(matchesRequiredCommand(['pnpm', 'test', '--shard=1/4'], ['pnpm', 'test'])).toBe(false);
+  });
+
   it('matches required pnpm commands exactly, allowing only trailing flags', () => {
     expect(matchesRequiredCommand(['corepack', 'pnpm@10.30.3', 'typecheck'], ['pnpm', 'typecheck'])).toBe(true);
     expect(matchesRequiredCommand(['pnpm', 'test', '--', 'tests/one.test.ts'], ['pnpm', 'test'])).toBe(false);
@@ -186,26 +205,37 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
 });
 
 describe('M03 final bundle consumption and publication', () => {
-  const built = () => { const { files, inputs } = complete(); const result = evaluateM03FinalEvidence(inputs, memoryIo(files)); return { files, result, bytes: json(result.bundle) }; };
+  const built = () => { const { files, inputs } = complete(); const result = evaluateM03FinalEvidence(inputs, memoryIo(files)); return { files, inputs, result, bytes: json(result.bundle) }; };
 
-  it('re-verifies an unaltered bundle without issues but never accepts it while a hold remains', () => {
-    const { files, bytes } = built();
-    expect(consumeM03FinalBundle(bytes, memoryIo(files), LAUNCHER)).toEqual({ accepted: false, status: 'PARTIAL', issues: [] });
+  it('re-derives an unaltered bundle without issues but never accepts it while a hold remains', () => {
+    const { files, inputs, bytes } = built();
+    expect(consumeM03FinalBundle(bytes, inputs, memoryIo(files))).toEqual({ accepted: false, status: 'PARTIAL', issues: [] });
   });
 
-  it('fails consumption for an altered proof, backend source, executable, log, lock or flag', () => {
-    const alter = (change: (files: Map<string, Buffer>) => void) => { const { files, bytes } = built(); change(files); return codes(consumeM03FinalBundle(bytes, memoryIo(files), LAUNCHER).issues); };
-    expect(alter(files => files.set(NATIVE, Buffer.from('{}')))).toContain('ARTIFACT_DIGEST_MISMATCH');
+  it('fails consumption for an altered proof, backend source, executable, log or lock', () => {
+    const alter = (change: (files: Map<string, Buffer>) => void) => { const { files, inputs, bytes } = built(); change(files); return codes(consumeM03FinalBundle(bytes, inputs, memoryIo(files)).issues); };
+    expect(alter(files => files.set(NATIVE, Buffer.from('{}')))).toEqual(expect.arrayContaining(['PROOF_DIGEST_MISMATCH', 'BUNDLE_NOT_REDERIVED']));
     expect(alter(files => files.set(M03_BOUND_SOURCES.backendSourceBlobSha, Buffer.from('x')))).toContain('STALE_BACKEND_SOURCE');
     expect(alter(files => files.set(LAUNCHER, Buffer.from('x')))).toContain('EXECUTABLE_DIGEST_MISMATCH');
     expect(alter(files => files.set('synthetic/logs/typecheck.log', Buffer.from('x')))).toContain('LOG_DIGEST_MISMATCH');
-    expect(alter(files => files.set(LOCK, Buffer.from('{}')))).toContain('SOURCE_LOCK_MISMATCH');
-    const { files, result } = built();
-    const enabled = json({ ...result.bundle, flags: result.bundle!.flags.map(flag => ({ ...flag, enabled: true })) });
-    expect(codes(consumeM03FinalBundle(enabled, memoryIo(files), LAUNCHER).issues)).toContain('FLAG_STATE_INVALID');
-    const forged = json({ ...result.bundle, phases: result.bundle!.phases.map(phase => ({ ...phase, status: 'PASS', requiredCases: phase.requiredCases.map(item => ({ ...item, status: 'PASS' })) })) });
-    expect(consumeM03FinalBundle(forged, memoryIo(files), LAUNCHER).accepted).toBe(false);
-    expect(codes(consumeM03FinalBundle(json({ ...result.bundle, reviewerApproval: true }), memoryIo(files), LAUNCHER).issues)).toEqual(['BUNDLE_SHAPE_INVALID']);
+    expect(alter(files => files.set(LOCK, Buffer.from('{}')))).toContain('SOURCE_LOCK_INVALID');
+  });
+
+  it('never trusts the bundle own phases, cases, flags or gates', () => {
+    const { files, inputs, result } = built();
+    const check = (bundle: unknown) => consumeM03FinalBundle(json(bundle), inputs, memoryIo(files));
+    const stripped = { ...result.bundle, phases: result.bundle!.phases.filter(phase => !['independent-security-review', 'packaged-launcher-proof'].includes(phase.id)),
+      remainingGates: result.bundle!.remainingGates.filter(gate => !gate.startsWith('HOLD_') && !gate.startsWith('independent-security-review')) };
+    const forged = { ...result.bundle, phases: result.bundle!.phases.map(phase => ({ ...phase, status: 'PASS', requiredCases: phase.requiredCases.map(item => ({ ...item, status: 'PASS' })) })) };
+    const enabled = { ...result.bundle, flags: result.bundle!.flags.map(flag => ({ ...flag, enabled: true })) };
+    for (const bundle of [stripped, forged, enabled]) {
+      const consumed = check(bundle);
+      expect(consumed.accepted).toBe(false);
+      expect(consumed.status).toBe('PARTIAL');
+      expect(codes(consumed.issues)).toEqual(['BUNDLE_NOT_REDERIVED']);
+    }
+    expect(codes(check({ ...result.bundle, reviewerApproval: true }).issues)).toEqual(['BUNDLE_SHAPE_INVALID']);
+    expect(codes(consumeM03FinalBundle(json(result.bundle), { ...inputs, kind: 'OTHER' }, memoryIo(files)).issues)).toEqual(['INPUTS_INVALID']);
   });
 
   it('publishes only an accepted bundle to a new final path, never over preserved evidence', () => {
