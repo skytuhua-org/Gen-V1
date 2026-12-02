@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {afterAll, describe, expect, it} from 'vitest';
 import {approvalConfigurationSha256, hostBindingSha256, parseCanonicalJson, type ApprovalRole} from '../packages/core/windows-appcontainer-approval-verifier.ts';
-import {WINDOWS_DIR, evaluateTrustAnchorSnapshot, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
+import {WINDOWS_DIR, evaluateTrustAnchorSnapshot, systemToolEnv, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
 import {REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha} from '../packages/core/windows-appcontainer-host-config.ts';
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 import {
@@ -327,8 +327,8 @@ describe('private key DACL on Windows', () => {
     const acl = spawnSync(SYSTEM32('icacls.exe'), [keyPath], {encoding: 'utf8'}).stdout;
     expect(acl).not.toMatch(/NT AUTHORITY\\SYSTEM|BUILTIN\\Administrators|\(I\)/);
     expect(readFileSync(keyPath, 'utf8')).toBe('synthetic secret');
-    const owner = spawnSync(SYSTEM32('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${keyPath}').GetOwner([Security.Principal.SecurityIdentifier]).Value`], {encoding: 'utf8'}).stdout.trim();
-    expect(owner).toBe(sid);
+    const ownerProbe = spawnSync(SYSTEM32('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `[IO.File]::GetAccessControl('${keyPath}').GetOwner([Security.Principal.SecurityIdentifier]).Value`], {encoding: 'utf8', env: systemToolEnv(), timeout: 60_000});
+    expect(ownerProbe.stdout.trim(), `owner probe stderr: ${ownerProbe.stderr}`).toBe(sid);
     expect(() => writeRestrictedSecretFile(keyPath, 'other')).toThrow(/already exists/);
     expect(readFileSync(keyPath, 'utf8')).toBe('synthetic secret');
   });
