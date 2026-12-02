@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -42,5 +43,15 @@ describe('one centralized settings search (T06)', () => {
     expect(groups.size).toBeGreaterThan(4);
     expect(supported.find(row => row.id === 'appearance-density')?.group).toBe('Look & feel');
     expect(supported.find(row => row.id === 'provider-openai')?.group).toBe('Models & accounts');
+  });
+  it('gives every nested search row exact focus metadata and keeps required explicit target hooks', () => {
+    const nested = SETTINGS_ROWS.filter(row => row.searchOnly);
+    expect(nested.length).toBeGreaterThan(50);
+    expect(nested.every(row => typeof row.focusLabel === 'string' && row.focusLabel.trim().length > 0)).toBe(true);
+    const sources = ['AppearanceSettings.tsx', 'AgentFileProtection.tsx', 'EnvironmentSettings.tsx', 'NetworkProxySettings.tsx', 'SkillLibrary.tsx', 'DraftTransfer.tsx']
+      .map(file => readFileSync(new URL(`../apps/web/src/${file}`, import.meta.url), 'utf8')).join('\n');
+    for (const id of ['appearance-apply', 'appearance-save-color', 'notification-quiet-hours', 'agent-file-deny-rules', 'environment-variable-name', 'environment-variable-value', 'network-proxy-url', 'network-proxy-bypass-list', 'network-proxy-credentials', 'skill-review-after-model-iterations', 'draft-backup-file']) {
+      expect(sources).toContain(`data-setting-id="${id}"`);
+    }
   });
 });

@@ -15,7 +15,7 @@ export const application = defineConfig({
   root: "apps/web",
   plugins: [react()],
   // Prebundle the PDF renderer and the draft worker library so the first preview cannot trigger a dev page reload.
-  optimizeDeps: { include: ["pdf-lib", "pdfjs-dist/legacy/build/pdf.mjs"] },
+  optimizeDeps: { include: ["pdf-lib", "pdfjs-dist/legacy/build/pdf.mjs", "@xterm/xterm", "@xterm/addon-fit"] },
   build: { outDir: "../../dist/web", emptyOutDir: true }
 });
 

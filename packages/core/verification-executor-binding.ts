@@ -220,6 +220,8 @@ export function createVerificationBindingAuthority(config: VerificationExecutorH
         throw executorDenied('EXECUTABLE_UNAVAILABLE', 'Executable bytes are not approved by this profile.');
       executables.push({ id, canonicalPath, sha256, dev: String(identity.dev), ino: String(identity.ino) });
     }
+    if (profile.secretRefs.length && backend.secretDelivery === 'none')
+      throw executorDenied('SECRET_REFS_UNSUPPORTED', 'This execution backend delivers no secret material; secret references are refused.');
     const secretRefs = config.secrets.list().filter(entry => profile.secretRefs.includes(entry.refId));
     if (profile.secretRefs.length && (!hostFlagEnabled('security.secretRefsV1', config.flags) || secretRefs.length !== profile.secretRefs.length || secretRefs.some(entry => entry.revoked || !owner.accountBinding || entry.owner !== owner.accountBinding)))
       throw executorDenied('SECRET_REF_APPROVAL', 'Secret references require current account-bound host registration.');

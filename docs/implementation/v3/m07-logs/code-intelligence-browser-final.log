@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\code-intelligence.spec.ts:12:1 › supported code intelligence surface separates problems previews navigation rename recovery and debugger effects (2.4s)
+
+  1 passed (4.2s)

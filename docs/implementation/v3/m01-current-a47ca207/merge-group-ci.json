@@ -1,0 +1,146 @@
+{
+  "format": "M01.MergeGroupCIReceipt.v1",
+  "runId": 46571976096,
+  "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096",
+  "event": "merge_group",
+  "headSha": "a47ca207075dbe8ce01603b118d4a932b057c80d",
+  "status": "completed",
+  "conclusion": "success",
+  "jobs": [
+    {
+      "id": 142385077177,
+      "name": "Linux path guard cleanup",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T03:55:24Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077177"
+    },
+    {
+      "id": 142385077570,
+      "name": "Tests (shard 2/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T04:09:03Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077570"
+    },
+    {
+      "id": 142385077606,
+      "name": "Tests (shard 3/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T04:09:44Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077606"
+    },
+    {
+      "id": 142385077627,
+      "name": "Browser tests",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:07Z",
+      "completed_at": "2026-12-01T04:19:30Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077627"
+    },
+    {
+      "id": 142385077630,
+      "name": "Tests (shard 1/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T04:10:37Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077630"
+    },
+    {
+      "id": 142385077635,
+      "name": "Tests (shard 4/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T04:04:57Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077635"
+    },
+    {
+      "id": 142385077650,
+      "name": "Windows checks",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T03:59:43Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077650"
+    },
+    {
+      "id": 142385077767,
+      "name": "Installed desktop memory retention and opt-in",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T03:55:08Z",
+      "completed_at": "2026-12-01T04:25:17Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385077767"
+    },
+    {
+      "id": 142385078870,
+      "name": "Find the merge-queue run that tested this commit",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385078870"
+    },
+    {
+      "id": 142385079048,
+      "name": "Select tests reachable from the diff",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385079048"
+    },
+    {
+      "id": 142385079195,
+      "name": "Detect Browser test paths",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385079195"
+    },
+    {
+      "id": 142385080016,
+      "name": "Classify plan-only changes",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385080016"
+    },
+    {
+      "id": 142385080024,
+      "name": "Selected tests (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385080024"
+    },
+    {
+      "id": 142385080065,
+      "name": "Refresh shared toolchain caches",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385080065"
+    },
+    {
+      "id": 142385080516,
+      "name": "Linux tests",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-01T03:55:06Z",
+      "completed_at": "2026-12-01T03:55:06Z",
+      "html_url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46571976096/job/142385080516"
+    }
+  ]
+}

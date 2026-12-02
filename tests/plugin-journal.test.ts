@@ -6,11 +6,11 @@ async function setup(){
  // Exercise the real document-owned channel. The global parent message only
  // transfers the bootstrap port; it is not an RPC or a saved-state reply.
  const owner={postMessage:(value:{type:string;session:string;pluginId:string},_target:string,ports:MessagePort[])=>{
-  expect(value).toEqual({type:'gen.plugin.connect',pluginId:'example-plugin',session:'test-session'});expect(ports).toHaveLength(1);
+  expect(value).toEqual({type:'gen.plugin.connect',pluginId:'example-plugin',session:'test-session',bootstrap:'test-bootstrap'});expect(ports).toHaveLength(1);
   port=ports[0];port.onmessage=event=>{if(event.data?.type==='gen.plugin.request'){requests.push(event.data);waiting.splice(0).forEach(resolve=>resolve());}};port.start();
   port.postMessage({type:'gen.plugin.connected',session:'test-session'});
  }};
- vi.stubGlobal('location',{search:'?session=test-session'});vi.stubGlobal('document',{querySelector:()=>({content:'example-plugin'}),documentElement:{dataset:{}}});
+ vi.stubGlobal('location',{search:'?session=test-session'});vi.stubGlobal('document',{querySelector:(selector:string)=>({content:selector.includes('bootstrap')?'test-bootstrap':'example-plugin',remove:()=>{}}),documentElement:{dataset:{}}});
  vi.stubGlobal('window',{parent:owner});vi.stubGlobal('parent',owner);vi.stubGlobal('addEventListener',(type:string,listener:(event:{source:unknown;data:unknown})=>void)=>{listeners.set(type,[...(listeners.get(type)??[]),listener]);});
  const receive=(event:{source:unknown;data:unknown})=>{for(const listener of listeners.get('message')??[])listener(event);};
  cleanups.push(()=>{for(const listener of listeners.get('pagehide')??[])listener({source:owner,data:null});port?.close();});

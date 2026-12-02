@@ -24,7 +24,7 @@ async function mount(page:Page,kind:FixtureKind,props:Record<string,unknown>){
  },{kind,props,modules});
  await expect(page.getByRole('region',{name:'Component fixture',exact:true})).toBeVisible();
 }
-const props={models:[{id:'test/sol',name:'Sol',provider:'test',thinkingLevels:['low','medium','high']}],modelId:'test/sol',thinkingLevel:'medium',projectLabel:'checkout',changeSummary:{added:12,removed:4}};
+const props={models:[{id:'test/sol',name:'Sol',provider:'test',thinkingLevels:['low','medium','high']}],modelId:'test/sol',thinkingLevel:'medium',projectLabel:'checkout',threadProjectId:'project',changeSummary:{added:12,removed:4}};
 const update=(page:Page,next:Record<string,unknown>)=>page.evaluate(next=>(window as unknown as {componentFixture:{update:(next:Record<string,unknown>)=>void}}).componentFixture.update(next),next);
 const events=(page:Page)=>page.evaluate(()=>(window as unknown as {componentFixture:{events:{type:string;value?:unknown}[]}}).componentFixture.events);
 

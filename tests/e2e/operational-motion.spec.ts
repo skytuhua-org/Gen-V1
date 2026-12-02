@@ -86,17 +86,26 @@ test('column geometry arrives continuously while the existing header stays mount
 test('context shell keeps header, body and footer bands and compacting shimmers without predicting token totals', async ({ page }) => {
   const initial = taskFixture(branchGraphSpec('vertical'), { graph: branchGraphData });
   initial.usage['task-thread'] = { contextTokens: 600000, contextWindow: 1000000, inputTokens: 1000, outputTokens: 500, cost: null, sessionPercent: 68, weeklyPercent: 24, activity: 'idle', contextBreakdown: [{ label: 'System', tokens: 20000 }, { label: 'Messages', tokens: 580000 }] };
-  const fixture = await serveTaskFixture(page, initial); await page.goto('/'); await page.getByRole('button', { name: 'Inspect context usage' }).click();
+  const fixture = await serveTaskFixture(page, initial); await page.goto('/');
+  await page.evaluate(() => {
+    const starts: number[] = [];
+    Object.assign(window, { contextShellAnimationStarts: starts });
+    document.addEventListener('animationstart', event => {
+      if (event.animationName === 'context-shell-enter') starts.push(event.timeStamp);
+    }, true);
+  });
+  await page.getByRole('button', { name: 'Inspect context usage' }).click();
   const dialog = page.getByRole('dialog', { name: 'Context inspector' });
   const identity = await dialog.elementHandle();
   const bands = await dialog.evaluate(node => Array.from(node.querySelectorAll(':scope > header,:scope > .context-inspector-body,:scope > footer')).map(band => band.tagName.toLowerCase()));
   expect(bands).toEqual(['header', 'div', 'footer']);
   expect(await dialog.evaluate(node => [getComputedStyle(node).animationName, getComputedStyle(node).animationDuration])).toEqual(['context-shell-enter', '0.18s']);
-  const firstStart = await dialog.evaluate(node => { const animation = node.getAnimations().find(item => (item as CSSAnimation).animationName === 'context-shell-enter'); return animation ? animation.startTime : null; });
+  const starts = () => dialog.evaluate(() => (window as unknown as { contextShellAnimationStarts: number[] }).contextShellAnimationStarts.length);
+  await expect.poll(starts).toBe(1);
   await fixture.publish();
-  const nextStart = await dialog.evaluate(node => { const animation = node.getAnimations().find(item => (item as CSSAnimation).animationName === 'context-shell-enter'); return animation ? animation.startTime : null; });
+  await flushFrames(page);
   // A finished entrance may drop out of getAnimations(), but a snapshot must never restart it.
-  expect(nextStart === null || nextStart === firstStart).toBe(true);
+  expect(await starts()).toBe(1);
   expect(await dialog.evaluate((node, old) => node === old, identity)).toBe(true);
   fixture.snapshot.usage['task-thread'].activity = 'compacting'; await fixture.publish();
   await expect(dialog.locator('.context-compaction-shimmer')).toBeVisible(); await expect(dialog.locator('header')).toContainText('60%');
