@@ -39,7 +39,7 @@ const {withGitMetadata}=await import('../packages/capabilities/git-access.ts');
 
 const roots:string[]=[];
 afterEach(async()=>{vi.restoreAllMocks();for(const root of roots.splice(0))await rm(root,{recursive:true,force:true,maxRetries:5});});
-const git=(cwd:string,...args:string[])=>execFileSync('git',['-c','core.hooksPath=NUL','-c','core.fsmonitor=false','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',...args],{cwd,windowsHide:true,encoding:'utf8',env:{...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0'}});
+const git=(cwd:string,...args:string[])=>execFileSync('git',['-c','core.hooksPath=NUL','-c','core.fsmonitor=false','-c','gc.auto=0','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',...args],{cwd,windowsHide:true,encoding:'utf8',env:{...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0'}});
 async function fixture(){
  const root=await mkdtemp(join(tmpdir(),'harness-git-cleanup-'));roots.push(root);
  const base=join(root,'base');await mkdir(base);git(base,'init','-q');
