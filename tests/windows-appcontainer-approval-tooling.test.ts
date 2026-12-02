@@ -1,5 +1,6 @@
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {afterAll, describe, expect, it} from 'vitest';
@@ -251,5 +252,21 @@ describe('CLI end to end (synthetic temp keys)', () => {
     expect(() => run('statement', '--bogus')).toThrow();
     expect(run('help')).toBe(0);
     expect(run('nope')).toBe(1);
+  });
+});
+
+describe('private key DACL on Windows', () => {
+  it.runIf(process.platform === 'win32')('replaces explicit default-DACL entries such as SYSTEM with a custodian-only DACL', () => {
+    const dir = fresh('no-inherit');
+    mkdirSync(dir);
+    const whoami = spawnSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {encoding: 'utf8'});
+    const sid = /"(S-1-[0-9-]+)"/.exec(whoami.stdout)![1];
+    // Nothing inheritable: new files get the token default DACL as explicit ACEs.
+    expect(spawnSync('icacls.exe', [dir, '/inheritance:r', '/grant:r', `*${sid}:F`]).status).toBe(0);
+    const keyPath = join(dir, 'secret.pem');
+    writeRestrictedSecretFile(keyPath, 'synthetic secret');
+    const acl = spawnSync('icacls.exe', [keyPath], {encoding: 'utf8'}).stdout;
+    expect(acl).not.toMatch(/NT AUTHORITY\SYSTEM|BUILTIN\Administrators|\(I\)/);
+    expect(readFileSync(keyPath, 'utf8')).toBe('synthetic secret');
   });
 });

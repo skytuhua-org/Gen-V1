@@ -91,7 +91,7 @@ export function privateKeyAclProblem(object: SecuredObject, userSid: string): st
 export interface KeyFileOptions {platform?: NodeJS.Platform}
 
 /** Creates an empty file exclusively, restricts it to the current user (protected
- * DACL with one ACE on Windows, mode 0600 elsewhere), verifies the restriction
+ * DACL replaced by one ACE on Windows, mode 0600 elsewhere), verifies the restriction
  * and only then writes the secret bytes. Any failure deletes the file. */
 export function writeRestrictedSecretFile(path: string, contents: string, options: KeyFileOptions = {}): void {
   const platform = options.platform ?? process.platform;
@@ -101,9 +101,13 @@ export function writeRestrictedSecretFile(path: string, contents: string, option
   try {
     if (platform === 'win32') {
       const userSid = currentWindowsUserSid();
-      const lock = spawnSync(systemTool('icacls.exe'), [path, '/inheritance:r', '/grant:r', `*${userSid}:F`], {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 10_000});
-      if (lock.status !== 0) throw new Error('icacls could not restrict the private key file.');
+      // Replace the whole DACL: a file created where nothing is inheritable gets the
+      // token's default DACL as explicit ACEs (e.g. SYSTEM), which a grant keeps.
       const described = runPowerShellJson(`${DESCRIBE_SECURED_OBJECT_PS}
+$acl = New-Object System.Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier(${psQuote(userSid)})), 'FullControl', 'Allow')))
+Set-Acl -LiteralPath ${psQuote(path)} -AclObject $acl
 ConvertTo-Json -Depth 6 -Compress (Describe ${psQuote(path)})`) as SecuredObject;
       const problem = privateKeyAclProblem(described, userSid);
       if (problem) throw new Error(problem);
