@@ -271,20 +271,16 @@ test('nested settings search reaches collapsed disclosures and labeled controls'
   await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
 });
 
-test('browser task-notification preference saves without permission requests and labels platform delivery (T07)', async ({ page }) => {
-  const { dialog, nav, commands } = await openSettings(page);
+test('browser task-notification controls stay disabled without permission requests and label platform delivery (T07)', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
   await page.evaluate(() => {
     (window as unknown as { __notifRequests: number }).__notifRequests = 0;
     Object.defineProperty(window, 'Notification', { configurable: true, value: { requestPermission: async () => { (window as unknown as { __notifRequests: number }).__notifRequests++; return 'denied'; } } });
   });
   await nav.getByRole('tab', { name: 'Notifications & Usage', exact: true }).click();
-  await expect(dialog.getByText(/System popups and sound are unavailable in this browser build/)).toBeVisible();
-  await expect(dialog.getByText('System notifications and sound require the Windows app.')).toBeVisible();
-  await dialog.getByRole('combobox', { name: 'Task notifications', exact: true }).click();
-  await dialog.getByRole('option', { name: 'Popups and sound', exact: true }).click();
-  await expect.poll(() => commands.filter(command => command.type === 'settings.update').length).toBeGreaterThan(0);
+  await expect(dialog.getByText('Desktop notifications and sounds only work in the Windows app.').first()).toBeVisible();
+  await expect(dialog.getByRole('combobox', { name: 'Task notifications', exact: true })).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as { __notifRequests: number }).__notifRequests)).toBe(0);
-  await expect(dialog.getByRole('combobox', { name: 'Task notifications', exact: true })).toContainText('Popups and sound');
   await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toBeEnabled();
 });
 
@@ -533,7 +529,7 @@ test('manual-browser start page persists and the injected adapter opens the acce
 for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['light', 390]] as const) test(`all Settings sections remain clear and reachable ${theme} ${width}`, async ({page}, info) => {
   await page.setViewportSize({width, height: 900}); await page.emulateMedia({reducedMotion: 'reduce'});
   const host = await openSettings(page, theme), picker = host.dialog.getByRole('combobox', {name: 'Settings section', exact: true});
-  const sections = ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses'];
+  const sections = ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses'];
   if (width < 700) await expect(picker).toBeVisible(); else await expect(host.nav).toBeVisible();
   for (const [index, label] of sections.entries()) {
     if (width < 700) { await picker.click(); await host.dialog.getByRole('option', {name: label, exact: true}).click(); }
