@@ -786,3 +786,10 @@
   font-size: 11px;
   white-space: nowrap;
 }
+
+.sidebar-thread-options .ui-control-shortcut {
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: auto;
+  padding-left: 12px;
+}
