@@ -148,8 +148,16 @@ for (const recovered of [false, true]) test(`${recovered ? 'recovered' : 'genera
   await expect(page.locator('.artifact-restoring').getByRole('status', { includeHidden: true })).toHaveText('Restoring Task surface…');
   await expect(page.locator('.signature-well-tools button').first()).toBeEnabled();
   expect(uploads).toBe(0);
-  if (!recovered) expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+  if (!recovered) {
+    expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+    await expect(page.getByRole('button', { name: 'Use this signature', exact: true })).toHaveCount(0);
+  }
   await releaseArtifactJournal(page);
+  if (!recovered) {
+    const usePreview = page.getByRole('button', { name: 'Use this signature', exact: true });
+    await expect(usePreview).toBeVisible();
+    await usePreview.click();
+  }
   await expect.poll(() => uploads).toBe(1);
   await expect(page.getByRole('img', { name: 'Selected visual signature', exact: true })).toBeVisible();
 });
