@@ -4431,6 +4431,7 @@
     "tests/session-branch-v3.test.ts",
     "tests/settings-appearance-guard.test.ts",
     "tests/settings-archive-placement.test.ts",
+    "tests/settings-focus-restoration.test.ts",
     "tests/settings-fontsize.test.ts",
     "tests/sha256-schema-consolidation.test.ts",
     "tests/shared-schema-boundaries.test.ts",
