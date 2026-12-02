@@ -632,7 +632,7 @@ async function twoUserMain() {
       await writeFile(join(dir, job.tag + '.cmd'), lines.join('\r\n') + '\r\n');
     }
     const input = jobs.map(job => ({u: users[job.role], p: passwords[job.role], c: join(runDir, job.role, job.tag + '.cmd'), wd: join(runDir, job.role)}));
-    const result = ps("$ErrorActionPreference='Stop';$jobs=@($env:M03_JOBS|ConvertFrom-Json);$ps=@();foreach($j in $jobs){$c=New-Object System.Management.Automation.PSCredential($j.u,(ConvertTo-SecureString $j.p -AsPlainText -Force));$ps+=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/cmd.exe') -ArgumentList '/c',('\"'+$j.c+'\"') -Credential $c -LoadUserProfile -WorkingDirectory $j.wd -PassThru;$null=$ps[-1].Handle};foreach($p in $ps){$p.WaitForExit()};($ps|ForEach-Object{$_.ExitCode})-join ','", {M03_JOBS: JSON.stringify(input)}, 3_600_000);
+    const result = ps("$ErrorActionPreference='Stop';$jobs=@($env:M03_JOBS|ConvertFrom-Json|ForEach-Object{$_});$ps=@();foreach($j in $jobs){$c=New-Object System.Management.Automation.PSCredential($j.u,(ConvertTo-SecureString $j.p -AsPlainText -Force));$ps+=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/cmd.exe') -ArgumentList '/c',('\"'+$j.c+'\"') -Credential $c -LoadUserProfile -WorkingDirectory $j.wd -PassThru;$null=$ps[-1].Handle};foreach($p in $ps){$p.WaitForExit()};($ps|ForEach-Object{$_.ExitCode})-join ','", {M03_JOBS: JSON.stringify(input)}, 3_600_000);
     return {exitCodes: (result.stdout ?? '').trim(), stderr: (result.stderr ?? '').slice(0, 400)};
   };
   try {
