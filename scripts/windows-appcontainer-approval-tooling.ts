@@ -127,9 +127,13 @@ export function writeRestrictedSecretFile(path: string, contents: string, option
     if (existsSync(path)) throw new Error('The private key file already exists; refusing to overwrite.');
     const userSid = currentWindowsUserSid();
     const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${createSecretFilePs(path, userSid)}`;
+    // PowerShell startup can be delayed well beyond 30s on a heavily parallel Windows host.
     const result = spawnSync(systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-      {input: contents, encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 30_000});
-    if (result.status !== 0 || !result.stdout.trim()) throw new Error(`The private key file could not be created with a custodian-only descriptor: ${(result.stderr ?? '').replace(/<[^>]*>/g, ' ').trim().slice(-300)}`);
+      {input: contents, encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 120_000});
+    if (result.status !== 0 || !result.stdout.trim()) {
+      const detail = result.error?.message || (result.stderr ?? '').replace(/<[^>]*>/g, ' ').trim().slice(-300);
+      throw new Error(`The private key file could not be created with a custodian-only descriptor: ${detail}`);
+    }
     const problem = privateKeyAclProblem(JSON.parse(result.stdout) as SecuredObject, userSid);
     if (problem) { try { unlinkSync(path); } catch { /* best effort */ } throw new Error(problem); }
     return;
