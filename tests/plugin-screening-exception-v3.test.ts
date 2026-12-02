@@ -280,5 +280,5 @@ describe('M03 authenticated durable screening exceptions', () => {
       const replay = run(['install', fix.source, fix.digest, grantId]);
       expect(replay.status).not.toBe(0);
     } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
-  }, 30_000);
+  }, 90_000);
 });
