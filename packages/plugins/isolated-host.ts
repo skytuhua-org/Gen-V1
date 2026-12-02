@@ -84,7 +84,9 @@ export class WorkerFrameDecoder{
 
 /** How a worker process ended: its exit code or terminating signal, either
  * possibly null. */
-export interface WorkerExit{code:number|null;signal:string|null}
+/** `cleanupConfirmed:false` marks an exit whose owned-process cleanup the
+ * transport could not confirm; callers must still treat cleanup as pending. */
+export interface WorkerExit{code:number|null;signal:string|null;cleanupConfirmed?:false}
 /** The owned channel to one worker process tree. `onFrame`/`onExit` REPLACE
  * the current handler. */
 export interface WorkerTransport{
@@ -214,7 +216,7 @@ const containerWorkerEnvironment=():Record<string,string>=>({
  GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'NUL',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
 });
 const overlapKey=(path:string)=>process.platform==='win32'?path.toLowerCase():path;
-async function assertWritableNamespaceDisjoint(readRoots:readonly string[],writeRoots:readonly string[]):Promise<void>{
+export async function assertWritableNamespaceDisjoint(readRoots:readonly string[],writeRoots:readonly string[]):Promise<void>{
  const reads=await Promise.all(readRoots.map(path=>canonical(path)));
  const writes=await Promise.all(writeRoots.map(path=>canonical(path)));
  for(const read of reads)for(const write of writes){
