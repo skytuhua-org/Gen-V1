@@ -85,6 +85,147 @@ async function openDesktopIncident(page:Page){
  return incident;
 }
 
+async function trackCompactIncidentCues(page:Page){
+ await page.addInitScript(()=>{
+  const animate=Element.prototype.animate,cues:{target:string;duration:number}[]=[];
+  Object.assign(window,{compactIncidentCues:cues});
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.closest('.log-incident-evidence,.log-action'))cues.push({
+    target:this.closest('.log-incident-evidence')?'evidence':'action',duration:Number(animation.effect?.getTiming().duration),
+   });
+   return animation;
+  };
+ });
+ return ()=>page.evaluate(()=>(window as unknown as {compactIncidentCues:unknown[]}).compactIncidentCues);
+}
+
+test('desktop compact checkout incident follows filters before an event is chosen',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ const cues=await trackCompactIncidentCues(page);
+ const host=await serveTaskFixture(page,authoredIncidentSnapshot());
+ const incident=await openDesktopIncident(page);
+ const timeline=incident.getByRole('listbox',{name:'Log events',exact:true});
+ const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
+ const action=incident.locator('.log-incident-action');
+ const search=incident.getByRole('searchbox',{name:'Search logs',exact:true});
+ const selected=timeline.getByRole('option',{selected:true});
+ const related=incident.getByRole('button',{name:'Correlated events',exact:true});
+ const heading=(name:string)=>evidence.getByRole('heading',{name,exact:true});
+ const journal=()=>host.snapshot.userStates[0].values.incidentLog;
+ const noMatch='no matching checkout event';
+ const actionNode=await action.elementHandle();
+ await expect(heading('Checkout request accepted')).toBeVisible();
+ await expect(selected).toHaveAccessibleName('info: Checkout request accepted');
+ await search.fill('quantity');
+ await expect(search).toBeFocused();
+ await expect(timeline.getByRole('option')).toHaveCount(1);
+ await expect(selected).toHaveAccessibleName('error: Quantity assertion failed');
+ await expect(selected).toHaveAttribute('tabindex','0');
+ await expect(heading('Quantity assertion failed')).toBeVisible();
+ await expect(evidence).toContainText('Expected total 24; received 12.');
+ await expect(action).toHaveAccessibleDescription('Quantity assertion failed');
+ await expect(related).toHaveAccessibleDescription('2 outside filters');
+ await expect.poll(journal).toEqual({query:'quantity'});
+
+ await search.fill('cached price');
+ await expect(selected).toHaveAccessibleName('warning: Cached price was unavailable');
+ await expect(heading('Cached price was unavailable')).toBeVisible();
+ await expect.poll(journal).toEqual({query:'cached price'});
+ await search.fill(noMatch);
+ await expect(search).toBeFocused();
+ await expect(timeline.getByRole('option')).toHaveCount(0);
+ await expect(incident.getByText('No events match these filters.',{exact:true})).toHaveCount(1);
+ await expect(evidence.getByRole('heading')).toHaveCount(0);
+ await expect(evidence.getByText('Select a supplied event to inspect its evidence.',{exact:true})).toHaveCount(0);
+ await expect(related).toHaveCount(0);
+ await expect(action).toBeDisabled();
+ await expect(action).toHaveAccessibleDescription('No events match these filters.');
+ expect(await action.evaluate((node,prior)=>node===prior,actionNode)).toBe(true);
+ await expect.poll(journal).toEqual({query:noMatch});
+ const unexpected=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/api/commands'&&
+  request.postDataJSON().type==='action.submit',{timeout:750}).catch(()=>null);
+ await action.press('Enter');
+ expect(await unexpected).toBeNull();
+ expect(await cues()).toEqual([]);
+
+ await search.clear();
+ const first=timeline.getByRole('option',{name:'info: Checkout request accepted',exact:true});
+ await first.press('End');
+ const unknown=timeline.getByRole('option',{name:'unknown: Imported diagnostic note',exact:true});
+ await expect(unknown).toBeFocused();
+ await expect(unknown).toHaveAttribute('aria-selected','true');
+ await expect(heading('Imported diagnostic note')).toBeVisible();
+ await expect.poll(cues).toEqual([{target:'evidence',duration:160}]);
+ await search.fill(noMatch);
+ await expect(timeline.getByRole('option')).toHaveCount(0);
+ await expect(heading('Imported diagnostic note')).toBeVisible();
+ await expect(evidence.getByText('Selected event is outside the current filters.',{exact:true})).toBeVisible();
+ await expect(action).toBeEnabled();
+ await expect.poll(journal).toMatchObject({query:noMatch,selectedId:'unknown'});
+ await search.fill('quantity');
+ const input=host.snapshot.data.find(row=>row.id==='input-logs')!.value as LogData;
+ host.setInput('logs',{...input,events:input.events.filter(event=>event.id!=='unknown')});
+ await host.publish();
+ await expect(evidence.getByText('The selected event is no longer supplied.',{exact:true})).toBeVisible();
+ await expect(timeline.getByRole('option',{name:'error: Quantity assertion failed',exact:true})).toHaveAttribute('aria-selected','false');
+ await expect(action).toBeDisabled();
+ expect(await cues()).toEqual([{target:'evidence',duration:160}]);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+});
+
+test('desktop compact checkout incident pins the matched event when investigation starts',async({page})=>{
+ const snapshot=authoredIncidentSnapshot();
+ snapshot.settings.preferences={motion:'off'};
+ const cues=await trackCompactIncidentCues(page);
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{await held;return {accepted:true};});
+ try{
+  const incident=await openDesktopIncident(page);
+  const search=incident.getByRole('searchbox',{name:'Search logs',exact:true});
+  const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
+  const failure=evidence.getByRole('heading',{name:'Quantity assertion failed',exact:true});
+  const action=incident.locator('.log-incident-action');
+  const actionNode=await action.elementHandle();
+  const submissions=()=>host.commands.filter(command=>command.type==='action.submit');
+  const journal=()=>host.snapshot.userStates[0].values.incidentLog;
+  await expect(page.locator('html')).toHaveAttribute('data-motion','off');
+  await search.fill('quantity');
+  await expect(failure).toBeVisible();
+  await expect.poll(journal).toEqual({query:'quantity'});
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Sending…');
+  await expect(action).toBeDisabled();
+  await expect(action).toBeFocused();
+  await expect.poll(submissions).toHaveLength(1);
+  expect(submissions()[0].payload).toMatchObject({
+   actionId:'investigateEvent',payload:{eventId:'failure',correlationId:'checkout-17'},
+   dataRevisions:{'input-logs':1},submittedState:{incidentLog:{query:'quantity',selectedId:'failure'}},
+  });
+  await search.fill('Checkout request accepted');
+  await expect(incident.getByRole('option',{name:'info: Checkout request accepted',exact:true})).toHaveAttribute('aria-selected','false');
+  await expect(failure).toBeVisible();
+  await expect(action).toHaveAccessibleName('Sending…');
+  await expect(action).toHaveAccessibleDescription('Quantity assertion failed');
+  await expect(search).toHaveValue('Checkout request accepted');
+  expect(journal()).toMatchObject({selectedId:'failure'});
+  await action.press('Enter');
+  await search.focus();
+  release();
+  await expect(action).toHaveAccessibleName('Investigation requested');
+  await expect(action).toBeDisabled();
+  await expect(action).toHaveAccessibleDescription('Quantity assertion failed');
+  await expect(failure).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(incident.getByRole('status')).toHaveText('Investigation requested');
+  await expect.poll(journal).toMatchObject({selectedId:'failure',query:'Checkout request accepted'});
+  expect(await action.evaluate((node,prior)=>node===prior,actionNode)).toBe(true);
+  expect(await cues()).toEqual([]);
+  expect(submissions()).toHaveLength(1);
+ }finally{release();}
+});
+
 type IncidentMotion={partial:string[];evidence:number[];receipts:{inAction:boolean;duration:number;frames:Keyframe[]}[]};
 
 for(const reducedMotion of ['no-preference','reduce'] as const)test(`desktop saved checkout incident keeps its evidence and investigation together (${reducedMotion})`,async({page})=>{
@@ -284,12 +425,18 @@ for(const layout of ['five supplied events','native operation','no action'] as c
  }
  const host=await serveTaskFixture(page,snapshot);
  const incident=await openDesktopIncident(page);
- await incident.getByRole('option',{name:'error: Quantity assertion failed',exact:true}).click();
+ const search=incident.getByRole('searchbox',{name:'Search logs',exact:true});
+ const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
+ const failure=incident.getByRole('option',{name:'error: Quantity assertion failed',exact:true});
+ await search.fill('quantity');
+ await expect(failure).toHaveAttribute('aria-selected','false');
+ await expect(evidence.getByRole('heading',{name:'Checkout request accepted',exact:true})).toBeVisible();
+ await search.clear();
+ await failure.click();
  await expect(incident.getByRole('button',{name:'Correlated events',exact:true})).toHaveCount(0);
  const related=incident.getByRole('region',{name:'Correlated events',exact:true});
  await expect(related).toBeVisible();
  expect(await related.locator('li strong').allTextContents()).toEqual(['Checkout request accepted','Cached price was unavailable']);
- const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
  await expect(evidence).toContainText('Expected total 24; received 12.');
  const send=incident.getByRole('button',{name:'Investigate event',exact:true});
  if(layout==='five supplied events'){
