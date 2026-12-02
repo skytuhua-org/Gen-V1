@@ -68,11 +68,10 @@ export function assessPreLaunch(errorCode: string, expected: string, workloadLau
   return errorCode === expected ? 'PASS' : errorCode ? 'FAIL' : 'INCONCLUSIVE';
 }
 
-/** PASS only when the secretRefs launch was refused with a backend refusal code while the identical launch without them ran. */
+/** PASS only when the secretRefs launch was refused with SECRET_REFS_UNSUPPORTED (#3254) while the identical launch without them ran. */
 export function assessSecretRefRefusal(control: {launched: boolean}, withRefs: {launched: boolean; errorCode: string}): Status {
   if (withRefs.launched) return 'FAIL';
-  if (!control.launched || !withRefs.errorCode || ['VERIFICATION_BACKEND_FAILED', 'CLEANUP_FAILED', 'CANCELLED'].includes(withRefs.errorCode)) return 'INCONCLUSIVE';
-  return 'PASS';
+  return control.launched && withRefs.errorCode === 'SECRET_REFS_UNSUPPORTED' ? 'PASS' : 'INCONCLUSIVE';
 }
 
 export function overallStatus(cases: readonly {status: Status}[]): Status {
@@ -452,7 +451,7 @@ async function matrixMode(args: Record<string, string>) {
       add('environment-allowlist-delivery', 'WORKLOAD_EXECUTED', !granted.probe || !after.probe ? 'INCONCLUSIVE' : delivered && notLeaked ? 'PASS' : 'FAIL', 'an explicitly allowlisted synthetic variable reaches exactly the launch that requested it, without the ambient marker; the next launch without it does not see it', {granted: summary(granted), next: summary(after), deliveredToRequestingLaunch: delivered, absentFromNextLaunch: notLeaked}); }
     { // Scope decision (#774): credential delivery is deferred to security.secretRefsV1 only if a launch carrying secretRefs is refused and receives nothing.
       const control = await run(['probe.js', 'env']), withRefs = await run(['probe.js', 'env'], {secretRefs: ['gen-m03-synthetic-secret']});
-      add('secret-ref-revocation-isolation', 'PRE_LAUNCH_REFUSAL', assessSecretRefRefusal(control, withRefs), 'a launch carrying nonempty secretRefs is refused before any workload runs, so it receives no credential material; the same launch without secretRefs runs (control)', {control: {launched: control.launched, errorCode: control.errorCode}, withSecretRefs: {launched: withRefs.launched, errorCode: withRefs.errorCode, error: withRefs.error, probeRan: !!withRefs.probe}}); }
+      add('secret-ref-revocation-isolation', 'PRE_LAUNCH_REFUSAL', assessSecretRefRefusal(control, withRefs), 'a launch carrying nonempty secretRefs is refused with SECRET_REFS_UNSUPPORTED before any workload runs, so it receives no credential material; the same launch without secretRefs runs (control)', {control: {launched: control.launched, errorCode: control.errorCode}, withSecretRefs: {launched: withRefs.launched, errorCode: withRefs.errorCode, error: withRefs.error, probeRan: !!withRefs.probe}}); }
     add('restart-approval-revocation', 'HOST_OBSERVATION', 'BLOCKED', 'the packaged backend module only reports its installed/approved descriptor; approval and its revocation are enforced by host composition (APPROVAL_RECORD_ABSENT/UNVERIFIED holds), which this harness does not drive. Restart without a revived approval is therefore not natively observed here; live revocation stays in the separate wiring lane', {descriptorWhenUnapproved: (() => { const probe = makeBackend({approved: false}); return {installed: probe.installed, approved: probe.approved}; })()});
 
     // ---- PRE_LAUNCH_REFUSAL rows: zero workload processes are allowed ----

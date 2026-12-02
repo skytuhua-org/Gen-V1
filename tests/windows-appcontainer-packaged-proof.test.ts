@@ -268,10 +268,10 @@ describe('host-composition lifecycle rows (synthetic anchor)', () => {
 });
 
 describe('secretRefs refusal row', () => {
-  it('passes only a backend refusal of the secretRefs launch next to a running control', () => {
-    expect(assessSecretRefRefusal({launched: true}, {launched: false, errorCode: 'UNSUPPORTED_BACKEND'})).toBe('PASS');
+  it('passes only the SECRET_REFS_UNSUPPORTED refusal of the secretRefs launch next to a running control', () => {
+    expect(assessSecretRefRefusal({launched: true}, {launched: false, errorCode: 'SECRET_REFS_UNSUPPORTED'})).toBe('PASS');
     expect(assessSecretRefRefusal({launched: true}, {launched: true, errorCode: ''})).toBe('FAIL');
-    expect(assessSecretRefRefusal({launched: false}, {launched: false, errorCode: 'UNSUPPORTED_BACKEND'})).toBe('INCONCLUSIVE');
-    for (const errorCode of ['', 'VERIFICATION_BACKEND_FAILED', 'CLEANUP_FAILED', 'CANCELLED']) expect(assessSecretRefRefusal({launched: true}, {launched: false, errorCode})).toBe('INCONCLUSIVE');
+    expect(assessSecretRefRefusal({launched: false}, {launched: false, errorCode: 'SECRET_REFS_UNSUPPORTED'})).toBe('INCONCLUSIVE');
+    for (const errorCode of ['', 'UNSUPPORTED_BACKEND', 'INVALID_INPUT', 'VERIFICATION_BACKEND_FAILED', 'CLEANUP_FAILED', 'CANCELLED']) expect(assessSecretRefRefusal({launched: true}, {launched: false, errorCode})).toBe('INCONCLUSIVE');
   });
 });
