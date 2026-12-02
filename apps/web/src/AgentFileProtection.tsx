@@ -3,6 +3,7 @@ import {Lock} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import {authenticated,csrfToken,read} from './api';
+import {settingsOperation} from './settings-operations';
 import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS} from '../../../packages/contracts/agent-file-policy.ts';
 import './agent-file-protection.css';
 
@@ -39,7 +40,7 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
   const save=async(rulesText:string)=>{
     setWorking(true);setStatus('');setConflict(false);
     try{
-      const response=await putPolicy(scope,policy.revision,rulesText);
+      const response=await settingsOperation(()=>putPolicy(scope,policy.revision,rulesText));
       if(!response.ok){
         const failure=await response.json().catch(()=>({})) as {error?:{code?:string;message?:string}};
         if(failure.error?.code==='AGENT_FILE_POLICY_CHANGED'){setConflict(true);setStatus('These rules were changed in another window. Review the latest version before saving.');return false;}
