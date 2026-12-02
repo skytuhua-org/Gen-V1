@@ -22,6 +22,7 @@
 .software-check-inventory { display:grid; gap:0; margin-top:18px; padding-top:7px; border-top:1px solid var(--border); }
 .software-check-inventory button { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:9px; min-height:42px; padding:8px; border-color:transparent; border-radius:5px; }
 .software-check-inventory .software-item-meta { padding-left:0; align-items:center; }
+.software-pipeline-heading { display:contents; }
 .software-release-blockers { display:flex; align-items:start; gap:6px; font-size:11px; color:var(--pending); margin:0 0 5px; }
 .software-release-blockers>ul { min-width:0; overflow-wrap:anywhere; margin:0; padding:0; list-style:none; }
 .software-release-blockers li+li { margin-top:3px; }
@@ -156,6 +157,18 @@
 .software-stage-rail .software-item-copy { gap:7px; position:relative; z-index:1; }
 .software-stage-rail .software-item-meta { padding-left:25px; font-size:9px; }
 @container software (min-width:620px) {
+  .software-pipeline:has(>.software-release-gate>[data-release-linear])>.software-pipeline-heading:has(>.software-release-primary) {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 16px; margin-bottom:8px;
+  }
+  .software-pipeline:has(>.software-release-gate>[data-release-linear])>.software-pipeline-heading:has(>.software-release-primary)>:is(.software-heading,.software-release-primary) {
+    min-inline-size:0; max-inline-size:100%; margin:0;
+  }
+  .software-pipeline:has(>.software-release-gate>[data-release-linear])>.software-pipeline-heading:has(>.software-release-primary) :is(.software-counts,.software-heading:not(:has(>h4))) {
+    display:none;
+  }
+  .software-pipeline:has(>.software-release-gate>[data-release-linear])>.software-pipeline-heading:has(>.software-release-primary) :is(.software-heading>h4,.software-release-primary>button) {
+    max-inline-size:100%; white-space:normal; overflow-wrap:anywhere;
+  }
   .software-stage-graph[data-release-linear] { grid-template-rows:minmax(64px,auto); }
   .software-stage-graph[data-release-linear] button { min-height:44px; justify-content:center; padding-block:7px; }
   .software-stage-graph[data-release-linear] :is(.software-stage-after,.software-item-meta:not([data-stage-duration])) { display:none; }

@@ -278,9 +278,12 @@ test.describe('native release blocker',()=>{
     const gate=stageGraph(page),inspect=prerequisite(page),release=page.getByRole('region',{name:'Review the checkout release',exact:true});
     const overview=gate.locator('xpath=ancestor::section[1]');
     const gateSummary=overview.locator('.software-release-blockers');
+    const heading=overview.getByRole('heading',{name:'Release checks',exact:true});
+    const counts=overview.locator('.software-counts').filter({visible:true});
     const typeStage=gate.getByRole('button',{name:'Typecheck',exact:true});
     const testStage=gate.getByRole('button',{name:'Tests',exact:true});
     const buildStage=gate.getByRole('button',{name:'Build',exact:true});
+    const publishStage=gate.getByRole('button',{name:'Publish',exact:true});
     const typecheck=release.getByRole('region',{name:'Typecheck',exact:true});
     const checkTab=release.getByRole('tab',{name:'Check output',exact:true});
     const changesTab=release.getByRole('tab',{name:'Changes',exact:true});
@@ -296,18 +299,29 @@ test.describe('native release blocker',()=>{
     await expect(typeStage).toHaveAttribute('aria-pressed','true');
     await expect(typecheck).toHaveCount(0);
     await expect(gate).toBeInViewport({ratio:1});
-    await expect(gateSummary).toContainText('Build blocked');
+    const blocked=gateSummary.getByRole('status');
+    await expect(blocked).toHaveText('Build blocked');
     await expect(inspect,'the persistent prerequisite inspection action is available above Changes').toHaveCount(1);
     await expect(inspect).toHaveText('Inspect Typecheck');
     await expect(gateSummary.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true})).toBeVisible();
-    const [inspectBox,graphBox]=await Promise.all([inspect.boundingBox(),gate.boundingBox()]);
+    const [inspectBox,graphBox,headingBox,blockedBox]=await Promise.all([
+      inspect.boundingBox(),gate.boundingBox(),heading.boundingBox(),blocked.boundingBox(),
+    ]);
+    await expect(counts,'Stage status counts are already represented on the rail').toHaveCount(0);
+    await expect(gate).toHaveAttribute('data-release-linear','true');
+    const titleCenter=headingBox!.y+headingBox!.height/2;
+    expect(Math.abs(inspectBox!.y+inspectBox!.height/2-titleCenter),'Inspect Typecheck shares the release title line').toBeLessThanOrEqual(2);
+    expect(Math.abs(blockedBox!.y+blockedBox!.height/2-titleCenter),'The Build blocker shares the release title line').toBeLessThanOrEqual(2);
+    expect(graphBox!.y-headingBox!.y,'The real stage rail starts just below the single title line').toBeLessThanOrEqual(52);
     expect(inspectBox!.y+inspectBox!.height).toBeLessThanOrEqual(graphBox!.y);
     await expect(testStage).toHaveAccessibleDescription(/Passed.*184\s*ms/i);
     await expect(typeStage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
     await expect(buildStage).toHaveAccessibleDescription(/Blocked.*After Typecheck/i);
+    await expect(publishStage).toHaveAccessibleDescription(/Not run.*After Build/i);
     await expect(gate.locator('.software-stage-after').filter({visible:true})).toHaveCount(0);
     await expect(gate.locator('path[data-from="types"][data-to="build"]')).toHaveCount(1);
-    const originalGate=await gate.elementHandle(),originalSummary=await gateSummary.elementHandle(),origin=await graphPosition();
+    const originalGate=await gate.elementHandle(),originalSummary=await gateSummary.elementHandle();
+    const originalAction=await inspect.elementHandle(),origin=await graphPosition();
 
     const showFailure=async()=>{
       await expect(checkTab).toHaveAttribute('aria-selected','true');
@@ -323,6 +337,7 @@ test.describe('native release blocker',()=>{
       await expect(inspect).toHaveCount(1);
       expect(await gate.evaluate((node,old)=>node===old,originalGate)).toBe(true);
       expect(await gateSummary.evaluate((node,old)=>node===old,originalSummary)).toBe(true);
+      expect(await inspect.evaluate((node,old)=>node===old,originalAction)).toBe(true);
       expect(await graphPosition()).toEqual(origin);
     };
 
@@ -580,12 +595,41 @@ test.describe('native release blocker',()=>{
     expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
   });
 
+  test('a linked branch retains recorded counts with one known primary blocker',async({page})=>{
+    const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
+    pipeline.stages.find(stage=>stage.id==='release')!.dependsOn=['test'];
+    const host=await openRelease(page,{pipeline});
+    const gate=stageGraph(page),overview=gate.locator('xpath=ancestor::section[1]');
+    const counts=overview.locator('.software-counts');
+    const heading=overview.getByRole('heading',{name:'Release checks',exact:true});
+    const blocker=overview.getByRole('status').filter({hasText:'Build blocked'});
+    const inspect=prerequisite(page);
+    await expect(gate).not.toHaveAttribute('data-release-linear','true');
+    await expect(gate.locator('path[data-from="test"][data-to="release"]')).toHaveCount(1);
+    await expect(counts).toBeVisible();
+    for(const result of ['1 passed','1 failed','1 blocked','1 not run'])await expect(counts.getByText(result,{exact:true})).toBeVisible();
+    await expect(blocker).toHaveText('Build blocked');
+    await expect(inspect).toHaveCount(1);
+    const [titleBox,inspectBox]=await Promise.all([heading.boundingBox(),inspect.boundingBox()]);
+    expect(inspectBox!.y).toBeGreaterThan(titleBox!.y+titleBox!.height);
+    await inspect.press('Enter');
+    await expect(page.getByRole('region',{name:'Typecheck',exact:true}).getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
   test('release blocker opens known prerequisites without supplied output',async({page})=>{
     const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
     delete pipeline.stages.find(stage=>stage.id==='types')!.log;
+    pipeline.title='Review the checkout release';
     const host=await openRelease(page,{pipeline});
+    const gate=stageGraph(page),overview=gate.locator('xpath=ancestor::section[1]');
     const inspect=prerequisite(page);
     await expect(inspect).toHaveText('Inspect Typecheck');
+    await expect(overview.getByRole('heading')).toHaveCount(0);
+    await expect(overview.locator('.software-counts').filter({visible:true})).toHaveCount(0);
+    const [overviewBox,inspectBox,gateBox]=await Promise.all([overview.boundingBox(),inspect.boundingBox(),gate.boundingBox()]);
+    expect(inspectBox!.y-overviewBox!.y).toBeLessThanOrEqual(8);
+    expect(gateBox!.y-inspectBox!.y).toBeLessThanOrEqual(48);
     await inspect.press('Enter');
     const typecheck=page.getByRole('region',{name:'Typecheck',exact:true});
     await expect(typecheck.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
@@ -597,12 +641,26 @@ test.describe('native release blocker',()=>{
   test('release blocker keeps long stage names inside the linear rail',async({page})=>{
     const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
     const name='Typecheck generated checkout declarations and downstream public interfaces against supplied workspace constraints';
+    const title='Release checks for checkout declarations, public interfaces, supported downstream clients, and the supplied workspace';
+    pipeline.title=title;
     pipeline.stages.find(stage=>stage.id==='types')!.name=name;
     await openRelease(page,{pipeline});
     const gate=stageGraph(page),stage=gate.getByRole('button',{name,exact:true});
     await expect(stage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
     await expect(stage).toBeInViewport({ratio:1});
-    await expect(page.getByRole('button',{name:`Inspect ${name} prerequisite`,exact:true})).toBeVisible();
+    const inspect=page.getByRole('button',{name:`Inspect ${name} prerequisite`,exact:true});
+    await expect(inspect).toBeVisible();
+    const overview=gate.locator('xpath=ancestor::section[1]');
+    await expect(overview.getByRole('heading',{name:title,exact:true})).toBeVisible();
+    expect(await inspect.evaluate(button=>{
+      const panel=button.closest('.software-pipeline')!.getBoundingClientRect();
+      const box=button.getBoundingClientRect();
+      const text=document.createRange();
+      text.selectNodeContents(button);
+      const lines=Array.from(text.getClientRects());
+      return box.left>=panel.left-1&&box.right<=panel.right+1&&
+        lines.every(line=>line.left>=box.left-1&&line.right<=box.right+1&&line.top>=box.top-1&&line.bottom<=box.bottom+1);
+    })).toBe(true);
     expect(await stage.getByText(name,{exact:true}).evaluate(label=>{
       const stage=label.closest('button')!.getBoundingClientRect();
       const rail=label.closest('.software-stage-graph')!.getBoundingClientRect();
@@ -681,6 +739,7 @@ test('pipeline geometry follows actual dependencies and leaves execution evidenc
   ]};
   const host=await open(page,'Pipeline',stages);
   const graph=page.locator('.software-stage-graph');await expect(graph).toBeVisible();
+  await expect(page.locator('.software-pipeline .software-counts')).toBeVisible();
   await expect(graph.locator('[data-stage-id="test"]')).toHaveAttribute('data-depth','0');
   await expect(graph.locator('[data-stage-id="lint"]')).toHaveAttribute('data-depth','0');
   await expect(graph.locator('[data-stage-id="bundle"]')).toHaveAttribute('data-depth','1');

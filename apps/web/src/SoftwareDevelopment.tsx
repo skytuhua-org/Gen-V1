@@ -273,16 +273,18 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
     if(p.detailView)store.set(statePath(p.detailView.stateKey),p.detailView.label);
   };
   return <section className="software-surface software-pipeline" aria-label={parsed.data.title??'Pipeline'}>
-    {!detailOnly&&<Title title={parsed.data.title}><Counts items={stages}/></Title>}
-    {overview&&blockedStages.length>0&&(primary?<div className="software-release-blockers software-release-primary">
-      <span role="status"><StatusIcon status="pending"/><strong>{primary.stage.name} blocked</strong></span>
-      <button type="button" className="quiet" aria-label={`Inspect ${primary.prerequisite.name} prerequisite`} onClick={()=>{
-        release?.requestFocus(primary.prerequisite.id);
-        openStage(primary.prerequisite.id);
-      }}>Inspect {primary.prerequisite.name}<ArrowRight size={13} aria-hidden="true"/></button>
-    </div>:<div className="software-release-blockers" role="status"><StatusIcon status="pending"/><ul>
-      {blockedStages.map(({stage,blockers})=><li key={stage.id}><strong>{stage.name}</strong>{' is blocked'}{blockers.length?` by ${blockers.map(dependency=>dependency.name).join(', ')}`:'. Reason unavailable.'}</li>)}
-    </ul></div>)}
+    {!detailOnly&&<div className="software-pipeline-heading">
+      <Title title={parsed.data.title}><Counts items={stages}/></Title>
+      {overview&&blockedStages.length>0&&(primary?<div className="software-release-blockers software-release-primary">
+        <span role="status"><StatusIcon status="pending"/><strong>{primary.stage.name} blocked</strong></span>
+        <button type="button" className="quiet" aria-label={`Inspect ${primary.prerequisite.name} prerequisite`} onClick={()=>{
+          release?.requestFocus(primary.prerequisite.id);
+          openStage(primary.prerequisite.id);
+        }}>Inspect {primary.prerequisite.name}<ArrowRight size={13} aria-hidden="true"/></button>
+      </div>:<div className="software-release-blockers" role="status"><StatusIcon status="pending"/><ul>
+        {blockedStages.map(({stage,blockers})=><li key={stage.id}><strong>{stage.name}</strong>{' is blocked'}{blockers.length?` by ${blockers.map(dependency=>dependency.name).join(', ')}`:'. Reason unavailable.'}</li>)}
+      </ul></div>)}
+    </div>}
     {selected?<div className="software-inspector software-release-gate">
       {!detailOnly&&<StageGraph stages={stages} selected={selected.id} select={openStage} panelId={overview?undefined:panelId} linked={linked}/>}
       {!overview&&<div ref={detail} className={`software-detail${detailOnly?' software-release-detail':''}`} role={detailOnly?'region':'tabpanel'} id={panelId} aria-label={selected.name}>

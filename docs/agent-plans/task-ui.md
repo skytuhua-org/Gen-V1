@@ -662,3 +662,16 @@ Continue draft #3087 from `6413909214702c8e95671a65355c1b4aa53f0318`. At exact :
 | T208 | Own canonical plan/index and existing draft updates, exact immutable before/after native 1920 × 1080 recordings/stills, readbacks and frame review. Use the same authored scene and matched keyboard replay, compare independently decoded labels, status and native selection/receipt fades. Share the exact media in the originating conversation with broader review open. |
 
 Design decision. Use the map and table to show the active choice. Put the frozen request target immediately beside its pending action and let that same action show the receipt when the accepted venue is selected.
+
+
+### R55 — Lead with the real Release Review blocker
+
+Continue draft #3087 from `607cc297a7b14ec0505782108afb914586c734d9`. The native stock Changes view repeats four counts immediately above a four-stage linear rail that already states each individual status. Its distinct Build blocked and Inspect Typecheck controls take a second row below the title. Bring the title and controls into one line in the stock 734 px container and keep real stage evidence visible. Use matched 1920 × 1080 DPR1 desktop captures only.
+
+| Task | Scope and acceptance |
+| --- | --- |
+| T209 | Own `apps/web/src/SoftwareDevelopment.tsx` and `apps/web/src/software-development.css` only. Reuse the existing linked `data-release-linear` graph and 620 px container cutoff, plus the existing single primary blocker gate. Align the existing title and one existing blocker action on the same row, remove visible duplicate status counts there, and preserve the action node, status/name, focus handoff, all stage states/dependencies/durations and graph/API/source motion. Preserve the standard header, counts and blocker layout for branching, unpaired, multi/unknown blockers and narrower containers on the 1920 desktop. Long authored titles/stage names may wrap safely. A suppressed duplicate or missing title leaves no phantom row. |
+| T210 | Own `tests/e2e/task-software.spec.ts` only. Native exact :5970 RED for visible repeated counts, separate blocker row and excess header-to-rail height in the authored short linked release. Candidate verifies real y/height and visible text, exact existing primary and keyboard Typecheck focus, mounted overview/rail and API 409 flow, original animation policies, no submissions, safe long names, and a branch that keeps counts even when one primary blocker remains. Use desktop 1920 × 1080 DPR1. |
+| T211 | Own canonical plan/index, current draft, exact builds and matched 1920 × 1080 native before/after replay/stills. Verify related paths through Build blocked, Inspect Typecheck and API inspection, actual decode motion and unchanged source, no external operations. Share direct same-conversation media and leave overall review open. |
+
+Design decision. Use the pipeline for the recorded results. Put the primary blocker and its inspection action beside the release title so the next action is visible above the rail.
