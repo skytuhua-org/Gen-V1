@@ -324,3 +324,18 @@ unsupported; multi-monitor and separate-OS-session permission-loss acceptance ar
 unproven on this one-monitor/single-session verifier; real-account write
 acceptance was not run or authorized; production flags remain false and
 `reviewerApproval` remains false.
+
+## Integration reconciliation after PR #2328
+
+PR #2328 (`fix(control): revoke live authority during service shutdown`) merged
+into main at 2026-12-02T20:57:16Z from head
+`a7d3fb0b34bad362805902a105043bfc7c83fc53`. The M16 branch was then integrated
+with current main `22da4d77a4e9adc14443a369176774770a6653e6`, producing local
+merge head `9a234eefbcc65036593d1d31a3939fdcd6cf7032` before evidence
+reconciliation. At that integrated head the focused control/installed suites
+passed 121/121, including `tests/interactive-control-decisions-v6.test.ts`;
+`pnpm typecheck` reported 0 errors in 1985 files and `pnpm lint` exited 0. The
+installed platform proof remains exactly bound to implementation source
+`5be6fa1c0ea778d67cf1ee65cce7d80c1fd3fdc1`; the upstream delta is reviewed
+separately here and through required merge-gate CI rather than represented as
+having been inside that earlier installed package.

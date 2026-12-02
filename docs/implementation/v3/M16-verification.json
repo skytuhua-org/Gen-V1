@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M16-consented-browser-desktop-control",
-  "baseSha": "040afe6d404eefa21d862f4e7d62d4d1b59e3fbb",
-  "sourceLockDigest": "fd4de30c9d2fe5a731a7d2b55db10e49cebe44b7e3f5394300d38b3058900381",
+  "baseSha": "22da4d77a4e9adc14443a369176774770a6653e6",
+  "sourceLockDigest": "70762cf7637c540657f3989f618898cdc3d3d2c677ad90dc512e747c083db34e",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
