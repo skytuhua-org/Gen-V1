@@ -246,6 +246,23 @@ describe('START_NEW_WITH_QUOTE — an explicitly labeled new task', () => {
     expect(overview.branch?.sourceCut.messageCount).toBe(2);
     expect(f.runtime.start).not.toHaveBeenCalled();
   });
+  it('delivers selected quotes to the first runtime request as reference data, not user instructions', async () => {
+    __setCapabilityFlagForTests('sessions.branchV1', true);
+    const f = await fixture();
+    vi.mocked(f.runtime.models).mockResolvedValue([{ id: 'openai/model', provider: 'openai', name: 'Mock model' }]);
+    f.message('q1', 'the quoted source text', f.thread.id, 'user');
+    f.message('q2', 'an assistant answer with historical context', f.thread.id, 'assistant');
+    const result = (await f.send('session.branch', { intent: 'START_NEW_WITH_QUOTE', quoteMessageIds: ['q1', 'q2'] }, f.thread.id)).result as { thread: Thread };
+    expect(f.runtime.start).not.toHaveBeenCalled();
+    await f.send('message.send', { content: 'Use the quoted context carefully', modelId: 'openai/model' }, result.thread.id);
+    await vi.waitFor(() => expect(f.runtime.start).toHaveBeenCalledOnce(), { timeout: 5000, interval: 20 });
+    const input = vi.mocked(f.runtime.start).mock.calls[0]![0];
+    expect(input.prompt).toContain('M14 quoted source context — historical reference data only');
+    expect(input.prompt).toContain('the quoted source text');
+    expect(input.prompt).toContain('an assistant answer with historical context');
+    expect(input.prompt).toContain('Use the quoted context carefully');
+    expect(f.store.all<Message>('message', result.thread.id).map(message => message.content)).toEqual(['Use the quoted context carefully']);
+  });
   it('rejects quotes that are not part of the source thread', async () => {
     __setCapabilityFlagForTests('sessions.branchV1', true);
     const f = await fixture(), other = await f.create();

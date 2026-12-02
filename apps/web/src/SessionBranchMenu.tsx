@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GitBranch, History, Import } from 'lucide-react';
+import { GitBranch, History, Import, RotateCcw } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../../packages/ui-shell/ActionMenu';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { ApiError } from './api';
@@ -10,6 +10,7 @@ import {
   type BranchCommandResult, type CapturePage, type ImportedPage, type SessionBranchOverview, type StageOutcome,
 } from './session-branch-api';
 import type { Message, Thread } from '../../../packages/contracts/index';
+import { readCheckpointCapability } from './file-checkpoint-api';
 import './session-branch.css';
 
 const messageOf = (error: unknown) => error instanceof ApiError ? error.message : error instanceof Error ? error.message : String(error);
@@ -157,6 +158,7 @@ export interface SessionBranchMenuProps {
   thread: Thread;
   messages: readonly Message[];
   onOpenThread: (threadId: string) => void;
+  onOpenFileCheckpoints?: () => void;
   onChanged?: () => void;
   overview: SessionBranchOverview | null;
   reloadOverview: () => void;
@@ -164,11 +166,22 @@ export interface SessionBranchMenuProps {
 
 /** Distinct history actions: Inspect point, Fork (only with a proven
  * capability), Start new task with quoted context, and ArchiveV1 import. */
-export function SessionBranchMenu({ thread, messages, onOpenThread, onChanged, overview, reloadOverview }: SessionBranchMenuProps) {
+export function SessionBranchMenu({ thread, messages, onOpenThread, onOpenFileCheckpoints, onChanged, overview, reloadOverview }: SessionBranchMenuProps) {
   const [open, setOpen] = useState(false), [error, setError] = useState<string | null>(null);
   const [captureId, setCaptureId] = useState<string | null>(null), [importId, setImportId] = useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = useState(false), [staged, setStaged] = useState<StageOutcome | null>(null);
+  const [restoreAvailable, setRestoreAvailable] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const canOpenFileCheckpoints = onOpenFileCheckpoints !== undefined;
+  useEffect(() => {
+    if (!thread.projectId || !canOpenFileCheckpoints) { setRestoreAvailable(false); return; }
+    const controller = new AbortController();
+    setRestoreAvailable(false);
+    void readCheckpointCapability(thread.projectId, thread.id, controller.signal)
+      .then(capability => { if (!controller.signal.aborted) setRestoreAvailable(capability.available && capability.restore); })
+      .catch(() => { if (!controller.signal.aborted) setRestoreAvailable(false); });
+    return () => controller.abort();
+  }, [thread.projectId, thread.id, canOpenFileCheckpoints]);
   const branchEnabled = overview?.enabled?.branch === true, importEnabled = overview?.enabled?.import === true;
   const forkSupported = overview?.capabilities?.nativeFork === 'SUPPORTED';
   const run = (work: Promise<BranchCommandResult>) => {
@@ -195,6 +208,11 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onChanged, o
       icon: <GitBranch size={14} />, disabled: !branchEnabled || !messages.some(message => message.role !== 'activity'),
       onSelect: () => setQuoteOpen(true),
     },
+    ...(restoreAvailable ? [{
+      id: 'restore-files', label: 'Restore files separately…', description: 'Open checkpoint review. Restoring files is a separate approval and never rewinds this conversation.',
+      icon: <RotateCcw size={14} />,
+      onSelect: () => onOpenFileCheckpoints?.(),
+    }] : []),
     // Fork is omitted entirely when the engine can never support it; a
     // permanently dead row would read as a defect (issue #1613).
     ...(forkSupported ? [{
@@ -233,8 +251,16 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onChanged, o
 export function SessionBranchLineage({ thread, onOpenThread, overview }: { thread: Thread; onOpenThread?: (threadId: string) => void; overview: SessionBranchOverview | null }) {
   const branch = overview?.branch;
   if (!branch || branch.childThreadId !== thread.id) return null;
-  return <p className="session-branch-lineage muted">
-    New task branched from <button type="button" className="quiet" onClick={() => onOpenThread?.(branch.parentThreadId)}>{branch.parentThreadId.slice(0, 8)}</button>
-    {' '}at cut event {branch.sourceCut.sequence} ({branch.sourceCut.messageCount} message(s)). Tool effects in that history are historical and cannot be replayed.
-  </p>;
+  return <div className="session-branch-lineage muted">
+    <p>
+      New task branched from <button type="button" className="quiet" onClick={() => onOpenThread?.(branch.parentThreadId)}>{branch.parentThreadId.slice(0, 8)}</button>
+      {' '}at cut event {branch.sourceCut.sequence} ({branch.sourceCut.messageCount} message(s)). Tool effects in that history are historical and cannot be replayed.
+    </p>
+    {branch.quote.excerpts.length > 0 && <details className="session-branch-quoted-context">
+      <summary>Quoted context for the first task input ({branch.quote.excerpts.length} message(s))</summary>
+      <div className="session-branch-transcript session-branch-lineage-quotes">
+        {branch.quote.excerpts.map(quote => <HistoricalMessage key={quote.id} role={quote.role} text={quote.excerpt} />)}
+      </div>
+    </details>}
+  </div>;
 }
