@@ -184,7 +184,13 @@ static class Program {
       string target = line.Substring(split + 1);
       if (!File.Exists(target) && !Directory.Exists(target)) continue;
       if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0) { failures.Add(target + ": became a reparse point; DACL not restored"); continue; }
-      if (!Native.SetFileSecurityW(target, DACL_SECURITY_INFORMATION, Convert.FromBase64String(line.Substring(0, split)))) failures.Add(target + ": restore failed: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
+      var descriptor = Convert.FromBase64String(line.Substring(0, split));
+      // SetFileSecurityW drops SE_DACL_AUTO_INHERITED unless SE_DACL_AUTO_INHERIT_REQ
+      // is also set; parents are restored before children, so the recomputed
+      // inherited ACEs equal the recorded ones.
+      int control = descriptor[2] | (descriptor[3] << 8);
+      if ((control & 0x0400) != 0) { control |= 0x0100; descriptor[2] = (byte)control; descriptor[3] = (byte)(control >> 8); }
+      if (!Native.SetFileSecurityW(target, DACL_SECURITY_INFORMATION, descriptor)) failures.Add(target + ": restore failed: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
     }
   }
 
