@@ -6,8 +6,9 @@ import {createHash} from 'node:crypto';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {composeWindowsAppContainerHost,defaultWindowsAppContainerHostIo,gitBlobSha,REQUIRED_NATIVE_PROOF_CASE_IDS,WINDOWS_APPCONTAINER_SOURCE_FILES,type WindowsAppContainerHostIo} from '../packages/core/windows-appcontainer-host-config.ts';
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
+import {approvalConfigurationSha256,type ApprovalVerification,type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
-import {appContainerHostOptions,boundAppContainerWorkerLauncher,readHostOptions} from '../apps/server/host.ts';
+import {appContainerHostOptions,boundAppContainerWorkerLauncher,readHostOptions,reportAppContainerRevocation,selectIsolationBackends} from '../apps/server/host.ts';
 import {WORKER_PROTOCOL_VERSION,type WorkerFrameV1} from '../packages/contracts/plugin-worker.ts';
 
 const LAUNCHER='C:/gen/launcher.exe',CONFIG='C:/operator/appcontainer.json',EVIDENCE='C:/operator/proof.json',LAUNCHER_SHA='e'.repeat(64);
@@ -33,14 +34,51 @@ function hostConfig(over:{launcherPath?:string;launcherSha256?:string;worker?:un
   return{version:1,approved:true,stagingRoot:over.stagingRoot??'C:/gen/staging',approvedConfiguration,
     proof:{platformProofRef:'operator-proof-1',platform:'win32',status:'PASS',recordedAt:new Date().toISOString(),backendId:'windows-appcontainer-v1',backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),backendSourceBlobSha:blobs.backendSourceBlobSha,proofScriptBlobSha:blobs.proofScriptBlobSha,evidenceRef:evidencePath,evidenceSha256:sha256(bytes)},
     // Synthetic approval record: tests inject a verifier; production has none.
-    approvalRecord:{securityReviewRef:'test-review',operatorSourceLockRef:'test-lock',evidenceSha256:sha256(bytes),launcherSha256:approvedConfiguration.launcherSha256,signature:'test-only'},
+    approvalRecord:SYNTHETIC_RECORD,
     ...(over.worker?{worker:over.worker}:{})};
 }
+const SIG=Buffer.alloc(64,1).toString('base64');
+const SYNTHETIC_RECORD={statement:'{}',signatures:{securityReview:{keyId:'security-review-v1',signature:SIG},operatorSourceLock:{keyId:'operator-source-lock-v1',signature:SIG}}};
+const seen:ApprovalVerifierInput[]=[];
+// Synthetic verifier outcomes only: production verification needs the HKLM anchor.
+const OK=(_record:unknown,expected:ApprovalVerifierInput):ApprovalVerification=>{seen.push(expected);return{ok:true,statementId:'00000000-0000-4000-8000-000000000001',audit:'UNRECORDED',currentness:{statementId:'00000000-0000-4000-8000-000000000001',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]}};};
+const FAIL=():ApprovalVerification=>({ok:false,failure:'SIGNATURE_INVALID',detail:'synthetic'});
 const ENV={HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:CONFIG};
 function io(config:unknown,over:Partial<WindowsAppContainerHostIo>={}):WindowsAppContainerHostIo{
-  return{verifyApproval:()=>true,readConfig:()=>typeof config==='string'?config:JSON.stringify(config),readBytes:path=>evidence.get(path)??readFileSync(path),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
+  return{verifyApproval:OK,readTrustAnchorAsync:async()=>({status:'UNAVAILABLE',reason:'synthetic'}),readConfig:()=>typeof config==='string'?config:JSON.stringify(config),readBytes:path=>evidence.get(path)??readFileSync(path),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
 }
 const hold=(env:NodeJS.ProcessEnv,config:unknown,over?:Partial<WindowsAppContainerHostIo>)=>{const c=composeWindowsAppContainerHost(env,io(config,over));return c.status==='HELD'?c.hold:c.status;};
+
+describe('extension-lane backend selection never falls back from windows-appcontainer-v1',()=>{
+  const docker={backendId:'windows-docker-container-v1'} as never;
+  it('selects no backend, and never consults the Docker proof, when an AppContainer composition holds (including after restart)',async()=>{
+    for(const env of [{HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1'},{HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_APPCONTAINER_CONFIG:'C:\missing\appcontainer.json'}]){
+      const options=appContainerHostOptions(env);
+      expect(options.appContainerComposition?.status).toBe('HELD');
+      let loads=0;
+      const selected=await selectIsolationBackends(options,async()=>{loads++;return{backend:docker};});
+      expect(selected).toEqual({configuredBackends:[],approvedBackendId:null});
+      expect(loads).toBe(0);
+    }
+  });
+  it('keeps the proven Docker lane only when no AppContainer configuration was supplied',async()=>{
+    expect(await selectIsolationBackends(appContainerHostOptions({}),async()=>({backend:docker}))).toEqual({configuredBackends:[docker],approvedBackendId:'windows-docker-container-v1'});
+    expect(await selectIsolationBackends({},async()=>null)).toEqual({configuredBackends:[],approvedBackendId:null});
+  });
+  it('records the shared backend revocation outcome on the isolated lane; unconfirmed cleanup is UNKNOWN',async()=>{
+    const notes:string[]=[];
+    const lane=(unknown:number)=>({revokeAll:async()=>({stopped:1-unknown,unknown}),noteBackendRevocation:(outcome:string)=>{notes.push(outcome);}});
+    expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>Promise.resolve('CONFIRMED' as const)})).toBe('CONFIRMED');
+    const error=console.error;console.error=()=>{};
+    try{
+      expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>Promise.resolve('UNKNOWN' as const)})).toBe('UNKNOWN');
+      expect(await reportAppContainerRevocation(lane(1),{revocationOutcome:()=>Promise.resolve('CONFIRMED' as const)})).toBe('UNKNOWN');
+      expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>null})).toBe('UNKNOWN');
+      expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>Promise.reject(new Error('x'))})).toBe('UNKNOWN');
+    }finally{console.error=error;}
+    expect(notes).toEqual(['CONFIRMED','UNKNOWN','UNKNOWN','UNKNOWN','UNKNOWN']);
+  });
+});
 
 describe('windows-appcontainer-v1 operator host composition',()=>{
   it('constructs nothing without explicit operator input and leaves host options unchanged',()=>{
@@ -100,24 +138,29 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     const {approvalRecord,...withoutApproval}=config;
     expect(hold(ENV,withoutApproval)).toBe('APPROVAL_RECORD_ABSENT');
     expect(hold(ENV,config,{verifyApproval:defaultWindowsAppContainerHostIo.verifyApproval})).toBe('APPROVAL_RECORD_UNVERIFIED');
-    expect(hold(ENV,{...config,approvalRecord:{...approvalRecord,evidenceSha256:'0'.repeat(64)}})).toBe('APPROVAL_RECORD_UNVERIFIED');
-    expect(hold(ENV,{...config,approvalRecord:{...approvalRecord,launcherSha256:'0'.repeat(64)}})).toBe('APPROVAL_RECORD_UNVERIFIED');
-    expect(hold(ENV,config,{verifyApproval:()=>false})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,{...config,approvalRecord:{...approvalRecord,signature:'legacy'}})).toBe('CONFIG_INVALID');
+    expect(hold(ENV,config,{verifyApproval:FAIL})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    seen.length=0;
     expect(hold(ENV,config)).toBe('COMPOSED');
+    // The verifier receives host-observed values, and the digest of the raw file minus approvalRecord.
+    expect(seen[0]).toEqual({evidenceSha256:(config.proof as {evidenceSha256:string}).evidenceSha256,launcherSha256:LAUNCHER_SHA,...BLOBS,osRelease:release(),workerEntrySha256:null,nodeSha256:null,configurationSha256:approvalConfigurationSha256(withoutApproval)});
+    expect(hold(ENV,{...config,stagingRoot:'C:/gen/other'})).toBe('COMPOSED');
+    expect(seen[1]!.configurationSha256).not.toBe(seen[0]!.configurationSha256);
   });
-  it('binds the committed candidate proof to the running sources, yet it never composes without a verified approval',()=>{
+  it('rejects the committed candidate proof once the backend source changed, until the proof is regenerated',()=>{
     const committed=join(process.cwd(),'docs','implementation','v3','m03-windows-appcontainer-native-proof.json');
     const bytes=readFileSync(committed),proof=JSON.parse(bytes.toString('utf8')),recorded=proof.approvedConfiguration,osRelease=proof.host.osRelease;
     expect(proof).toMatchObject({candidateOnly:true,reviewerApproval:false,independentSecurityReview:'ABSENT',operatorSourceLockApproval:'ABSENT',hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false}});
-    expect({launcherSourceBlobSha:recorded.launcherSourceBlobSha,backendSourceBlobSha:recorded.backendSourceBlobSha,proofScriptBlobSha:recorded.proofScriptBlobSha}).toEqual(BLOBS);
+    expect({launcherSourceBlobSha:recorded.launcherSourceBlobSha,proofScriptBlobSha:recorded.proofScriptBlobSha}).toEqual({launcherSourceBlobSha:BLOBS.launcherSourceBlobSha,proofScriptBlobSha:BLOBS.proofScriptBlobSha});
+    expect(recorded.backendSourceBlobSha).not.toBe(BLOBS.backendSourceBlobSha);
     const base=hostConfig({launcherSha256:recorded.launcherSha256}),approvedConfiguration={...base.approvedConfiguration,osRelease};
     const config={...base,approvedConfiguration,
       proof:{...base.proof,backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),evidenceRef:committed,evidenceSha256:sha256(bytes)},
-      approvalRecord:{...base.approvalRecord,evidenceSha256:sha256(bytes)}};
+      approvalRecord:base.approvalRecord};
     const real={readBytes:readFileSync,osRelease:()=>osRelease,fileSha256:()=>recorded.launcherSha256};
     const {approvalRecord,...withoutApproval}=config;
-    expect(hold(ENV,withoutApproval,real)).toBe('APPROVAL_RECORD_ABSENT');
-    expect(hold(ENV,config,{...real,verifyApproval:defaultWindowsAppContainerHostIo.verifyApproval})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,withoutApproval,real)).toBe('EVIDENCE_MISMATCH');
+    expect(hold(ENV,config,real)).toBe('EVIDENCE_MISMATCH');
     expect(hold(ENV,config,{...real,fileSha256:()=>'0'.repeat(64)})).toBe('LAUNCHER_DIGEST_MISMATCH');
   });
   it('rejects a worker binding whose bytes changed',()=>{
@@ -161,7 +204,7 @@ describe.skipIf(!nativeAvailable)('windows-appcontainer-v1 confined worker trans
     const config=hostConfig({launcherPath:launcher,launcherSha256,worker,stagingRoot:staging,evidencePath});
     await writeFile(evidencePath,evidence.get(evidencePath)!);
     await writeFile(configPath,JSON.stringify(config));
-    const composed=composeWindowsAppContainerHost({HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:configPath},{...defaultWindowsAppContainerHostIo,verifyApproval:()=>true});
+    const composed=composeWindowsAppContainerHost({HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_M03_APPCONTAINER_CONFIG:configPath},{...defaultWindowsAppContainerHostIo,verifyApproval:OK});
     if(composed.status!=='COMPOSED')throw new Error(composed.reason);
     const workerLauncher=boundAppContainerWorkerLauncher(composed,composed.backend,'1.0.0')!;
     const stagingLeft=()=>existsSync(staging)?readdirSync(staging).filter(entry=>entry.startsWith('gen-m03-')):[];

@@ -41,6 +41,8 @@ export interface WindowsAppContainerBackendOptions{
   approved:boolean;
   proof:PlatformProof|null;
   approvedConfiguration:WindowsAppContainerApprovedBackendConfiguration;
+  /** Live approval fence (host composition). On lapse every owned live launch is terminated. */
+  fence?:{assertCurrent():void;onLapse(handler:(lapse:unknown)=>void):()=>void};
 }
 
 const SHA256=/^[a-f0-9]{64}$/i,GIT_OBJECT=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
@@ -162,6 +164,10 @@ export async function sweepWindowsAppContainerOrphans(launcherPath:string,stagin
  * launcher diagnostics stay on stderr, which log() captures. */
 export interface WindowsAppContainerBackend extends ObservedVerificationBackend{
   launchInteractive(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<{launched:LaunchedProcess;stdin:Writable;stdout:Readable}>;
+  /** Throws APPROVAL_LAPSED once the composed approval is no longer current. */
+  assertCurrent():void;
+  /** After a lapse: CONFIRMED when every owned launch was terminated and cleaned up, else UNKNOWN. */
+  revocationOutcome():Promise<'CONFIRMED'|'UNKNOWN'>|null;
 }
 export function createWindowsAppContainerBackend(options:WindowsAppContainerBackendOptions):WindowsAppContainerBackend{
   const approvedConfiguration=assertApprovedConfiguration(options);
@@ -170,6 +176,12 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
   const launcherPath=approvedConfiguration.launcherPath,stagingRoot=resolve(options.stagingRoot),ledgerDir=join(stagingRoot,'ledger');
   const proof=options.proof?Object.freeze({...options.proof}):null;
   if(proof)assertProofCustody(proof,approvedConfiguration,configurationSha256);
+  // Revocation is enforced here, for every consumer sharing this backend
+  // (verification, background work, debug, code intelligence, plug-in workers).
+  const fence=options.fence,owned=new Set<{revoke():Promise<void>}>();
+  let revocation:Promise<'CONFIRMED'|'UNKNOWN'>|null=null;
+  const assertApproval=()=>{fence?.assertCurrent();};
+  fence?.onLapse(()=>{revocation??=Promise.allSettled([...owned].map(entry=>entry.revoke())).then(results=>results.every(result=>result.status==='fulfilled')?'CONFIRMED':'UNKNOWN');});
   const assertObservedLauncher=async():Promise<void>=>{
     const observed=await probeWindowsAppContainerBackend(launcherPath);
     if(!observed.installed||observed.launcherSha256!==approvedConfiguration.launcherSha256||observed.osRelease!==approvedConfiguration.osRelease)
@@ -183,6 +195,27 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
     if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
+    assertApproval();
+    // A launch that is still starting is owned too: revocation waits for it to
+    // settle (it is terminated by the post-status re-check) so CONFIRMED is
+    // never reported before its cleanup.
+    let settle!:(value:{clean:boolean;published?:LaunchedProcess})=>void;
+    const settled=new Promise<{clean:boolean;published?:LaunchedProcess}>(resolve=>{settle=resolve;});
+    const starting={revoke:async()=>{const result=await settled;if(result.published)await result.published.terminate();else if(!result.clean)backendError('CLEANUP_FAILED','A revoked AppContainer launch could not confirm cleanup.');}};
+    owned.add(starting);
+    let published:LaunchedProcess|undefined,clean=true;
+    try{
+      const result=await startLaunch();
+      published=result.launched;
+      return result;
+    }catch(error){
+      if(error instanceof HarnessError&&error.code==='CLEANUP_FAILED')clean=false;
+      throw error;
+    }finally{
+      owned.delete(starting);
+      settle(published?{clean,published}:{clean});
+    }
+    async function startLaunch():Promise<{launched:LaunchedProcess;run:LauncherRun}>{
     if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
     for(const value of request.argv)if(value.length>4096||value.includes('\0'))backendError('INVALID_INPUT','Launch argv is invalid.');
     const suffix=randomBytes(12).toString('hex'),profile=`gen-m03-${suffix}`;
@@ -232,6 +265,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       await assertObservedLauncher();
       await sweepOrphans(launcherPath,ledgerDir);
       request.assertCurrent();
+      assertApproval();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
       const args=['run',...(interactive?['--stdin']:[]),'--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
@@ -250,21 +284,26 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         await run.exit.catch(()=>null);
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not start a confined process.',{log:run.log().text.slice(0,2000)});
       }
-      return{launched:observe(run,status,statusFile,cleanup,request.signal),run};
+      const observed=observe(run,status,statusFile,cleanup,request.signal);
+      // The status wait can take up to ~80 s: a lapse during it must not publish the launch.
+      try{assertApproval();}catch(lapse){await observed.terminate();throw lapse;}
+      return{launched:observed,run};
     }catch(error){
       let cleanupFailure:unknown=null;
       try{await cleanup();}catch(failure){cleanupFailure=failure;}
       if(cleanupFailure)throw new HarnessError('CLEANUP_FAILED','AppContainer cleanup could not be confirmed after launch failure.',{launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
       throw error;
     }
+    }
   }
 
   function observe(run:LauncherRun,started:LauncherStatus,statusFile:string,cleanup:()=>Promise<void>,signal:AbortSignal):LaunchedProcess{
     const pid=started.pid,launcherPid=started.launcherPid??run.child.pid;
-    let terminated:Promise<void>|undefined;
+    let terminated:Promise<void>|undefined,revoked=false;
     const wait=(async()=>{
       const launcherExit=await run.exit;
       const final=await readStatus(statusFile);
+      if(revoked)backendError('APPROVAL_LAPSED','The AppContainer approval lapsed; the launch was terminated.',{pid});
       if(signal.aborted)return{exitCode:null,termination:'CANCELLED' as const};
       if(!final||final.state!=='EXITED'||final.pid!==pid||final.jobProcessesActive!==0)
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not confirm workload exit and job emptiness.',{launcherExit});
@@ -272,6 +311,18 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       return{exitCode:final.exitCode??launcherExit,termination:'NONE' as const};
     })();
     void wait.catch(()=>{});
+    const terminate=():Promise<void>=>terminated??=(async()=>{
+      try{
+        if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)await forceKill(launcherPid);
+        await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
+        for(let attempt=0;attempt<100&&processAlive(pid);attempt++)await pause(50);
+        if(processAlive(pid))backendError('CLEANUP_FAILED','The confined AppContainer process survived termination.',{pid});
+        await cleanup();
+        owned.delete(entry);
+      }catch(error){terminated=undefined;throw error;}
+    })();
+    const entry={revoke:async()=>{revoked=true;await terminate();}};
+    owned.add(entry);
     return{
       pid,
       identityToken:`windows-appcontainer:${started.appContainerSid}:${pid}`,
@@ -279,15 +330,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       // descendants share its job and AppContainer token.
       tree:async()=>processAlive(pid)?[pid]:[],
       wait:()=>wait,
-      terminate:()=>terminated??=(async()=>{
-        try{
-          if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)await forceKill(launcherPid);
-          await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
-          for(let attempt=0;attempt<100&&processAlive(pid);attempt++)await pause(50);
-          if(processAlive(pid))backendError('CLEANUP_FAILED','The confined AppContainer process survived termination.',{pid});
-          await cleanup();
-        }catch(error){terminated=undefined;throw error;}
-      })(),
+      terminate,
       log:async()=>run.log(),
     };
   }
@@ -301,10 +344,12 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     configurationDigest:configurationSha256,
     launch:async request=>{
       const controller=new AbortController();
-      const launched=await launchObserved({...request,environment:{},timeoutMs:600_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:()=>{}});
+      const launched=await launchObserved({...request,environment:{},timeoutMs:600_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:assertApproval});
       return{id:`windows-appcontainer-${launched.pid}`,terminate:launched.terminate};
     },
     launchObserved,
+    assertCurrent:assertApproval,
+    revocationOutcome:()=>revocation,
     launchInteractive:async request=>{
       const {launched,run}=await launchInternal(request,true);
       return{launched,stdin:run.child.stdin!,stdout:run.child.stdout!};
