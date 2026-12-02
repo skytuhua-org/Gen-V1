@@ -31,6 +31,31 @@ under `C:\Program Files`) and points the operator config at those paths.
 | Custody objects: each bound file, its directory, the host root, every folder inside the host root on the way to a host runtime file, host runtime files (`process.execPath`, `apps/server/main.ts`, `apps/server/host.ts`, the AppContainer core modules, launcher source, proof script) | Owned by SYSTEM, Administrators or TrustedInstaller; not a reparse point; every other allow ACE grants at most read/execute (inherit-only CREATOR OWNER allowed) |
 | Every ancestor above the custody objects (above the host root), up to the volume root | Trusted owner; not a reparse point; others may read/list and add entries (as `C:\` grants Users), never delete, delete-child, write-DAC, write-owner or write-attribute rights |
 
+### Module lookup folders
+
+An audit of the host found optional bare imports that may be absent from the
+install (`import('@anthropic-ai/claude-agent-sdk')`, `import('@cursor/sdk')`,
+`import('@earendil-works/pi-coding-agent')`) and several `createRequire` users
+(for example `packages/runtime-pi`, `packages/capabilities/pdf.ts`). A bare
+specifier that misses the host's own `node_modules` makes Node keep searching
+`node_modules` folders in every parent up to the volume root, and CommonJS
+`require` also searches `~\.node_modules`, `~\.node_libraries` and
+`<node dir>\lib\node`. The repository can't show that no such lookup
+happens, so the check enforces it instead. Every `<dir>\node_modules` for each
+custody directory and each ancestor (including `<host>\node_modules` and
+`C:\node_modules`), plus those three global folders, must either not exist or
+meet the full custody rule (trusted owner, no reparse point, others read and
+execute only). Creating one later is caught by the next recheck. Absent folders pass,
+so an ordinary administrator layout is not blocked; `<host>\node_modules` must
+be a real directory, not a junction. Folders under an existing `node_modules`
+(for example pnpm's junctions) are not enumerated.
+
+Provisioning: after copying, set the owner of the whole tree to
+`BUILTIN\Administrators` and reset ACLs to inherit from `C:\Program Files`
+(`icacls <dir> /setowner *S-1-5-32-544 /T` then `icacls <dir> /reset /T`).
+Objects owned by an individual administrator account (Windows' default for
+objects an administrator creates) are refused, as in #3211.
+
 `ALL APPLICATION PACKAGES` read/execute (inherited from `C:\Program Files`) is
 allowed so the AppContainer can still load the worker and Node. Paths must be
 normalized drive-absolute paths; UNC and `\?\` paths are refused. Failure to
@@ -51,7 +76,7 @@ describe any object (PowerShell error, missing object) fails closed.
   can compose again.
 
 Cost: one fixed-path System32 PowerShell call plus three async hashes per
-launch: about 2.1 s for 25 objects on the Windows Server 2022 test host. Launches
+launch: about 2.0 s for 42 objects (custody objects, ancestors and module lookup folders) on the Windows Server 2022 test host. Launches
 are infrequent, so no weaker fence was needed.
 
 ## Threat boundary
@@ -70,10 +95,8 @@ inside the host tree that is not in the custody list (files are not
 enumerated; new files inherit the directory ACL); same-user debugging of the
 host process and `NODE_OPTIONS` injection (#3211 threat model); the window
 between the last recheck and `CreateProcess` inside the launcher, which needs
-the attacker to already hold administrator rights on a custody object; Node
-module resolution walking `node_modules` folders above the host root (for
-example a user-created `C:\node_modules`), which matters only for a bare
-import that the host root's own `node_modules` does not satisfy.
+the attacker to already hold administrator rights on a custody object; `NODE_PATH`, which, like `NODE_OPTIONS`,
+is the host account's own process environment.
 
 ## Tests
 

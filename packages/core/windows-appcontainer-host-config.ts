@@ -185,7 +185,7 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   }
   // Install custody (verifier design R3-1): never compose from a user-writable install.
   let custodyPlan: ReturnType<typeof installCustodyPlan>;
-  try { custodyPlan = installCustodyPlan({launcherPath: approved.launcherPath, workerEntryPath: config.worker?.entryPath, nodePath: config.worker?.nodePath, hostRuntime: io.installCustody.hostRuntimePaths()}); } catch (cause) { return held('INSTALL_CUSTODY_UNTRUSTED', (cause as Error).message); }
+  try { custodyPlan = installCustodyPlan({launcherPath: approved.launcherPath, workerEntryPath: config.worker?.entryPath, nodePath: config.worker?.nodePath, hostRuntime: io.installCustody.hostRuntimePaths(), moduleGlobalFolders: io.installCustody.moduleGlobalFolders?.()}); } catch (cause) { return held('INSTALL_CUSTODY_UNTRUSTED', (cause as Error).message); }
   const custodyProblem = checkInstallCustody(custodyPlan, io.installCustody);
   if (custodyProblem) return held('INSTALL_CUSTODY_UNTRUSTED', `The launcher, worker, Node runtime or host tree is not in an administrator-owned, non-user-writable location: ${custodyProblem}`);
   // Bytes hashed before custody was confirmed are trusted only if still unchanged.

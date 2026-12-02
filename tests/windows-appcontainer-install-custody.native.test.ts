@@ -64,6 +64,20 @@ describe.skipIf(!enabled)('windows-appcontainer install custody on real ACLs',()
       }finally{await rm(dir,{recursive:true,force:true});}
     }
   },60_000);
+  it('holds when a node_modules lookup folder above the bound files is user-owned or user-writable',async()=>{
+    const folder=join(install,'node_modules');
+    await mkdir(folder);
+    execFileSync(icacls,[folder,'/setowner','*S-1-5-32-544','/Q']);execFileSync(icacls,[folder,'/reset','/Q']);
+    try{
+      expect(problem()).toBeNull();
+      execFileSync(icacls,[folder,'/grant','*S-1-5-32-545:(OI)(CI)(M)','/Q']);
+      expect(problem()).toMatch(/Module lookup folder .*node_modules grants S-1-5-32-545 rights beyond read/);
+      execFileSync(icacls,[folder,'/remove:g','*S-1-5-32-545','/Q']);
+      execFileSync(icacls,[folder,'/setowner',process.env.USERNAME!,'/Q']);
+      expect(problem()).toMatch(/Module lookup folder .*node_modules is not owned/);
+    }finally{await rm(folder,{recursive:true,force:true});}
+    expect(problem()).toBeNull();
+  },60_000);
   it('fails closed when a custody path does not exist',()=>{
     expect(checkInstallCustody(installCustodyPlan({launcherPath:join(install,'bin','missing.exe'),hostRuntime:[]}),defaultInstallCustodyIo)).toMatch(/does not exist/);
   },60_000);
