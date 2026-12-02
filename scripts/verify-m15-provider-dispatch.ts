@@ -21,12 +21,13 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
   if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('M15 provider dispatch verification requires Windows x64.');
   if (!isAbsolute(input.setup) || !isAbsolute(input.unpacked)) throw Error('Pass absolute installer and expected unpacked-directory paths.');
   const setup = await realpath(input.setup), unpacked = await realpath(input.unpacked);
-  const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], {cwd: process.cwd(), encoding: 'utf8'}).trim();
-  if (!/^[0-9a-f]{40}$/.test(sourceSha)) throw Error('Could not bind verification to the checked-out source SHA.');
+  const harnessSourceSha = execFileSync('git', ['rev-parse', 'HEAD'], {cwd: process.cwd(), encoding: 'utf8'}).trim();
+  const productSourceSha = process.env.M15_PRODUCT_SOURCE_SHA ?? harnessSourceSha;
+  if (!/^[0-9a-f]{40}$/.test(harnessSourceSha) || !/^[0-9a-f]{40}$/.test(productSourceSha)) throw Error('Could not bind verification to the checked-out source SHA.');
   const installerSha256 = await hashFile(setup), expected = await packageContentManifest(unpacked);
   const binding: InstalledVerifierBuildBinding = {
-    reference: 'local-owned-m15-provider-verification:' + sourceSha + ':' + installerSha256.slice(0, 16),
-    sourceSha, installerSha256, payloadSha256: expected.sha256,
+    reference: 'local-owned-m15-provider-verification:' + productSourceSha + ':' + installerSha256.slice(0, 16),
+    sourceSha: productSourceSha, installerSha256, payloadSha256: expected.sha256,
   };
 
   let seed: InstalledWorkbenchSeed | undefined;
@@ -50,11 +51,11 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
       },
       onVerifiedInstalledPage: async context => {
         if (!seed) throw Error('M15 provider seed missing.');
-        if (context.provenance.sourceSha !== sourceSha || context.provenance.installerSha256 !== installerSha256 || context.provenance.payloadSha256 !== expected.sha256) throw Error('M15 callback provenance mismatch.');
+        if (context.provenance.sourceSha !== productSourceSha || context.provenance.installerSha256 !== installerSha256 || context.provenance.payloadSha256 !== expected.sha256) throw Error('M15 callback provenance mismatch.');
         await verifyInstalledWorkbenchUI(context.page, seed, context.iteration, observations, fixture);
         return {
           kind: 'm15-provider-dispatch', status: 'PASS', iteration: context.iteration,
-          sourceSha, buildReference: context.buildReference,
+          sourceSha: productSourceSha, harnessSourceSha, buildReference: context.buildReference,
           binding: {provider: 'opencode-go', modelId: 'opencode-go/minimax-m3.1-flash-free', api: 'openai-completions', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions'},
           ownedFixture: fixture.receipt(),
           observations: observations.filter(entry => entry.iteration === context.iteration),
@@ -68,7 +69,8 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
       createdAt: new Date().toISOString(),
       passed: result.receipt.passed === true && fixture.requests.length === 2,
       scope: 'M15 issue #1033 provider dispatch from the installed packaged product: queued AFTER_CURRENT source-aware input dispatches exactly once after the active run settles; request content is source-bound; result and custody survive restart; unrelated task remains untouched.',
-      sourceSha,
+      sourceSha: productSourceSha,
+      harnessSourceSha,
       installerSha256,
       payloadSha256: expected.sha256,
       binding: {provider: 'opencode-go', modelId: 'opencode-go/minimax-m3.1-flash-free', api: 'openai-completions', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions'},
