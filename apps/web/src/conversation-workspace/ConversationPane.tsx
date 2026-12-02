@@ -1,20 +1,22 @@
-import {Fragment,useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {Fragment,useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ConversationReadState} from './reader';
 import type {ScopedConversation} from './useScopedConversation';
 import './conversation-pane.css';
 import {ConversationFind} from '../ConversationFind';
 import {ErrorState} from '../../../../packages/ui-shell/Feedback';
-import {formatMessageTime,formatAbsoluteTime,messageRoleLabel} from '../message-meta';
-import {ConversationDayDivider,dayBreaks,useLocalNow} from '../message-day';
+import {formatMessageDateTime,formatMessageTime,messageRoleLabel} from '../message-meta';
+import {ConversationDayDivider,MessageTime,dayBreaks,useLocalNow} from '../message-day';
+import type {TimeFormat} from '../time-format';
 
 export interface ConversationPaneProps {
   conversation: ScopedConversation;
   hidden?: boolean;
   renderComposer?: (state: ConversationReadState) => ReactNode;
   renderContext?: (state: ConversationReadState) => ReactNode;
+  timeFormat?: TimeFormat;
 }
 /** Presentation only. The ordinary composer and all command admission belong to the parent. */
-export function ConversationPane({conversation: {state, reader}, hidden = false, renderComposer, renderContext}: ConversationPaneProps) {
+export function ConversationPane({conversation: {state, reader}, hidden = false, renderComposer, renderContext, timeFormat = 'system'}: ConversationPaneProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLElement>(null);
   const reading = useRef<{key: string | null; follow: boolean; top: number; anchor: {id: string; offset: number} | null; latest: string | null}>({key: null, follow: true, top: 0, anchor: null, latest: null});
@@ -31,8 +33,6 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
     return () => {document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', releaseFocus, true);};
   }, []);
   const [atBottom, setAtBottom] = useState(true), [newMessages, setNewMessages] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {const i = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(i);}, []);
   const latest = state.messages.at(-1)?.head.id ?? null;
   function remember() {
     const element = viewport.current;
@@ -85,8 +85,8 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
     <div ref={viewport} className="scoped-conversation-transcript" role="region" aria-label="Conversation transcript" aria-busy={pending} tabIndex={0} onScroll={remember}>
       <div className="scoped-conversation-messages">
         {state.nextCursor && <button type="button" className="ui-action-trigger" disabled={pending || state.historyLimited} onClick={() => {focusAfterRead.current = reading.current.anchor?.id ?? state.messages[0]?.head.id ?? null; void reader.loadOlder();}}>{state.historyLimited ? 'History limit reached' : state.historyPending ? 'Loading older messages…' : 'Load older messages'}</button>}
-        {state.messages.map((message,index) => {const roleLabel=messageRoleLabel(message.head.role,'Activity'),t=formatMessageTime(message.head.createdAt,now);return <Fragment key={message.head.id}>{rowBreaks.has(index) && <ConversationDayDivider dayKey={rowBreaks.get(index) ?? ''} now={localNow}/>}<article data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+', '+(formatAbsoluteTime(message.head.createdAt)||'time unknown')}>
-          <span className="scoped-conversation-role">{roleLabel}{t?' · '+t:''}</span>
+        {state.messages.map((message,index) => {const roleLabel=messageRoleLabel(message.head.role,'Activity'),hasTime=Boolean(message.head.role!=='activity'&&formatMessageTime(message.head.createdAt,timeFormat));return <Fragment key={message.head.id}>{rowBreaks.has(index) && <ConversationDayDivider dayKey={rowBreaks.get(index) ?? ''} now={localNow}/>}<article data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+', '+(formatMessageDateTime(message.head.createdAt,timeFormat)||'time unknown')}>
+          <span className="scoped-conversation-role">{roleLabel}{hasTime&&<>{' · '}<MessageTime createdAt={message.head.createdAt} timeFormat={timeFormat}/></>}</span>
           <div className="scoped-conversation-text">{message.text}</div>
           {message.tail.nextContentCursor && <button type="button" className="ui-action-trigger" disabled={message.pending || message.limited} onClick={() => {focusAfterRead.current = message.head.id; void reader.loadContent(message.head.id);}}>{message.limited ? 'Content limit reached' : message.pending ? 'Loading text…' : 'Read more'}</button>}
         </article></Fragment>;})}

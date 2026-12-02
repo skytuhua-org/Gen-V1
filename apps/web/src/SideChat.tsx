@@ -9,13 +9,14 @@ import {Markdown} from './Markdown';
 import {CopyButton} from './CopyButton';
 import {journalCompareAndSwap,journalGeneration,journalRead,journalReadRecord,journalSubscribe,journalWrite} from './journal';
 import {useThreadMessages} from './thread-messages';
-import {ConversationDayDivider,dayBreaks,useLocalNow} from './message-day';
+import {ConversationDayDivider,MessageTime,dayBreaks,useLocalNow} from './message-day';
+import type {TimeFormat} from './time-format';
 import {Select} from '../../../packages/ui-shell/Select';
 import './side-chat.css';
 
 export interface SideChatHandle {ask(content:string):Promise<void>}
 const errorMessage=(cause:unknown)=>cause instanceof Error?cause.message:'The side question could not be sent.';
-export function SideChat({parent,snapshot,modelId,open,onClose,refresh,ref}:{parent:Thread;snapshot:Snapshot;modelId:string;open:boolean;onClose:()=>void;refresh:()=>Promise<void>;ref?:Ref<SideChatHandle>}){
+export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeFormat='system',ref}:{parent:Thread;snapshot:Snapshot;modelId:string;open:boolean;onClose:()=>void;refresh:()=>Promise<void>;timeFormat?:TimeFormat;ref?:Ref<SideChatHandle>}){
  const storageKey=storageKeyFor.sideSelected(parent.id);
  const [selectedId,setSelectedId]=useState<string|null>(()=>readString(storageKey));
  const side=snapshot.threads.find(thread=>thread.id===selectedId&&thread.sideParentId===parent.id);
@@ -69,7 +70,7 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,ref}:{par
    {histories.length>0&&<label className="side-chat-history"><span className="sr-only">Side conversation history</span><Select aria-label="Side conversation history" disabled={busy} value={side?.id??''} onValueChange={value=>select(value||null)} options={[{value:'',label:'New question'},...histories.map(thread=>({value:thread.id,label:displayThreadTitle(thread)+(thread.runId?' · Working':'')}))]}/></label>}
    <div ref={scroll} className="side-chat-messages" role="log" aria-label="Side conversation messages" onScroll={()=>{const element=scroll.current;if(element)tail.current=element.scrollHeight-element.scrollTop-element.clientHeight<48;}}>
     {!messages.length&&<p className="side-chat-empty">Ask about this conversation without interrupting the main task.</p>}
-    {messages.map((message,index)=><Fragment key={message.id}>{rowBreaks.has(index)&&<ConversationDayDivider dayKey={rowBreaks.get(index)??''} now={localNow}/>}<div className={'side-message side-message-'+message.role}><span className="sr-only">{message.role==='user'?'You':'Agent'}</span><Markdown text={message.content} animate={message.role==='assistant'&&working}/><CopyButton text={message.content} label="Copy message"/></div></Fragment>)}
+    {messages.map((message,index)=><Fragment key={message.id}>{rowBreaks.has(index)&&<ConversationDayDivider dayKey={rowBreaks.get(index)??''} now={localNow}/>}<div className={'side-message side-message-'+message.role}><span className="sr-only">{message.role==='user'?'You':'Agent'}</span><MessageTime createdAt={message.createdAt} timeFormat={timeFormat}/><Markdown text={message.content} animate={message.role==='assistant'&&working}/><CopyButton text={message.content} label="Copy message"/></div></Fragment>)}
     {working&&<div className="side-chat-working" role="status"><LoaderCircle size={13} className="spinning"/>Thinking…</div>}
     {side?.error&&<p className="error-text" role="status">{side.error}</p>}
    </div>

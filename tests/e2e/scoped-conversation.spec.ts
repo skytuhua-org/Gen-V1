@@ -30,6 +30,18 @@ async function fixture(page: Page, count = 15, long = false, strict = false) {
   return {reads, change: () => {changed = true; count++;}, epoch: () => {epoch++;}, activity: () => {working = true;}, holdContext: () => {contextGate = new Promise<void>(done => {release = done;}); return () => release?.();}, revoke: () => {revoked = true;}};
 }
 const scroll = (page: Page) => page.getByRole('region', {name: 'Conversation transcript'});
+test('exposes absolute local send-time metadata on scoped messages', async ({page}) => {
+  await fixture(page);
+  const article=page.locator('[data-message-id="m-0"]'),time=article.locator('time[data-message-time]');
+  await expect(time).toBeVisible();
+  const expected=await page.evaluate(()=>new Date('2026-11-06T00:00:00Z').toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',hour12:false}));
+  await expect(time).toHaveText(expected);
+  await expect(time).toHaveAttribute('datetime','2026-11-06T00:00:00Z');
+  expect(await time.getAttribute('title')).toContain('2026');
+  expect(await time.getAttribute('aria-label')).toBe(await time.getAttribute('title'));
+  await expect(article).toHaveAttribute('aria-label',/Assistant, .*2026/);
+  expect(await time.evaluate(el=>el.tabIndex)).toBe(-1);
+});
 test('uses the actual module with a supplied composer and real epoch, with no global reads', async ({page}) => {
   const f = await fixture(page); await expect(page.getByLabel('Parent epoch')).toHaveText('37');
   await expect(page.getByRole('textbox')).toHaveValue('Parent-owned draft');
@@ -78,6 +90,8 @@ test('stays within short narrow light and dark panes at 200% zoom with reduced m
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.getByRole('textbox')).toBeVisible();
     expect(await scroll(page).evaluate(el => el.clientHeight)).toBeGreaterThan(0);
+    await expect(page.locator('time[data-message-time]').first()).toBeVisible();
+    expect(await scroll(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.getByRole('textbox').scrollIntoViewIfNeeded();
     await expect(page.getByRole('textbox')).toBeInViewport();
     await page.screenshot({path: testInfo.outputPath(theme === 'light' ? '02-light-short-zoom.png' : '03-dark-short-zoom.png')});
