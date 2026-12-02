@@ -106,6 +106,8 @@ it('passes one private physical receipt per documented response and keeps opaque
     providerId: 'openai', modelId: `openai/${fixture.model.id}`, source: 'provider_response', format: 'openai-responses',
     raw: { input: 1000, output: 200, cacheRead: 700, cacheWrite: 25, reasoning: 80, reportedCost: null },
   } });
+  expect(physical[1].attemptUsage?.pricing).toMatchObject({ amount: expect.closeTo(0.021), currency: 'USD' });
+  expect(String((physical[1].attemptUsage?.pricing as {version?:string}|undefined)?.version)).toMatch(/^pi-openai-cost-[a-f0-9]{16}$/);
   expect(receipts.some(receipt => receipt.attemptUsage?.attemptScope === 'unresolved')).toBe(true);
   expect(JSON.stringify(receipts)).not.toMatch(/provider-payload-must-not-leave|resp_synthetic|synthetic-account/);
   expect(fixture.messages.some(message => message.event?.type === 'usage')).toBe(true);
