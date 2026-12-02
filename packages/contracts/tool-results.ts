@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
 
 /** M12 prerequisite subset: private host results, not public DataRecords. */
@@ -11,7 +12,7 @@ export const TOOL_RESULT_LIMITS = Object.freeze({
 });
 export interface ToolResultLimits { maxResultBytes: number; maxProgramBytes: number; maxThreadBytes: number }
 const id = z.string().min(1).max(200);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const hash = Sha256Hex;
 export const privateToolResultRefSchema = z.string().regex(/^result_[a-f0-9]{32}$/);
 export const toolResultStatusSchema = z.enum(['SUCCEEDED', 'FAILED']);
 export type ToolResultStatus = z.infer<typeof toolResultStatusSchema>;

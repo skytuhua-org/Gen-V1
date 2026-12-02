@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError, type ResourceGrant } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
 import {
   TOOL_RESULT_LIMITS, privateToolResultRefSchema, sameToolOwner, toolResultErrorSchema, toolResultGrantSchema,
@@ -11,7 +12,7 @@ import { digest, type Store } from '../storage/store.ts';
 import { resolveGrant } from './security.ts';
 
 const KIND = 'privateToolResult', ACCESS_KIND = 'privateToolResultAccess';
-const hash = z.string().regex(/^[a-f0-9]{64}$/), id = z.string().min(1).max(200);
+const hash = Sha256Hex, id = z.string().min(1).max(200);
 const grantsSchema = z.array(toolResultGrantSchema).max(TOOL_RESULT_LIMITS.maxGrants);
 const recordSchema = z.strictObject({
   version: z.literal(1), resultRef: privateToolResultRefSchema, revision: z.literal(1), owner: toolOwnerSchema,

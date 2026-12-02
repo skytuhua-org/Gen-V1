@@ -4,6 +4,7 @@ import {
   nestedCallV1Schema, pythonKernelV1Schema, toolProgramV1Schema,
   type NestedCallV1, type PythonKernelV1, type ToolProgramV1,
 } from '../../../packages/contracts/tool-program';
+import { Sha256Hex } from '../../../packages/contracts/hashing';
 import { sameToolOwner } from '../../../packages/contracts/tool-results';
 import { ApiError, authenticated, command, read } from './api';
 import './tool-programs.css';
@@ -20,7 +21,7 @@ const modelSchema = z.strictObject({
 type ProgramModel = z.infer<typeof modelSchema>;
 type ProgramEntry = ProgramModel['programs'][number];
 const rangeSchema = z.strictObject({
-  resultRef: z.string().min(1).max(200), revision: z.literal(1), sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  resultRef: z.string().min(1).max(200), revision: z.literal(1), sha256: Sha256Hex,
   bytes: z.number().int().nonnegative().max(8 * 1024 * 1024), status: z.enum(['SUCCEEDED', 'FAILED']),
   contentType: z.enum(['application/json', 'text/plain']), offset: z.number().int().nonnegative(), end: z.number().int().nonnegative(),
   nextOffset: z.number().int().nonnegative().nullable(), totalBytes: z.number().int().nonnegative().max(8 * 1024 * 1024),

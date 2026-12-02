@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
 
 export const DEFAULT_PROGRAM_LIMITS = Object.freeze({
@@ -10,7 +11,7 @@ export const DEFAULT_PROGRAM_LIMITS = Object.freeze({
  * 8 MiB frame. These bound retained input data, not whole-process memory/RSS. */
 export const PROGRAM_INPUT_LIMITS = Object.freeze({ maxBytes: 4 * 1024 * 1024, maxNodes: 100_000, maxDepth: 64 });
 const integer = (max: number) => z.number().int().positive().max(max);
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const digest = Sha256Hex;
 const id = z.string().min(1).max(200);
 const uniqueNames = z.array(id).max(64).refine(names => new Set(names).size === names.length, 'Tool names must be unique');
 export const programInputRefsSchema = z.array(id).max(64)

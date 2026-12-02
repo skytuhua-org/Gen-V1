@@ -7,6 +7,7 @@ import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { DEFAULT_PROGRAM_LIMITS, programLimitsSchema, type ProgramBackendProof, type ProgramExecutionRequest, type ProgramExecutor } from '../contracts/tool-program.ts';
 import type { ApprovedLaunch, ExecutionBackend, ExecutionHandle, PlatformProof } from '../core/execution-policy.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
@@ -20,7 +21,7 @@ export const PYTHON_PREFLIGHT_DIRECTORY_LIMITS = Object.freeze({ maxEntries: 409
 const WORKER_PATH = fileURLToPath(new URL('./python-program-worker.py', import.meta.url));
 const CONFINEMENT_PATH = fileURLToPath(new URL('./python-confinement.py', import.meta.url));
 const SUPERVISOR_PATH = fileURLToPath(new URL('./python-program-supervisor.py', import.meta.url));
-const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const hashSchema = Sha256Hex;
 const pathSchema = z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes('\0'));
 const pinnedFileSchema = z.strictObject({ path: pathSchema, sha256: hashSchema });
 const configurationSchema = z.strictObject({
