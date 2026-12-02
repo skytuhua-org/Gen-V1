@@ -15,6 +15,7 @@ import { taskPaths, validateSessionPath } from "./session.ts";
 import { terminateProcessTree } from "./process-tree.ts";
 import {assertModelOnlyInput,type ModelPurpose} from '../runtime/model-only.ts';
 import {MEMORY_CHECKPOINT_TIMEOUT_MS,requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
+import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from "../core/trusted-module-resolution.ts";
 
 interface Worker {
   process: ChildProcess; ctx?: RunContext; allowed: Set<string>; active: boolean; stopping: boolean; transportFailed?: boolean;
@@ -82,7 +83,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
     assertAuthority(authority);
     await mkdir(taskPaths(storage, ctx?.threadId ?? "models").agentDir, { recursive: true, mode: 0o700 });
     assertAuthority(authority);
-    const child = spawn(process.execPath, ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, fileURLToPath(new URL("./worker.ts", import.meta.url))], {
+    const child = spawn(process.execPath, ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, ...TRUSTED_MODULE_PRELOAD_ARGUMENTS, fileURLToPath(new URL("./worker.ts", import.meta.url))], {
       cwd: taskPaths(storage, "worker").agentDir,
       stdio: ["ignore", "ignore", "ignore", "ipc"], detached: process.platform !== "win32", windowsHide: true,
       env: workerEnvironment(), serialization: "advanced",

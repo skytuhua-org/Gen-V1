@@ -1614,21 +1614,29 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   });
   await page.goto('/');
   const trigger = page.getByRole('button', { name: 'Saved drafts', exact: true });
+  const openDrafts = async () => {
+    if (await trigger.isVisible()) await trigger.click();
+    else {
+      await page.getByRole('button', { name: 'More composer actions', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Saved drafts', exact: true }).click();
+    }
+  };
   await expect(trigger).toBeDisabled();
   await expect(trigger).toHaveAttribute('title', 'Loading saved drafts…');
   pending.splice(0).forEach(resolve => resolve());
   await expect(trigger).toBeEnabled();
-  await trigger.click();
+  await openDrafts();
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
   behavior = 'error';
   await page.reload();
   await expect(trigger).toBeEnabled();
-  await expect(trigger).toHaveAttribute('title', 'Saved drafts are unavailable — click to retry.');
+  await expect(trigger).toHaveAttribute('title', 'Saved drafts are unavailable. Click to retry.');
   behavior = 'ready';
-  await trigger.click();
-  await trigger.click();
+  await openDrafts();
+  await page.keyboard.press('Escape');
+  await openDrafts();
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
 });
 

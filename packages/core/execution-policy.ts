@@ -50,6 +50,8 @@ export interface ExecutionBackend {
   /** Immutable digest of the operator-approved backend configuration, when
    * the backend has configuration whose exact custody is security relevant. */
   configurationDigest?: string;
+  /** `none`: the backend delivers no secret material, so a profile or launch with secretRefs is refused before any resolution. */
+  secretDelivery?: 'none';
   launch(request: ApprovedLaunch): Promise<ExecutionHandle>;
 }
 
@@ -233,6 +235,9 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
   const backend = selection.backend;
   if (backend.backendId !== profile.backendId) {
     return deny(['The operator-approved backend does not match the backend declared by the execution profile.']);
+  }
+  if (profile.secretRefs.length && backend.secretDelivery === 'none') {
+    return deny([`SECRET_REFS_UNSUPPORTED: backend ${backend.backendId} delivers no secret material; secret references are refused.`]);
   }
   if (!profile.platformProofRef || !hasCurrentPlatformProof(backend) || backend.proof?.platformProofRef !== profile.platformProofRef) {
     return blocked('PLATFORM_PROOF_REQUIRED', ['Launch requires a PASS proof for this host and backend platform matching the profile platformProofRef.']);

@@ -7,9 +7,15 @@ async function expectLiveUsageAccess(scope:Page|Locator){
  await expect.poll(async()=>await direct.isVisible()||await overflow.isVisible()).toBe(true);
 }
 async function expectLiveUsagePressed(scope:Page|Locator,page:Page,label:'Show live usage'|'Hide live usage',pressed:'true'|'false'){
- const direct=scope.getByRole('button',{name:label,exact:true}),overflow=scope.getByRole('button',{name:'More composer actions',exact:true});
- await expect.poll(async()=>await direct.isVisible()||await overflow.isVisible()).toBe(true);
- if(await direct.count()){await expect(direct).toHaveAttribute('aria-pressed',pressed);return;}
+ const direct=scope.locator('.composer-usage-launcher');
+ // The overflow keeps its real control mounted out of flow. Wait for that
+ // source of truth before choosing the visible direct or overflow contract;
+ // role queries alone can race the transient overflow trigger during reloads.
+ await expect(direct).toHaveAttribute('aria-label',label);
+ await expect(direct).toHaveAttribute('aria-pressed',pressed);
+ if(await direct.isVisible())return;
+ const overflow=scope.getByRole('button',{name:'More composer actions',exact:true});
+ await expect(overflow).toBeVisible();
  await overflow.click();
  const item=page.getByRole('menuitem',{name:label,exact:true});
  await expect(item).toHaveAttribute('aria-pressed',pressed);
