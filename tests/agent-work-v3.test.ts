@@ -54,6 +54,7 @@ function fixture(options: {
   onSend?: (input: AgentWorkSend) => Promise<void> | void;
   grants?: Partial<ResourceGrant>[];
   runtimeFactory?: ChildFactory;
+  newTaskProfile?: ConstructorParameters<typeof AgentWorkCoordinator>[0]['newTaskProfile'];
 } = {}) {
   const base = realpathSync(tmpdir()), directory = mkdtempSync(join(base, 'agent-work-')), store = new Store(directory);
   const children: FakeChild[] = [];
@@ -67,6 +68,7 @@ function fixture(options: {
     resourceResolver: options.resourceResolver,
     globalBudget: options.globalBudget,
     captureAttemptUsage: options.captureAttemptUsage,
+    newTaskProfile: options.newTaskProfile,
     runtimeFactory: options.runtimeFactory ?? (() => { const child = new FakeChild(options.steer ?? false, options.onSend); children.push(child); return child; }),
   };
   const coordinator = new AgentWorkCoordinator(hooks);
@@ -93,6 +95,28 @@ function fixture(options: {
 const validOutput = {outcome: 'COMPLETED', summary: 'done', evidenceRefs: [], requirementIds: ['r1']};
 
 describe('AgentWorkV1 admission and role gates', () => {
+
+  it('applies an operator-approved profile only when creating a new child thread', async () => {
+    const f = fixture({newTaskProfile: role => role === 'PLAN_READ' ? {providerId: 'openai', accountId: 'profile-account', modelId: 'openai/profile-model', thinkingLevel: 'low'} : null});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const child = f.store.get<Thread>('thread', work.childOwner.threadId);
+    expect(child).toMatchObject({modelId: 'openai/profile-model', accountId: 'profile-account', thinkingLevel: 'low'});
+    expect(f.store.get<Thread>('thread', f.parentThread.id)).toMatchObject({modelId: 'test/model', accountId: 'acct-1'});
+    expect(f.children[0]?.sent[0]?.owner.threadId).toBe(work.childOwner.threadId);
+  });
+
+  it('fails closed when the enabled profile resolver rejects instead of falling back to the parent binding', async () => {
+    const f = fixture({newTaskProfile: () => { throw Object.assign(new Error('missing approved profile'), {code: 'MODEL_PROFILE_UNKNOWN'}); }});
+    await expect(f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal)).rejects.toMatchObject({code: 'MODEL_PROFILE_UNKNOWN'});
+    expect(f.store.all('agentWork')).toHaveLength(0);
+    expect(f.store.all<Thread>('thread').some(thread => thread.kind === 'delegate')).toBe(false);
+  });
+
+  it('keeps the established parent binding only when no new-task profile feature is supplied', async () => {
+    const f = fixture({newTaskProfile: () => null});
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    expect(f.store.get<Thread>('thread', work.childOwner.threadId)).toMatchObject({modelId: 'test/model', accountId: 'acct-1'});
+  });
   it('stays fully closed while agents.workV1 is off, including the registry default', async () => {
     expect(capabilityEnabled('agents.workV1')).toBe(false);
     const f = fixture({flags: {}});

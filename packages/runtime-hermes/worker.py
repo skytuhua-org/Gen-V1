@@ -84,6 +84,109 @@ def parse_result(value):
     return json.loads(value) if isinstance(value, str) else value
 
 
+class ACPStreamParser:
+    """Incremental admission filter for ACP text before Hermes may display it.
+
+    Public text is emitted incrementally. XML and bare-JSON tool-call candidates stay
+    buffered until the original Hermes parser can classify a complete object/block;
+    malformed or incomplete protocol syntax is never released as public text.
+    """
+    OPEN = "<tool_call>"
+    CLOSE = "</tool_call>"
+    MAX_BUFFER = 1024 * 1024
+
+    def __init__(self, extract_tool_calls):
+        self.extract_tool_calls = extract_tool_calls
+        self.decoder = json.JSONDecoder()
+        self.buffer = ""
+        self.in_tool = False
+
+    def feed(self, text):
+        if not isinstance(text, str) or not text:
+            return []
+        self.buffer += text
+        if len(self.buffer.encode("utf-8", errors="ignore")) > self.MAX_BUFFER:
+            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+        return self._drain(final=False)
+
+    def flush(self):
+        return self._drain(final=True)
+
+    def _emit_text_or_json(self, text, out, final):
+        """Emit ordinary text immediately, but hold a possible bare-JSON call until complete."""
+        while text:
+            brace = text.find("{")
+            if brace < 0:
+                if text:
+                    out.append(("text", text))
+                return ""
+            if brace:
+                out.append(("text", text[:brace]))
+                text = text[brace:]
+            try:
+                obj, end = self.decoder.raw_decode(text)
+            except json.JSONDecodeError:
+                if final:
+                    compact = "".join(text.split())
+                    # An incomplete function-call object is internal protocol, even when
+                    # it never became valid JSON. Ordinary incomplete JSON remains public.
+                    if not compact.startswith('{"id":') and not compact.startswith('{"type":"function"'):
+                        out.append(("text", text))
+                    return ""
+                return text
+            raw = text[:end]
+            calls, cleaned = self.extract_tool_calls(raw)
+            if calls and not cleaned:
+                for call in calls:
+                    out.append(("tool_call", call))
+            elif isinstance(obj, dict) and (obj.get("type") == "function" or isinstance(obj.get("function"), dict)):
+                # A complete but malformed function-call object is protocol syntax, not prose.
+                pass
+            else:
+                out.append(("text", raw))
+            text = text[end:]
+        return ""
+
+    def _drain(self, final):
+        out = []
+        while self.buffer:
+            if self.in_tool:
+                end = self.buffer.find(self.CLOSE)
+                if end < 0:
+                    if final:
+                        # An unterminated protocol block is internal syntax, not public prose.
+                        self.buffer = ""
+                    break
+                body = self.buffer[:end]
+                calls, _cleaned = self.extract_tool_calls(self.OPEN + body + self.CLOSE)
+                for call in calls:
+                    out.append(("tool_call", call))
+                self.buffer = self.buffer[end + len(self.CLOSE):]
+                self.in_tool = False
+                continue
+            start = self.buffer.find(self.OPEN)
+            if start >= 0:
+                self.buffer = self._emit_text_or_json(self.buffer[:start], out, final=True) + self.buffer[start:]
+                if self.buffer.startswith(self.OPEN):
+                    self.buffer = self.buffer[len(self.OPEN):]
+                    self.in_tool = True
+                    continue
+                break
+            hold = 0
+            for size in range(1, min(len(self.OPEN) - 1, len(self.buffer)) + 1):
+                if self.buffer.endswith(self.OPEN[:size]):
+                    hold = size
+            text = self.buffer[:-hold] if hold else self.buffer
+            remainder = self._emit_text_or_json(text, out, final)
+            self.buffer = remainder + (self.OPEN[:hold] if hold and not remainder else "")
+            if remainder:
+                # A possible bare JSON object is incomplete; keep the tag-prefix calculation
+                # for the bytes after it when more input arrives.
+                self.buffer = remainder
+            break
+        return out
+
+
 class Worker:
     def __init__(self):
         self.ready = False
@@ -232,6 +335,7 @@ class Worker:
         from agent.safe_worker_policy import _bind_worker_config
         _bind_worker_config(config)
         from agent.acp_client import ACPClient
+        from agent.acp_openai_bridge import extract_tool_calls_from_text
         from providers.base import ProviderProfile
         from providers import register_provider
         worker = self
@@ -240,9 +344,90 @@ class Worker:
             """Original ACP parsing/session machinery plus actual host usage accounting."""
             def _create_chat_completion(client_self, **kwargs):
                 # The native-account broker owns one completion at a time. Keep
-                # auxiliary source callers' request/usage frames paired too.
+                # auxiliary source callers' request/usage frames paired too. A real
+                # stream holds that ownership until its final usage frame is consumed.
+                if kwargs.get("stream") is True:
+                    worker.transport_lock.acquire()
+                    try:
+                        return client_self._host_stream_completion(**kwargs)
+                    except Exception:
+                        worker.transport_lock.release()
+                        raise
                 with worker.transport_lock:
                     return client_self._host_completion(**kwargs)
+
+            def _stream_chunk(client_self, model, *, text=None, call=None, finish_reason=None, usage=None):
+                if usage is not None:
+                    return SimpleNamespace(choices=[], model=model, usage=usage)
+                tool_calls = None
+                if call is not None:
+                    tool_calls = [SimpleNamespace(index=0, id=call.id, type="function",
+                        function=SimpleNamespace(name=call.function.name, arguments=call.function.arguments))]
+                delta = SimpleNamespace(role="assistant", content=text or None, tool_calls=tool_calls,
+                    reasoning_content=None, reasoning=None)
+                return SimpleNamespace(choices=[SimpleNamespace(index=0, delta=delta, finish_reason=finish_reason)], model=model, usage=None)
+
+            def _host_stream_completion(client_self, **kwargs):
+                kwargs = dict(kwargs)
+                kwargs["stream"] = False
+                model = kwargs.get("model") or client_self.placeholder_model
+                events = queue.Queue()
+                parser = ACPStreamParser(extract_tool_calls_from_text)
+                cancelled = threading.Event()
+                state = {"done": False, "saw_tool": False}
+
+                def observe(text):
+                    if not cancelled.is_set():
+                        events.put(("delta", text))
+
+                client_self._acp_stream_observer = observe
+
+                def produce():
+                    try:
+                        completion = client_self._host_completion(**kwargs)
+                        events.put(("done", completion))
+                    except BaseException as exc:
+                        events.put(("error", exc))
+                threading.Thread(target=produce, name="harness-acp-stream", daemon=True).start()
+
+                def chunks():
+                    finished = False
+                    try:
+                        while True:
+                            kind, payload = events.get()
+                            if kind == "delta":
+                                for part_kind, value in parser.feed(payload):
+                                    if part_kind == "text":
+                                        yield client_self._stream_chunk(model, text=value)
+                                    else:
+                                        state["saw_tool"] = True
+                                        yield client_self._stream_chunk(model, call=value)
+                                continue
+                            if kind == "done":
+                                for part_kind, value in parser.flush():
+                                    if part_kind == "text":
+                                        yield client_self._stream_chunk(model, text=value)
+                                    else:
+                                        state["saw_tool"] = True
+                                        yield client_self._stream_chunk(model, call=value)
+                                finish = "tool_calls" if state["saw_tool"] else "stop"
+                                yield client_self._stream_chunk(model, finish_reason=finish)
+                                yield client_self._stream_chunk(model, usage=getattr(payload, "usage", None))
+                                finished = True
+                                return
+                            cancelled.set()
+                            raise payload
+                    finally:
+                        client_self._acp_stream_observer = None
+                        if not finished:
+                            cancelled.set()
+                            try:
+                                client_self.close()
+                            except Exception:
+                                pass
+                        worker.transport_lock.release()
+
+                return chunks()
 
             def _host_completion(client_self, **kwargs):
                 worker.transport_sequence += 1
@@ -291,6 +476,13 @@ class Worker:
             def _handle_server_message(client_self, msg, **kwargs):
                 # The bundled ACP server exposes text only. Deny unsolicited ACP
                 # filesystem/terminal requests even if a future server changes.
+                if msg.get("method") == "session/update":
+                    update = (msg.get("params") or {}).get("update") or {}
+                    content = update.get("content") or {}
+                    text = content.get("text") if isinstance(content, dict) else None
+                    observer = getattr(client_self, "_acp_stream_observer", None)
+                    if observer is not None and update.get("sessionUpdate") == "agent_message_chunk" and isinstance(text, str) and text:
+                        observer(text)
                 if "id" in msg and msg.get("method"):
                     process = kwargs.get("process")
                     if process and process.stdin:
@@ -306,8 +498,8 @@ class Worker:
         self.acp_command = params["acpCommand"]
         self.acp_args = params.get("acpArgs") or []
         register_provider(HarnessProfile(name="harness", auth_type="external_process", api_mode="chat_completions",
-            base_url="acp://harness", process_command=self.acp_command, process_args=tuple(self.acp_args),
-            supports_streaming=False, supports_health_check=False, supports_model_listing=False))
+            base_url="harness-transport://local", process_command=self.acp_command, process_args=tuple(self.acp_args),
+            supports_streaming=True, supports_health_check=False, supports_model_listing=False))
         from run_agent import AIAgent
         from tools.registry import registry
         self.Agent = AIAgent
@@ -633,7 +825,7 @@ class Worker:
                 options = {}
                 if "maxIterations" in params:
                     options["max_iterations"] = params["maxIterations"]
-                self.agent = self.Agent(provider="harness", api_mode="chat_completions", base_url="acp://harness", api_key="harness-process",
+                self.agent = self.Agent(provider="harness", api_mode="chat_completions", base_url="harness-transport://local", api_key="harness-process",
                 acp_command=self.acp_command, acp_args=self.acp_args, model=params["modelId"],
                 enabled_toolsets=["harness"] + (["skills"] if self.policy.get("enabled") is not False else []),
                 quiet_mode=True, verbose_logging=False, skip_context_files=True, load_soul_identity=False, skip_memory=True,
@@ -644,7 +836,8 @@ class Worker:
                 event_callback=lambda event, payload: self.event("source", {"name": event, "payload": payload}),
                 tool_start_callback=lambda *a, **kw: self.event("tool_start", {"args": a, "kwargs": kw}),
                 tool_complete_callback=lambda *a, **kw: self.event("tool_complete", {"args": a, "kwargs": kw}),
-                interim_assistant_callback=lambda *a, **kw: self.event("assistant", {"args": a, "kwargs": kw}), **options)
+                interim_assistant_callback=lambda *a, **kw: self.event("assistant", {"args": a, "kwargs": kw}),
+                stream_delta_callback=lambda *a, **kw: self.event("assistant_delta", {"args": a, "kwargs": kw}), **options)
                 self.agent_identity = identity
                 self.agent_instance = uuid.uuid4().hex
                 self.bind_review_admission(self.agent)

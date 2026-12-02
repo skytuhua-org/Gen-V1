@@ -60,6 +60,10 @@ def scripted_acp() -> None:
                 first = "M04_INSTRUCTION_ONE_SENTINEL" in prompt
                 second = "M04_INSTRUCTION_TWO_SENTINEL" in prompt
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
+            elif "STREAM_SPLIT_FIXTURE" in prompt:
+                content = ""
+                for part in ("Hel", "lo", " streamed"):
+                    print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
             elif "PLAIN_REPLY_ONLY" in prompt:
                 content = "A plain source reply."
             elif '"success": true' in prompt or '"success":true' in prompt:
@@ -71,6 +75,52 @@ def scripted_acp() -> None:
             result = {"stopReason": "end_turn"}
         if "id" in msg:
             print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+
+
+class ACPStreamParserFixture(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / ".harness-hermes-python-deps"))
+        sys.path.insert(0, str(ROOT / "third-party/hermes-agent/upstream"))
+        spec = importlib.util.spec_from_file_location("acp_stream_parser_fixture", WORKER)
+        self.worker_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.worker_module)
+        from agent.acp_openai_bridge import extract_tool_calls_from_text
+        self.extract = extract_tool_calls_from_text
+
+    def parse(self, parts):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for part in parts:
+            out.extend(parser.feed(part))
+        out.extend(parser.flush())
+        return out
+
+    def test_split_xml_tool_call_never_streams_protocol_text(self):
+        raw = 'hel<tool_call>{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{\\"name\\":\\"s\\"}"}}</tool_call> after'
+        pieces = [raw[index:index + 3] for index in range(0, len(raw), 3)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'hel after')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.name, 'skill_view')
+        self.assertNotIn('<tool_call>', ''.join(str(value) for _kind, value in out))
+
+    def test_bare_json_tool_call_is_typed_and_normal_json_is_public_after_completion(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse(['pre ', call[:20], call[20:], ' post'])
+        self.assertEqual([kind for kind, _value in out], ['text', 'tool_call', 'text'])
+        normal = self.parse(['normal {"a":', '1} post'])
+        self.assertEqual(''.join(value for kind, value in normal if kind == 'text'), 'normal {"a":1} post')
+
+    def test_unterminated_tool_protocol_is_withheld_not_rendered(self):
+        out = self.parse(['safe <tool_call>{"id":"x"'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+        bare = self.parse(['safe {"id":"x","type":"function","function":{"name":"skill_view"'])
+        self.assertEqual(''.join(value for kind, value in bare if kind == 'text'), 'safe ')
+        malformed = self.parse(['{"id":"x","type":"function","function":{"name":7,"arguments":"{}"}}'])
+        self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
+        self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
 
 
 class ContextCaptureFixture(unittest.TestCase):
@@ -376,6 +426,15 @@ class WorkerFixture(unittest.TestCase):
         inspected = self.request("skills.inspect", {"name": "verified-source"})
         self.assertEqual(inspected["frontmatter"]["metadata"], {"retained": True})
         self.assertEqual(report["usage"]["verified-source"]["created_by"], "learn")
+
+    def test_real_streaming_emits_incremental_public_deltas_before_settlement(self):
+        self.hello()
+        self.request("agent.start", {"ctx": {"threadId": "streaming", "runId": "one"}, "modelId": "fixture-model", "prompt": "STREAM_SPLIT_FIXTURE", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("streaming")})
+        events = self.until_settled()
+        deltas = [event["data"]["args"][0] for event in events if event.get("event") == "assistant_delta" and event.get("data", {}).get("args") and isinstance(event["data"]["args"][0], str)]
+        self.assertGreaterEqual(len(deltas), 2, events)
+        self.assertEqual("".join(deltas), "Hello streamed")
+        self.assertEqual(events[-1]["data"]["text"], "Hello streamed")
 
     def test_parent_instance_and_source_iteration_counter_survive_turns(self):
         self.hello()

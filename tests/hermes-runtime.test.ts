@@ -374,6 +374,17 @@ it('requires explicit canonical transcript migration for a legacy native session
 it('deduplicates the original interim callback when foreground completion repeats its text',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('assistant',{args:['The same final response']});await f.settle({text:'The same final response'});expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);}finally{await f.runtime.dispose();}
 });
+it('projects parser-approved deltas into one stable assistant message before settlement',async()=>{
+ const f=await fixture();try{
+  await f.runtime.start(run());
+  f.event('assistant_delta',{args:['Hel']});f.event('assistant_delta',{args:['lo']});
+  const deltas=f.events.filter(event=>event.type==='assistant.delta');
+  expect(deltas).toHaveLength(2);expect(deltas[0].messageId).toBe(deltas[1].messageId);
+  await f.settle({text:'Hello'});
+  const final=f.events.filter(event=>event.type==='assistant.message');
+  expect(final).toHaveLength(1);expect(final[0]).toMatchObject({messageId:deltas[0].messageId,content:'Hello'});
+ }finally{await f.runtime.dispose();}
+});
 it('keeps all durable IDs attached to one original steering ticket and expands withdrawn batches',async()=>{
  const f=await fixture();try{await f.runtime.start(run());await f.runtime.followUp(run({inputId:'batch-a',inputIds:['batch-a','batch-b'],prompt:'batched message'}));await f.runtime.followUp(run({inputId:'unused-a',inputIds:['unused-a','unused-b'],prompt:'not drained'}));f.event('model_request',{sequence:1,inputIds:['input','batch-a']});
  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Transcript with the drained steering batch'} )});await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());const n=f.natives[0];n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});n.callbacks.onEvent({...n.input,type:'settled'});await response;

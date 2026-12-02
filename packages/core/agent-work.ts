@@ -84,6 +84,10 @@ export interface AgentWorkHooks {
    * run context (threadId/runId/epoch) at call time — the runId is minted
    * only when the work records RUNNING, so it must be read lazily. */
   runtimeFactory?: (work: AgentWorkV1, spec: {prompt: string; grants: ResourceGrant[]; allowSpawn: false; ctx: () => RunContext; usage?: AgentWorkChildUsageSink}) => Promise<AgentWorkChild> | AgentWorkChild;
+  /** M11 operator-approved static new-child model routing. Null preserves the
+   * pre-feature parent binding only when the host feature is disabled; an
+   * enabled host resolver throws rather than silently falling back. */
+  newTaskProfile?: (role: AgentWorkRole) => Promise<{providerId: string; accountId: string | null; modelId: string; thinkingLevel?: string | null} | null> | {providerId: string; accountId: string | null; modelId: string; thinkingLevel?: string | null} | null;
 }
 
 interface LiveWork { child: AgentWorkChild; runId: string; delivery: Promise<void>; usageOwner?: RunContext }
@@ -405,13 +409,19 @@ export class AgentWorkCoordinator {
       updatedAt: now,
       revision: 1,
     });
-    const bindingDigest = digest({modelId: parent.modelId, accountId: parent.accountId ?? null, projectId: parent.projectId, workspaceId: parent.workspaceId});
+    const profile = this.hooks.newTaskProfile ? await this.hooks.newTaskProfile(spec.role) : null;
+    if (profile && modelProvider(profile.modelId) !== profile.providerId)
+      throw new HarnessError('MODEL_PROFILE_UNAVAILABLE', `The approved model for ${spec.role} does not belong to ${profile.providerId}.`);
+    const childModelId = profile?.modelId ?? parent.modelId;
+    const childAccountId = profile ? profile.accountId : parent.accountId;
+    const bindingDigest = digest({modelId: childModelId, accountId: childAccountId ?? null, projectId: parent.projectId, workspaceId: parent.workspaceId});
     const childThread: Thread = {
       id: spec.childThreadId, title: `agent-work:${spec.workId}`, projectName: parent.projectName,
       createdAt: now, updatedAt: now, status: 'working', epoch: 1, runId: null,
-      modelId: parent.modelId, sessionPath: null, accountId: parent.accountId,
+      modelId: childModelId, sessionPath: null, accountId: childAccountId,
       kind: 'delegate', parentThreadId: ctx.threadId, jobId: spec.workId,
       projectId: parent.projectId, workspaceId: spec.role === 'CODE_WORKTREE' ? admittedWorktreeProof?.worktreeId ?? undefined : parent.workspaceId,
+      ...(profile?.thinkingLevel !== undefined ? {thinkingLevel: profile.thinkingLevel} : {}),
     };
     const receipt = this.hooks.store.command({id: spec.commandId, type: 'agentWork.admit', threadId: ctx.threadId, payload: spec as unknown as Record<string, unknown>}, () => {
       // The capacity checks above ran before the awaited authority proof, so
