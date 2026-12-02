@@ -249,8 +249,8 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </div>)}
   </div>;
   const preferenceLabels={ready:p.actionLabel??'Save preference',sending:'Submitting…',sent:'Preference submitted'};
-  const placeLabels={ready:p.actionLabel??'Propose place',sending:'Submitting…'};
-  const placePhase=action.busy?'sending':'ready';
+  const placeLabels={ready:p.actionLabel??'Propose place',sending:'Submitting…',sent:'Place proposed'};
+  const placePhase=action.busy?'sending':showReceipt?'sent':'ready';
   return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison}
     data-measured-preference={measuredPreference||undefined} data-place-proposal={placeAction||undefined} aria-label={data.title??'Comparison'}>
     <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:!linkedPlace&&<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Hide matching values</label></header>
@@ -271,19 +271,24 @@ export function Comparison({element:{props}}:ComponentRenderProps){
         {Object.entries(preferenceLabels).map(([phase,label])=><span key={phase} ref={phase==='sent'?preferenceNotice:undefined} data-active={phase===preferencePhase||undefined} aria-hidden="true">{label}</span>)}
       </button>
     </>:<>
-      {inlineChoices&&(selected||pendingPlace)&&<p aria-live="polite">
-        {!linkedPlace&&!placeAction&&<span>{p.placeSelection?'Selected place':'Selected plan'}</span>}
+      {!placeAction&&inlineChoices&&selected&&<p aria-live="polite">
+        {!linkedPlace&&<span>{p.placeSelection?'Selected place':'Selected plan'}</span>}
         <strong>{placeLabel}</strong>
         {showReceipt&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}
       </p>}
       {placeAction? <>
+        {pendingPlace&&<p className="everyday-place-target"><strong>{pendingPlace.label}</strong></p>}
         <button type="button" className="primary everyday-place-action" data-phase={placePhase}
           aria-disabled={!selected||action.busy||proposed||undefined} aria-busy={action.busy||undefined}
           aria-label={placeLabels[placePhase]} aria-describedby={placeLabel?choiceDescriptionId:undefined} onClick={()=>void submit()}>
-          <span aria-hidden="true">{Object.entries(placeLabels).map(([phase,label])=><span key={phase} data-active={phase===placePhase||undefined}>{label}</span>)}</span>
-          <ArrowUpRight size={13} aria-hidden="true"/>
+          <span aria-hidden="true">{Object.entries(placeLabels).map(([phase,label])=>
+            <span key={phase} ref={phase==='sent'?receipt:undefined} data-active={phase===placePhase||undefined}>
+              {label}{phase==='sent'?<Check size={13}/>:<ArrowUpRight size={13}/>}
+            </span>,
+          )}</span>
         </button>
         {placeLabel&&<span id={choiceDescriptionId} hidden>{pendingPlace?`Proposing ${pendingPlace.label}`:`Selected place ${placeLabel}`}</span>}
+        <span className="sr-only" role="status">{placePhase==='sent'?placeLabels.sent:''}</span>
       </>:<button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>}
     </>}</footer>}
     {measuredPreference&&<span className="sr-only" role="status">{preferenceAccepted?'Preference submitted':''}</span>}

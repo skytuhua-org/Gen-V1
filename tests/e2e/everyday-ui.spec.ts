@@ -773,7 +773,7 @@ async function recordPlaceMotion(page:Page){
   Object.assign(window,{placeMotion:samples});
   Element.prototype.animate=function(frames,options){
    const animation=original.call(this,frames,options);
-   const target=this.matches('.everyday-diff [role="columnheader"]')?'selection':this.matches('.everyday-preference-receipt')?'receipt':undefined;
+   const target=this.matches('.everyday-diff [role="columnheader"]')?'selection':this.matches('.everyday-preference-receipt,.everyday-place-action[data-phase="sent"] [data-active]')?'receipt':undefined;
    if(target&&Array.isArray(frames))samples.push({target,text:this.textContent??'',duration:Number(animation.effect?.getTiming().duration),properties:[...new Set(frames.flatMap(frame=>Object.keys(frame)))]});
    return animation;
   };
@@ -797,7 +797,8 @@ for(const policy of ['full','reduced'] as const)test(`the authored place compari
  const coffeeOption=table.getByRole('radio',{name:'Lumen Coffee',exact:true});
  const footer=page.locator('.everyday-comparison-footer');
  const proposal=footer.getByRole('button',{name:'Propose place',exact:true});
- const receipt=footer.getByText('Place proposed',{exact:true});
+ const accepted=footer.getByRole('button',{name:'Place proposed',exact:true});
+ const receipt=accepted.locator('[data-active]');
  await expect(proposal).toBeEnabled();
  const initial=(await proposal.boundingBox())!;
  const initialCoffeePin=(await coffeePin.boundingBox())!;
@@ -844,15 +845,19 @@ for(const policy of ['full','reduced'] as const)test(`the authored place compari
  await expect(table.getByRole('cell',{name:'Coffee shop',exact:true})).toBeVisible();
  await expect(table.getByRole('cell',{name:'North entrance',exact:true})).toBeVisible();
  await expect(table.getByRole('cell',{name:'Fast Wi-Fi · Outlets · Open late',exact:true})).toBeVisible();
- await expect(footer.getByText('Lumen Coffee',{exact:true})).toBeVisible();
+ await expect(footer.getByText('Lumen Coffee',{exact:true})).toHaveCount(0);
+ await expect(proposal).toHaveAccessibleDescription('Selected place Lumen Coffee');
  await expect.poll(()=>host.snapshot.userStates[0].values.selectedPlace).toBe('lumen');
  await expect.poll(async()=>(await recorded()).map(item=>[item.target,item.text])).toEqual([['selection','The Boathouse'],['selection','Lumen Coffee']]);
 
  expect(await proposal.boundingBox()).toEqual(initial);
  await proposal.click();
+ await expect(receipt).toHaveText('Place proposed');
  await expect(receipt).toBeVisible();
- await expect(proposal).toBeDisabled();
- expect(await proposal.boundingBox(),'An accepted proposal leaves its button at the same native coordinates').toEqual(initial);
+ await expect(accepted).toBeDisabled();
+ await expect(accepted).toBeFocused();
+ await expect(footer.locator('.everyday-preference-receipt')).toHaveCount(0);
+ expect(await accepted.boundingBox(),'An accepted proposal leaves its button at the same native coordinates').toEqual(initial);
  await expect(coffeePin).toHaveAttribute('aria-pressed','true');
  await expect(coffeeOption).toHaveAttribute('aria-checked','true');
  const submits=host.commands.filter(command=>command.type==='action.submit');
@@ -883,12 +888,17 @@ for(const policy of ['full','reduced','off'] as const)test(`the authored place c
  const fernPin=map.getByRole('button',{name:'Select Fern & Fig',exact:true});
  const fern=table.getByRole('radio',{name:'Fern & Fig',exact:true});
  const lumen=table.getByRole('radio',{name:'Lumen Coffee',exact:true});
- const receipt=footer.getByText('Place proposed',{exact:true});
+ const receipt=action.locator('[data-active]').filter({hasText:/^Place proposed$/});
+ const pendingVenue=footer.locator('p > strong');
+ const status=footer.getByRole('status');
  const submissions=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
  const expected=[{actionId:'proposePlace',payload:{optionId:'fern',label:'Fern & Fig'}}];
  await expect(fern).toHaveAttribute('aria-checked','true');
  await expect(fernPin).toHaveAttribute('aria-pressed','true');
- await expect(footer.getByText('Fern & Fig',{exact:true})).toBeVisible();
+ await expect(footer.getByText('Fern & Fig',{exact:true})).toHaveCount(0);
+ await expect(action).toHaveAccessibleDescription('Selected place Fern & Fig');
+ await expect(status).toHaveText('');
+ const originalStatus=await status.elementHandle();
  await page.evaluate(()=>document.fonts.ready);
  const initial=(await action.boundingBox())!;
  const mounted=await action.elementHandle();
@@ -897,6 +907,8 @@ for(const policy of ['full','reduced','off'] as const)test(`the authored place c
   await expect(action).toHaveAccessibleName('Submitting…');
   await expect(action).toBeFocused();
   await expect(action).toHaveAttribute('aria-disabled','true');
+  await expect(action).toHaveAttribute('aria-busy','true');
+  await expect(pendingVenue).toHaveText('Fern & Fig');
   expect(await action.evaluate(node=>(node as HTMLButtonElement).disabled)).toBe(false);
   expect(await action.boundingBox(),'The pending proposal keeps its ready-state box').toEqual(initial);
   expect(await action.evaluate((node,first)=>node===first,mounted)).toBe(true);
@@ -908,9 +920,20 @@ for(const policy of ['full','reduced','off'] as const)test(`the authored place c
   await expect(lumen).toHaveAttribute('aria-checked','true');
   await expect(map.getByRole('button',{name:'Select Lumen Coffee',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(table.getByRole('cell',{name:'North entrance',exact:true})).toBeVisible();
-  await expect(footer.getByText('Fern & Fig',{exact:true})).toBeVisible();
+  await expect(pendingVenue).toHaveCount(1);
+  await expect(pendingVenue).toBeVisible();
   await expect(footer.getByText('Lumen Coffee',{exact:true})).toHaveCount(0);
   await expect(action).toHaveAccessibleDescription('Proposing Fern & Fig');
+  const heldPosition=await pendingVenue.evaluate(node=>{
+   const button=node.closest('footer')!.querySelector('button')!.getBoundingClientRect();
+   const text=document.createRange();
+   text.selectNodeContents(node);
+   const venue=text.getBoundingClientRect();
+   return {gap:button.left-venue.right,centerDelta:Math.abs(button.top+button.height/2-venue.top-venue.height/2)};
+  });
+  expect(heldPosition.gap).toBeGreaterThanOrEqual(0);
+  expect(heldPosition.gap,'The rendered venue name stays beside its submitting action').toBeLessThanOrEqual(20);
+  expect(heldPosition.centerDelta).toBeLessThanOrEqual(2);
   expect(await action.boundingBox()).toEqual(initial);
   expect(await action.evaluate((node,first)=>node===first,mounted)).toBe(true);
   expect(submissions()).toEqual(expected);
@@ -918,8 +941,10 @@ for(const policy of ['full','reduced','off'] as const)test(`the authored place c
 
  await expect(proposal).toBeEnabled();
  await expect(lumen).toBeFocused();
- await expect(footer.getByText('Lumen Coffee',{exact:true})).toBeVisible();
+ await expect(footer.getByText('Lumen Coffee',{exact:true})).toHaveCount(0);
+ await expect(pendingVenue).toHaveCount(0);
  await expect(action).toHaveAccessibleDescription('Selected place Lumen Coffee');
+ await expect(status).toHaveText('');
  await expect(receipt).toHaveCount(0);
  expect(await action.boundingBox()).toEqual(initial);
  expect((await recorded()).filter(cue=>cue.target==='receipt')).toEqual([]);
@@ -929,8 +954,13 @@ for(const policy of ['full','reduced','off'] as const)test(`the authored place c
  await expect(fern).toHaveAttribute('aria-checked','true');
  await expect(receipt).toHaveCount(1);
  await expect(receipt).toBeVisible();
- await expect(footer.getByText('Fern & Fig',{exact:true})).toBeVisible();
- await expect(proposal).toBeDisabled();
+ await expect(action).toHaveAccessibleName('Place proposed');
+ await expect(action).toHaveAccessibleDescription('Selected place Fern & Fig');
+ await expect(status).toHaveText('Place proposed');
+ expect(await status.evaluate((node,first)=>node===first,originalStatus)).toBe(true);
+ await expect(action).toBeDisabled();
+ await expect(pendingVenue).toHaveCount(0);
+ await expect(footer.locator('.everyday-preference-receipt')).toHaveCount(0);
  expect(await action.boundingBox()).toEqual(initial);
  expect(await action.evaluate((node,first)=>node===first,mounted)).toBe(true);
  expect(submissions()).toEqual(expected);
@@ -948,6 +978,38 @@ for(const policy of ['full','reduced','off'] as const)test(`the authored place c
  }
 });
 
+test('the compact place comparison preserves an authored ready label through its receipt',async({page})=>{
+ const {snapshot,scene}=authoredPlaceSnapshot();
+ const comparison=Object.values(scene.spec.elements).find(element=>element.type==='Comparison')!;
+ const label='Request a venue review';
+ comparison.props.actionLabel=label;
+ snapshot.settings.preferences={motion:'off'};
+ const host=await serveTaskFixture(page,snapshot);
+ await openPlaceComparison(page);
+ const footer=page.locator('.everyday-comparison-footer');
+ const action=footer.locator('button');
+ await expect(action).toHaveAccessibleName(label);
+ await expect(footer.getByText('Fern & Fig',{exact:true})).toHaveCount(0);
+ const original=await action.elementHandle();
+ const box=await action.boundingBox();
+ await action.press('Enter');
+ await expect(action).toHaveAccessibleName('Place proposed');
+ await expect(action.locator('[data-active]')).toHaveText('Place proposed');
+ await expect(action).toBeFocused();
+ expect(await action.boundingBox()).toEqual(box);
+ expect(await action.evaluate((node,first)=>node===first,original)).toBe(true);
+ const submissions=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+ expect(submissions).toEqual([{actionId:'proposePlace',payload:{optionId:'fern',label:'Fern & Fig'}}]);
+
+ await page.getByRole('radio',{name:'Lumen Coffee',exact:true}).press('Enter');
+ await expect(action).toHaveAccessibleName(label);
+ await expect(action).toHaveAccessibleDescription('Selected place Lumen Coffee');
+ await expect(action).toBeEnabled();
+ await expect(footer.getByText('Lumen Coffee',{exact:true})).toHaveCount(0);
+ expect(await action.boundingBox()).toEqual(box);
+ expect(await action.evaluate((node,first)=>node===first,original)).toBe(true);
+});
+
 test('the authored place comparison keeps the registered request on the ordinary proposal flow',async({page})=>{
  const {snapshot}=authoredPlaceSnapshot();
  snapshot.artifacts[0].actions.proposePlace={kind:'request',requestId:'fixture-place-review',requestRevision:1};
@@ -958,13 +1020,16 @@ test('the authored place comparison keeps the registered request on the ordinary
  const footer=page.locator('.everyday-comparison-footer');
  const submits=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>payload.payload);
  try{
+  await expect(footer.locator('p > strong')).toHaveText('Fern & Fig');
   await footer.getByRole('button',{name:'Propose place',exact:true}).press('Enter');
   const action=footer.getByRole('button',{name:'Submitting…',exact:true});
   await expect(action).toBeDisabled();
   expect(await action.evaluate(node=>(node as HTMLButtonElement).disabled)).toBe(true);
   await expect.poll(submits).toEqual([{optionId:'fern',label:'Fern & Fig'}]);
  }finally{accept();}
- await expect(footer.getByText('Place proposed',{exact:true})).toBeVisible();
+ await expect(footer.locator('.everyday-preference-receipt')).toHaveText('Place proposed');
+ await expect(footer.getByRole('button',{name:'Propose place',exact:true})).toBeDisabled();
+ await expect(footer.getByRole('button',{name:'Place proposed',exact:true})).toHaveCount(0);
  await page.getByRole('radio',{name:'Lumen Coffee',exact:true}).press('Enter');
  await expect(footer.getByRole('button',{name:'Propose place',exact:true})).toBeEnabled();
  await expect(footer.getByText('Place proposed',{exact:true})).toHaveCount(0);
@@ -998,7 +1063,8 @@ test('the authored place comparison keeps mounted evidence and rejects a stale p
   await expect(map.getByText('West entrance',{exact:true})).toBeVisible();
  }finally{accept();}
  await expect(proposal).toBeEnabled();
- await expect(page.getByText('Place proposed',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Place proposed',exact:true})).toHaveCount(0);
+ await expect(page.locator('.everyday-comparison-footer .everyday-preference-receipt')).toHaveCount(0);
  expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>payload.payload)).toEqual([{optionId:'fern',label:'Fern & Fig'}]);
 
  const current=host.snapshot.data.find(item=>item.id==='input-placeFacts')!.value as {options:Array<{id:string;label:string}>};
@@ -1012,7 +1078,8 @@ test('the authored place comparison keeps mounted evidence and rejects a stale p
  expect(await table.evaluate((node,prior)=>node===prior,mountedTable)).toBe(true);
  await expect(pin).toBeFocused();
  await expect(pin).toHaveAttribute('aria-pressed','true');
- await expect(page.getByText('Place proposed',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Place proposed',exact:true})).toHaveCount(0);
+ await expect(page.locator('.everyday-comparison-footer .everyday-preference-receipt')).toHaveCount(0);
 
  host.setInput('placeFacts',{...current,options:current.options.filter(item=>item.id!=='fern')});
  await host.publish();

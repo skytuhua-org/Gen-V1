@@ -136,6 +136,9 @@
 .everyday-comparison[data-place-proposal] .everyday-comparison-footer > p {
  align-self:center;min-inline-size:0;overflow-wrap:anywhere;
 }
+.everyday-comparison[data-place-proposal] .everyday-place-target {
+ grid-area:1 / 1;justify-self:end;max-inline-size:100%;text-align:end;
+}
 .surface-split[data-linked-place-comparison=true] .everyday-comparison-footer > .primary,
 .everyday-comparison[data-place-proposal] .everyday-comparison-footer > .primary {
  grid-column:2;grid-row:1;min-inline-size:0;white-space:normal;overflow-wrap:anywhere;
@@ -197,12 +200,14 @@
  display:inline-grid;grid-area:1 / 2;place-items:center;min-width:0;max-width:100%;margin-inline-start:auto;white-space:normal;overflow-wrap:anywhere;
 }
 .everyday-place-action > span {display:inline-grid;min-width:0;}
-.everyday-place-action > svg {flex:none;}
+.everyday-place-action > span > span {display:flex;align-items:center;justify-content:center;gap:8px;}
+.everyday-place-action > span > span > svg {flex:none;}
 :is(.everyday-measured-action > span,.everyday-place-action > span > span) {grid-area:1 / 1;visibility:hidden;min-width:0;}
 :is(.everyday-measured-action > span,.everyday-place-action > span > span)[data-active] {visibility:visible;}
 .everyday-comparison[data-measured-preference] .everyday-measured-action[aria-disabled=true],
 .everyday-comparison[data-place-proposal] .everyday-place-action[aria-disabled=true] {cursor:default;}
-.everyday-comparison .everyday-place-action[aria-disabled=true]:not([data-phase=sending]) {background:var(--accent-solid);opacity:.55;}
+.everyday-comparison .everyday-place-action[aria-disabled=true][data-phase=ready] {background:var(--accent-solid);opacity:.55;}
 .everyday-comparison[data-measured-preference] .everyday-measured-action[data-phase=sending],
 .everyday-comparison[data-place-proposal] .everyday-place-action[data-phase=sending] {background:var(--accent-bg);color:var(--accent-fg);}
-.everyday-comparison[data-measured-preference] .everyday-measured-action[data-phase=sent] {background:var(--success-bg);color:var(--success-fg);}
+.everyday-comparison[data-measured-preference] .everyday-measured-action[data-phase=sent],
+.everyday-comparison[data-place-proposal] .everyday-place-action[data-phase=sent] {background:var(--success-bg);color:var(--success-fg);}
