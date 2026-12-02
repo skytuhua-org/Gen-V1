@@ -44,10 +44,13 @@ async function expectCenteredInSettings(target: Locator, selector: string) {
   const metrics = await target.locator(selector).evaluate(element => {
     const viewport = element.closest('.settings-content')!;
     const targetRect = element.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
-    const scrolling = viewport as HTMLElement;
-    return { delta: Math.abs((targetRect.top + targetRect.height / 2) - (bounds.top + bounds.height / 2)), targetHeight: targetRect.height, viewportHeight: bounds.height, scrollTop: scrolling.scrollTop, maxScroll: scrolling.scrollHeight - scrolling.clientHeight };
+    const scrolling = viewport as HTMLElement, offset = (targetRect.top + targetRect.height / 2) - (bounds.top + bounds.height / 2);
+    return { offset, fullyVisible: targetRect.top >= bounds.top && targetRect.bottom <= bounds.bottom, targetHeight: targetRect.height, viewportHeight: bounds.height, scrollTop: scrolling.scrollTop, maxScroll: scrolling.scrollHeight - scrolling.clientHeight };
   });
-  if (metrics.targetHeight < metrics.viewportHeight && metrics.scrollTop + 1 < metrics.maxScroll) expect(metrics.delta).toBeLessThan(90);
+  if (metrics.targetHeight >= metrics.viewportHeight) return;
+  const scrollRoom = metrics.offset >= 0 ? metrics.maxScroll - metrics.scrollTop : metrics.scrollTop;
+  if (Math.abs(metrics.offset) <= scrollRoom + 1) expect(Math.abs(metrics.offset)).toBeLessThan(90);
+  else expect(metrics.fullyVisible).toBe(true);
 }
 
 test('settings search focuses exact nested appearance controls by pointer and keyboard', async ({ page }) => {
