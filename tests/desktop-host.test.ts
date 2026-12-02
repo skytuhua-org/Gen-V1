@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {execFileSync,fork} from 'node:child_process';
 import {nextMessage} from './desktop-host-ipc.ts';
 import {mkdtemp,rm} from 'node:fs/promises';
-import {writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve,relative,basename} from 'node:path';
 import {createServer,type Server} from 'node:net';
@@ -38,7 +38,7 @@ it('starts the explicit TLS remote listener only from approved host configuratio
  const host=await launchHost({...options,capabilityFlags:{'remote.readSyncV1':true},remoteTransport:{host:'127.0.0.1',port:remotePort,tls:{certPath:join(directory,'leaf.crt'),keyPath:join(directory,'leaf.key')},clientAuth:true}},m.factories);
  cleanup.push(()=>host.close());
  const response=await new Promise<{status:number;body:string}>((resolve,reject)=>{
-  const req=httpsRequest({host:'127.0.0.1',port:remotePort,path:'/remote/sync/snapshot',rejectUnauthorized:false},res=>{
+  const req=httpsRequest({host:'127.0.0.1',port:remotePort,path:'/remote/sync/snapshot',ca:readFileSync(join(directory,'server.crt'))},res=>{
    const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>resolve({status:res.statusCode??0,body:Buffer.concat(chunks).toString('utf8')}));
   });req.once('error',reject);req.end();
  });
