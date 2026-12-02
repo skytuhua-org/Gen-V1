@@ -54,7 +54,6 @@
 .task-node-excerpts code { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; line-height:1.5; }
 .task-node-check { display:flex; gap:7px; align-items:flex-start; }
 .task-node-check small { display:block; color:var(--muted); font-size:11px; }
-.task-conflict-group { display:flex; flex-direction:column; gap:5px; padding-top:9px; border-top:1px solid var(--border); }
 .task-graph-horizontal .task-graph-viewport { max-height:320px; }
 .artifact[data-artifact-inline=true] .task-graph-viewport { max-height:none; overflow:visible; overscroll-behavior:auto; }
 .artifact[data-artifact-inline=true] .task-graph-horizontal .task-graph-branch-label { transform:translateX(-50%); max-width:148px; }
@@ -94,6 +93,12 @@
 :root[data-theme=light] .task-graph-summary.status-merged > span { color:var(--category-fg); }
 .task-graph-summary small { display:block; margin-top:2px; color:var(--muted); font-size:10px; }
 .task-graph-conflict-summary { position:relative; padding:0; color:inherit; text-align:left; text-underline-offset:4px; text-decoration:underline dotted color-mix(in srgb,currentColor 35%,transparent); }
+.task-graph-conflict-comparisons { max-height:min(320px,40vh); overflow:auto; overscroll-behavior:contain; margin-top:6px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--subtle); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.task-graph-conflict-comparisons ul { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.task-conflict-group { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.task-conflict-group + .task-conflict-group { padding-top:8px; border-top:1px solid var(--border); }
+.task-conflict-group > strong { font-weight:500; }
+.task-graph-conflict-comparisons > small { display:block; margin-top:8px; color:var(--muted); }
 .task-graph-footer-actions { flex-shrink:0; display:flex; align-items:center; gap:6px; }
 .task-graph-footer-actions button { border-radius:18px; min-height:30px; padding:5px 12px; font-size:12px; }
 /* The graph pairs its neutral action fill with its own readable ink. */

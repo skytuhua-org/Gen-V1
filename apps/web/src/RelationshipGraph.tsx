@@ -1,5 +1,5 @@
 ﻿import { Children, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { RefObject } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
 import { ArrowRight } from 'lucide-react';
 import { relationshipData, type RelationshipData } from '../../../packages/ui-catalog/workflow';
@@ -131,7 +131,7 @@ function useGraphGeometry(target: Geometry, key: string, surface: RefObject<HTML
 }
 
 const tooltipOwnerBlocked = (element: HTMLElement) => Boolean(element.closest('[inert], [hidden], [aria-hidden="true"]')) || element.matches(':disabled');
-function GraphTooltip({ id, children, wide = false, compact = false, dismissOnSelect = false }: { id: string; children: ReactNode; wide?: boolean; compact?: boolean; dismissOnSelect?: boolean }) {
+function GraphTooltip({ id, children, compact = false, dismissOnSelect = false }: { id: string; children: ReactNode; compact?: boolean; dismissOnSelect?: boolean }) {
   const marker = useRef<HTMLSpanElement>(null), anchor = useRef<HTMLElement>(null), popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false), [present, setPresent] = useState(false), [body, setBody] = useState<HTMLDivElement | null>(null), [height, setHeight] = useState(260), [layoutRevision, setLayoutRevision] = useState(0);
   const ownerAvailable = Boolean(anchor.current && !tooltipOwnerBlocked(anchor.current)), visible = open && ownerAvailable;
@@ -179,7 +179,7 @@ function GraphTooltip({ id, children, wide = false, compact = false, dismissOnSe
     measure(); const observer = new ResizeObserver(measure); observer.observe(body);
     return () => observer.disconnect();
   }, [visible, body, compact]);
-  return <><span ref={marker} aria-hidden="true" /><Popover anchor={anchor} contentRef={popup} open={visible} present={ownerAvailable && (visible || present)} width={compact ? 320 : wide ? 480 : 420} height={height} layoutRevision={layoutRevision} align="start" preferredSide="below"
+  return <><span ref={marker} aria-hidden="true" /><Popover anchor={anchor} contentRef={popup} open={visible} present={ownerAvailable && (visible || present)} width={compact ? 320 : 420} height={height} layoutRevision={layoutRevision} align="start" preferredSide="below"
     role="tooltip" id={id} className={`task-node-popover ${compact ? 'task-check-popover' : ''}`} onDismiss={() => interaction.dismiss()}
     onPointerEnter={() => interaction.pointerEnter('card')} onPointerLeave={() => interaction.pointerLeave('card')}>
     <div ref={setBody} className="task-node-details">{children}</div>
@@ -209,6 +209,22 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const geometryKey = parsed.success ? JSON.stringify(parsed.data.nodes.map(node => [node.id, node.lane, node.column])) : '';
   const summaryKey = parsed.success && parsed.data.summary ? `${parsed.data.summary.label}:${parsed.data.summary.status}` : '';
   const data = parsed.success ? parsed.data : undefined, nodes = data?.nodes ?? [], edges = data?.edges ?? [];
+  const conflicts = nodes.filter(node => (node.conflictCount ?? 0) > 0);
+  const conflictCount = conflicts.reduce((total, node) => total + node.conflictCount!, 0);
+  const hasConflicts = conflictCount > 0;
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const conflictButton = useRef<HTMLButtonElement>(null), conflictPanel = `${id}-conflicts`;
+  useLayoutEffect(() => {
+    if (!hasConflicts) setConflictsOpen(false);
+  }, [hasConflicts]);
+  const dismissConflicts = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!conflictsOpen || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setConflictsOpen(false);
+    conflictButton.current?.focus({ preventScroll: true });
+  };
   const edgeKeys = JSON.stringify(edges.map(edge => [edge.from, edge.to]));
   const horizontal = props.orientation === 'horizontal', schematic = horizontal && Boolean(data?.branchLabels?.length);
   const endpointMap = horizontal && props.highlightSelection === true && edges.length > 0 && nodes.every(node => node.kind === 'endpoint');
@@ -285,8 +301,7 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
   const nodeTone = (node: SourceNode): Tone => { const value = node.tone ?? branchLabels?.find(branch => branch.lane === (node.lane ?? 0))?.tone ?? 'neutral'; return tone === 'merged' && value === 'blue' ? 'purple' : value; };
   const width = geometry.width, height = geometry.height;
   const label = typeof props.label === 'string' ? props.label : 'Relationships';
-  const conflicts = nodes.filter(node => (node.conflictCount ?? 0) > 0), conflictCount = conflicts.reduce((total, node) => total + node.conflictCount!, 0);
-  const hasActions = Children.count(children) > 0, conflictTip = `${id}-conflicts`;
+  const hasActions = Children.count(children) > 0;
   const selectedDetails = selectedNode && (horizontal && props.highlightSelection === true
     ? <details className="task-graph-selection task-graph-selection-disclosure">
         <summary>Selected relationship details</summary>
@@ -343,10 +358,22 @@ export function RelationshipGraph({ element: { props }, children }: ComponentRen
     <MotionRegion open={Boolean(checkView.items.length || summary || conflictCount || hasActions)} duration={TASK_MOTION.status} className="task-graph-footer">
       {checkView.items.length ? <div className={`task-graph-checks${checkView.leaving ? ' is-leaving' : ''}`} aria-label="Source check summaries" aria-hidden={checkView.leaving || undefined} inert={checkView.leaving}>{checkView.items.map((check, index) => <span key={check.label} className={`task-graph-check status-${check.status}`} tabIndex={0} style={{ animationDelay: `${index * TASK_MOTION.check}ms` }} aria-describedby={`${id}-check-${index}`}><StatusIcon status={check.status} /><span>{check.label}</span>{check.detail && <GraphTooltip id={`${id}-check-${index}`} compact>{check.detail}</GraphTooltip>}</span>)}</div> : null}
       <div className="task-graph-footer-row">
-        {(summary || conflictCount > 0) && <div ref={summaryElement} className={`task-graph-summary status-${summary?.status ?? 'pending'}`} role="status"><StatusIcon status={summary?.status ?? 'pending'} /><span>{conflictCount > 0 ? <button type="button" className="task-graph-conflict-summary" aria-label={`Inspect ${conflictCount} conflicts`} aria-describedby={conflictTip}>{summary?.label ?? `${conflictCount} conflicts`}<GraphTooltip id={conflictTip} wide><strong>{conflictCount} conflicts in the supplied source</strong>{conflicts.slice(0, 4).map(node => <span key={node.id} className="task-conflict-group"><strong>{node.label}</strong><Excerpts node={node} /></span>)}{conflicts.length > 4 && <small>Inspect source for {conflicts.length - 4} more comparisons.</small>}</GraphTooltip></button> : summary?.label}{summary?.detail && <small>{summary.detail}</small>}</span></div>}
+        {(summary || hasConflicts) && <div ref={summaryElement} className={`task-graph-summary status-${summary?.status ?? 'pending'}`} role="status">
+          <StatusIcon status={summary?.status ?? 'pending'} />
+          <span>{hasConflicts ? <button ref={conflictButton} type="button" className="task-graph-conflict-summary"
+            aria-label={`Inspect ${conflictCount} conflicts`} aria-expanded={conflictsOpen} aria-controls={conflictPanel}
+            onClick={() => setConflictsOpen(open => !open)} onKeyDown={dismissConflicts}>{summary?.label ?? `${conflictCount} conflicts`}</button> : summary?.label}
+            {summary?.detail && <small>{summary.detail}</small>}</span>
+        </div>}
         {hasActions && <div className="task-graph-footer-actions">{children}</div>}
       </div>
     </MotionRegion>
     {!endpointMap && sourceDetails}
+    {hasConflicts && <MotionRegion open={conflictsOpen} duration={TASK_MOTION.branch} className="task-graph-conflict-disclosure">
+      <section id={conflictPanel} className="task-graph-conflict-comparisons" aria-label="Conflict comparisons" onKeyDown={dismissConflicts}>
+        <ul>{conflicts.slice(0, 4).map(node => <li key={node.id} className="task-conflict-group"><strong>{node.label}</strong><Excerpts node={node} /></li>)}</ul>
+        {conflicts.length > 4 && <small>Inspect individual graph entries for details on the other flagged changes.</small>}
+      </section>
+    </MotionRegion>}
   </figure>;
 }

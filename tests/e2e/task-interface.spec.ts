@@ -419,21 +419,26 @@ test('operation redesign keeps source question branches and the active answer af
   await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
 });
 
+async function watchQuestionAnswerCues(page: Page) {
+  await page.addInitScript(() => {
+    const answerCues: { duration: number; properties: string[] }[] = [];
+    Object.assign(window, { answerCues });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches('.question-navigation-answer .disclosure-body') && Array.isArray(frames)) {
+        answerCues.push({ duration: Number(animation.effect?.getTiming().duration), properties: [...new Set(frames.flatMap(frame => Object.keys(frame)))] });
+      }
+      return animation;
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { answerCues: { duration: number; properties: string[] }[] }).answerCues);
+}
+
 for (const motion of ['full', 'reduced'] as const) {
   test(`desktop questions keep one pending request and cue only a new source answer with ${motion} motion`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
-    await page.addInitScript(() => {
-      const answerCues: { duration: number; properties: string[] }[] = [];
-      Object.assign(window, { answerCues });
-      const animate = Element.prototype.animate;
-      Element.prototype.animate = function (frames, options) {
-        const animation = animate.call(this, frames, options);
-        if (this.matches('.question-navigation-answer .disclosure-body') && Array.isArray(frames)) {
-          answerCues.push({ duration: Number(animation.effect?.getTiming().duration), properties: [...new Set(frames.flatMap(frame => Object.keys(frame)))] });
-        }
-        return animation;
-      };
-    });
+    const cues = await watchQuestionAnswerCues(page);
     const snapshot = taskFixture({ root: 'questions', elements: {
       questions: { type: 'Stack', props: { presentation: 'question-navigation', stateKey: 'activeQuestion' }, children: ['retry', 'conflict'] },
       retry: { type: 'Disclosure', props: { title: 'How should retries work?', stateKey: 'retryOpen', dataBinding: 'retry', onOpenActionId: 'answer', payload: { questionId: 'retry' } } },
@@ -450,7 +455,6 @@ for (const motion of ['full', 'reduced'] as const) {
     const answer = page.getByRole('region', { name: 'Selected answer', exact: true });
     const prep = answer.getByText('Preparing an answer…', { exact: true });
     const ready = answer.getByText('Reuse the key for the same order.', { exact: true });
-    const cues = () => page.evaluate(() => (window as unknown as { answerCues: { duration: number; properties: string[] }[] }).answerCues);
     const submissions = () => fixture.commands.filter(command => command.type === 'action.submit').map(({ payload }) => ({ actionId: payload.actionId, data: payload.payload }));
     await expect(nav).toBeVisible();
     await expect(answer).toBeHidden();
@@ -735,3 +739,104 @@ test('a standalone button validates only its keyed associated choice', async ({ 
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
 });
+
+async function openQuestionRetry(page: Page, motion: 'full' | 'reduced' | 'off') {
+  await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
+  const scene = taskDesignScenes().find(item => item.id === 'questions')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+  Object.assign(snapshot.artifacts[0], { title: scene.title, actions: { answer: { kind: 'agent' } } });
+  Object.assign(snapshot.messages[0], { role: 'user', content: scene.request });
+  snapshot.settings.theme = 'dark';
+  if (motion === 'off') snapshot.settings.preferences = { motion: 'off' };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  const host = await serveTaskFixture(page, snapshot, async () => {
+    attempts++;
+    if (attempts === 1) throw new Error('The answer could not be prepared.');
+    await held;
+    return { accepted: true };
+  });
+  await openDesktopQuestions(page);
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  const artifact = page.getByRole('region', { name: scene.title, exact: true });
+  const navigation = artifact.getByRole('navigation', { name: 'Questions', exact: true });
+  const question = navigation.getByRole('button', { name: 'How should retries work?', exact: true });
+  const answer = artifact.getByRole('region', { name: 'Selected answer', exact: true });
+  const retry = answer.getByRole('button', { name: 'Try again', exact: true });
+  const submissions = () => host.commands.filter(command => command.type === 'action.submit')
+    .map(command => ({ actionId: command.payload.actionId, payload: command.payload.payload }));
+  return { host, navigation, question, answer, retry, submissions, release };
+}
+
+const retryQuestion = { actionId: 'answer', payload: { questionId: 'retry' } };
+
+for (const motion of ['full', 'reduced', 'off'] as const) {
+  test(`desktop stock Questions returns keyboard focus after retry (${motion})`, async ({ page }) => {
+    const cues = await watchQuestionAnswerCues(page);
+    const { host, navigation, question, answer, retry, submissions, release } = await openQuestionRetry(page, motion);
+    const other = navigation.getByRole('button', { name: 'What happens when a request conflicts?', exact: true });
+    try {
+      await question.press('Enter');
+      await expect(answer.getByText('The answer could not be prepared.', { exact: true })).toBeVisible();
+      await expect(retry).toBeVisible();
+      await expect(question).toHaveAttribute('aria-current', 'true');
+      await expect.poll(submissions).toEqual([retryQuestion]);
+      await page.evaluate(() => document.fonts.ready);
+      const originalQuestion = await question.elementHandle();
+      const originalAnswer = await answer.elementHandle();
+      const questionBox = await question.boundingBox();
+      const answerAnchor = async () => {
+        const { x, y, width } = (await answer.boundingBox())!;
+        return { x, y, width };
+      };
+      const originalAnchor = await answerAnchor();
+      await retry.focus();
+      await expect(retry).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect.poll(submissions).toEqual([retryQuestion, retryQuestion]);
+      await expect(answer.getByText('Preparing an answer…', { exact: true })).toBeVisible();
+      await expect(retry).toHaveCount(0);
+      await expect(question).toBeFocused();
+      await expect(question).toHaveAttribute('aria-current', 'true');
+      expect(await question.boundingBox()).toEqual(questionBox);
+      expect(await answerAnchor()).toEqual(originalAnchor);
+      expect(await question.evaluate((node, previous) => node === previous, originalQuestion)).toBe(true);
+      expect(await cues()).toEqual([]);
+
+      await page.keyboard.press('Enter');
+      await expect(question).toBeFocused();
+      expect(submissions()).toEqual([retryQuestion, retryQuestion]);
+      if (motion === 'off') {
+        await page.keyboard.press('Tab');
+        await expect(other).toBeFocused();
+        await expect(question).toHaveAttribute('aria-current', 'true');
+      }
+
+      const ready = 'Reuse the idempotency key when retrying the same order.';
+      host.setInput('retry', { status: 'ready', answer: ready });
+      await host.publish();
+      await expect(answer.getByText(ready, { exact: true })).toBeVisible();
+      const retainedFocus = motion === 'off' ? other : question;
+      await expect(retainedFocus).toBeFocused();
+      release();
+      await expect(answer.getByText('Updating answer…', { exact: true })).toHaveCount(0);
+      await expect(retainedFocus).toBeFocused();
+      expect(await question.boundingBox()).toEqual(questionBox);
+      expect(await answerAnchor()).toEqual(originalAnchor);
+      expect(await answer.evaluate((node, previous) => node === previous, originalAnswer)).toBe(true);
+      const expectedCues = motion === 'off' ? [] : [{ duration: motion === 'reduced' ? 80 : 140, properties: ['opacity'] }];
+      expect(await cues()).toEqual(expectedCues);
+
+      await other.press('Enter');
+      await expect(other).toHaveAttribute('aria-current', 'true');
+      await question.press('Enter');
+      await expect(answer.getByText(ready, { exact: true })).toBeVisible();
+      await expect(question).toBeFocused();
+      expect(await cues()).toEqual(expectedCues);
+      expect(submissions()).toEqual([retryQuestion, retryQuestion]);
+    } finally {
+      release();
+    }
+  });
+}

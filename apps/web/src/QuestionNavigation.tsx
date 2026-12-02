@@ -9,6 +9,7 @@ export const QuestionNavigationFocus = createContext<{
   keys: ReadonlySet<string>;
   trail: ReadonlySet<string>;
   activeKey?: string;
+  focusSelectedQuestion: () => void;
 } | null>(null);
 
 type Question = {
@@ -58,6 +59,7 @@ export function QuestionNavigation({element, elements, children}: {
   const openQuestions = questions.filter(question => question.ancestors.every(({key, defaultOpen}) =>
     (store.get(statePath(key)) ?? defaultOpen) === true));
   const knownRoots = useRef(new Set(roots.map(root => root.id)));
+  const activeButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const arrived = roots.findLast(root => !knownRoots.current.has(root.id) && openQuestions.includes(root));
     knownRoots.current = new Set(roots.map(root => root.id));
@@ -78,7 +80,7 @@ export function QuestionNavigation({element, elements, children}: {
     store.set(selection, question.id);
   };
   const index = (items: Question[]) => <ul>{items.map(question =>
-    <li key={question.id}><button type="button" aria-current={question.id === active?.id || undefined} onClick={() => select(question)}>{question.title}</button>
+    <li key={question.id}><button ref={question.id === active?.id ? activeButton : undefined} type="button" aria-current={question.id === active?.id || undefined} onClick={() => select(question)}>{question.title}</button>
       {question.children.length > 0 && index(question.children)}
     </li>,
   )}</ul>;
@@ -93,7 +95,7 @@ export function QuestionNavigation({element, elements, children}: {
           {active.parentTitle && <p className="question-navigation-path">Follow-up to <span>{active.parentTitle}</span></p>}
           <h3>{active.title}</h3>
         </header> : <p className="muted">Select a question to read its answer.</p>)}
-        <QuestionNavigationFocus value={{keys:navigationKeys,trail,activeKey}}>
+        <QuestionNavigationFocus value={{keys:navigationKeys,trail,activeKey,focusSelectedQuestion: () => activeButton.current?.focus({ preventScroll: true })}}>
           {roots.map(root => <div key={root.id} className="question-navigation-panel" hidden={root.id !== active?.rootId}>
             {rendered[ids.indexOf(root.id)]}
           </div>)}

@@ -138,8 +138,9 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   const ready = data?.status === 'ready' || (!bound && Boolean(text));
   const pending = action.busy || data?.status === 'pending' || (requested.current && !ready && !error);
   const answerOpen = open && focused && (!sharedLogInventory || Boolean(text || pending || error));
-  const request = () => {
+  const request = (restoreRetryFocus = false) => {
     if (!active || !props.onOpenActionId || pending || ready) return;
+    if (restoreRetryFocus && visibleQuestion) navigation?.focusSelectedQuestion();
     requested.current = true;
     void action.run(String(props.onOpenActionId), mapActionPayload(props, store.getSnapshot().values));
   };
@@ -167,7 +168,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
         <div className="disclosure-body" ref={answerBody}>
           {navigated ? <Markdown text={text} /> : <IncomingAnswer text={text} pending={pending} />}
           {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{!text && <span className="disclosure-loading-mark" aria-hidden="true" />}<span className={navigated && !text ? undefined : 'sr-only'}>{text ? 'Updating answer…' : 'Preparing an answer…'}</span></span>}
-          {error && <div className="disclosure-error" role="status"><span>{error}</span>{Boolean(props.onOpenActionId) && <button type="button" className="quiet" disabled={pending} onClick={request}><RotateCcw size={12} />Try again</button>}</div>}
+          {error && <div className="disclosure-error" role="status"><span>{error}</span>{Boolean(props.onOpenActionId) && <button type="button" className="quiet" disabled={pending} onClick={event => request(event.currentTarget === event.currentTarget.ownerDocument.activeElement)}><RotateCcw size={12} />Try again</button>}</div>}
         </div>
       </MotionRegion>
     </div>
