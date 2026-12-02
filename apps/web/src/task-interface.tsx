@@ -6,7 +6,8 @@ import './task-interface.css';
 
 export { ArtifactTitle } from './task-context';
 export { RelationshipGraph } from './RelationshipGraph';
-import { inputPath, statePath } from './task-context';
+import { inputPath, statePath, useChoiceValidation } from './task-context';
+import { useSecureArtifact } from './secure-artifact-context';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
@@ -29,7 +30,11 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const customInput = useRef<HTMLInputElement>(null);
   const editVersion = useRef(0);
-  const customSelected = Boolean(custom && (choosingCustom || typeof value === 'string' && !options.some(option => option.value === value)));
+  const [customError, setCustomError] = useState(false);
+  const customErrorId = useId();
+  const isEmail = custom?.inputType === 'email';
+  const hasCustomValue = typeof value === 'string' && value.length > 0 && !options.some(option => option.value === value);
+  const customSelected = Boolean(custom && (choosingCustom || hasCustomValue));
   const current = useRef({ value, options, customSelected, customLabel: custom?.label, hasCustom: Boolean(custom), required, disabled, label });
   const secureScope = useRef(scope);
   current.current = { value, options, customSelected, customLabel: custom?.label, hasCustom: Boolean(custom), required, disabled, label };
@@ -102,7 +107,7 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
       <span className="task-choice-copy"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
       {option.detail && <span className="task-choice-detail">{option.detail}</span>}
     </label>)}
-    {custom && <div className="task-choice-custom">{customSelected ? <><input {...choiceInputProps} className="task-choice-custom-radio" type="radio" name={group} checked required={required} tabIndex={-1} aria-label={custom.label} onChange={() => {}} /><input {...choiceInputProps} ref={customInput} className="task-choice-custom-input" aria-label={custom.label} placeholder={custom.placeholder} value={typeof value === 'string' ? value : ''} maxLength={500} required={required} onChange={event => { store.set(statePath(stateKey), event.target.value); userEdited(); }} /></> : <label className="task-choice"><input {...choiceInputProps} type="radio" name={group} checked={false} required={required} onChange={() => { setChoosingCustom(true); store.set(statePath(stateKey), ''); userEdited(); requestAnimationFrame(() => customInput.current?.focus()); }} /><span className="task-choice-copy">{custom.label}</span></label>}</div>}
+    {custom && <div className="task-choice-custom"><label className={`task-choice ${customSelected ? 'is-selected' : ''}`}><input {...choiceInputProps} type="radio" name={group} checked={customSelected} required={required} onChange={() => { setChoosingCustom(true); if (!hasCustomValue) store.set(statePath(stateKey), ''); userEdited(); requestAnimationFrame(() => customInput.current?.focus()); }} /><span className="task-choice-copy">{custom.label}</span></label>{customSelected && <div className="task-choice-custom-row"><input {...choiceInputProps} ref={customInput} className={`task-choice-custom-input ${customError ? 'is-invalid' : ''}`} aria-label={custom.label + ' — custom answer'} aria-describedby={[invalid ? errorId : '', customError ? customErrorId : ''].filter(Boolean).join(' ') || undefined} aria-invalid={invalid || customError || undefined} placeholder={custom.placeholder} value={hasCustomValue ? String(value) : ''} maxLength={500} required={required} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); store.set(statePath(stateKey), undefined); setChoosingCustom(false); setCustomError(false); userEdited(); } }} onBlur={event => { const next = event.currentTarget.value; setCustomError(isEmail && next.length > 0 && !EMAIL_PATTERN.test(next)); if (!next && !required) setChoosingCustom(false); }} onChange={event => { store.set(statePath(stateKey), event.target.value); userEdited(); if (customError) setCustomError(isEmail && event.target.value.length > 0 && !EMAIL_PATTERN.test(event.target.value)); }} />{customError && <span id={customErrorId} role="alert" className="task-choice-custom-error">Enter a valid email address.</span>}</div>}</div>}
     {invalid && <p className="task-choice-error" id={errorId}>Pick an option first.</p>}
   </fieldset>;
 }

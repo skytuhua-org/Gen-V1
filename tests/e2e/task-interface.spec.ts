@@ -361,7 +361,7 @@ test('a required custom choice uses native text validity without weakening optio
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
   await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Another arrangement' }).fill('Pick up in person');
+  await page.getByRole('textbox', { name: 'Another arrangement — custom answer' }).fill('Pick up in person');
   await expect(page.getByText('Pick an option first.', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);

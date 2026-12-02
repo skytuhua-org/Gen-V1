@@ -218,7 +218,7 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
   useLayoutEffect(() => {
     const node = form.current;
     if (!node) return;
-    const invalid = node.querySelector<HTMLElement>(':invalid');
+    const invalid = [...node.querySelectorAll<HTMLElement>(':invalid')].find(control => !control.closest('.task-choices'));
     if (!invalid) { if (unmet) setUnmet(''); return; }
     const explicit = invalid.id ? node.querySelector(`label[for="${CSS.escape(invalid.id)}"]`) : null;
     const label = invalid.closest('label')?.textContent?.trim() || explicit?.textContent?.trim() || invalid.getAttribute('aria-label') || 'the required field';
