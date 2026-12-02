@@ -135,6 +135,14 @@ export async function checkPackagedInputs(layout: PackagedLayout) {
 export function gitBlobOf(bytes: Buffer): string { return createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}`), Buffer.from([0]), bytes])).digest('hex'); }
 
 /** Admin/any-user binding step, run inside a clean repository checkout at the packaged commit. */
+/** Host runtime sources that #3247 install custody and #3251 trusted module resolution put on the host's load path.
+ * Each staged copy must equal the repository blob; a file absent from both is recorded as absent, not as a match of new code. */
+export const HOST_RUNTIME_SOURCES = ['apps/server/main.ts', 'apps/server/host.ts', 'packages/core/windows-appcontainer-approval-fence.ts', 'packages/core/windows-appcontainer-approval-host.ts',
+  'packages/core/windows-appcontainer-approval-verifier.ts', 'packages/core/windows-appcontainer-install-custody.ts', 'packages/core/trusted-module-resolution.ts', 'packages/core/trusted-module-resolution-preload.ts'];
+export function hostRuntimeBlob(path: string, staged: string | null, gitHead: string | null) {
+  return {path, staged, gitHead, present: staged !== null || gitHead !== null, match: staged === gitHead};
+}
+
 async function bindMode(args: Record<string, string>) {
   const repo = resolve(args.repo ?? '.'), layout = packagedLayout(args.resources!);
   const inputs = await checkPackagedInputs(layout);
@@ -143,6 +151,7 @@ async function bindMode(args: Record<string, string>) {
   for (const blob of blobs) blob.staged = gitBlobOf(await readFile(join(layout.host, blob.path)));
   const hostConfig = 'packages/core/windows-appcontainer-host-config.ts';
   const hostConfigBlob = {path: hostConfig, staged: gitBlobOf(await readFile(join(layout.host, hostConfig))), gitHead: git(repo, ['rev-parse', `HEAD:${hostConfig}`])};
+  const hostRuntimeBlobs = await Promise.all(HOST_RUNTIME_SOURCES.map(async path => hostRuntimeBlob(path, existsSync(join(layout.host, path)) ? gitBlobOf(await readFile(join(layout.host, path))) : null, git(repo, ['rev-parse', `HEAD:${path}`]) || null)));
   // Rebuild from the repository source whose blob equals the staged source; same source + compiler => same digest.
   const {buildWindowsAppContainerLauncher} = await import(pathToFileURL(join(repo, 'scripts', 'build-windows-appcontainer-launcher.ts')).href);
   const rebuildDir = await mkdtemp(join(tmpdir(), 'm03-pkg-rebuild-'));
@@ -153,12 +162,12 @@ async function bindMode(args: Record<string, string>) {
   const result = {
     mode: 'bind', at: now(), gitHead: git(repo, ['rev-parse', 'HEAD']), trackedWorktreeClean: status === '',
     packagedResources: '<package-output>/win-unpacked/resources', inputs: {...inputs, manifest: undefined, manifestKind: inputs.manifest.kind, authorizes: inputs.manifest.authorizes},
-    sourceBlobs: blobs.map(blob => ({...blob, match: !!blob.gitHead && blob.manifest === blob.staged && blob.staged === blob.gitHead})), hostConfigBlob: {...hostConfigBlob, match: hostConfigBlob.staged === hostConfigBlob.gitHead},
+    sourceBlobs: blobs.map(blob => ({...blob, match: !!blob.gitHead && blob.manifest === blob.staged && blob.staged === blob.gitHead})), hostConfigBlob: {...hostConfigBlob, match: hostConfigBlob.staged === hostConfigBlob.gitHead}, hostRuntimeBlobs,
     rebuild: {sha256: rebuilt.sha256, sourceSha256: rebuilt.sourceSha256, compilerSha256: rebuilt.compilerSha256, matchesPackaged: rebuilt.sha256 === inputs.launcherSha256, sourceMatchesManifest: rebuilt.sourceSha256 === inputs.manifest.launcher.sourceSha256, compilerMatchesManifest: rebuilt.compilerSha256 === inputs.manifest.launcher.compilerSha256},
     installed: installed && 'files' in installed ? {launcherSha256: installed.launcherSha256, nodeSha256: installed.nodeSha256, ok: installed.ok, sameLauncherAsUnpacked: installed.launcherSha256 === inputs.launcherSha256} : installed,
   };
   await writeFile(args.out!, JSON.stringify(result, null, 2) + String.fromCharCode(10));
-  console.log(JSON.stringify({ok: inputs.ok, blobs: result.sourceBlobs.map(blob => blob.match), rebuild: result.rebuild.matchesPackaged}));
+  console.log(JSON.stringify({ok: inputs.ok, blobs: result.sourceBlobs.map(blob => blob.match), rebuild: result.rebuild.matchesPackaged, hostRuntime: hostRuntimeBlobs.map(blob => blob.present ? blob.match : 'absent')}));
 }
 
 // Same probe source as scripts/prove-windows-appcontainer-backend.ts.
@@ -764,7 +773,7 @@ async function driveMode(args: Record<string, string>) {
   const installRow: PackagedCase = {caseId: 'per-user-install', kind: 'HOST_OBSERVATION', status: !args.installer ? 'BLOCKED' : install?.A?.ok && install?.B?.ok && install.A.installerExitCode === 0 && install.B.installerExitCode === 0 ? 'PASS' : 'FAIL', detail: 'each temporary standard user installs the real per-user NSIS package itself (installer exit code 0) and its installed copy matches the packaged manifest; a failed install aborts the run instead of falling back to other resources', evidence: install ?? {installer: 'not supplied'}};
   const cleanupRow: PackagedCase = {caseId: 'temporary-accounts-removed', kind: 'HOST_OBSERVATION', status: (log.cleanup as any).accountsLeft === 0 && (log.cleanup as any).profilesLeft === 0 && (log.cleanup as any).runDirRemoved ? 'PASS' : 'FAIL', detail: 'both temporary standard accounts, their profiles and the run directory are deleted after the run', evidence: log.cleanup as Record<string, unknown>};
   const cases: PackagedCase[] = [...(matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]), ...pairRows, ...firewallRows, installRow, cleanupRow, trustedLayoutRemovedRow(args['trusted-layout'] === '1', log.trustedLayoutRemoval as any)];
-  const bindOk = !!bind && bind.inputs?.ok && bind.sourceBlobs?.every((blob: any) => blob.match) && bind.hostConfigBlob?.match && bind.rebuild?.matchesPackaged;
+  const bindOk = !!bind && bind.inputs?.ok && bind.sourceBlobs?.every((blob: any) => blob.match) && bind.hostConfigBlob?.match && Array.isArray(bind.hostRuntimeBlobs) && bind.hostRuntimeBlobs.every((blob: any) => blob.match) && bind.rebuild?.matchesPackaged;
   const status = bindOk ? overallStatus(cases) : 'FAIL';
   const kinds: Record<string, number> = {}; for (const entry of cases) kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
   const artifact = {schemaVersion: 1, milestone: 'M03', proofKind: 'WINDOWS_APPCONTAINER_PACKAGED_LAUNCHER_NO_NETWORK', backendId: 'windows-appcontainer-v1', nativeTokenProof: true,

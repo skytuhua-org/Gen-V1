@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composeCustodyRows, composeFirewallRows, composePairRows, gitBlobOf, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
+import {aceStateOf, assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composeCustodyRows, composeFirewallRows, composePairRows, gitBlobOf, HOST_RUNTIME_SOURCES, hostRuntimeBlob, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles, trustedLayoutRemovedRow} from '../scripts/prove-windows-appcontainer-packaged.ts';
 
 const repo = resolve(import.meta.dirname, '..');
 const error = (code: string) => ({outcome: 'ERROR', code});
@@ -202,5 +202,18 @@ describe('install-custody rows (#3247 trusted layout)', () => {
     expect(trustedLayoutRemovedRow(true, {dirLeft: false}).status).toBe('PASS');
     expect(trustedLayoutRemovedRow(true, {dirLeft: true}).status).toBe('FAIL');
     expect(trustedLayoutRemovedRow(true, undefined).status).toBe('FAIL');
+  });
+});
+
+describe('host runtime source binding (#3247/#3251)', () => {
+  it('binds the custody and trusted-module-resolution sources', () => {
+    expect(HOST_RUNTIME_SOURCES).toEqual(expect.arrayContaining(['packages/core/windows-appcontainer-install-custody.ts', 'packages/core/trusted-module-resolution.ts', 'packages/core/trusted-module-resolution-preload.ts', 'apps/server/host.ts']));
+  });
+  it('matches only identical blobs and records files absent from both sides', () => {
+    expect(hostRuntimeBlob('a', 'x', 'x')).toMatchObject({present: true, match: true});
+    expect(hostRuntimeBlob('a', 'x', 'y').match).toBe(false);
+    expect(hostRuntimeBlob('a', null, 'y').match).toBe(false);
+    expect(hostRuntimeBlob('a', 'x', null).match).toBe(false);
+    expect(hostRuntimeBlob('a', null, null)).toMatchObject({present: false, match: true});
   });
 });

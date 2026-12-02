@@ -107,6 +107,8 @@ A local structure-validation run of the hardened harness (not committed, and not
 
 Harness validation only (not proof): the #3247 module at `384d6e789` was copied into an administrator-provisioned copy of a 0.6.5 package built from `de3f793f5` and run as Administrator. It checked 42 objects in about 2.0 s and returned no problem. The same check refused the Administrator's per-user install because the launcher grants the owning account rights beyond read. The validation copy and the copied module were removed.
 
+`bind` also records `hostRuntimeBlobs`: the staged and repository blobs of the host files on the load path that #3247 install custody and #3251 trusted module resolution add or depend on (`apps/server/main.ts`, `apps/server/host.ts`, the approval fence, host and verifier, `windows-appcontainer-install-custody.ts`, `trusted-module-resolution.ts` and its preload). The drive fails unless every staged copy equals its repository blob. A file absent from both sides is recorded with `present: false`. A harness-validation `bind` of the `de3f793f5` package matched the five existing files, and the three #3247/#3251 files were absent from both sides, as expected before those PRs merge.
+
 ### Synthetic HKLM provisioning: assessment
 
 #3247's synthetic anchor E2E stages under `HKCU\Software\GenM03Synthetic-<id>`, so it cannot show registry custody. `approvalPolicyPathsUnder(base)` in `scripts/windows-appcontainer-approval-tooling.ts` can place the same key layout under a throwaway `HKLM\SOFTWARE\GenM03Synthetic-<id>`, which is SYSTEM/Administrators-owned. The provisioning script, the revocation script and `trustAnchorSnapshotScript` would then exercise real HKLM ACLs and ownership, using per-run synthetic keys and `SYNTHETIC-NOT-A-*` refs.
