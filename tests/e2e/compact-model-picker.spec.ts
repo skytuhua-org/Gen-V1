@@ -189,7 +189,7 @@ for (const theme of ['dark', 'light']) test(`${theme} long catalog stays readabl
     await high.scrollIntoViewIfNeeded(); await expect(high).toBeVisible();
     await page.screenshot({ path: info.outputPath(`${theme}-${viewport.width}x${viewport.height}.png`) });
     await page.keyboard.press('Escape'); await trigger(page).click(); await search(page).fill('no-such-catalog-entry');
-    await expect(popup.getByRole('status')).toContainText('No models found');
+    await expect(popup.locator('.model-picker-empty')).toContainText('No matching models');
   }
 });
 
@@ -198,7 +198,7 @@ test('empty search keeps its recovery text visible and does not collapse the pop
   const popup = page.locator('.model-picker-popover');
   const height = await popup.evaluate(n => n.clientHeight);
   await search(page).fill('no-such-catalog-entry');
-  const status = popup.getByRole('status'); await expect(status).toBeVisible();
+  const status = popup.locator('.model-picker-empty'); await expect(status).toBeVisible();
   expect(await popup.evaluate(n => n.clientHeight)).toBe(height);
   const bounds = await status.evaluate(n => {
     const r = n.getBoundingClientRect(), p = n.closest('.model-picker-main')!.getBoundingClientRect();
@@ -206,6 +206,22 @@ test('empty search keeps its recovery text visible and does not collapse the pop
   });
   expect(bounds.top).toBeGreaterThanOrEqual(bounds.parentTop); expect(bounds.bottom).toBeLessThanOrEqual(bounds.parentBottom);
   expect(bounds.height).toBeGreaterThanOrEqual(bounds.content);
+});
+
+test('provider empty state explains the missing catalog and returns to all models', async ({ page }) => {
+  await trigger(page).click();
+  await page.getByRole('button', { name: 'Claude, 1 model', exact: true }).click();
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.evaluate(() => window.updateModelCatalog([
+    { id: 'openai/alpha', provider: 'openai', name: 'Alpha' },
+    { id: 'openai/beta', provider: 'openai', name: 'Beta' },
+  ]));
+  const empty = page.locator('.model-picker-empty');
+  await expect(empty).toContainText('No matching models');
+  await expect(empty).toContainText('No Claude models are enabled.');
+  await expect(empty).toHaveAttribute('aria-live', 'polite');
+  await page.getByRole('button', { name: 'Show all models', exact: true }).click();
+  await expect(page.getByRole('option')).toHaveCount(2);
 });
 
 test('provider rail accessible names exclude the decorative letter chip and use pluralized counts', async ({ page }) => {
@@ -239,7 +255,7 @@ test('favorite stars persist locally, filter through the rail and never commit t
   await expect(page.getByRole('option')).toHaveCount(1);
   await expect(page.getByRole('option', { name: 'Same name', exact: true })).toContainText('openai/beta');
   await page.getByRole('button', { name: 'Remove openai/beta from favorites', exact: true }).click();
-  await expect(popup.getByRole('status')).toContainText('No favorites yet');
+  await expect(popup.locator('.model-picker-empty')).toContainText('Star a model to pin it here.');
   expect(await page.evaluate(() => localStorage.getItem('harness:model-favorites:v1'))).toBe(JSON.stringify([]));
   await page.reload(); await trigger(page).click();
   await expect(page.getByRole('group', { name: 'Model filters' }).getByRole('button', { name: /^Favorites/ })).toContainText('0');
@@ -318,7 +334,7 @@ for (const width of [500, 360]) test(`short combined model picker keeps search a
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath(`compact-picker-${width}.png`)});
   await field.fill('no matching fixture model');
-  await expect(list.getByRole('status')).toContainText('No models found');
+  await expect(list.locator('.model-picker-empty')).toContainText('No matching models');
   await page.setViewportSize({width,height:341});
   await expect(page.locator('.model-picker-scope')).toBeVisible();
   await expect(page.getByRole('button',{name:/^Start new task/})).toBeVisible();
