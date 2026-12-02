@@ -157,6 +157,15 @@ class ACPStreamParserFixture(unittest.TestCase):
         out = self.parse([raw])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
 
+    def test_formatted_xml_tool_call_and_function_definition_json(self):
+        body = chr(10) + json.dumps({"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}, indent=2) + chr(10)
+        out = self.parse(['<tool_call>' + body + '</tool_call>answer'])
+        self.assertEqual(len([v for k,v in out if k == 'tool_call']), 1)
+        self.assertEqual(''.join(v for k,v in out if k == 'text'), 'answer')
+        definition = '{"type":"function","function":{"name":"skill_view","parameters":{"type":"object"}}}'
+        public = self.parse([definition])
+        self.assertEqual(''.join(v for k,v in public if k == 'text'), definition)
+
     def test_reasoning_scrubber_preserves_turkish_text_after_hidden_block(self):
         sys.path.insert(0, str(ROOT / 'third-party/hermes-agent/upstream'))
         from agent.think_scrubber import StreamingThinkScrubber

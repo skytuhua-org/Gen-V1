@@ -140,7 +140,7 @@ class ACPStreamParser:
                 for call in calls:
                     out.append(("tool_call", call))
             elif (isinstance(obj, dict) and obj.get("type") == "function"
-                  and isinstance(obj.get("function"), dict)):
+                  and isinstance(obj.get("function"), dict) and "parameters" not in obj["function"]):
                 # A complete but malformed bare function-call envelope is protocol syntax,
                 # not prose. Ordinary JSON that merely contains a function key remains public.
                 pass
@@ -153,8 +153,11 @@ class ACPStreamParser:
         out = []
         while self.buffer:
             if self.in_tool:
+                json_start = 0
+                while json_start < len(self.buffer) and self.buffer[json_start].isspace():
+                    json_start += 1
                 try:
-                    _obj, json_end = self.decoder.raw_decode(self.buffer)
+                    _obj, json_end = self.decoder.raw_decode(self.buffer, json_start)
                 except json.JSONDecodeError:
                     if final:
                         # An unterminated or malformed protocol block is internal syntax,
