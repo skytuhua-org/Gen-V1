@@ -6,6 +6,8 @@
 // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES (optionally LPAC), and keeps the
 // whole tree in a kill-on-close Job Object. The job is lifetime control only;
 // file/registry/network confinement comes from the AppContainer token.
+// Only the declared roots' DACLs change; no ancestor is modified, so standard
+// (non-elevated) users can launch.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -22,7 +24,6 @@ static class Native {
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)] public static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)] public static extern int DeleteAppContainerProfile(string name);
   [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool ConvertSidToStringSid(IntPtr sid, out IntPtr str);
-  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool SetFileSecurityW(string path, uint info, byte[] descriptor);
   [DllImport("kernel32.dll")] public static extern IntPtr LocalFree(IntPtr p);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attr, IntPtr value, IntPtr size, IntPtr prev, IntPtr retSize);
@@ -54,7 +55,6 @@ static class Native {
 sealed class LauncherError : Exception { public readonly int Code; public LauncherError(int code, string message) : base(message) { Code = code; } }
 
 static class Program {
-  const uint DACL_SECURITY_INFORMATION = 4;
   const int HRESULT_ALREADY_EXISTS = unchecked((int)0x800700B7);
   static readonly Regex ProfileName = new Regex("^gen-m03-[a-z0-9]{8,48}$");
 
@@ -62,7 +62,7 @@ static class Program {
 
   static string Quote(string value) {
     const char Slash = (char)92;
-    if (value.Length > 0 && value.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return value;
+    if (value.Length > 0 && value.IndexOf(' ') < 0 && value.IndexOf((char)9) < 0 && value.IndexOf('"') < 0) return value;
     var sb = new StringBuilder("\""); int slashes = 0;
     foreach (char c in value) {
       if (c == Slash) { slashes++; continue; }
@@ -90,6 +90,9 @@ static class Program {
 
   // Root grants are inheritable and propagate to existing children (the caller
   // rejects hardlinks and reparse points under each root before this point).
+  // Ancestors are never modified: AppContainer tokens keep SeChangeNotifyPrivilege
+  // (traverse checking bypass), so a standard user can launch without WRITE_DAC
+  // on the drive root or profile directories.
   static void SetRootGrant(string dir, SecurityIdentifier sid, FileSystemRights rights, bool add) {
     var info = new DirectoryInfo(dir); var acl = info.GetAccessControl(AccessControlSections.Access);
     acl.PurgeAccessRules(sid);
@@ -97,48 +100,109 @@ static class Program {
     info.SetAccessControl(acl);
   }
 
-  // Ancestors only need attribute reads for path canonicalisation. SetFileSecurityW
-  // writes exactly one object's DACL and never re-propagates inheritance below it.
-  static void SetAncestorGrant(string dir, SecurityIdentifier sid, bool add) {
-    var acl = new DirectorySecurity(dir, AccessControlSections.Access);
-    acl.PurgeAccessRules(sid);
-    if (add) acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.ReadAttributes | FileSystemRights.Synchronize, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
-    if (!Native.SetFileSecurityW(dir, DACL_SECURITY_INFORMATION, acl.GetSecurityDescriptorBinaryForm())) throw Fail("SetFileSecurityW");
-  }
-
-  static List<string> Ancestors(IEnumerable<string> roots) {
-    var result = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    foreach (var root in roots) for (var parent = Directory.GetParent(root); parent != null; parent = parent.Parent) if (seen.Add(parent.FullName)) result.Add(parent.FullName);
-    return result;
-  }
-
-  static bool HasSid(string dir, SecurityIdentifier sid) {
-    foreach (FileSystemAccessRule rule in new DirectorySecurity(dir, AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier)))
+  static bool HasSid(string path, SecurityIdentifier sid, bool directory) {
+    FileSystemSecurity acl = directory ? (FileSystemSecurity)new DirectorySecurity(path, AccessControlSections.Access) : new FileSecurity(path, AccessControlSections.Access);
+    foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
       if (sid.Equals(rule.IdentityReference)) return true;
     return false;
   }
 
-  sealed class Options { public string Mode, Profile, Cwd, Status, EnvFile; public uint TimeoutMs = 0xFFFFFFFF; public bool Lpac; public List<string> Rw = new List<string>(), Ro = new List<string>(), Argv = new List<string>(); }
-
-  static Options Parse(string[] args) {
-    if (args.Length == 0 || (args[0] != "run" && args[0] != "cleanup")) throw new LauncherError(2, "usage: run|cleanup --profile NAME ...");
-    var o = new Options { Mode = args[0] }; int i = 1;
-    for (; i < args.Length && args[i] != "--"; i++) {
-      if (i + 1 >= args.Length && args[i] != "--lpac") throw new LauncherError(2, "missing value for " + args[i]);
-      switch (args[i]) {
-        case "--profile": o.Profile = args[++i]; break;
-        case "--cwd": o.Cwd = args[++i]; break;
-        case "--rw": o.Rw.Add(Absolute(args[++i])); break;
-        case "--ro": o.Ro.Add(Absolute(args[++i])); break;
-        case "--status": o.Status = args[++i]; break;
-        case "--env-file": o.EnvFile = args[++i]; break;
-        case "--timeout-ms": o.TimeoutMs = uint.Parse(args[++i]); break;
-        case "--lpac": o.Lpac = true; break;
-        default: throw new LauncherError(2, "unknown option " + args[i]);
+  const int MaxVerifyEntries = 200000;
+  // Cleanup verification covers the root and every descendant (inherited or
+  // explicit ACEs). Reparse points are not followed.
+  static void VerifyTree(string root, SecurityIdentifier sid, List<string> failures) {
+    if (!Directory.Exists(root)) return;
+    var pending = new Stack<string>(); pending.Push(root); int seen = 0;
+    while (pending.Count > 0) {
+      string dir = pending.Pop();
+      if (HasSid(dir, sid, true)) { failures.Add(dir + ": AppContainer ACE still present"); return; }
+      foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos()) {
+        if (++seen > MaxVerifyEntries) { failures.Add(root + ": descendant verification limit exceeded"); return; }
+        if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+        if ((entry.Attributes & FileAttributes.Directory) != 0) pending.Push(entry.FullName);
+        else if (HasSid(entry.FullName, sid, false)) { failures.Add(entry.FullName + ": AppContainer ACE still present"); return; }
       }
     }
+  }
+
+  // Serialises read-modify-write DACL updates between launchers in this logon session.
+  static Mutex AclLock() {
+    var gate = new Mutex(false, @"Local\GenV1M03AppContainerAcl");
+    try { if (!gate.WaitOne(60000)) { gate.Dispose(); throw new LauncherError(6, "Timed out waiting for the AppContainer ACL lock."); } }
+    catch (AbandonedMutexException) { }
+    return gate;
+  }
+  static void Release(Mutex gate) { gate.ReleaseMutex(); gate.Dispose(); }
+
+  // A launcher owns Local\<profile> for its whole life; a sweep treats a
+  // profile whose mutex no longer exists as orphaned by a crash.
+  static Mutex Liveness(string profile) {
+    bool created; var live = new Mutex(true, @"Local\" + profile, out created);
+    if (!created) { live.Dispose(); throw new LauncherError(3, "Another launcher owns this profile."); }
+    return live;
+  }
+  static bool Live(string profile) { Mutex m; if (Mutex.TryOpenExisting(@"Local\" + profile, out m)) { m.Dispose(); return true; } return false; }
+
+  static string LedgerPath(Options o) { return o.Ledger == null ? null : Path.Combine(o.Ledger, o.Profile + ".ledger"); }
+  static void WriteLedger(Options o) {
+    var path = LedgerPath(o); if (path == null) return;
+    Directory.CreateDirectory(o.Ledger);
+    var lines = new List<string>(); foreach (var d in o.Rw) lines.Add("rw " + d); foreach (var d in o.Ro) lines.Add("ro " + d);
+    File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
+  }
+
+  static int Sweep(Options o) {
+    if (o.Ledger == null) throw new LauncherError(2, "sweep requires --ledger");
+    int swept = 0; var failures = new List<string>();
+    if (Directory.Exists(o.Ledger)) foreach (var path in Directory.GetFiles(o.Ledger, "gen-m03-*.ledger")) {
+      string profile = Path.GetFileNameWithoutExtension(path);
+      if (!ProfileName.IsMatch(profile) || Live(profile)) continue;
+      var orphan = new Options { Mode = "cleanup", Profile = profile, Ledger = o.Ledger };
+      foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
+        if (line.Length < 4) continue; string dir = line.Substring(3);
+        if (!Directory.Exists(dir)) continue;
+        if (line.StartsWith("rw ")) orphan.Rw.Add(dir); else if (line.StartsWith("ro ")) orphan.Ro.Add(dir);
+      }
+      if (Cleanup(orphan) == 0) swept++; else failures.Add(profile);
+    }
+    // A profile with no ledger anywhere was created before any grant was written.
+    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings")) {
+      if (key != null) foreach (var sidName in key.GetSubKeyNames()) using (var sub = key.OpenSubKey(sidName)) {
+        var moniker = sub == null ? null : sub.GetValue("Moniker") as string;
+        if (moniker == null || !ProfileName.IsMatch(moniker) || Live(moniker) || File.Exists(Path.Combine(o.Ledger, moniker + ".ledger"))) continue;
+        int hr = Native.DeleteAppContainerProfile(moniker);
+        if (hr == 0) swept++; else failures.Add(moniker + " 0x" + hr.ToString("x8"));
+      }
+    }
+    if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_SWEEP_FAILURE " + f); return 4; }
+    Console.Out.WriteLine("GEN_APPC_SWEEP_OK " + swept);
+    return 0;
+  }
+
+  sealed class Options { public string Mode, Profile, Cwd, Status, EnvFile, Ledger; public uint TimeoutMs = 0xFFFFFFFF; public bool Lpac; public List<string> Rw = new List<string>(), Ro = new List<string>(), Argv = new List<string>(); }
+
+  // if/else instead of a string switch keeps the compiler from emitting a
+  // per-build <PrivateImplementationDetails>{GUID} type, so builds normalise.
+  static Options Parse(string[] args) {
+    if (args.Length == 0 || (args[0] != "run" && args[0] != "cleanup" && args[0] != "sweep")) throw new LauncherError(2, "usage: run|cleanup|sweep --profile NAME ...");
+    var o = new Options { Mode = args[0] }; int i = 1;
+    for (; i < args.Length && args[i] != "--"; i++) {
+      string flag = args[i];
+      if (flag == "--lpac") { o.Lpac = true; continue; }
+      if (i + 1 >= args.Length) throw new LauncherError(2, "missing value for " + flag);
+      string value = args[++i];
+      if (flag == "--profile") o.Profile = value;
+      else if (flag == "--cwd") o.Cwd = value;
+      else if (flag == "--rw") o.Rw.Add(Absolute(value));
+      else if (flag == "--ro") o.Ro.Add(Absolute(value));
+      else if (flag == "--status") o.Status = value;
+      else if (flag == "--env-file") o.EnvFile = value;
+      else if (flag == "--ledger") o.Ledger = Path.GetFullPath(value);
+      else if (flag == "--timeout-ms") o.TimeoutMs = uint.Parse(value);
+      else throw new LauncherError(2, "unknown option " + flag);
+    }
     for (i++; i < args.Length; i++) o.Argv.Add(args[i]);
-    if (o.Profile == null || !ProfileName.IsMatch(o.Profile)) throw new LauncherError(2, "profile name must match gen-m03-[a-z0-9]{8,48}");
+    if (o.Mode != "sweep" && (o.Profile == null || !ProfileName.IsMatch(o.Profile))) throw new LauncherError(2, "profile name must match gen-m03-[a-z0-9]{8,48}");
     if (o.Mode == "run" && (o.Argv.Count == 0 || o.Cwd == null || o.Status == null || o.EnvFile == null)) throw new LauncherError(2, "run requires --cwd, --status, --env-file and -- executable");
     return o;
   }
@@ -147,13 +211,14 @@ static class Program {
     IntPtr raw; var sid = ContainerSid(o.Profile, false, out raw);
     var failures = new List<string>();
     var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
-    foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); }
-    foreach (var dir in Ancestors(roots)) try { SetAncestorGrant(dir, sid, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); }
+    var gate = AclLock();
+    try { foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); } }
+    finally { Release(gate); }
     int hr = Native.DeleteAppContainerProfile(o.Profile);
-    foreach (var dir in roots) if (HasSid(dir, sid)) failures.Add(dir + ": AppContainer ACE still present");
-    foreach (var dir in Ancestors(roots)) if (HasSid(dir, sid)) failures.Add(dir + ": AppContainer ACE still present");
+    foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
     if (hr != 0 && hr != unchecked((int)0x80070002)) failures.Add("DeleteAppContainerProfile 0x" + hr.ToString("x8"));
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
+    var ledger = LedgerPath(o); if (ledger != null && File.Exists(ledger)) File.Delete(ledger);
     Console.Out.WriteLine("GEN_APPC_CLEANUP_OK " + sid.Value);
     return 0;
   }
@@ -161,16 +226,21 @@ static class Program {
   static void WriteStatus(string path, string json) { var draft = path + ".tmp"; File.WriteAllText(draft, json); if (File.Exists(path)) File.Delete(path); File.Move(draft, path); }
 
   static int RunConfined(Options o) {
-    IntPtr raw; var sid = ContainerSid(o.Profile, true, out raw);
-    var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
+    var live = Liveness(o.Profile);
     try {
-      foreach (var dir in o.Rw) SetRootGrant(dir, sid, FileSystemRights.Modify, true);
-      foreach (var dir in o.Ro) SetRootGrant(dir, sid, FileSystemRights.ReadAndExecute, true);
-      foreach (var dir in Ancestors(roots)) SetAncestorGrant(dir, sid, true);
-      return Launch(o, sid, raw);
-    } finally {
-      if (Cleanup(o) != 0) Console.Error.WriteLine("GEN_APPC_ERROR cleanup incomplete");
-    }
+      IntPtr raw; var sid = ContainerSid(o.Profile, true, out raw);
+      try {
+        WriteLedger(o);
+        var gate = AclLock();
+        try {
+          foreach (var dir in o.Rw) SetRootGrant(dir, sid, FileSystemRights.Modify, true);
+          foreach (var dir in o.Ro) SetRootGrant(dir, sid, FileSystemRights.ReadAndExecute, true);
+        } finally { Release(gate); }
+        return Launch(o, sid, raw);
+      } finally {
+        if (Cleanup(o) != 0) Console.Error.WriteLine("GEN_APPC_ERROR cleanup incomplete");
+      }
+    } finally { Release(live); }
   }
 
   static int Launch(Options o, SecurityIdentifier sid, IntPtr rawSid) {
@@ -223,7 +293,7 @@ static class Program {
   static int Main(string[] args) {
     try {
       var o = Parse(args);
-      return o.Mode == "cleanup" ? Cleanup(o) : RunConfined(o);
+      return o.Mode == "cleanup" ? Cleanup(o) : o.Mode == "sweep" ? Sweep(o) : RunConfined(o);
     } catch (LauncherError e) { Console.Error.WriteLine("GEN_APPC_ERROR " + e.Message); return e.Code; }
     catch (Exception e) { Console.Error.WriteLine("GEN_APPC_ERROR " + e.GetType().Name + ": " + e.Message); return 125; }
   }

@@ -73,13 +73,45 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
   it('confines file access to the declared root and cleans up the AppContainer profile',async()=>{
     const f=await nativeFixture('confine');
     await writeFile(join(f.workspace,'p.js'),"const fs=require('fs');fs.writeFileSync('in.txt','ok');let r;try{fs.readFileSync(process.argv[2]);r='READ'}catch(e){r=e.code}let w;try{fs.writeFileSync(process.argv[3],'x');w='WROTE'}catch(e){w=e.code}console.log('RESULT',r,w)");
-    const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['p.js',join(f.outside,'secret.txt'),join(f.outside,'escape.txt')],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','p.js',join(f.outside,'secret.txt'),join(f.outside,'escape.txt')],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
     expect(launched.identityToken).toMatch(/^windows-appcontainer:S-1-15-2-/);
     expect(await launched.wait()).toEqual({exitCode:0,termination:'NONE'});
     expect((await launched.log()).text).toContain('RESULT EPERM EPERM');
     await launched.terminate();
     expect(await readFile(join(f.workspace,'in.txt'),'utf8')).toBe('ok');
     expect(existsSync(join(f.outside,'escape.txt'))).toBe(false);
+  },60_000);
+  it('builds byte-identical launchers from the same source',async()=>{
+    const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');
+    const again=await buildWindowsAppContainerLauncher(join(root,'bin2','gen-appcontainer-launcher.exe'));
+    expect(again.sha256).toBe(launcherSha256);
+  },120_000);
+  it('refuses a staging root that overlaps a declared root',async()=>{
+    const f=await nativeFixture('overlap');
+    const inside=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(f.workspace,'staging'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256)});
+    await expect(inside.launchObserved(request({executableSha256:f.executableSha256,argv:['-e','0'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  },60_000);
+  it('sweeps grants and profiles orphaned by a killed launcher',async()=>{
+    const f=await nativeFixture('orphan');
+    const {spawn,spawnSync}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    const {sweepWindowsAppContainerOrphans}=await import('../packages/core/windows-appcontainer-backend.ts');
+    const staging=join(f.base,'staging'),ledger=join(staging,'ledger'),status=join(staging,'status.json'),env=join(staging,'env.txt'),profile='gen-m03-'+randomBytes(12).toString('hex');
+    await mkdir(staging,{recursive:true});
+    await writeFile(env,'SystemRoot='+(process.env.SystemRoot??'C:/Windows')+'\nLOCALAPPDATA='+staging);
+    const node=join(f.workspace,'node.exe');await import('node:fs/promises').then(fs=>fs.copyFile(process.execPath,node));
+    const child=spawn(launcher,['run','--profile',profile,'--ledger',ledger,'--cwd',f.workspace,'--status',status,'--env-file',env,'--timeout-ms','60000','--rw',f.workspace,'--',node,'-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});
+    let sid='';
+    for(let attempt=0;attempt<200&&!sid;attempt++){try{sid=JSON.parse(await readFile(status,'utf8')).appContainerSid;}catch{await new Promise(r=>setTimeout(r,50));}}
+    expect(sid).toMatch(/^S-1-15-2-/);
+    spawnSync('taskkill',['/pid',String(child.pid),'/f'],{windowsHide:true});
+    await new Promise(accept=>child.once('exit',accept));
+    const acl=()=>spawnSync('icacls',[f.workspace],{encoding:'utf8',windowsHide:true}).stdout;
+    expect(acl()).toContain(sid);
+    expect(existsSync(join(ledger,profile+'.ledger'))).toBe(true);
+    expect((await sweepWindowsAppContainerOrphans(launcher,staging)).swept).toBeGreaterThanOrEqual(1);
+    expect(acl()).not.toContain(sid);
+    expect(existsSync(join(ledger,profile+'.ledger'))).toBe(false);
   },60_000);
   it('refuses roots containing hardlinks and rejects a changed launcher',async()=>{
     const f=await nativeFixture('refuse');

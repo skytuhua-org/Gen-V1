@@ -14,7 +14,8 @@ import {canonical,inside} from './security.ts';
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
  * AppContainer profile per launch, grants only the declared roots to its SID
  * and starts the workload with PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES in
- * a kill-on-close Job Object. Confinement comes from the AppContainer token;
+ * a kill-on-close Job Object. Only the declared roots' DACLs change (no
+ * ancestor is modified), so standard users can launch. Confinement comes from the AppContainer token;
  * the job is lifetime control only. This backend never self-approves:
  * installed/approved/proof are operator/source-lock inputs, networkPolicy is
  * `none` only (no network capability is ever granted) and allowlists fail
@@ -140,12 +141,24 @@ async function readStatus(path:string):Promise<LauncherStatus|null>{
   }catch{return null;}
 }
 const pause=(ms:number)=>new Promise<void>(accept=>setTimeout(accept,ms));
+/** Removes grants and profiles left by a launcher that died before cleanup.
+ * Each launcher holds a per-profile session mutex for its whole life and
+ * records its roots in a ledger before granting, so only dead launches are swept. */
+async function sweepOrphans(launcherPath:string,ledgerDir:string):Promise<number>{
+  const result=await runToCompletion(launcherPath,['sweep','--ledger',ledgerDir],60_000);
+  const match=/GEN_APPC_SWEEP_OK (\d+)/.exec(result.text);
+  if(result.exitCode!==0||!match)backendError('CLEANUP_FAILED','Orphaned AppContainer profiles or grants could not be swept.',{log:result.text.slice(0,2000)});
+  return Number(match[1]);
+}
+export async function sweepWindowsAppContainerOrphans(launcherPath:string,stagingRoot:string):Promise<{swept:number}>{
+  return{swept:await sweepOrphans(launcherPath,join(resolve(stagingRoot),'ledger'))};
+}
 
 export function createWindowsAppContainerBackend(options:WindowsAppContainerBackendOptions):ObservedVerificationBackend{
   const approvedConfiguration=assertApprovedConfiguration(options);
   const configurationSha256=windowsAppContainerConfigurationSha256(approvedConfiguration);
   if(!options.stagingRoot||!resolve(options.stagingRoot))backendError('INVALID_INPUT','The AppContainer staging root is invalid.');
-  const launcherPath=approvedConfiguration.launcherPath,stagingRoot=resolve(options.stagingRoot);
+  const launcherPath=approvedConfiguration.launcherPath,stagingRoot=resolve(options.stagingRoot),ledgerDir=join(stagingRoot,'ledger');
   const proof=options.proof?Object.freeze({...options.proof}):null;
   if(proof)assertProofCustody(proof,approvedConfiguration,configurationSha256);
   const assertObservedLauncher=async():Promise<void>=>{
@@ -164,7 +177,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     const staging=join(stagingRoot,profile),payload=join(staging,'payload'),statusFile=join(staging,'status.json'),envFile=join(staging,'environment.txt');
     const writeRoots:string[]=[],readRoots:string[]=[];
     let stagingOwned=false,launched=false;
-    const cleanupArgs=()=>['cleanup','--profile',profile,...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root])];
+    const cleanupArgs=()=>['cleanup','--profile',profile,'--ledger',ledgerDir,...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root])];
     const cleanup=async():Promise<void>=>{
       if(launched){
         const result=await runToCompletion(launcherPath,cleanupArgs(),60_000);
@@ -182,6 +195,9 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       for(const root of request.writeRoots)writeRoots.push(await canonical(root));
       for(const root of request.readRoots){const path=await canonical(root);if(!writeRoots.some(entry=>entry.toLowerCase()===path.toLowerCase()))readRoots.push(path);}
       const declared=[...writeRoots,...readRoots];
+      // status.json is the only exit signal, so the workload must never be able to write the staging tree.
+      const stagingCanonical=await canonical(stagingRoot);
+      if(declared.some(root=>inside(root,stagingCanonical)||inside(stagingCanonical,root)))backendError('CAPABILITY_DENIED','The AppContainer staging root must be outside every declared execution root.');
       const cwd=await canonical(request.cwd);
       if(!declared.some(root=>inside(root,cwd)))backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
       const requestExecutable=await canonical(request.executable);
@@ -202,10 +218,11 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',flag:'wx'});
       for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
       await assertObservedLauncher();
+      await sweepOrphans(launcherPath,ledgerDir);
       request.assertCurrent();
       if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
       const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
-      const args=['run','--profile',profile,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
+      const args=['run','--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
         ...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root]),'--',executable,...request.argv];
       launched=true;
       const run=startLauncher(launcherPath,args);
