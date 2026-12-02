@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M16-consented-browser-desktop-control",
-  "baseSha": "f20b92c636f9ba749a2a2ac027a9e1f053574198",
-  "sourceLockDigest": "023ba98b103a7435315c15445519af203a399f2504cf9b864862a50246297e6d",
+  "baseSha": "040afe6d404eefa21d862f4e7d62d4d1b59e3fbb",
+  "sourceLockDigest": "fd4de30c9d2fe5a731a7d2b55db10e49cebe44b7e3f5394300d38b3058900381",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -332,30 +332,33 @@
         {
           "id": "m16-s08-live-account-write",
           "status": "NOT_RUN",
-          "evidence": "HOLD_DRIVER_SPECIFICATION: no approved browser/desktop driver is registered under D02. Real-account capture/input not run."
+          "evidence": "Real-account write acceptance remains explicitly held and unauthorized; the owned proof used only local fixtures and observe-only browser permission."
         },
         {
           "id": "m16-t04-live-browser-acceptance",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_DRIVER_SPECIFICATION: live browser-target acceptance requires an installed approved driver."
+          "status": "PASS",
+          "evidence": "DEVINBOX @ 5be6fa1c: checked-in installed browser-control proof PASS at source 5be6fa1c0ea778d67cf1ee65cce7d80c1fd3fdc1; launch 1 owner=True exit=0 control=False readyMs=11499; launch 2 owner=True exit=0 control=True readyMs=8846. Owned receipt phases session-bound -> thread-created -> consent-requested -> browser-opened -> consent-granted -> capture-bound -> interact-denied -> stop-revoked; capture 2872 bytes 499x821 sha256 0492f52297820e056f7e7b0fd2ea5c4776198bc0bbb4b39207caecb25ae22e47; unconsented CLICK denied CAPABILITY_DENIED; independent Stop made post-stop capture CAPABILITY_DENIED; installed cleanup passed. Redacted receipt: docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json."
         },
         {
           "id": "m16-t05-real-platform-acceptance",
           "status": "NOT_RUN",
-          "evidence": "HOLD_PLATFORM_PROOF: real Windows multi-monitor/focus/minimized/permission-loss acceptance must run against the installed approved driver before any live approval."
+          "evidence": "Owned single-session Windows fixture proved focus stealing, minimized-binding invalidation/fresh binding, geometry drift, destruction, replacement, drop and picker refusal. Multi-monitor and separate OS-session permission-loss acceptance remain explicit unsupported holds; no live approval is inferred."
         },
         {
           "id": "m16-u03-stop-closeout-live",
-          "status": "NOT_RUN",
-          "evidence": "Live Stop closeout against a real driver is unverifiable without a driver; pure Stop semantics are covered by the dispatcher tests."
+          "status": "PASS",
+          "evidence": "Independent Stop was exercised in the installed owned browser proof: control.stop revoked the grant and a subsequent capture request failed CAPABILITY_DENIED. This is owned-fixture evidence, not production enablement."
         }
       ],
       "commands": [],
-      "artifactRefs": []
+      "artifactRefs": [
+        "docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json",
+        "docs/implementation/v6/M16/artifacts/m16-windows-control-fixture-5be6fa1c.json"
+      ]
     },
     {
       "id": "M16_WINDOWS_CONTROL_BRIDGE_FOLLOWUP",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "bridge-targeted-tests",
@@ -370,7 +373,7 @@
         {
           "id": "bridge-native-compile",
           "status": "PASS",
-          "evidence": "@ e4531ae2: pnpm build:control-bridge printed \"Windows control bridge built.\" but the pnpm process then hung on the degraded box (180s TIMEOUT — output complete; the same host wedged ~30 processes incl. powershell). Artifact receipted via certutil: windows-control-bridge.node SHA-256 3c0ecafed1cb6ecb7c9667758bf5cebbb1249832ffd6051e9eff859cef39ff4c (filehash-m16-bridge.log, exit 0). Build-step anomaly logged as environmental, matching the fixture exit-hang anomaly; pending one clean-box re-run. See build-m16-bridge.log (raw evidence, TIMEOUT)."
+          "evidence": "DEVINBOX @ 5be6fa1c: pnpm desktop:package rebuilt the bridge with pinned Electron 45.2.0 headers/import library inside the production package; electron-builder afterPack verified the relocated payload and produced the exact win-unpacked/Setup/build-manifest inputs used by the installed proof. Packaged addon sha256 c0f4d2f92412be60cca966263e5c8ad86820e539b84aa3aa6ffa092d7b6106ff."
         },
         {
           "id": "bridge-hold-refuse",
@@ -380,17 +383,17 @@
         {
           "id": "bridge-window-slice",
           "status": "PASS",
-          "evidence": "@ e4531ae2 owned-fixture (spawned notepad): row wgc-300000006 (hwnd 0xc0b8a); windowIdentity(bindingId) re-proves; captureWindow(bindingId) -> 46491-byte PNG 1906x1345. Destroy -> null; same-process replacement under NEW binding wgc-500000006 (recycled handle) -> old bindingId null + capture refused — held-item identity defeats live HWND recycling, demonstrated twice across runs. dropBinding -> null+refused. OPEN: the fixture process then hung at exit on a degraded box — pnpm build (no addon loaded) hung identically and identical op sequences all exit 0; environmental process-reaping anomaly pending one clean-box re-run. See fixture-window-m16-bridge.log. System-picker pickTarget stays held (HOLD_PICKER_BINDING)."
+          "evidence": "DEVINBOX @ 5be6fa1c: packaged windows-control-bridge.node sha256 c0f4d2f92412be60cca966263e5c8ad86820e539b84aa3aa6ffa092d7b6106ff; clean process exit, enumeration/initial capture/focus stealing/geometry drift/destruction/replacement/drop/picker-refusal cases passed. Minimization closed the original WGC binding and required a fresh exact binding after restore; multi-monitor and separate OS-session permission loss are explicit unsupported holds. Redacted receipt: docs/implementation/v6/M16/artifacts/m16-windows-control-fixture-5be6fa1c.json."
         },
         {
           "id": "bridge-browser-live",
-          "status": "NOT_RUN",
-          "evidence": "@ e4531ae2 (39d1d6da) isolated-ports re-run: backend-deadline CONFIRMED, port collision excluded — fresh ephemeral ports 54968/54969/54970 (listen(0), no 9222/4317/4318), owned data dir, nonce verified (NONCE_OK). CDP ready in ~0.5s; backend emitted 0 stdout/169 stderr bytes in 60s → backend-deadline → startup-failed (verbatim \"Gen V1 startup failed: The local backend did not become ready\"; Electron self-exited 0; driver exit 3 = main-page-deadline). Standalone backend stays silent >300s: discriminator @ 98d8f599 proved the Hermes worker healthy (direct spawn+hello OK) and located the stall in withPathGuard's previously unbounded teardown `await closed` (packages/core/file-access.ts) when the powershell guard child cannot be killed — bounded denial became a permanent hang. Owner-authorized fix on this branch: bounded close (2s grace → one kill → ≤2s confirm), session invalidated + references released, fail-closed CAPABILITY_DENIED on unconfirmed teardown, original error preserved → a wedged guard now rejects ≈49s → backend-error diagnosed inside the deadline. Consent/capture/Stop sequence still unreachable until a clean, isolated run reaches harness.ready → BLOCKED. See fixture-browser-m16-bridge.log."
+          "status": "PASS",
+          "evidence": "DEVINBOX @ 5be6fa1c: checked-in installed browser-control proof PASS at source 5be6fa1c0ea778d67cf1ee65cce7d80c1fd3fdc1; launch 1 owner=True exit=0 control=False readyMs=11499; launch 2 owner=True exit=0 control=True readyMs=8846. Owned receipt phases session-bound -> thread-created -> consent-requested -> browser-opened -> consent-granted -> capture-bound -> interact-denied -> stop-revoked; capture 2872 bytes 499x821 sha256 0492f52297820e056f7e7b0fd2ea5c4776198bc0bbb4b39207caecb25ae22e47; unconsented CLICK denied CAPABILITY_DENIED; independent Stop made post-stop capture CAPABILITY_DENIED; installed cleanup passed. Redacted receipt: docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json."
         },
         {
           "id": "bridge-electron-build-inputs",
           "status": "PASS",
-          "evidence": "@ f43fe925 hosted run 44439237141 (workflow_dispatch, windows-latest) job 135275662840: windows-control-bridge.cc compiled+linked under /std:c++20 against pinned Electron 45.2.0 headers (node-v45.2.0-headers.tar.gz sha256 42eaab65c533d5bb3189a39f6d653138362d4ad1dfcb94cba9b713d77e873c72) and Electron win-x64/node.lib (sha256 c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156) from the dedicated verified cache, with /DELAYLOAD:node.exe + delayimp.lib + preload delay hook (decltype(__pfnDliNotifyHook2)). The script's clean-PATH Node-host require/pickWindow check passed (diagnostic only). Earlier MSVC 14.51.36231 C2338 STL1011 failure (run 44417512648 job 135201569165, pre-/std:c++20 — version stated only where that run's evidence supports it) and the plain node.lib Electron-host abort candidate (run 44426869497 job 135233864834, exit 0xFFFF7003) are retained as superseded evidence."
+          "evidence": "@ f43fe925 hosted run 44439237141 (workflow_dispatch, windows-latest) job 135275662840: windows-control-bridge.cc compiled+linked under /std:c++20 against pinned Electron 45.2.0 headers (node-v45.2.0-headers.tar.gz sha256 42eaab65c533d5bb3189a39f6d653138362d4ad1dfcb94cba9b713d77e873c72) and Electron win-x64/node.lib (sha256 c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156) from the dedicated verified cache, with /DELAYLOAD:node.exe + delayimp.lib + preload delay hook (decltype(__pfnDliNotifyHook2)). The script's clean-PATH Node-host require/pickWindow check passed (diagnostic only). Earlier MSVC 14.51.36231 C2338 STL1011 failure (run 44417512648 job 135201569165, pre-/std:c++20 \u2014 version stated only where that run's evidence supports it) and the plain node.lib Electron-host abort candidate (run 44426869497 job 135233864834, exit 0xFFFF7003) are retained as superseded evidence."
         },
         {
           "id": "bridge-hosted-packaging",
@@ -400,118 +403,163 @@
         {
           "id": "bridge-installed-readiness",
           "status": "PASS",
-          "evidence": "@ f43fe925 run 44439237141 job 135275662840 generic installed verifier: four ownership-verified launches (2x default-off + 2x memory-enabled), all verifiedOwner true, ephemeral ports, exitCode 0 — readiness observed at 30711, 8643, 9617 and 8856 ms — no 0xFFFF7003 abort signature. The receipt establishes owned installed readiness and clean exit only; it does not establish addon load, protocol registration, or live registration (no M16 control registration record)."
+          "evidence": "@ f43fe925 run 44439237141 job 135275662840 generic installed verifier: four ownership-verified launches (2x default-off + 2x memory-enabled), all verifiedOwner true, ephemeral ports, exitCode 0 \u2014 readiness observed at 30711, 8643, 9617 and 8856 ms \u2014 no 0xFFFF7003 abort signature. The receipt establishes owned installed readiness and clean exit only; it does not establish addon load, protocol registration, or live registration (no M16 control registration record)."
         },
         {
           "id": "bridge-installed-control-scenario",
-          "status": "NOT_RUN",
-          "evidence": "Owned browser/selected-window consent, authoritative target identity, bounded capture and independent Stop remain NOT_RUN on this cut: the generic installed lane emits no M16 scenario receipt, and the scenario module is callable only via the M15-custodied installed hook (no owner-authorized integration yet). The receipt also emits no per-file Gen V1.exe / windows-control-bridge.node / windows-credential-lease.node digests — only Setup + aggregate payload digests; individual executable/addon identities remain unrecorded and are a stated requirement for the next evidence cut."
+          "status": "PASS",
+          "evidence": "DEVINBOX @ 5be6fa1c: installer sha256 86f4dc9d8ee53bd8a7e9d3aadadd03ea90d0b209c7f0b6b74dbf53d32b9461c2, executable sha256 0f039a3420bd1eb1ac7964df4fb34fa1ebbc387c74d15681dcd0ea9cf9c44813, payload sha256 6f6ea3b2f8063d8ff85efbb67b8187285f0e27ab1ef95242a7d71f46fcef4ed3; exact source/package custody bound before launch. Consent Pending -> grant -> Observe-only capture -> input denial -> Stop denial all passed through the production command surface. See docs/implementation/v6/M16/logs/m16-installed-browser-control.log and the redacted receipt artifact."
         }
       ],
       "commands": [
-{
-              "argv": [
-                      "node",
-                      "node_modules/vitest/vitest.mjs",
-                      "run",
-                      "tests/browser-consent-v3.test.ts",
-                      "tests/desktop-control-v3.test.ts",
-                      "tests/interactive-control-decisions-v6.test.ts",
-                      "tests/control-bridge-v6.test.ts",
-                      "tests/control-runtime-v6.test.ts"
-              ],
-              "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
-              "executableIdentity": "C:/Program Files/nodejs/node.exe",
-              "startedAt": "2026-11-18T19:45:40.022Z",
-              "endedAt": "2026-11-18T19:45:42.292Z",
-              "exitCode": 0,
-              "termination": "NONE",
-              "status": "PASS",
-              "boundedLogRef": "docs/implementation/v6/M16/logs/vitest-m16-bridge.log",
-              "logDigest": "60b0186197ec5d6c022dd3ed7e418ed3763f4f84c6164ac0ae3dc3ffc25ea73e"
-      },
-{
-              "argv": [
-                      "pnpm",
-                      "typecheck"
-              ],
-              "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
-              "executableIdentity": "%LOCALAPPDATA%/pnpm/.tools/pnpm-exe/10.30.3/pnpm.exe",
-              "startedAt": "2026-11-18T19:45:45.141Z",
-              "endedAt": "2026-11-18T19:46:19.707Z",
-              "exitCode": 0,
-              "termination": "NONE",
-              "status": "PASS",
-              "boundedLogRef": "docs/implementation/v6/M16/logs/typecheck-m16-bridge.log",
-              "logDigest": "e27b775302496c5e987420768e3bad14892798c8844187d80fdaba7e9f8fdc06"
-      },
-{
-              "argv": [
-                      "pnpm",
-                      "lint"
-              ],
-              "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
-              "executableIdentity": "%LOCALAPPDATA%/pnpm/.tools/pnpm-exe/10.30.3/pnpm.exe",
-              "startedAt": "2026-11-18T19:46:19.758Z",
-              "endedAt": "2026-11-18T19:46:47.243Z",
-              "exitCode": 0,
-              "termination": "NONE",
-              "status": "PASS",
-              "boundedLogRef": "docs/implementation/v6/M16/logs/lint-m16-bridge.log",
-              "logDigest": "b8abc2504df96ade0e86d8ede32af0bb8d1094a3c2a17c943d5b54fc5330f5bd"
-      },
-{
-              "argv": [
-                      "certutil",
-                      "-hashfile",
-                      "packages/core/windows-control-bridge.node",
-                      "SHA256"
-              ],
-              "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
-              "executableIdentity": "C:/Windows/System32/certutil.exe",
-              "startedAt": "2026-11-18T19:45:30.315Z",
-              "endedAt": "2026-11-18T19:45:30.359Z",
-              "exitCode": 0,
-              "termination": "NONE",
-              "status": "PASS",
-              "boundedLogRef": "docs/implementation/v6/M16/logs/filehash-m16-bridge.log",
-              "logDigest": "c7059300957227207cc1210c9ced2ab2813463bbd1d653c333d57d0778b7dcd5"
-      },
-{
-              "argv": [
-                      "node",
-                      "%TEMP%/m16-smoke-v2.cjs"
-              ],
-              "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
-              "executableIdentity": "C:/Program Files/nodejs/node.exe",
-              "startedAt": "2026-11-18T19:46:51.066Z",
-              "endedAt": "2026-11-18T19:46:51.187Z",
-              "exitCode": 0,
-              "termination": "NONE",
-              "status": "PASS",
-              "boundedLogRef": "docs/implementation/v6/M16/logs/smoke-m16-bridge.log",
-              "logDigest": "e621147c2e1c4e2fcfa3e3c0ec53837ccdfda7542f8fdc7aaabdaa224b719d62"
-      },
-      {
-              "argv": [
-                      "node",
-                      "%TEMP%/m16-desktop-launch-v2.cjs"
-              ],
-              "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
-              "executableIdentity": "C:/Program Files/nodejs/node.exe",
-              "startedAt": "2026-11-18T20:29:52.811Z",
-              "endedAt": "2026-11-18T20:33:52.815Z",
-              "exitCode": 3,
-              "termination": "NONE",
-              "status": "BLOCKED",
-              "boundedLogRef": "docs/implementation/v6/M16/logs/fixture-browser-m16-bridge.log",
-              "logDigest": "ae220c8c46aa344c9fedabfdb2bd875c05f1128c2f336d1d429471b33363f9c4"
-      }
+        {
+          "argv": [
+            "node",
+            "node_modules/vitest/vitest.mjs",
+            "run",
+            "tests/browser-consent-v3.test.ts",
+            "tests/desktop-control-v3.test.ts",
+            "tests/interactive-control-decisions-v6.test.ts",
+            "tests/control-bridge-v6.test.ts",
+            "tests/control-runtime-v6.test.ts"
+          ],
+          "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
+          "executableIdentity": "C:/Program Files/nodejs/node.exe",
+          "startedAt": "2026-11-18T19:45:40.022Z",
+          "endedAt": "2026-11-18T19:45:42.292Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/vitest-m16-bridge.log",
+          "logDigest": "60b0186197ec5d6c022dd3ed7e418ed3763f4f84c6164ac0ae3dc3ffc25ea73e"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
+          "executableIdentity": "%LOCALAPPDATA%/pnpm/.tools/pnpm-exe/10.30.3/pnpm.exe",
+          "startedAt": "2026-11-18T19:45:45.141Z",
+          "endedAt": "2026-11-18T19:46:19.707Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/typecheck-m16-bridge.log",
+          "logDigest": "e27b775302496c5e987420768e3bad14892798c8844187d80fdaba7e9f8fdc06"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
+          "executableIdentity": "%LOCALAPPDATA%/pnpm/.tools/pnpm-exe/10.30.3/pnpm.exe",
+          "startedAt": "2026-11-18T19:46:19.758Z",
+          "endedAt": "2026-11-18T19:46:47.243Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/lint-m16-bridge.log",
+          "logDigest": "b8abc2504df96ade0e86d8ede32af0bb8d1094a3c2a17c943d5b54fc5330f5bd"
+        },
+        {
+          "argv": [
+            "certutil",
+            "-hashfile",
+            "packages/core/windows-control-bridge.node",
+            "SHA256"
+          ],
+          "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
+          "executableIdentity": "C:/Windows/System32/certutil.exe",
+          "startedAt": "2026-11-18T19:45:30.315Z",
+          "endedAt": "2026-11-18T19:45:30.359Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/filehash-m16-bridge.log",
+          "logDigest": "c7059300957227207cc1210c9ced2ab2813463bbd1d653c333d57d0778b7dcd5"
+        },
+        {
+          "argv": [
+            "node",
+            "%TEMP%/m16-smoke-v2.cjs"
+          ],
+          "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
+          "executableIdentity": "C:/Program Files/nodejs/node.exe",
+          "startedAt": "2026-11-18T19:46:51.066Z",
+          "endedAt": "2026-11-18T19:46:51.187Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/smoke-m16-bridge.log",
+          "logDigest": "e621147c2e1c4e2fcfa3e3c0ec53837ccdfda7542f8fdc7aaabdaa224b719d62"
+        },
+        {
+          "argv": [
+            "node",
+            "%TEMP%/m16-desktop-launch-v2.cjs"
+          ],
+          "cwdIdentity": "%USERPROFILE%/repos/Gen-V1-m16-bridge",
+          "executableIdentity": "C:/Program Files/nodejs/node.exe",
+          "startedAt": "2026-11-18T20:29:52.811Z",
+          "endedAt": "2026-11-18T20:33:52.815Z",
+          "exitCode": 3,
+          "termination": "NONE",
+          "status": "BLOCKED",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/fixture-browser-m16-bridge.log",
+          "logDigest": "ae220c8c46aa344c9fedabfdb2bd875c05f1128c2f336d1d429471b33363f9c4"
+        },
+        {
+          "argv": [
+            "node",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "exec",
+            "tsx",
+            "scripts/m16-installed-browser-control.ts",
+            "C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe",
+            "C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/win-unpacked",
+            "C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/build-manifest.json"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m16-completion",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-12-02T20:50:04Z",
+          "endedAt": "2026-12-02T21:01:54Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/m16-installed-browser-control.log",
+          "logDigest": "cf26427b357685440eb375f7443aee46a99f081fb005bbecd03273126fc7986b",
+          "status": "PASS"
+        },
+        {
+          "argv": [
+            "node",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "exec",
+            "tsx",
+            "scripts/m16-windows-control-fixture.ts",
+            "C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/win-unpacked/resources/host/packages/core/windows-control-bridge.node",
+            "C:/Users/Administrator/m16-evidence/windows-control-fixture-packaged.json"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m16-completion",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-12-02T21:02:16Z",
+          "endedAt": "2026-12-02T21:02:20Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "boundedLogRef": "docs/implementation/v6/M16/logs/m16-windows-control-fixture.log",
+          "logDigest": "86c589b7ff5acf6b32affc73b35a49af2411e2367edcd56f08dfad727b184d09",
+          "status": "PASS"
+        }
       ],
       "artifactRefs": [
         "apps/desktop/control-bridge.ts",
-        "apps/server/host.ts",
         "apps/server/desktop-controls.ts",
+        "apps/server/host.ts",
+        "docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json",
+        "docs/implementation/v6/M16/artifacts/m16-windows-control-fixture-5be6fa1c.json",
+        "docs/implementation/v6/M16/logs/m16-installed-browser-control.log",
+        "docs/implementation/v6/M16/logs/m16-windows-control-fixture.log",
         "packages/core/control-runtime.ts",
         "packages/core/control-sidecar-driver.ts",
         "packages/core/windows-control-bridge.cc",
@@ -522,48 +570,25 @@
     }
   ],
   "changedFiles": [
-    "apps/server/server.ts",
-    "apps/web/src/App.tsx",
-    "apps/web/src/ControlConsentPanel.tsx",
-    "check_m16_evidence.mts",
     "docs/implementation/v3/M16-source-lock.json",
     "docs/implementation/v3/M16-verification.json",
+    "docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json",
+    "docs/implementation/v6/M16/artifacts/m16-windows-control-fixture-5be6fa1c.json",
     "docs/implementation/v6/M16/handoff.md",
-    "docs/implementation/v6/M16/logs/build.log",
-    "docs/implementation/v6/M16/logs/lint.log",
-    "docs/implementation/v6/M16/logs/pnpm-test-bounded.log",
-    "docs/implementation/v6/M16/logs/test-browser-bounded.log",
-    "docs/implementation/v6/M16/logs/typecheck.log",
-    "docs/implementation/v6/M16/logs/vitest-browser-consent-v3.log",
-    "docs/implementation/v6/M16/logs/vitest-desktop-control-v3.log",
-    "docs/implementation/v6/M16/logs/vitest-interactive-control-decisions-v6.log",
-    "docs/implementation/v6/M16/requirements.json",
-    "gen_m16_evidence.py",
-    "m16_records.json",
-    "packages/contracts/interactive-control.ts",
-    "packages/core/browser-consent.ts",
-    "packages/core/capability-flags.ts",
-    "packages/core/desktop-control.ts",
-    "packages/core/service.ts",
-    "packages/storage/store.ts",
-    "run_m16_bounded.py",
+    "docs/implementation/v6/M16/installed-proof.md",
+    "docs/implementation/v6/M16/logs/m16-installed-browser-control.log",
+    "docs/implementation/v6/M16/logs/m16-windows-control-fixture.log",
+    "scripts/check_m16_evidence.mts",
+    "scripts/m16-installed-browser-control.ts",
+    "scripts/m16-windows-control-fixture.ts",
     "scripts/public-source-files.json",
-    "tests/browser-consent-v3.test.ts",
-    "tests/desktop-control-v3.test.ts",
-    "tests/interactive-control-decisions-v6.test.ts",
-    "docs/implementation/v6/M16/logs/vitest-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/typecheck-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/lint-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/build-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/filehash-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/smoke-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/fixture-window-m16-bridge.log",
-    "docs/implementation/v6/M16/logs/fixture-browser-m16-bridge.log"
+    "scripts/verify-installed-desktop.ts",
+    "tests/installed-desktop-verification.test.ts"
   ],
   "dependencyContracts": [
     {
       "name": "packages/contracts/tool-effects.ts",
-      "version": "41b6fff1364825122c33761c0bfaac66da03bca0",
+      "version": "8b5fd86a7cd512342650c360f4299b43033b2eac",
       "testIds": [
         "tests/browser-consent-v3.test.ts",
         "tests/interactive-control-decisions-v6.test.ts"
@@ -571,14 +596,14 @@
     },
     {
       "name": "packages/contracts/implementation-evidence.ts",
-      "version": "559b720ccead1d29c9a1bd4db528af52534105c3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
       "testIds": [
         "tests/interactive-control-decisions-v6.test.ts"
       ]
     },
     {
       "name": "packages/storage/store.ts",
-      "version": "aa5a1c1b83a8af118b84bf406ed5fdcbed3ce326",
+      "version": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
       "testIds": [
         "tests/browser-consent-v3.test.ts",
         "tests/interactive-control-decisions-v6.test.ts"
@@ -586,8 +611,17 @@
     },
     {
       "name": "packages/core/capability-flags.ts",
-      "version": "bb13ab52cfb8ff5c4cd6f3d8081087d61ad60460",
+      "version": "9662560799baaa38e9db8f062e9acdd80f1fee24",
       "testIds": [
+        "tests/interactive-control-decisions-v6.test.ts"
+      ]
+    },
+    {
+      "name": "packages/contracts/interactive-control.ts",
+      "version": "0f6e5adf0604bf542b8ee451b321caafa0c4f0b5",
+      "testIds": [
+        "tests/browser-consent-v3.test.ts",
+        "tests/desktop-control-v3.test.ts",
         "tests/interactive-control-decisions-v6.test.ts"
       ]
     }
@@ -603,13 +637,12 @@
     }
   ],
   "remainingGates": [
-
-    "HOLD_PICKER_BINDING (D02/D04): the system GraphicsCapturePicker returns a GraphicsCaptureItem with no authoritative HWND binding — matching DisplayName/client dimensions to EnumWindows output cannot prove which object was picked, so the heuristic was removed and every window path fails closed DRIVER_UNAVAILABLE / CONTROL_PICKER_BINDING_UNSUPPORTED until an approved same-object binding mechanism exists. The manifest registers browser-tab only.",
-    "HOLD_DRIVER_SPECIFICATION: C3 approved browser-target connection and C4 approved native capture/input cannot run because no approved driver is registered under D02 (immutable executable/package digest, API protocol, backend/profile proof, physical target identity format, capture bounds, input cancellation, stop control). Zero or ambiguous registrations resolve DRIVER_UNAVAILABLE.",
-    "HOLD_PLATFORM_PROOF: C5 actual target-platform acceptance (real Windows multi-monitor, focus, minimized, permission-loss cases) must run against the installed approved driver before any live approval; the D06 acceptance matrix remains NOT_RUN on this source cut.",
-    "pnpm test reports 57 failed / 4338 passed; pnpm test:browser 346 failed / 1460 passed / 5 skipped; every failure is environment-bound or pre-existing fixture/UI-spec unrelated to M16 (missing Chrome distribution, fixture hosts, layout tolerances); M16 adds no e2e specs and no M16-scope test failed. All failures are environment-bound and outside M16 scope (account-parity, hermes-*, workspace-action-outcomes, skills-integration, integration-mcp, e2e fixtures); identical in character to the M15-recorded baseline. No M16 test failed.",
-    "Production flags control.consentedBrowserV1 and control.selectedDesktopV1 remain false; the capability presents the unavailable screen that states no live control is active.",
-    "Publication stays LOCAL_ONLY; no merge, release, deployment or activation is granted. reviewerApproval remains false."
+    "HOLD_SYSTEM_PICKER: the system GraphicsCapturePicker still cannot return an authoritative HWND binding and remains refused; only exact owned/app-managed candidates are proven.",
+    "HOLD_NATIVE_INPUT: native-window input dispatch remains unsupported; the browser proof was Observe-only and unconsented CLICK was denied.",
+    "HOLD_MULTI_MONITOR_AND_SESSION_PERMISSION: the clean fixture host exposes one monitor and one OS session, so multi-monitor and separate-session permission-loss acceptance remain unproven rather than simulated.",
+    "HOLD_REAL_ACCOUNT_WRITE: no real-account write acceptance was run or authorized; all proof targets are owned local fixtures.",
+    "Production flags control.consentedBrowserV1 and control.selectedDesktopV1 remain false outside the owned verifier child environment; reviewerApproval remains false.",
+    "Broad pre-existing environment-bound test baseline failures are unchanged; M16 scoped suites and merge-gate CI are the authoritative checks for this completion cut."
   ],
   "reviewerApproval": false
 }
