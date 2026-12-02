@@ -579,16 +579,22 @@ test('operation redesign reviews exact edited record values and reverts only the
   await openApp(page);
   await page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true}).fill('6');
   await page.getByRole('spinbutton',{name:'Frames · Quantity',exact:true}).fill('3');
-  const proposal=page.getByRole('region',{name:'Proposed record changes'});
+  const table=page.locator('.editable-table');
+  const proposal=table.getByRole('region',{name:'Proposed record changes'});
   const prints=proposal.getByRole('group',{name:'Prints'});
+  const send=table.getByRole('button',{name:'Send changes for review',exact:true});
   await expect(prints).toContainText('4');
   await expect(prints).toContainText('6');
+  const sendNode=await send.elementHandle();
   await prints.getByRole('button',{name:'Revert changes to Prints',exact:true}).click();
   await expect(page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true})).toHaveValue('4');
   await expect(page.getByRole('spinbutton',{name:'Frames · Quantity',exact:true})).toHaveValue('3');
-  await page.getByRole('button',{name:'Send changes for review',exact:true}).click();
+  await send.click();
   await expect.poll(()=>fixture.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({changes:[{rowId:'frames',columnId:'quantity',value:3}]});
-  await expect(proposal.getByRole('button',{name:'Sent for review',exact:true})).toBeVisible();
+  const receipt=table.getByRole('button',{name:'Sent for review',exact:true});
+  await expect(receipt).toBeVisible();
+  expect(await receipt.evaluate((node,original)=>node===original,sendNode)).toBe(true);
+  await expect(table.getByRole('status')).toHaveText('1 change sent for review');
 });
 
 test('operation redesign selects only revision-matched architecture and trace evidence supplied for the card', async ({ page }) => {

@@ -3,7 +3,7 @@ import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@j
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactTitle,ImageExportSource,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactInline,ArtifactTitle,ImageExportSource,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
 import {useSecureArtifact} from './secure-artifact-context';
@@ -309,10 +309,11 @@ function editableReviewKey(scope:string,changes:readonly EditableChange[]){
 }
 
 export function EditableTable({element:{props}}:ComponentRenderProps){
- const outerTitle=useContext(ArtifactTitle),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
+ const outerTitle=useContext(ArtifactTitle),inline=useContext(ArtifactInline),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
  const raw=store.get(inputPath(p.dataBinding)),artifact=useSecureArtifact();
  const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
- const table=useRef<HTMLDivElement>(null),notice=useRef<HTMLSpanElement>(null);
+ const table=useRef<HTMLDivElement>(null),notice=useRef<HTMLSpanElement>(null),priorId=useId();
+ const [tableFits,setTableFits]=useState(false);
  const parsed=useMemo(()=>boundedInteractionData('EditableTable',raw)?INTERACTION_DATA_SCHEMAS.EditableTable.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:undefined,edits=object(object(store.get(statePath(p.stateKey))).edits);
  const value=(rowId:string,column:InteractionField,source:unknown)=>column.readOnly?source:own(object(edits[rowId]),column.id,source);
@@ -336,9 +337,32 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   const motion=animateTask(notice.current,[{opacity:.5},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
  },[phase]);
- if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
- const unavailable=phase!=='ready'||!hasChanges;
  const forReview=p.actionId&&artifact?.agentActionIds?.includes(p.actionId);
+ const onlyChange=changes.length===1?changes[0]:undefined;
+ const draft=onlyChange&&object(edits[onlyChange.rowId])[onlyChange.columnId];
+ const singleNumeric=inline&&forReview&&data&&data.rows.length<=4&&data.columns.length<=4&&onlyChange&&!onlyChange.error&&
+  typeof onlyChange.previous==='number'&&typeof onlyChange.value==='number'&&!Object.is(onlyChange.previous,-0)&&!Object.is(onlyChange.value,-0)&&
+  (Object.is(draft,onlyChange.value)||draft===String(onlyChange.value))?onlyChange:undefined;
+ const measuredRow=singleNumeric?.rowId,measuredColumn=singleNumeric?.columnId,measuredValue=singleNumeric?.value;
+ useLayoutEffect(()=>{
+  const viewport=table.current,grid=viewport?.querySelector('table');
+  if(!viewport||!grid||measuredRow===undefined||measuredColumn===undefined){setTableFits(false);return;}
+  const input=grid.querySelector<HTMLInputElement>(`[data-record-id="${CSS.escape(measuredRow)}"] [data-column-id="${CSS.escape(measuredColumn)}"] input`);
+  if(!input){setTableFits(false);return;}
+  const measure=()=>setTableFits(viewport.clientWidth>0&&getComputedStyle(grid).display==='table'&&
+   viewport.scrollWidth<=viewport.clientWidth+1&&viewport.scrollHeight<=viewport.clientHeight+1&&input.scrollWidth<=input.clientWidth+1);
+  measure();
+  const observer=new ResizeObserver(measure);
+  observer.observe(viewport);
+  observer.observe(grid);
+  observer.observe(input);
+  return()=>observer.disconnect();
+ },[measuredRow,measuredColumn,measuredValue,data]);
+ if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
+ const compact=tableFits&&!error&&!action.error?singleNumeric:undefined;
+ const reviewDetails=hasChanges&&!compact;
+ const reviewRow=singleNumeric&&data.rows.find(row=>row.id===singleNumeric.rowId);
+ const unavailable=phase!=='ready'||!hasChanges;
  const labels={ready:p.actionLabel??(forReview?'Send changes for review':'Submit changes'),sending:'Sending…',sent:forReview?'Sent for review':'Changes submitted'};
 
  const update=(rowId:string,columnId:string,next:InteractionScalar)=>{
@@ -348,14 +372,16 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   store.set(statePath(p.stateKey),{...latest,edits:{...rows,[rowId]:{...object(rows[rowId]),[columnId]:next}}});
   setError('');
  };
- const revert=(rowId:string)=>{
+ const revert=(rowId:string,columnId?:string)=>{
   const latest=object(store.get(statePath(p.stateKey))),rows={...object(latest.edits)};
   delete rows[rowId];
   reviewGeneration.current++;
   setReceipt(null);
   setError('');
   store.set(statePath(p.stateKey),{...latest,edits:rows});
-  table.current?.querySelector<HTMLElement>(`[data-record-id="${CSS.escape(rowId)}"] :is(input,select,button)`)?.focus({preventScroll:true});
+  const row=table.current?.querySelector(`[data-record-id="${CSS.escape(rowId)}"]`);
+  const cell=columnId===undefined?row:row?.querySelector(`[data-column-id="${CSS.escape(columnId)}"]`);
+  cell?.querySelector<HTMLElement>(':is(input,select,button)')?.focus({preventScroll:true});
  };
  const submit=async()=>{
   if(!p.actionId||unavailable)return;
@@ -377,24 +403,43 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   if(accepted&&reviewGeneration.current===generation&&currentKey.current===key)setReceipt(key);
  };
  return <section className="interaction-tools interaction-table editable-table" aria-label={data.title??'Editable records'}>{data.title&&data.title!==outerTitle&&<h3 className="editable-table-title">{data.title}</h3>}
-  <div ref={table} className="editable-table-scroll" tabIndex={0} aria-label="Editable records grid"><table><caption className="sr-only">Editable records</caption><thead><tr><th scope="col">Record</th>{data.columns.map(column=><th key={column.id} scope="col" data-field-type={column.type} data-readonly={column.readOnly||undefined}>{column.label}{column.readOnly&&<small>Read only</small>}{column.required&&<span className="sr-only">Required</span>}</th>)}</tr></thead><tbody>{data.rows.map(row=><tr key={row.id} data-record-id={row.id}><th scope="row">{row.label??row.id}</th>{data.columns.map(column=>{const source=row.values[column.id]??null,current=value(row.id,column,source),typed=typedInteractionValue(column,current),invalid=checked&&Boolean(typed.error),edited=!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)&&(Boolean(typed.error)||!Object.is(typed.value,source));return <td key={column.id} data-label={column.label} data-field-type={column.type} data-readonly={column.readOnly||undefined} className={edited?'is-edited':''}>{column.readOnly?<span className="editable-readonly">{showField(column,current)}</span>:<><FieldControl field={column} label={`${row.label??row.id} · ${column.label}`} value={current} invalid={invalid} onChange={next=>update(row.id,column.id,next)}/>{edited&&<small className="editable-original">Was {showField(column,source)}</small>}</>}</td>;})}</tr>)}</tbody></table></div>
+  <div ref={table} className="editable-table-scroll" tabIndex={0} aria-label="Editable records grid">
+   <table><caption className="sr-only">Editable records</caption><thead><tr><th scope="col">Record</th>{data.columns.map(column=><th key={column.id} scope="col" data-field-type={column.type} data-readonly={column.readOnly||undefined}>{column.label}{column.readOnly&&<small>Read only</small>}{column.required&&<span className="sr-only">Required</span>}</th>)}</tr></thead>
+    <tbody>{data.rows.map(row=><tr key={row.id} data-record-id={row.id}>
+     <th scope="row">{row.label??row.id}</th>
+     {data.columns.map(column=>{
+      const source=row.values[column.id]??null,current=value(row.id,column,source),typed=typedInteractionValue(column,current);
+      const invalid=checked&&Boolean(typed.error);
+      const edited=!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)&&(Boolean(typed.error)||!Object.is(typed.value,source));
+      const descriptionId=compact?.rowId===row.id&&compact.columnId===column.id?priorId:undefined;
+      return <td key={column.id} data-column-id={column.id} data-label={column.label} data-field-type={column.type} data-readonly={column.readOnly||undefined} className={edited?'is-edited':''}>
+       {column.readOnly?<span className="editable-readonly">{showField(column,current)}</span>:<>
+        <FieldControl field={column} label={`${row.label??row.id} · ${column.label}`} value={current} descriptionId={descriptionId} invalid={invalid} onChange={next=>update(row.id,column.id,next)}/>
+        {edited&&<small className="editable-original" id={descriptionId}>Was {showField(column,source)}</small>}
+       </>}
+      </td>;
+     })}
+    </tr>)}</tbody>
+   </table>
+  </div>
   {!data.rows.length&&<p className="interaction-note">No records supplied.</p>}
-  <section className="editable-record-review" aria-label={hasChanges?'Proposed record changes':undefined} data-edited={hasChanges||undefined}>
+  <section className="editable-record-review" aria-label={reviewDetails?'Proposed record changes':undefined} data-edited={reviewDetails||undefined} data-compact={compact?true:undefined}>
    {(hasChanges||p.actionId)&&<div className="editable-review-toolbar">
-    {hasChanges&&<strong>Proposed record changes</strong>}
+    {reviewDetails&&<strong>Proposed record changes</strong>}
+    {singleNumeric&&reviewRow&&<button type="button" className="quiet editable-inline-revert" aria-label={`Revert changes to ${reviewRow.label??reviewRow.id}`} onClick={()=>revert(reviewRow.id,singleNumeric.columnId)}>Revert</button>}
     {p.actionId&&<button type="button" className="primary editable-review-action" aria-disabled={unavailable||undefined}
      aria-busy={action.busy||undefined} aria-label={labels[phase]} data-phase={phase} onClick={()=>void submit()}>
      {Object.entries(labels).map(([key,label])=><span key={key} ref={key==='sent'?notice:undefined} data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
     </button>}
    </div>}
-   <MotionRegion open={hasChanges}>
-    {hasChanges&&<div className="editable-record-proposal">
+   <MotionRegion open={reviewDetails}>
+    {reviewDetails&&<div className="editable-record-proposal">
      {data.rows.map(row=>{
       const rowChanges=changes.filter(change=>change.rowId===row.id);
       if(!rowChanges.length)return null;
       const label=row.label??row.id;
       return <div key={row.id} role="group" aria-label={label} className="editable-proposal-row">
-       <div className="editable-proposal-heading"><strong>{label}</strong><button type="button" className="quiet" aria-label={`Revert changes to ${label}`} onClick={()=>revert(row.id)}>Revert row</button></div>
+       <div className="editable-proposal-heading"><strong>{label}</strong>{row.id!==reviewRow?.id&&<button type="button" className="quiet" aria-label={`Revert changes to ${label}`} onClick={()=>revert(row.id)}>Revert row</button>}</div>
        <dl>{rowChanges.map(change=>{
         const field=data.columns.find(column=>column.id===change.columnId)!;
         return <div key={change.columnId}><dt>{field.label}</dt><dd><span className="editable-proposal-source"><span className="sr-only">Current: </span>{showField(field,change.previous)}</span><span aria-hidden="true">→</span><span className={change.error?'error-text':undefined}><span className="sr-only">Proposed: </span>{change.error??showField(field,change.value)}</span></dd></div>;

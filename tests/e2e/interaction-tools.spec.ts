@@ -130,6 +130,19 @@ async function watchEditableReviewPaint(action:Locator){
  });
 }
 
+function savedDeliveryRecordsFixture(theme:'dark'|'light',preferences:NonNullable<ReturnType<typeof taskFixture>['settings']['preferences']>){
+ const scene=taskDesignScenes().find(entry=>entry.id==='records')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+ snapshot.settings.theme=theme;
+ snapshot.settings.preferences=preferences;
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.artifacts[0].actions.submitRecords={kind:'agent'};
+ snapshot.messages[0].role='user';
+ snapshot.messages[0].content=scene.request;
+ snapshot.threads[0].title=scene.threadTitle!;
+ return snapshot;
+}
+
 const recordAppearances=[
  {name:'dark full',theme:'dark',motion:'full',customAccent:null},
  {name:'light full',theme:'light',motion:'full',customAccent:null},
@@ -138,7 +151,7 @@ const recordAppearances=[
 ] as const;
 
 for (const {name,theme,motion,customAccent} of recordAppearances) {
- test(`desktop saved delivery records keep one review action and receipt (${name})`,async({page})=>{
+ test(`desktop saved delivery records keep one review action and receipt (${name})`,async({page,context})=>{
   await page.setViewportSize({width:1920,height:1080});
   await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
   await page.addInitScript(()=>{
@@ -154,15 +167,9 @@ for (const {name,theme,motion,customAccent} of recordAppearances) {
     return animation;
    };
   });
-  const scene=taskDesignScenes().find(entry=>entry.id==='records')!;
-  const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
-  snapshot.settings.theme=theme;
-  snapshot.settings.preferences={...(customAccent?{customAccent}:{}),...(motion==='off'?{motion:'off' as const}:{})};
-  snapshot.artifacts[0].title=scene.title;
-  snapshot.artifacts[0].actions.submitRecords={kind:'agent'};
-  snapshot.messages[0].role='user';
-  snapshot.messages[0].content=scene.request;
-  snapshot.threads[0].title=scene.threadTitle!;
+  const snapshot=savedDeliveryRecordsFixture(theme,{
+   ...(customAccent?{customAccent}:{}),...(motion==='off'?{motion:'off' as const}:{}),
+  });
   let release!:()=>void;
   const held=new Promise<void>(resolve=>{release=resolve;});
   const host=await serveTaskFixture(page,snapshot,async()=>{await held;});
@@ -170,6 +177,7 @@ for (const {name,theme,motion,customAccent} of recordAppearances) {
   const submitted=()=>host.commands.filter(command=>command.type==='action.submit')
    .map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
   try {
+   await context.grantPermissions(['clipboard-read','clipboard-write']);
    await page.goto('/');
    expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
    const table=page.locator('.editable-table');
@@ -198,21 +206,40 @@ for (const {name,theme,motion,customAccent} of recordAppearances) {
    expect.soft(await table.getByText(/0 cells changed|Edit a value to review it/).count()).toBe(0);
    await expect(proposal).toHaveCount(0);
 
-   await quantity.fill('6');
+   const quantityNode=await quantity.elementHandle();
+   const control=await action.elementHandle();
+   await quantity.focus();
+   await page.evaluate(()=>navigator.clipboard.writeText('6'));
+   await quantity.press('ControlOrMeta+a');
+   await quantity.press('ControlOrMeta+v');
+   await expect(quantity).toHaveValue('6');
    await expect(quantity).toBeFocused();
    await expect(quantity.locator('..').locator('.editable-original')).toHaveText('Was 4');
-   const changed=proposal.getByRole('group',{name:'Prints',exact:true});
-   await expect(changed).toContainText('Current: 4');
-   await expect(changed).toContainText('Proposed: 6');
-   await expect(table.locator('.task-motion-region')).toHaveAttribute('data-motion-phase','open');
+   await expect(table.getByText('Was 4',{exact:true})).toHaveCount(1);
+   await expect.soft(quantity).toHaveAccessibleDescription('Was 4',{timeout:750});
+   await expect.soft(table.locator('.editable-record-proposal')).toHaveCount(0,{timeout:750});
+   const source=table.locator('.interaction-source > summary');
+   await source.press('Enter');
+   await expect(source).toBeFocused();
+   await expect(table.getByText(INTERACTION_REVIEW_DATA.EditableTable.source!,{exact:true})).toBeVisible();
+   await source.press('Enter');
+
+   const revert=table.getByRole('button',{name:'Revert changes to Prints',exact:true});
+   const revertNode=await revert.elementHandle();
+   const toolbar=table.locator('.editable-review-toolbar');
+   await expect.soft(toolbar.getByRole('button',{name:'Revert changes to Prints',exact:true})).toHaveCount(1,{timeout:750});
+   await revert.focus();
+   await page.keyboard.press('Tab');
+   await expect.soft(action).toBeFocused({timeout:750});
    await action.focus();
    const before=(await action.boundingBox())!;
-   const changedRow=(await changed.boundingBox())!;
-   expect.soft(before.y+before.height,'The action should appear above the proposed row values').toBeLessThanOrEqual(changedRow.y);
-   await expect(proposal.locator('.editable-review-action').and(proposal.getByRole('button'))).toHaveCount(1);
+   const revertBox=(await revert.boundingBox())!;
+   expect.soft(await revert.evaluate((node,send)=>node.nextElementSibling===send,control)).toBe(true);
+   expect.soft(revertBox.x+revertBox.width).toBeLessThanOrEqual(before.x);
+   expect.soft(Math.abs((revertBox.y+revertBox.height/2)-(before.y+before.height/2)),
+    `Revert and Send should share a row (Revert y=${revertBox.y}, Send y=${before.y})`).toBeLessThanOrEqual(1);
    expect.soft(await table.getByText(/1 cell changed/).count()).toBe(0);
 
-   const control=await action.elementHandle();
    await expect.poll(paint).toMatchObject({...tokens.ready,opacity:1});
    await palette.evaluate(recording=>recording.start());
    await page.keyboard.press('Enter');
@@ -224,6 +251,8 @@ for (const {name,theme,motion,customAccent} of recordAppearances) {
    await expect(pending).toHaveAttribute('aria-busy','true');
    expect(await pending.boundingBox()).toEqual(before);
    expect(await pending.evaluate((current,original)=>current===original,control)).toBe(true);
+   expect(await revert.evaluate((node,original)=>node===original,revertNode)).toBe(true);
+   expect(await revert.boundingBox()).toEqual(revertBox);
    const expected=[{actionId:'submitRecords',payload:{changes:[{rowId:'prints',columnId:'quantity',value:6}]}}];
    await expect.poll(submitted).toEqual(expected);
    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
@@ -260,15 +289,168 @@ for (const {name,theme,motion,customAccent} of recordAppearances) {
    await page.keyboard.press('Enter');
    expect(submitted()).toEqual(expected);
 
-   await expect(changed).toContainText('Proposed: 6');
-   await changed.getByRole('button',{name:'Revert changes to Prints',exact:true}).click();
+   await expect(quantity).toHaveValue('6');
+   expect(await revert.evaluate((node,original)=>node===original,revertNode)).toBe(true);
+   await revert.press('Enter');
    await expect(quantity).toBeFocused();
    await expect(quantity).toHaveValue('4');
+   expect(await quantity.evaluate((node,original)=>node===original,quantityNode)).toBe(true);
+   expect(await action.evaluate((node,original)=>node===original,control)).toBe(true);
+   await expect(revert).toHaveCount(0);
    await expect(proposal).toHaveCount(0);
+   expect(host.snapshot.data[0].value).toEqual(INTERACTION_REVIEW_DATA.EditableTable);
    expect(submitted()).toEqual(expected);
   }finally{release();}
  });
 }
+
+test('desktop saved delivery records keep full summaries for invalid and multiple edits',async({page})=>{
+ const host=await serveTaskFixture(page,savedDeliveryRecordsFixture('light',{motion:'off'}));
+ await page.goto('/');
+ const table=page.locator('.editable-table'),proposal=table.getByRole('region',{name:'Proposed record changes',exact:true});
+ const quantity=table.getByRole('spinbutton',{name:'Prints · Quantity',exact:true});
+ const action=table.locator('.editable-review-action');
+ const prints=proposal.getByRole('group',{name:'Prints',exact:true});
+ await quantity.fill('99');
+ await expect(prints).toContainText('Current: 4');
+ await expect(prints).toContainText('Maximum 50');
+ await action.press('Enter');
+ await expect(table.getByRole('status').filter({hasText:'Prints · Quantity: Maximum 50'})).toBeVisible();
+ await expect(quantity).toHaveAttribute('aria-invalid','true');
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+
+ await quantity.fill('6');
+ await expect(quantity).toHaveAccessibleDescription('Was 4');
+ await expect(table.locator('.editable-record-proposal')).toHaveCount(0);
+ await table.getByRole('spinbutton',{name:'Frames · Quantity',exact:true}).fill('3');
+ const frames=proposal.getByRole('group',{name:'Frames',exact:true});
+ await expect(prints).toContainText('Current: 4');
+ await expect(prints).toContainText('Proposed: 6');
+ await expect(frames).toContainText('Current: 2');
+ await expect(frames).toContainText('Proposed: 3');
+ await expect(prints.getByRole('button',{name:'Revert changes to Prints',exact:true})).toBeVisible();
+ await expect(frames.getByRole('button',{name:'Revert changes to Frames',exact:true})).toBeVisible();
+ await action.press('Enter');
+ await expect(action).toHaveAccessibleName('Sent for review');
+ await expect(table.getByRole('status')).toHaveText('2 changes sent for review');
+ expect(host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload))
+  .toEqual([{changes:[{rowId:'prints',columnId:'quantity',value:6},{rowId:'frames',columnId:'quantity',value:3}]}]);
+});
+
+test('desktop saved delivery records keep Revert across actual grid overflow and recovery',async({page})=>{
+ const host=await serveTaskFixture(page,savedDeliveryRecordsFixture('dark',{motion:'off'}));
+ await page.goto('/');
+ const table=page.locator('.editable-table'),grid=table.locator('.editable-table-scroll');
+ const quantity=table.getByRole('spinbutton',{name:'Prints · Quantity',exact:true});
+ const revert=table.getByRole('button',{name:'Revert changes to Prints',exact:true});
+ const action=table.locator('.editable-review-action');
+ const proposal=table.locator('.editable-record-proposal');
+ const clippedWidth=()=>grid.evaluate(node=>node.scrollWidth-node.clientWidth);
+ const source=INTERACTION_REVIEW_DATA.EditableTable;
+ await quantity.fill('6');
+ await expect.poll(clippedWidth).toBeLessThanOrEqual(1);
+ await expect(proposal).toHaveCount(0);
+ await revert.focus();
+ const revertNode=await revert.elementHandle(),actionNode=await action.elementHandle();
+
+ const overflowLabel='Frames '.repeat(25).trim();
+ host.setInput('records',{...source,rows:source.rows.map(row=>row.id==='frames'?{...row,label:overflowLabel}:row)});
+ await host.publish();
+ await expect(table.getByRole('rowheader',{name:overflowLabel,exact:true})).toHaveCount(1);
+ await expect.poll(clippedWidth).toBeGreaterThan(40);
+ const summary=proposal.getByRole('group',{name:'Prints',exact:true});
+ await expect(summary).toBeVisible();
+ await expect(summary).toContainText('Current: 4');
+ await expect(summary).toContainText('Proposed: 6');
+ await expect(revert).toHaveCount(1);
+ await expect(revert).toBeFocused();
+ expect(await revert.evaluate((node,original)=>node===original,revertNode)).toBe(true);
+ expect(await action.evaluate((node,original)=>node===original,actionNode)).toBe(true);
+
+ host.setInput('records',source);
+ await host.publish();
+ await expect.poll(clippedWidth).toBeLessThanOrEqual(1);
+ await expect(proposal).toHaveCount(0);
+ await expect(revert).toBeFocused();
+ expect(await revert.evaluate((node,original)=>node===original,revertNode)).toBe(true);
+
+ const columns=source.columns.map(column=>{
+  if(column.id!=='quantity'||column.type!=='number')return column;
+  const {max,step,...unboundedQuantity}=column;
+  return unboundedQuantity;
+ });
+ host.setInput('records',{...source,columns});
+ await host.publish();
+ await expect(quantity).not.toHaveAttribute('aria-valuemax','50');
+ const longQuantity='123456789012345680000';
+ await quantity.fill(longQuantity);
+ await expect(quantity).toHaveValue(longQuantity);
+ await expect.poll(clippedWidth).toBeLessThanOrEqual(1);
+ const clippedInput=()=>quantity.evaluate(node=>node.scrollWidth-node.clientWidth);
+ await expect.poll(clippedInput).toBeGreaterThan(20);
+ await expect(summary,'The unclipped summary should show the whole valid numeric draft').toBeVisible({timeout:1500});
+ await expect(summary).toContainText(`Proposed: ${longQuantity}`);
+ await expect(revert).toHaveCount(1);
+ expect(await revert.evaluate((node,original)=>node===original,revertNode)).toBe(true);
+ expect(await action.evaluate((node,original)=>node===original,actionNode)).toBe(true);
+
+ await quantity.fill('6');
+ await expect(proposal).toHaveCount(0);
+ await expect(quantity).toHaveAccessibleDescription('Was 4');
+ expect(await revert.evaluate((node,original)=>node===original,revertNode)).toBe(true);
+ expect(await action.evaluate((node,original)=>node===original,actionNode)).toBe(true);
+ await revert.press('Enter');
+ await expect(quantity).toBeFocused();
+ await expect(quantity).toHaveValue('4');
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
+test('desktop saved delivery records keep a draft when the source changes during its held review',async({page})=>{
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const host=await serveTaskFixture(page,savedDeliveryRecordsFixture('dark',{motion:'off'}),async()=>{await held;});
+ const source=INTERACTION_REVIEW_DATA.EditableTable;
+ const submitted=()=>host.commands.filter(command=>command.type==='action.submit')
+  .map(command=>({actionId:command.payload.actionId,payload:command.payload.payload}));
+ try{
+  await page.goto('/');
+  const table=page.locator('.editable-table');
+  const quantity=table.getByRole('spinbutton',{name:'Prints · Quantity',exact:true});
+  const action=table.locator('.editable-review-action');
+  const actions=await action.elementHandle(),cells=await quantity.elementHandle();
+  await quantity.fill('6');
+  await expect(quantity).toHaveAccessibleDescription('Was 4');
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Sending…');
+  await expect(action).toBeFocused();
+  const command={actionId:'submitRecords',payload:{changes:[{rowId:'prints',columnId:'quantity',value:6}]}};
+  await expect.poll(submitted).toEqual([command]);
+
+  host.setInput('records',{...source,rows:source.rows.map(row=>row.id==='prints'?{...row,values:{...row.values,quantity:5}}:row)});
+  await host.publish();
+  await expect(quantity).toHaveAccessibleDescription('Was 5');
+  await expect(quantity).toHaveValue('6');
+  await expect(action).toBeFocused();
+  await expect(action).toHaveAccessibleName('Sending…');
+  await action.press('Enter');
+  await expect(table.locator('.editable-record-proposal')).toHaveCount(0);
+  release();
+  await expect(action).toHaveAccessibleName('Send changes for review');
+  await expect(action).toBeEnabled();
+  await expect(table.getByRole('status')).toBeEmpty();
+  await expect(action).toBeFocused();
+  expect(await action.evaluate((node,original)=>node===original,actions)).toBe(true);
+  expect(await quantity.evaluate((node,original)=>node===original,cells)).toBe(true);
+  expect(submitted()).toEqual([command]);
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Sent for review');
+  await expect(table.getByRole('status')).toHaveText('1 change sent for review');
+  expect(submitted()).toEqual([command,command]);
+  await table.getByRole('button',{name:'Revert changes to Prints',exact:true}).press('Enter');
+  await expect(quantity).toBeFocused();
+  await expect(quantity).toHaveValue('5');
+ }finally{release();}
+});
 
 test('editable records without an action keep and revert a local draft',async({page})=>{
  await page.setViewportSize({width:1920,height:1080});
