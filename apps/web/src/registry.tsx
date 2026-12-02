@@ -27,7 +27,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { inputPath, LinkedPlaceComparison, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, statePath, useChoiceValidation, useTaskAction, type ReleaseFocus } from './task-context';
+import { inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, statePath, useChoiceValidation, useTaskAction, type ReleaseFocus } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -308,6 +308,18 @@ function Split({ element, children }: ComponentRenderProps) {
       typeof selectionKey === 'string' && placeSelection.dataBinding === placesBinding && placeSelection.stateKey === selectionKey &&
       !map?.props.feedbackActionId && !comparison?.props.measurements) {
       return <PlaceComparisonPair placesBinding={placesBinding} factsBinding={factsBinding} columns={columns}>{children}</PlaceComparisonPair>;
+    }
+  }
+  const mapIndex = types.indexOf('MapView'), scheduleIndex = types.indexOf('SchedulePicker');
+  if (element.children?.length === 2 && types.length === 2 && mapIndex >= 0 && scheduleIndex >= 0) {
+    const map = elements[element.children[mapIndex]].props, schedule = elements[element.children[scheduleIndex]].props;
+    const visit = obj(schedule.visit);
+    if (typeof map.dataBinding === 'string' && typeof schedule.dataBinding === 'string' && map.dataBinding !== schedule.dataBinding &&
+      typeof map.stateKey === 'string' && typeof schedule.stateKey === 'string' && map.stateKey !== schedule.stateKey &&
+      visit.placesBinding === map.dataBinding && visit.placeStateKey === map.stateKey && !map.feedbackActionId) {
+      return <LinkedVisit value={true}>
+        <div className="surface-split" data-linked-visit style={{ gridTemplateColumns: columns }}>{children}</div>
+      </LinkedVisit>;
     }
   }
   const delivery = types.length === 2 ? deliveryHandoff(element, elements) : null;

@@ -5,7 +5,7 @@ import {mapData} from '../../../packages/ui-catalog/workflow';
 import {ArrowDown,CalendarDays,Check,ChevronRight,Filter,MapPin,Plus,Search,Trash2} from 'lucide-react';
 import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type LogData,type ScheduleData} from '../../../packages/ui-catalog/exploration';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactInline,ArtifactTitle,LinkedVisit,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {ImageFeedbackTarget} from './ImageCompare';
 import {animateTask} from './task-motion';
@@ -103,6 +103,7 @@ function visitPlace(raw:unknown,selectedId:unknown) {
 }
 export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),action=useTaskAction(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
+ const linkedVisit=useContext(LinkedVisit)&&Boolean(p.visit);
  const parsed=useMemo(()=>boundedExplorationData('SchedulePicker',raw)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
  const places=p.visit?store.get(inputPath(p.visit.placesBinding)):undefined,placeId=p.visit?store.get(statePath(p.visit.placeStateKey)):undefined;
@@ -111,16 +112,19 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const {slots,days,datesById,span}=useMemo(()=>scheduleLayout(data,visitPlaceId),[data,visitPlaceId]);
  const selected=slots.find(slot=>slot.id===saved.selectedId);
  const filteredSelection=Boolean(p.visit&&!selected&&data?.slots.some(slot=>slot.id===saved.selectedId));
- const [acceptedWindow,setAcceptedWindow]=useState<string>(),[sendingLabel,setSendingLabel]=useState<string>();
- const receipt=useRef<HTMLSpanElement>(null),slotCue=useRef<Animation|undefined>(undefined);
+ const [acceptedWindow,setAcceptedWindow]=useState<string>();
+ const [sendingSummary,setSendingSummary]=useState<{placeLabel?:string;details:string}>();
+ const receipt=useRef<HTMLSpanElement>(null),slotCue=useRef<Animation|undefined>(undefined),animatedWindow=useRef<string|undefined>(undefined);
  const eligible=selected&&selected.availability!=='unavailable'&&(!p.visit||Boolean(place));
  const selectionKey=data&&selected&&eligible?proposedWindow(selected,data.timeZone,place):undefined;
  const proposed=Boolean(selectionKey&&selectionKey===acceptedWindow);
+ const showReceipt=proposed&&(!linkedVisit||!action.busy);
  useEffect(()=>{
-  if(!proposed)return;
+  if(!showReceipt||linkedVisit&&animatedWindow.current===selectionKey)return;
+  if(linkedVisit)animatedWindow.current=selectionKey;
   const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
- },[proposed]);
+ },[showReceipt,linkedVisit,selectionKey]);
  if(!data)return <p className="exploration-empty" role="status">Time slots are unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
  const choose=(slot:ScheduleData['slots'][number],target?:HTMLElement|null)=>{
@@ -133,7 +137,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const slotKeyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(isComposing(event)||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const available=slots.filter(slot=>slot.availability!=='unavailable');if(!available.length)return;const current=available.findIndex(slot=>slot.id===slots[index].id),next=event.key==='Home'?0:event.key==='End'?available.length-1:(current+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+available.length)%available.length;const target=event.currentTarget.closest('.schedule-slots')?.querySelector<HTMLButtonElement>(`[data-slot-index="${slots.indexOf(available[next])}"]`);choose(available[next],target);target?.focus();};
  const {date:dateFormat,time:timeFormat,range:rangeDateFormat}=formatsFor(data.timeZone);
  const submit=async()=>{
-  if(!p.actionId||action.busy)return;
+  if(!p.actionId||action.busy||(linkedVisit&&(!eligible||proposed)))return;
   const currentData=store.get(inputPath(p.dataBinding));
   const latest=boundedExplorationData('SchedulePicker',currentData)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(currentData):null;
   const current=latest?.success?latest.data.slots.find(slot=>slot.id===object(store.get(statePath(p.stateKey))).selectedId):null;
@@ -146,13 +150,18 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   const currentFormats=formatsFor(latest.data.timeZone);
   const details=`${currentFormats.date.format(new Date(current.start))} · ${slotTime(current,currentFormats.time,currentFormats.range)} · ${slotDuration(current)}`;
   setSelectionError('');
-  setSendingLabel(currentPlace?`${currentPlace.label} · ${details}`:details);
+  setSendingSummary({placeLabel:currentPlace?.label,details});
   const accepted=await action.run(p.actionId,{slotId:current.id,start:current.start,end:current.end,timeZone:latest.data.timeZone,...(currentPlace?{pointId:currentPlace.id}:{})});
   if(accepted)setAcceptedWindow(submitted);
-  setSendingLabel(undefined);
+  setSendingSummary(undefined);
  };
  const selectedLabel=selected&&eligible?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)} · ${slotDuration(selected)}`:undefined;
- return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
+ const placeLabel=sendingSummary?sendingSummary.placeLabel:place?.label;
+ const itinerary=sendingSummary?sendingSummary.details:selectedLabel;
+ const phase=action.busy?'sending':showReceipt?'sent':'ready';
+ const proposalLabels={ready:p.actionLabel??'Propose this time',sending:'Sending…',sent:'Visit proposed'};
+ const proposalDisabled=action.busy||!eligible||proposed;
+ return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} data-visit-proposal={linkedVisit||undefined} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
   {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
    const first=group[0],end=start+span;
    return <section key={date} className="schedule-day" role="group" aria-labelledby={`${id}-day-${dayIndex}`}>
@@ -176,14 +185,26 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   {Boolean(saved.selectedId)&&!selected&&<p role="status" className="schedule-change-notice">{filteredSelection?'Choose a window for the selected place.':'The selected window is no longer supplied. Choose another.'}</p>}
   {selected?.availability==='unavailable'&&<p role="status" className="schedule-change-notice">This window is no longer available. Choose another.</p>}
   {p.actionId&&<footer className="exploration-footer schedule-proposal">
-   <span className="schedule-proposal-selection" aria-live="polite">
-    {proposed&&<span className="schedule-proposal-receipt" ref={receipt}><Check size={13} aria-hidden="true"/>{p.visit?'Visit proposed':'Time proposed'}</span>}
-    {sendingLabel? <span>{sendingLabel}</span>:<>
-     {place&&<strong>{place.label}</strong>}
-     <span>{selectedLabel??(p.visit&&!place?'Select a place on the map':'Select a time above')}</span>
+   <span className="schedule-proposal-selection" aria-live={linkedVisit?undefined:'polite'}>
+    {linkedVisit?<>
+     {placeLabel&&<strong>{placeLabel}</strong>}
+     {itinerary?<span>{itinerary}</span>:!place&&slots.length>0?<span>Select a place on the map</span>:null}
+    </>:<>
+     {showReceipt&&<span className="schedule-proposal-receipt" ref={receipt}><Check size={13} aria-hidden="true"/>{p.visit?'Visit proposed':'Time proposed'}</span>}
+     {sendingSummary?<span>{sendingSummary.placeLabel?`${sendingSummary.placeLabel} · ${sendingSummary.details}`:sendingSummary.details}</span>:<>
+      {place&&<strong>{place.label}</strong>}
+      <span>{selectedLabel??(p.visit&&!place?'Select a place on the map':'Select a time above')}</span>
+     </>}
     </>}
    </span>
-   <button type="button" className="primary" disabled={action.busy||!eligible||proposed} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Propose this time'}</button>
+   {linkedVisit?<>
+    <button type="button" className="primary schedule-visit-action" aria-disabled={proposalDisabled||undefined}
+     aria-busy={action.busy||undefined} aria-label={proposalLabels[phase]} data-phase={phase} onClick={()=>void submit()}>
+     {Object.entries(proposalLabels).map(([key,label])=><span key={key} ref={key==='sent'?receipt:undefined}
+      data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
+    </button>
+    <span className="sr-only" role="status">{showReceipt?'Visit proposed':''}</span>
+   </>:<button type="button" className="primary" disabled={proposalDisabled} onClick={()=>void submit()}>{action.busy?'Sending…':proposalLabels.ready}</button>}
   </footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
  </section>;
 }

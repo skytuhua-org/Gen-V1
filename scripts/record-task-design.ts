@@ -84,7 +84,9 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   const actionId=command.payload.actionId;
   if(scene.id.startsWith('pr-')&&actionId==='resolve'){await phase('resolving');await delay(1100);await phase('resolving',8);await delay(900);await phase('resolving',42);await delay(600);await phase('ready');}
   else if(scene.id.startsWith('pr-')&&actionId==='merge'){await phase('merging');await delay(1600);await phase('merged');}
-  else if(scene.id==='records'&&actionId==='submitRecords'||scene.id==='review-patch'&&actionId==='sendReview'){await recordWait(stills,480);}
+  else if((scene.id==='records'&&actionId==='submitRecords')||
+   (scene.id==='review-patch'&&actionId==='sendReview')||
+   (scene.id==='time-visits'&&actionId==='propose')){await recordWait(stills,480);}
   else if(scene.id==='questions'&&actionId==='answer'){
    host.setInput('retry',{status:'pending'});await publish();await recordWait(stills,600);
    host.setInput('retry',{status:'ready',answer:'Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.',followupsPending:true});await publish();await recordWait(stills,500);
@@ -187,8 +189,22 @@ async function actions(c:Context){
  const {page,host,scene,chapter,hold,click,mark,check}=c;const button=(name:string)=>page.getByRole('button',{name,exact:true}),tab=(name:string)=>page.getByRole('tab',{name,exact:true});
  const recordedAction=async(locator:Locator,label?:string)=>{const count=host.commands.filter(command=>command.type==='action.submit').length;await click(locator,label);await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(count+1);};
  if(scene.id.startsWith('time-')){
-  if(scene.id==='time-visits'){await click(button('Select Fern & Fig'),'Choose the venue');await expect(button('Select Fern & Fig')).toHaveAttribute('aria-pressed','true');await click(button('Night'));await expect(button('Select Fern & Fig')).toHaveAttribute('aria-pressed','true');check('MapView','Map selection persists through a local theme change.');await chapter('Visit location and local theme');}
-  const interval=page.getByRole('option',{name:'Working session',exact:true});await click(interval,'Select the supplied interval');await expect(interval).toHaveAttribute('aria-selected','true');await expect.poll(()=>host.snapshot.userStates[0].values.chosenTime).toMatchObject({selectedId:'long'});check('SchedulePicker','A 90-minute source interval is selected and retained on reload.');await chapter('Select the actual interval');await page.reload();await expect(interval).toHaveAttribute('aria-selected','true');await recordedAction(button(scene.id==='time-offered'?'Propose time':'Propose visit'),'Submit the local proposal');await chapter('A time proposal · no calendar booking');
+  const visit=scene.id==='time-visits';
+  if(visit){
+   const venue=button('Select Fern & Fig');
+   await click(venue,'Choose the venue');await expect(venue).toHaveAttribute('aria-pressed','true');
+   const map=page.locator('.task-map'),style=await map.getAttribute('data-map-theme')==='paper'?'Night':'Paper';
+   await click(button(style),'Change the map style');await expect(map).toHaveAttribute('data-map-theme',style.toLowerCase());
+   await expect(venue).toHaveAttribute('aria-pressed','true');
+   check('MapView','Map selection persists through a local theme change.');await chapter('Visit location and local theme');
+  }
+  const interval=page.getByRole('option',{name:'Working session',exact:true});await click(interval,'Select the supplied interval');await expect(interval).toHaveAttribute('aria-selected','true');await expect.poll(()=>host.snapshot.userStates[0].values.chosenTime).toMatchObject({selectedId:'long'});check('SchedulePicker','A 90-minute source interval is selected and retained on reload.');await chapter('Select the actual interval');await page.reload();await expect(interval).toHaveAttribute('aria-selected','true');await recordedAction(button(visit?'Propose visit':'Propose time'),'Submit the local proposal');
+  if(visit){
+   await expect(page.locator('.schedule-picker')).toContainText('Visit proposed');
+   const submissions=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+   expect(submissions).toEqual([{actionId:'propose',payload:{slotId:'long',start:'2026-11-03T11:30:00-08:00',end:'2026-11-03T13:00:00-08:00',timeZone:'America/Los_Angeles',pointId:'fern'}}]);
+  }
+  await chapter(visit?'Visit proposal and acknowledgment':'A time proposal · no calendar booking');
  }else if(scene.id==='place-comparison'){
   await click(button('Select The Boathouse'));
   await expect(page.getByRole('radio',{name:/^The Boathouse/})).toHaveAttribute('aria-checked','true');

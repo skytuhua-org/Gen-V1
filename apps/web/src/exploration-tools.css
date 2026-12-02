@@ -129,8 +129,19 @@
  .schedule-picker .schedule-availability {grid-row:1;grid-column:2;align-self:start;}
  .schedule-picker .schedule-slot-time {flex-wrap:wrap;}
 }
+.schedule-picker[data-visit-proposal] .schedule-day {margin-top:8px;}
+.schedule-picker[data-visit-proposal] .schedule-day:first-child {margin-top:0;}
+.schedule-picker[data-visit-proposal] .schedule-day-heading {padding-block:6px;}
+.schedule-picker[data-visit-proposal] .schedule-interval {min-height:48px;padding-block:5px;}
+.schedule-picker[data-visit-proposal] .schedule-proposal {grid-template-columns:minmax(0,1fr) fit-content(50%);}
+.schedule-picker[data-visit-proposal] .schedule-proposal-selection {overflow-wrap:anywhere;}
+.schedule-visit-action {display:inline-grid;place-items:center;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.schedule-visit-action>span {grid-area:1 / 1;visibility:hidden;min-width:0;}
+.schedule-visit-action>span[data-active] {visibility:visible;}
+.schedule-proposal .schedule-visit-action[aria-disabled=true] {opacity:.55;cursor:default;background:var(--accent-solid);}
+.schedule-proposal button.primary.schedule-visit-action[data-phase=sent] {opacity:1;color:var(--success);background:transparent;}
 @container exploration (max-width:270px) {
- .schedule-picker .schedule-proposal {grid-template-columns:minmax(0,1fr);}
+ .schedule-picker .schedule-proposal,.schedule-picker[data-visit-proposal] .schedule-proposal {grid-template-columns:minmax(0,1fr);}
 }
 
 .log-explorer[data-presentation=incident] .log-search {padding:4px 9px;}

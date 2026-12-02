@@ -2,14 +2,40 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
 import { ArrowLeft, ArrowRight, MapPin, MessageSquare } from 'lucide-react';
 import { mapData } from '../../../packages/ui-catalog/workflow';
-import { ArtifactTitle, inputPath, LinkedPlaceComparison, mapActionPayload, statePath, useTaskAction } from './task-context';
+import { ArtifactTitle, inputPath, LinkedPlaceComparison, LinkedVisit, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { reducedMotion } from './task-motion';
 import { mapSourceContent } from './map-source';
 import './map-view.css';
 
+function VisitPlaceChooser({ data, selectedId, choose }: {
+  data: ReturnType<typeof mapData.parse>; selectedId: string; choose: (index: number) => void;
+}) {
+  const placeLabels = new Map(data.points.map(point => [point.id, point.label]));
+  return <details className="task-map-place-chooser">
+    <summary>Choose place</summary>
+    <ul className="task-map-place-options">
+      {data.points.map((point, index) => {
+        const matchingPlaces = data.points.filter(place => place.label === point.label);
+        const address = point.address?.trim();
+        const distinctAddress = address && !matchingPlaces.some(place => place.id !== point.id && place.address?.trim() === address);
+        return <li key={point.id}><button type="button" className="quiet" aria-pressed={selectedId === point.id} onClick={() => choose(index)}>
+          {point.label}{matchingPlaces.length > 1 && <small>{distinctAddress ? point.address : point.id}</small>}
+        </button></li>;
+      })}
+    </ul>
+    {Boolean(data.routes?.length) && <ul className="task-map-route-list" aria-label="Supplied routes">
+      {data.routes?.map(route => <li key={route.id}>
+        {route.label && <strong>{route.label}</strong>}
+        <ol>{route.pointIds.map((id, index) => <li key={`${id}-${index}`}>{placeLabels.get(id)}</li>)}</ol>
+      </li>)}
+    </ul>}
+  </details>;
+}
+
 export function MapView({ element: { props } }: ComponentRenderProps) {
   const store = useStateStore(), title = useContext(ArtifactTitle), action = useTaskAction();
-  const compact = useContext(LinkedPlaceComparison);
+  const comparison = useContext(LinkedPlaceComparison), visit = useContext(LinkedVisit);
+  const compact = comparison || visit;
   const raw = typeof props.dataBinding === 'string' ? store.get(inputPath(props.dataBinding)) : undefined;
   const parsed = useMemo(() => mapData.safeParse(raw), [raw]);
   const points = parsed.success ? parsed.data.points : [];
@@ -56,7 +82,7 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
   const label = typeof props.label === 'string' && props.label;
   return <section className="task-map" data-map-theme={theme} data-compact-place-map={compact || undefined} aria-label={String(props.label ?? 'Places and route')}>
     <span className="sr-only" role="status">{'Map style ' + theme[0].toUpperCase() + theme.slice(1)}</span>
-    <header className="task-map-heading">{label && label !== title ? <h4>{label}</h4> : !compact && <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
+    <header className="task-map-heading">{label && label !== title ? <h4>{label}</h4> : !comparison && <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
     <div className="task-map-plan">
       <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true" className="task-map-vector">
         <rect width="1000" height="520" className="map-land" />
@@ -74,6 +100,7 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
     {!compact && <footer className="task-map-footer"><div className="task-map-navigation"><button type="button" className="icon-button" aria-label="Previous place" onClick={() => choose(index - 1)}><ArrowLeft size={15} /></button><div className="task-map-dots" aria-hidden="true">{points.map(point => <span key={point.id} className={point.id === selected.id ? 'is-selected' : ''} />)}</div><button type="button" className="icon-button" aria-label="Next place" onClick={() => choose(index + 1)}><ArrowRight size={15} /></button></div>{Boolean(props.feedbackActionId) && <button type="button" className="quiet" disabled={action.busy || sentFor.has(selected.id)} onClick={() => { const point = selected; void action.run(String(props.feedbackActionId), { ...mapActionPayload(props, store.getSnapshot().values), pointId: point.id }).then(accepted => { if (accepted) setSentFor(previous => new Set(previous).add(point.id)); }); }}><MessageSquare size={13} />{action.busy ? 'Sending request…' : sentFor.has(selected.id) ? 'Request sent' : 'Send feedback request'}</button>}</footer>}
     {action.error && <p className="error-text" role="status">{action.error}</p>}{sentFor.has(selected.id) && <p key={selected.id} className="task-map-feedback" role="status">{`Feedback requested for ${selected.label}.`}</p>}
     <div className="task-map-disclosures">
+      {visit && <VisitPlaceChooser data={parsed.data} selectedId={selected.id} choose={choose}/>}
       {compact && (selected.category || selected.address || selected.detail) && <details className="task-map-place-details"><summary>Place details</summary>
         {selected.category && <small>{selected.category}</small>}
         {selected.address && <small>{selected.address}</small>}

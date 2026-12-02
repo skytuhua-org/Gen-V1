@@ -1,6 +1,8 @@
 import {test,expect,type Page} from '@playwright/test';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 import {openApp} from './app-ready';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
+import {MAP_DATA} from '../../scripts/review-fixtures';
 declare global { interface Window { __taskAnimationCalls: number } }
 
 // Synthetic renderer input; no calendar, terminal, model or external effect.
@@ -135,15 +137,309 @@ test('a visit proposal follows the map selection and retains only its acknowledg
  await expect(itinerary).toContainText('Café');
  await expect(itinerary).toContainText('30 min');
  await page.getByRole('button',{name:'Propose visit',exact:true}).click();
- await expect(itinerary).toContainText('Visit proposed');
+ const receipt=page.locator('.schedule-proposal').getByRole('status').filter({hasText:'Visit proposed'});
+ await expect(receipt).toHaveText('Visit proposed');
  expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({
    pointId:'cafe',slotId:'short',start:windows.slots[0].start,end:windows.slots[0].end,timeZone:'America/New_York',
  });
  await page.getByRole('button',{name:'Select Studio'}).click();
  await expect(itinerary).toContainText('Studio');
- await expect(itinerary).not.toContainText('Visit proposed');
+ await expect(receipt).toHaveCount(0);
  await expect(page.getByRole('option',{name:'Opening review',exact:true})).toHaveCount(0);
  await expect(page.getByRole('option',{name:'Implementation review',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Propose visit',exact:true})).toBeDisabled();
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
 });
+
+function savedVisit(values?: Record<string, unknown>) {
+ const scene=taskDesignScenes().find(entry=>entry.id==='time-visits')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,values??scene.values);
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.artifacts[0].actions.propose={kind:'agent'};
+ snapshot.messages[0].role='user';
+ snapshot.messages[0].content=scene.request;
+ snapshot.threads[0].title=scene.threadTitle!;
+ snapshot.settings.theme='dark';
+ return {scene,snapshot};
+}
+
+type VisitCue={target:string;frames:Keyframe[];duration:number};
+for (const motion of ['no-preference','reduce'] as const) {
+ test(`desktop saved studio visit keeps the exact map and proposal anchored (${motion})`,async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
+  await page.emulateMedia({reducedMotion:motion});
+  await page.addInitScript(()=>{
+   const original=Element.prototype.animate;
+   const cues:VisitCue[]=[];
+   Object.assign(window,{visitCues:cues});
+   Element.prototype.animate=function(frames,options){
+    const animation=original.call(this,frames,options);
+    const target=this.matches('.schedule-choice')?'slot':
+     this.closest('.schedule-proposal button')&&this.textContent==='Visit proposed'?'receipt':undefined;
+    if(target&&Array.isArray(frames))cues.push({target,frames,duration:Number(animation.effect?.getTiming().duration)});
+    return animation;
+   };
+  });
+  const {scene,snapshot}=savedVisit();
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const host=await serveTaskFixture(page,snapshot,async()=>{await held;});
+  await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+  const map=page.getByRole('region',{name:'Places and route',exact:true});
+  const schedule=page.getByRole('region',{name:'Choose a visit window',exact:true});
+  const mapPlan=map.locator('.task-map-plan');
+  const fern=map.getByRole('button',{name:'Select Fern & Fig',exact:true});
+  const boat=map.getByRole('button',{name:'Select The Boathouse',exact:true});
+  const paper=map.getByRole('button',{name:'Paper',exact:true});
+  const details=map.locator('summary:not([inert] *)').filter({hasText:/^Place details$/});
+  const source=map.locator('summary').filter({hasText:/^Source$/});
+  const choose=map.locator('summary').filter({hasText:/^Choose place$/});
+  const working=schedule.getByRole('option',{name:'Working session',exact:true});
+  const alternate=schedule.getByRole('option',{name:'Afternoon review',exact:true});
+  const unavailable=schedule.getByRole('option',{name:'Team review',exact:true});
+  const proposal=schedule.locator('.schedule-proposal');
+  const summary=proposal.locator('.schedule-proposal-selection');
+  const send=proposal.getByRole('button',{name:'Propose visit',exact:true});
+  const payload=[{actionId:'propose',payload:{
+   slotId:'long',start:'2026-11-03T11:30:00-08:00',end:'2026-11-03T13:00:00-08:00',timeZone:'America/Los_Angeles',pointId:'fern',
+  }}];
+  const submits=()=>host.commands.filter(command=>command.type==='action.submit')
+   .map(({payload:entry})=>({actionId:entry.actionId,payload:entry.payload}));
+  const cues=()=>page.evaluate(()=>(window as unknown as {visitCues:VisitCue[]}).visitCues);
+  const visibleReceipt=()=>proposal.getByText('Visit proposed',{exact:true}).filter({visible:true})
+   .evaluateAll(nodes=>nodes.filter(node=>getComputedStyle(node).clip==='auto'&&node.getBoundingClientRect().width>1).length);
+  const duration=motion==='reduce'?80:160;
+  const slotCue={target:'slot',frames:[{opacity:.56},{opacity:1}],duration};
+  const receiptCue={target:'receipt',frames:[{opacity:.45},{opacity:1}],duration};
+  try {
+   await openApp(page);
+   expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+   await expect(boat).toHaveAttribute('aria-pressed','true');
+   await expect(send).toBeDisabled();
+   await page.evaluate(()=>document.fonts.ready);
+   const canvas=(await mapPlan.boundingBox())!;
+   expect(canvas.height).toBe(220);
+   const pinBoxes=await map.locator('.task-map-point').evaluateAll(nodes=>nodes.map(node=>{
+    const pin=node as HTMLButtonElement;
+    const {x,y,width,height}=pin.getBoundingClientRect();
+    return {label:pin.getAttribute('aria-label'),left:pin.style.left,top:pin.style.top,
+     hit:document.elementFromPoint(x+width/2,y+height/2)?.closest('button')===pin};
+   }));
+   expect(pinBoxes).toEqual([
+    {label:'Select The Boathouse',left:'64%',top:'55%',hit:true},
+    {label:'Select Fern & Fig',left:'16%',top:'34%',hit:true},
+    {label:'Select Lumen Coffee',left:'86%',top:'26%',hit:true},
+   ]);
+   await expect(map.getByText('Places along the route',{exact:true})).toBeVisible();
+   await expect(map.locator('.task-map-route')).toHaveAttribute('points','160,176.8 640,286 860,135.20000000000002');
+   expect.soft(await page.locator('[data-linked-visit]').count()).toBe(1);
+   expect.soft(await map.getByLabel('Place carousel',{exact:true}).count()).toBe(0);
+   expect.soft(await map.getByRole('button',{name:/^(Previous|Next) place$/}).count()).toBe(0);
+   expect.soft(await map.locator('.task-map-dots').count()).toBe(0);
+   expect.soft(await summary.getByText('Select a time above',{exact:true}).count()).toBe(0);
+   expect.soft(await choose.count()).toBe(1);
+   if(await choose.count()){
+    const boxes=await Promise.all([choose.boundingBox(),details.boundingBox(),source.boundingBox()]);
+    expect(boxes.map(box=>box!.y)).toEqual([boxes[0]!.y,boxes[0]!.y,boxes[0]!.y]);
+    await choose.press('Enter');
+    await expect(choose).toBeFocused();
+    const chooser=choose.locator('..');
+    await expect(chooser.getByRole('button',{name:'The Boathouse',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(chooser.getByRole('button',{name:'Fern & Fig',exact:true})).toBeVisible();
+    await expect(chooser.getByText('Illustrative walking connections',{exact:true})).toBeVisible();
+    await expect(chooser.locator('ol li')).toHaveText(['Fern & Fig','The Boathouse','Lumen Coffee']);
+    await choose.press('Enter');
+   }
+   await fern.press('Enter');
+   await expect(fern).toBeFocused();
+   await expect(fern).toHaveAttribute('aria-pressed','true');
+   await expect(schedule.getByRole('option',{name:'Design review',exact:true})).toHaveCount(0);
+   await expect(unavailable).toBeDisabled();
+   await paper.press('Enter');
+   await expect(paper).toBeFocused();
+   await expect(map).toHaveAttribute('data-map-theme','paper');
+   expect(await mapPlan.boundingBox()).toEqual(canvas);
+   await expect(fern).toHaveAttribute('aria-pressed','true');
+   await details.press('Enter');
+   await expect(map.getByText(/^Bakery café/)).toBeVisible();
+   await expect(map.getByText('West entrance',{exact:true})).toBeVisible();
+   await expect(map.getByText('Bright tables · Outlets · Good espresso',{exact:true})).toBeVisible();
+   await source.press('Enter');
+   await expect(map.getByText('Bundled illustrative locations and routes; not live places or routing.',{exact:true})).toBeVisible();
+   expect(await mapPlan.boundingBox()).toEqual(canvas);
+   await source.press('Enter');
+   await details.press('Enter');
+
+   await working.press('End');
+   await expect(alternate).toBeFocused();
+   await expect(alternate).toHaveAttribute('aria-selected','true');
+   await alternate.press('Home');
+   await expect(working).toBeFocused();
+   await expect(working).toHaveAttribute('aria-selected','true');
+   await expect(working).toContainText('1 hr 30 min');
+   await expect.poll(cues).toEqual([slotCue,slotCue]);
+   await expect.poll(()=>host.snapshot.userStates[0].values).toMatchObject({
+    selectedPlace:'fern',chosenTime:{selectedId:'long',visibleDate:'2026-11-03'},
+   });
+   expect(submits()).toEqual([]);
+   await page.reload();
+   await expect(working).toHaveAttribute('aria-selected','true');
+   await expect(fern).toHaveAttribute('aria-pressed','true');
+   expect(await cues()).toEqual([]);
+   await expect(summary).toContainText('Fern & Fig');
+   await expect(summary).toContainText('Tue, Nov 3 · 11:30 AM – 1:00 PM · 1 hr 30 min');
+   const itinerary=await summary.innerText();
+   const before=await send.boundingBox();
+   const action=await send.elementHandle();
+   const status=proposal.getByRole('status');
+   expect.soft(await status.count()).toBe(1);
+   const originalStatus=await status.count()===1?await status.elementHandle():null;
+   await send.press('Enter');
+   const pending=proposal.getByRole('button',{name:'Sending…',exact:true});
+   await expect(pending).toBeDisabled();
+   expect.soft(await pending.getAttribute('aria-disabled')).toBe('true');
+   expect.soft(await pending.evaluate(node=>node===document.activeElement)).toBe(true);
+   expect.soft(await pending.boundingBox()).toEqual(before);
+   expect.soft(await summary.innerText()).toBe(itinerary);
+   expect(await pending.evaluate((node,original)=>node===original,action)).toBe(true);
+   await expect.poll(submits).toEqual(payload);
+   await page.keyboard.press('Enter');
+
+   release();
+   await expect.poll(visibleReceipt).toBe(1);
+   const accepted=proposal.getByRole('button',{name:'Visit proposed',exact:true});
+   expect.soft(await accepted.count()).toBe(1);
+   if(await accepted.count()){
+    await expect(accepted).toBeFocused();
+    await expect(accepted).toBeDisabled();
+    expect(await accepted.boundingBox()).toEqual(before);
+    expect(await accepted.evaluate((node,original)=>node===original,action)).toBe(true);
+   }
+   expect.soft(await summary.innerText()).toBe(itinerary);
+   if(originalStatus){
+    await expect(status).toHaveText('Visit proposed');
+    expect(await status.evaluate((node,original)=>node===original,originalStatus)).toBe(true);
+    expect(await status.evaluate(node=>getComputedStyle(node).clip)).toBe('rect(0px, 0px, 0px, 0px)');
+   }
+   await expect.configure({soft:true}).poll(cues,{timeout:1200}).toEqual([receiptCue]);
+   await page.keyboard.press('Enter');
+   expect(submits()).toEqual(payload);
+   host.setInput('windows',structuredClone(scene.inputs.windows));
+   await host.publish();
+   await expect.poll(visibleReceipt).toBe(1);
+   expect.soft(await cues()).toEqual([receiptCue]);
+
+   await boat.press('Enter');
+   await expect(boat).toBeFocused();
+   await expect(working).toHaveCount(0);
+   await expect(schedule.getByText('Choose a window for the selected place.',{exact:true})).toBeVisible();
+   await expect(send).toBeDisabled();
+   expect(await visibleReceipt()).toBe(0);
+   expect(submits()).toEqual(payload);
+  } finally {release();}
+ });
+}
+
+test('desktop linked studio visit keeps overlapping places reachable and rejects an ineligible receipt',async({page})=>{
+ await page.setViewportSize({width:1920,height:1080});
+ const {scene,snapshot}=savedVisit({selectedPlace:'fern',chosenTime:{selectedId:'long',visibleDate:'2026-11-03'}});
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{await held;});
+ const map=page.getByRole('region',{name:'Places and route',exact:true});
+ const schedule=page.getByRole('region',{name:'Choose a visit window',exact:true});
+ const choose=map.locator('summary').filter({hasText:/^Choose place$/});
+ const chooser=choose.locator('..');
+ const nearby=map.getByRole('button',{name:'Select Nearby studio',exact:true});
+ const fern=map.getByRole('button',{name:'Select Fern & Fig',exact:true});
+ const working=schedule.getByRole('option',{name:'Working session',exact:true});
+ const send=schedule.getByRole('button',{name:'Propose visit',exact:true});
+ const submissions=()=>host.commands.filter(command=>command.type==='action.submit');
+ try {
+  await openApp(page);
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  await expect(fern).toHaveAttribute('aria-pressed','true');
+  host.setInput('places',{...MAP_DATA,points:[...MAP_DATA.points,{id:'near-fern',label:'Nearby studio',x:16.8,y:34.2}]});
+  await host.publish();
+  await expect(nearby).toBeVisible();
+  expect(await nearby.evaluate(node=>{
+   const {x,y,width,height}=node.getBoundingClientRect();
+   return document.elementFromPoint(x+width/2,y+height/2)?.closest('button')?.getAttribute('aria-label');
+  })).toBe('Select Fern & Fig');
+  await choose.press('Enter');
+  await expect(choose).toBeFocused();
+  const nearbyChoice=chooser.getByRole('button',{name:'Nearby studio',exact:true});
+  await nearbyChoice.click();
+  await expect(nearbyChoice).toBeFocused();
+  await expect(nearbyChoice).toHaveAttribute('aria-pressed','true');
+  await expect(nearby).toHaveAttribute('aria-pressed','true');
+  await expect(working).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  expect(submissions()).toHaveLength(0);
+
+  host.setInput('places',MAP_DATA);await host.publish();
+  await expect(nearby).toHaveCount(0);
+  await expect(map.getByRole('button',{name:'Select The Boathouse',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(send).toBeDisabled();
+  await expect(schedule.getByText('Choose a window for the selected place.',{exact:true})).toBeVisible();
+  await fern.press('Enter');
+  await expect(working).toHaveAttribute('aria-selected','true');
+  await send.press('Enter');
+  const pending=schedule.getByRole('button',{name:'Sending…',exact:true});
+  await expect(pending).toBeFocused();
+  await expect.poll(submissions).toHaveLength(1);
+  const times=scene.inputs.windows as {slots:Array<{id:string;availability:string}>};
+  host.setInput('windows',{...times,slots:times.slots.map(slot=>slot.id==='long'?{...slot,availability:'unavailable'}:slot)});
+  await host.publish();
+  await expect(schedule.getByText('This window is no longer available. Choose another.',{exact:true})).toBeVisible();
+  await expect(pending).toBeDisabled();
+  await expect(pending).toBeFocused();
+  await expect(schedule.locator('.schedule-proposal-selection')).toContainText('Tue, Nov 3 · 11:30 AM – 1:00 PM · 1 hr 30 min');
+  await Promise.all([
+   page.waitForResponse(response=>response.url().endsWith('/api/commands')&&response.request().postDataJSON().type==='action.submit'),
+   Promise.resolve().then(release),
+  ]);
+  await expect(schedule.getByRole('button',{name:'Visit proposed',exact:true})).toHaveCount(0);
+  await expect(send).toBeDisabled();
+
+  host.setInput('windows',{...times,slots:times.slots.filter(slot=>slot.id!=='long')});
+  await host.publish();
+  await expect(schedule.getByText('The selected window is no longer supplied. Choose another.',{exact:true})).toBeVisible();
+  await expect(send).toBeDisabled();
+  expect(submissions().map(({payload})=>payload.payload)).toEqual([{
+   slotId:'long',start:'2026-11-03T11:30:00-08:00',end:'2026-11-03T13:00:00-08:00',timeZone:'America/Los_Angeles',pointId:'fern',
+  }]);
+ } finally {release();}
+});
+
+for(const mismatch of ['state key','place binding'] as const){
+ test(`desktop studio visit keeps ordinary controls with a different ${mismatch}`,async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
+  const {scene}=savedVisit();
+  const mapProps=scene.spec.elements.places.props;
+  if(mismatch==='state key')mapProps.stateKey='independentPlace';
+  else mapProps.dataBinding='separatePlaces';
+  const snapshot=taskFixture(scene.spec,{
+   ...scene.inputs,separatePlaces:{points:[{id:'other-studio',label:'Independent studio',x:42,y:55}]},
+  },{selectedPlace:'fern',chosenTime:{selectedId:'long',visibleDate:'2026-11-03'}});
+  snapshot.artifacts[0].actions.propose={kind:'agent'};
+  const host=await serveTaskFixture(page,snapshot);
+  await openApp(page);
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const map=page.getByRole('region',{name:'Places and route',exact:true});
+  await expect(map.getByLabel('Place carousel',{exact:true})).toBeVisible();
+  await expect(map.getByRole('button',{name:'Next place',exact:true})).toBeVisible();
+  await expect(map.getByText('Choose place',{exact:true})).toHaveCount(0);
+  await expect(page.locator('[data-linked-visit]')).toHaveCount(0);
+  const pin=mismatch==='state key'?'Select Lumen Coffee':'Select Independent studio';
+  await map.getByRole('button',{name:pin,exact:true}).press('Enter');
+  if(mismatch==='state key'){
+   await expect(page.getByRole('option',{name:'Working session',exact:true})).toHaveAttribute('aria-selected','true');
+   await expect(page.locator('.schedule-proposal-selection')).toContainText('Fern & Fig');
+  }else{
+   await expect(page.getByRole('option',{name:'Working session',exact:true})).toHaveCount(0);
+   await expect(page.getByRole('button',{name:'Propose visit',exact:true})).toBeDisabled();
+  }
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ });
+}

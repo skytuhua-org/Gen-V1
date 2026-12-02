@@ -4,6 +4,7 @@ export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
 export const LinkedWorkflowTrace = createContext(false);
 export const LinkedPlaceComparison = createContext(false);
+export const LinkedVisit = createContext(false);
 export const SharedTraceLogs = createContext<'trend' | 'trace' | 'inventory' | null>(null);
 export type ReleaseFocus = { stageId: string };
 export const ReleaseInspectionContext = createContext<{
