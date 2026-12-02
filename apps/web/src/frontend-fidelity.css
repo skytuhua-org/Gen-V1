@@ -5,7 +5,11 @@
 .artifact[data-artifact-inline=true] [data-inline-sticky-views] button:focus-visible { outline-offset:-2px; }
 .artifact[data-artifact-inline=true] :is(.artifact-body,.artifact-source) :where(button,input,select,textarea,a[href],summary,[tabindex]):not([data-inline-sticky-views] *) { scroll-margin-block-start:calc(var(--artifact-header-height,40px) + var(--artifact-views-height,0px) + 2px); }
 .artifact[data-artifact-inline=true]>.artifact-body { padding:16px; }
-.artifact[data-artifact-inline=true] :is(pre,.artifact-body,.artifact-source,.table-scroll,.task-table-scroll,.task-history,.task-graph-viewport,.review-queue-layout nav,.review-queue-layout ol,.editable-table-scroll,.schedule-slots [role=listbox],.annotation-list,.log-events,.log-event-details pre,.software-list,.software-assertion pre,.software-code pre,.software-patch,.software-table-scroll,.trace-scroll,.evidence pre,.task-status-receipt pre) { max-height:none; overflow:visible; overscroll-behavior:auto; }
+.artifact[data-artifact-inline=true] :is(pre,.artifact-body,.table-scroll,.task-table-scroll,.task-history,.task-graph-viewport,.review-queue-layout nav,.review-queue-layout ol,.editable-table-scroll,.schedule-slots [role=listbox],.annotation-list,.log-events,.log-event-details pre,.software-list,.software-assertion pre,.software-code pre,.software-patch,.software-table-scroll,.trace-scroll,.evidence pre,.task-status-receipt pre) { max-height:none; overflow:visible; overscroll-behavior:auto; }
+.artifact[data-artifact-inline=true]>.artifact-source { overflow:hidden; }
+.artifact[data-artifact-inline=true]>.artifact-source.artifact-source pre { max-height:320px; overflow:auto; white-space:pre; overflow-wrap:normal; }
+.artifact.artifact-in-workspace>.artifact-source { max-height:none; }
+.artifact.artifact-in-workspace>.artifact-source pre { max-height:clamp(160px,calc(var(--artifact-source-body-height,600px) * .35),280px); }
 .artifact[data-artifact-inline=true] .task-history { mask-image:none; }
 .artifact[data-artifact-inline=true] :is(.schedule-days,.everyday-metric-nav) { flex-wrap:wrap; overflow:visible; }
 .artifact[data-artifact-inline=true] :is(pre,code,td,th) { white-space:pre-wrap; overflow-wrap:anywhere; }
