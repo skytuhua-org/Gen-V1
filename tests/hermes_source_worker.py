@@ -146,6 +146,25 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_malformed_closed_tool_block_is_withheld_without_swallowing_answer(self):
+        raw = '<tool_call>{"id":"x","type":"function","function":{"arguments":"{}"}}</tool_call>answer'
+        out = self.parse([raw])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_bare_function_call_without_id_is_withheld_as_protocol(self):
+        raw = '{"type":"function","function":{"name":"skill_view","arguments":"{}"}} answer'
+        out = self.parse([raw])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+
+    def test_reasoning_scrubber_preserves_turkish_text_after_hidden_block(self):
+        sys.path.insert(0, str(ROOT / 'third-party/hermes-agent/upstream'))
+        from agent.think_scrubber import StreamingThinkScrubber
+        scrubber = StreamingThinkScrubber()
+        visible = self.worker_module.scrub_stream_text(scrubber, '<think>İ private</think>İstanbul answer')
+        visible += self.worker_module.scrub_stream_text(scrubber, '', flush=True)
+        self.assertEqual(visible, 'İstanbul answer')
+
 
 class ContextCaptureFixture(unittest.TestCase):
     def setUp(self):
