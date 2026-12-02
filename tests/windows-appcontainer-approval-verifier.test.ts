@@ -111,7 +111,7 @@ describe('windows-appcontainer-v1 approval verifier (synthetic keys only)',()=>{
     const tampered={...good,statement:canonicalJson({...body,securityReviewRef:'other'})};
     expect(failure(verifyWindowsAppContainerApproval(tampered,EXPECTED,f.deps))).toBe('SIGNATURE_INVALID');
     expect(failure(verifyWindowsAppContainerApproval(f.record(body,{},JSON.stringify(body,null,1)),EXPECTED,f.deps))).toBe('STATEMENT_NONCANONICAL');
-    const text=canonicalJson(body),duplicated=text.replace('{','{"backendId":"windows-appcontainer-v1",');
+    const text=canonicalJson(body),duplicated='{"backendId":"windows-appcontainer-v1",'+text.slice(1);
     expect(failure(verifyWindowsAppContainerApproval(f.record(body,{},duplicated),EXPECTED,f.deps))).toBe('STATEMENT_NONCANONICAL');
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement({extra:1})),EXPECTED,f.deps))).toBe('STATEMENT_INVALID');
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement({backendId:'windows-docker-container-v1'})),EXPECTED,f.deps))).toBe('STATEMENT_INVALID');
