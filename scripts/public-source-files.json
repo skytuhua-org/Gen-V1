@@ -4365,6 +4365,7 @@
     "tests/official-runtime-service.test.ts",
     "tests/official-runtime-storage.test.ts",
     "tests/operation-execution-review-contract.test.ts",
+    "tests/operation-execution-review-routes.test.ts",
     "tests/operation-queue.test.ts",
     "tests/optional-inference-policy.test.ts",
     "tests/packaged-providers.test.ts",
