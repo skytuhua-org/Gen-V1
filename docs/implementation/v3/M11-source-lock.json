@@ -1,38 +1,187 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "fcaa52f7fcdc9f39420118a79f9a8250ba83c563",
+  "executionBaseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
   "inspectedPaths": [
-    { "path": "package.json", "blobSha": "fa399f6542a4886e6d8cbf7d6eecfe498e2967c0" },
-    { "path": "pnpm-lock.yaml", "blobSha": "e6b064fc166611e518f4cf1297d9b00493d9eaaf" },
-    { "path": "vitest.config.ts", "blobSha": "d6efe75f6d0a1c0a2d4cd325ea5cf54ea5c0f0cb" },
-    { "path": "scripts/public-source-files.json", "blobSha": "8cb3efe75c120185f957ab3df73255756adcf7b8" },
-    { "path": "packages/contracts/index.ts", "blobSha": "09517becaf0c35f5f63bd758878659ea0de5f57b" },
-    { "path": "packages/contracts/execution-profile.ts", "blobSha": "031a20ee2c4d0fa88e707441644225505e0358e4" },
-    { "path": "packages/core/service.ts", "blobSha": "2b3fb63acef915b052a468e104c6e4f00a4b82e4" },
-    { "path": "packages/core/capability-flags.ts", "blobSha": "39e18abb43f7fa63cb2534ea3356ebb1be121161" },
-    { "path": "packages/runtime/index.ts", "blobSha": "c944011f863d8e54cefb027ccde24e4445a4738b" },
-    { "path": "packages/runtime/model-only.ts", "blobSha": "53257ddb2a21c72c16be00cbee9ad5a9b0a9d47d" },
-    { "path": "packages/runtime/model-capacity.ts", "blobSha": "c7b4b9bfe418296f8eb00da415fa51e5b54d287a" },
-    { "path": "packages/runtime-hermes/broker.ts", "blobSha": "ce5ae96ebcaf24d7a4d400aba2088471ddbd037e" },
-    { "path": "packages/runtime-hermes/acp-server.ts", "blobSha": "8a41fcc0d9410148f32f2f0831b7db4d62f80100" },
-    { "path": "packages/runtime-hermes/index.ts", "blobSha": "ca15682cd2ad86f296247e71a7b18a190c0968f4" },
-    { "path": "packages/runtime-hermes/worker.py", "blobSha": "e28c6272f9aab28f76b9462a87768fe4226361c1" },
-    { "path": "packages/storage/store.ts", "blobSha": "ebab3cba8d56e074d0377623bffd2054790f622b" },
-    { "path": "apps/server/server.ts", "blobSha": "e4df5cae7274c99ff988f30a2bb5abb5aa0e3362" },
-    { "path": "apps/web/src/UsageDialog.tsx", "blobSha": "9c190e07fa319738d3782fdfff8c30f0f47fa276" },
-    { "path": "apps/web/src/App.tsx", "blobSha": "2978a3af00fed8b277674f28beb0898d3755c179" },
-    { "path": "apps/web/src/ModelPicker.tsx", "blobSha": "112fe01daadb6729054d5b30f4e0facdadfd191c" },
-    { "path": "apps/web/src/ComposerToolbar.tsx", "blobSha": "d885f1475fc4813495314b4506044972d48df8e4" },
-    { "path": "apps/web/src/snapshot-events.ts", "blobSha": "eb3ac1b1b6f4bc752db9fba7ee8232a351a755a7" },
-    { "path": "apps/web/src/usage-presentation.ts", "blobSha": "a47e40cb3843e0f553a504bdae19d6062eb1b8d3" },
-    { "path": "apps/web/src/model-picker.css", "blobSha": "02f4046e34a048b7a29095ff78930b256b20b64e" }
+    {
+      "path": "package.json",
+      "blobSha": "f39b706a0c7d7366654d35b1a524d39f79a9306a"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "blobSha": "6eb03da62ef4576ba9f6a8b79560ea4960730052"
+    },
+    {
+      "path": "vitest.config.ts",
+      "blobSha": "d71e0f2cf435de401a10f21807fde03618426124"
+    },
+    {
+      "path": "scripts/public-source-files.json",
+      "blobSha": "6bb9799b82b753fb03d98e2e7c28ba8dcf100476"
+    },
+    {
+      "path": "packages/contracts/index.ts",
+      "blobSha": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1"
+    },
+    {
+      "path": "packages/contracts/execution-profile.ts",
+      "blobSha": "a656682e50456915138bb91a1cccc452fb1045a5"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "blobSha": "78fb638ea88428c13751ca4ac91706162d2e6cf6"
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+    },
+    {
+      "path": "packages/runtime/index.ts",
+      "blobSha": "bc7c621fb911d06cdc937dc3e7fd4289dc23e335"
+    },
+    {
+      "path": "packages/runtime/model-only.ts",
+      "blobSha": "81a1fce9cc46bd4a846f76e48278fbbefcb8d897"
+    },
+    {
+      "path": "packages/runtime/model-capacity.ts",
+      "blobSha": "62f46c92beb902f173bc070fea79d90802d67ec6"
+    },
+    {
+      "path": "packages/runtime-hermes/broker.ts",
+      "blobSha": "69b2ceae317513e938e278f7303a47be5ed7d20b"
+    },
+    {
+      "path": "packages/runtime-hermes/acp-server.ts",
+      "blobSha": "d76f02b7b978f3ae80876488dcf4bb1eaf38d5dd"
+    },
+    {
+      "path": "packages/runtime-hermes/index.ts",
+      "blobSha": "9cd108bd41808cdd560d904a366d5961a59ef5f0"
+    },
+    {
+      "path": "packages/runtime-hermes/worker.py",
+      "blobSha": "144d02842e3acacf64331d12ee92790fe9504c75"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "blobSha": "79795e93ffadc45a2f38b4ae5d217029d41f0e85"
+    },
+    {
+      "path": "apps/server/server.ts",
+      "blobSha": "1cb77a170f1e5a56055f045ca2510aa3a06f37f9"
+    },
+    {
+      "path": "apps/web/src/UsageDialog.tsx",
+      "blobSha": "7d4a172a33e161c768c334088b15bc2c0f7f88a2"
+    },
+    {
+      "path": "apps/web/src/App.tsx",
+      "blobSha": "9adcf17edb66ab44ea3839715c1862350d610ce6"
+    },
+    {
+      "path": "apps/web/src/ModelPicker.tsx",
+      "blobSha": "44ab3f2b6c1270e452e0e6ee319afea1eef42eef"
+    },
+    {
+      "path": "apps/web/src/ComposerToolbar.tsx",
+      "blobSha": "eefa6ef68fd220682bf089e8cea786d6e6b778de"
+    },
+    {
+      "path": "apps/web/src/snapshot-events.ts",
+      "blobSha": "7350e7f209fa3ef6b0f6db3c48c6cd3657ef6b17"
+    },
+    {
+      "path": "apps/web/src/usage-presentation.ts",
+      "blobSha": "3ec6d3b04283d82c6f040b098ee62e86c2b6a1b5"
+    },
+    {
+      "path": "apps/web/src/model-picker.css",
+      "blobSha": "c7ba76342a02a25c2f95adc40a24f83b17debf84"
+    },
+    {
+      "path": "packages/contracts/model-request.ts",
+      "blobSha": "d0e0851d7b9a8c694c00854a58ae403ed8c45bd8"
+    },
+    {
+      "path": "packages/contracts/preferences.ts",
+      "blobSha": "7e5020822d385cc0c325d90e08b33ce7806b836b"
+    },
+    {
+      "path": "packages/core/agent-work.ts",
+      "blobSha": "60047480ab39caa53ffdd6d8c92c1db6d82125d4"
+    },
+    {
+      "path": "packages/runtime/request-capabilities.ts",
+      "blobSha": "d29771cb800f12481a3d3288b3cb417ac0bea24c"
+    },
+    {
+      "path": "packages/runtime/request-scheduler.ts",
+      "blobSha": "08bc3c3f872be8d0fca44201baa40402022a0b03"
+    },
+    {
+      "path": "third-party/hermes-agent/UPSTREAM_MANIFEST.json",
+      "blobSha": "8b2f6d82ee12c086235ff80201312ad7688f3111"
+    },
+    {
+      "path": "third-party/hermes-agent/upstream/agent/chat_completion_helpers_relay.py",
+      "blobSha": "14bc94dcb6dc1a9d10837c7f910a306050455521"
+    },
+    {
+      "path": "third-party/hermes-agent/upstream/agent/chat_completion_helpers_tool_calls.py",
+      "blobSha": "d22426dac62e1d8843b446aaf6e4083217e8085c"
+    },
+    {
+      "path": "third-party/hermes-agent/upstream/agent/fallback_cooldown.py",
+      "blobSha": "a42d7a2302e11da4a92b8f69fddabb44361e0d8f"
+    },
+    {
+      "path": "third-party/hermes-agent/upstream/agent/timeout_error_summary.py",
+      "blobSha": "04cd659d350fc0f1991264ba24900d803c23de45"
+    },
+    {
+      "path": "third-party/hermes-agent/upstream/hermes_cli/local_runtime/capabilities.py",
+      "blobSha": "02414695f9429f8a93c639343fc91b067ebb455f"
+    },
+    {
+      "path": "third-party/hermes-agent/upstream/tools/interpreter_shutdown.py",
+      "blobSha": "770010fad18d3b04c03a048b7fa39ac1d439b252"
+    },
+    {
+      "path": "scripts/m11-live-benchmark.ts",
+      "blobSha": "5e4ad6158add1c19fb627da48bd6ede6ab948fd1"
+    }
   ],
   "publicContracts": [
-    { "name": "model-request-observation-v1", "version": "17cbabb11a2b3653578456f563be70e49aeb0cdf", "testIds": ["tests/model-transport-v3.test.ts", "tests/usage-accounting-v3.test.ts"] },
-    { "name": "request-capabilities-v1", "version": "45df1e61813b4bd9548841561b8a6c49dfc44ffa", "testIds": ["tests/model-transport-v3.test.ts"] },
-    { "name": "request-scheduler-v1", "version": "176f539503c251662d83a9522b5aecdc5f5da1b5", "testIds": ["tests/model-scheduling-v3.test.ts"] },
-    { "name": "usage-accounting-cache-v1", "version": "09517becaf0c35f5f63bd758878659ea0de5f57b", "testIds": ["tests/usage-accounting-v3.test.ts"] }
+    {
+      "name": "model-request-observation-v1",
+      "version": "d0e0851d7b9a8c694c00854a58ae403ed8c45bd8",
+      "testIds": [
+        "tests/model-transport-v3.test.ts",
+        "tests/usage-accounting-v3.test.ts"
+      ]
+    },
+    {
+      "name": "request-capabilities-v1",
+      "version": "d29771cb800f12481a3d3288b3cb417ac0bea24c",
+      "testIds": [
+        "tests/model-transport-v3.test.ts"
+      ]
+    },
+    {
+      "name": "request-scheduler-v1",
+      "version": "08bc3c3f872be8d0fca44201baa40402022a0b03",
+      "testIds": [
+        "tests/model-scheduling-v3.test.ts"
+      ]
+    },
+    {
+      "name": "usage-accounting-cache-v1",
+      "version": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
+      "testIds": [
+        "tests/usage-accounting-v3.test.ts"
+      ]
+    }
   ],
   "acceptedDependencyCommits": [],
   "approvedDrift": []

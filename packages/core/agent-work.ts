@@ -84,6 +84,10 @@ export interface AgentWorkHooks {
    * run context (threadId/runId/epoch) at call time — the runId is minted
    * only when the work records RUNNING, so it must be read lazily. */
   runtimeFactory?: (work: AgentWorkV1, spec: {prompt: string; grants: ResourceGrant[]; allowSpawn: false; ctx: () => RunContext; usage?: AgentWorkChildUsageSink}) => Promise<AgentWorkChild> | AgentWorkChild;
+  /** M11 operator-approved static new-child model routing. Null preserves the
+   * pre-feature parent binding only when the host feature is disabled; an
+   * enabled host resolver throws rather than silently falling back. */
+  newTaskProfile?: (role: AgentWorkRole) => Promise<{providerId: string; accountId: string | null; modelId: string; thinkingLevel?: string | null} | null> | {providerId: string; accountId: string | null; modelId: string; thinkingLevel?: string | null} | null;
 }
 
 interface LiveWork { child: AgentWorkChild; runId: string; delivery: Promise<void>; usageOwner?: RunContext }
@@ -405,13 +409,21 @@ export class AgentWorkCoordinator {
       updatedAt: now,
       revision: 1,
     });
+    // An exact command replay must remain recoverable even if the operator later
+    // edits or removes the static mapping; it never creates or rebinds anything.
+    const profile = priorAdmission?.commandId === spec.commandId ? null : this.hooks.newTaskProfile ? await this.hooks.newTaskProfile(spec.role) : null;
+    if (profile && modelProvider(profile.modelId) !== profile.providerId)
+      throw new HarnessError('MODEL_PROFILE_UNAVAILABLE', `The approved model for ${spec.role} does not belong to ${profile.providerId}.`);
+    const childModelId = profile?.modelId ?? parent.modelId;
+    const childAccountId = profile ? profile.accountId : parent.accountId;
     const bindingDigest = digest({modelId: parent.modelId, accountId: parent.accountId ?? null, projectId: parent.projectId, workspaceId: parent.workspaceId});
     const childThread: Thread = {
       id: spec.childThreadId, title: `agent-work:${spec.workId}`, projectName: parent.projectName,
       createdAt: now, updatedAt: now, status: 'working', epoch: 1, runId: null,
-      modelId: parent.modelId, sessionPath: null, accountId: parent.accountId,
+      modelId: childModelId, sessionPath: null, accountId: childAccountId,
       kind: 'delegate', parentThreadId: ctx.threadId, jobId: spec.workId,
       projectId: parent.projectId, workspaceId: spec.role === 'CODE_WORKTREE' ? admittedWorktreeProof?.worktreeId ?? undefined : parent.workspaceId,
+      ...(profile?.thinkingLevel !== undefined ? {thinkingLevel: profile.thinkingLevel} : {}),
     };
     const receipt = this.hooks.store.command({id: spec.commandId, type: 'agentWork.admit', threadId: ctx.threadId, payload: spec as unknown as Record<string, unknown>}, () => {
       // The capacity checks above ran before the awaited authority proof, so
@@ -450,8 +462,11 @@ export class AgentWorkCoordinator {
     try {
       // No typed runtime registered => nothing can receive START. Record an
       // honest FAILED instead of minting a phantom RUNNING behind a no-op.
+      if (!work.parentOwner.runId) throw new HarnessError('CANCELLED_RUN', 'Parent run authority is unavailable.');
+      const parentRun = {threadId: work.parentOwner.threadId, runId: work.parentOwner.runId, epoch: work.parentOwner.epoch};
       const opening = Promise.resolve().then(() => {
         this.assertOpen();
+        this.hooks.assertRun(parentRun);
         const factory = this.hooks.runtimeFactory;
         if (!factory) throw new HarnessError('RUNTIME_FAILURE', 'No typed agent-work runtime is registered on this host; the admission cannot record RUNNING');
         return factory(work, {prompt: spec.prompt, grants, allowSpawn: false,
@@ -466,6 +481,7 @@ export class AgentWorkCoordinator {
       try { child = await opening; } finally { this.starting.delete(workId); }
       // A stop/revocation landing while the runtime started cancels the work;
       // a late startup must never overwrite that terminal state or send START.
+      this.hooks.assertRun(parentRun);
       const current = this.stored(workId);
       if (this.closed || !current || current.state !== 'QUEUED' || current.childOwner.epoch !== work.childOwner.epoch) {
         this.closeChild(workId, child, false);
@@ -484,6 +500,8 @@ export class AgentWorkCoordinator {
         if (usage) this.putUsageEpoch(workId, {...usage, childOwner: running.childOwner});
       });
       if (this.live.get(workId) !== live) return this.stored(workId) ?? running;
+      this.assertOpen();
+      this.hooks.assertRun(parentRun);
       const startInput = {inputId: `start:${work.workId}`, kind: 'START', text: spec.prompt, owner: {threadId: current.childOwner.threadId, runId, epoch: current.childOwner.epoch}};
       try {
         const receipt = await child.send(startInput);
@@ -913,7 +931,7 @@ export class AgentWorkCoordinator {
 
     const epoch = work.childOwner.epoch + 1;
     const resumed: AgentWorkV1 = AgentWorkV1Schema.parse({...work,
-      state: 'QUEUED', childOwner: {threadId: work.childOwner.threadId, runId: null, epoch},
+      state: 'QUEUED', parentOwner: {threadId: ctx.threadId, runId: ctx.runId, epoch: ctx.epoch}, childOwner: {threadId: work.childOwner.threadId, runId: null, epoch},
       outputRef: null, repairAttempts: 0, failureReason: undefined,
       updatedAt: new Date().toISOString(), revision: work.revision + 1});
     this.hooks.store.internal('agentWork.resumed', ctx.threadId, () => {
