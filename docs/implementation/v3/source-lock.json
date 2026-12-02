@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "0a8fa82a5dc0bfc44dcb2ef4d5f0f28ed9ee364b",
+  "executionBaseSha": "6e7aa9a09d2fd9b29a72fb404c3a9d500a46df52",
   "inspectedPaths": [
     {
       "path": "docs/architecture.md",
@@ -183,7 +183,7 @@
   "publicContracts": [
     {
       "name": "runtime-adapter",
-      "version": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
+      "version": "17b92d73bba787477254c507ebb617512dc29588",
       "testIds": [
         "tests/capabilities.test.ts",
         "tests/store.test.ts"
@@ -212,14 +212,14 @@
     },
     {
       "name": "browser-suite-registry",
-      "version": "4d9809eb5abd3fd6d8937acca50f0cbe8a664040",
+      "version": "12f2ee14d58459493ffeec5b327f26c9a11ff0df",
       "testIds": [
         "tests/browser-runner.test.ts"
       ]
     },
     {
       "name": "preference-schema",
-      "version": "72932c2d8927ed925b4d5862ab4ca9d8ae567532",
+      "version": "7e5020822d385cc0c325d90e08b33ce7806b836b",
       "testIds": [
         "tests/store.test.ts",
         "tests/compact-settings.test.ts"
@@ -229,10 +229,20 @@
   "acceptedDependencyCommits": [
     "0f7c2259c894f49947021e4ba5f77f3ab5595cf6",
     "150491aa8e7af5e506b1db01dcd471b979736381",
+    "17002b786f7f0bc9352188435df1ece9887557e3",
     "1a75b4b2e0846abe9b6926a3b392df40dd9f1416",
+    "25b2daef6346429618ff6f7f68f76bf0ad914d0d",
+    "3301c3380738967234e72d9913f22d8507c32dd0",
+    "3cd1e3560408882d3759f9986779f67daf36ad95",
     "402d660a16013e180c84b72c1ab1f4e9da0963ea",
     "4b7b29ef963b7a63d8b0aa1813602b78e7d786df",
+    "53b8b1356a266d4ac1c05324a4a3f1972de1f49f",
+    "5eea8bf40dbc5e081975040d7d7dc9b3ca0d417d",
+    "64c0337d8e3039a249e1d34bfcae615504dcc751",
     "6d630da54863c24946dbf7647ceff40d84617ca4",
+    "89fc18bc3a9296b16a56a4593d5f52ec37ac6273",
+    "8ba030088956f51f268112950d81c284549e01d6",
+    "8ed219d3d04d87ce11b9032aec9eaa1eed50bc19",
     "a27d04570b609579062d3ce4d9b7f0e35bb2de0f",
     "abbdca816b199111a47983f318cc2a261bdf6289",
     "d37087a16262ec972054c07bc60006dacf72eb45",
@@ -241,58 +251,100 @@
   ],
   "approvedDrift": [
     {
+      "path": "docs/architecture.md",
+      "fromBlob": "ee3afd4ceb16499595e33d1cc3e54789c1908ed6",
+      "toBlob": "d5a084b694ceeb64ba2500d8904dbf1eeff5d4e6",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
       "path": "package.json",
       "fromBlob": "e23c7af0885390e7fd4a5c11db550f4ae2734ab1",
-      "toBlob": "f39b706a0c7d7366654d35b1a524d39f79a9306a",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "toBlob": "8817cd57409c08e34f3816426ab6f806ad6d9c8b",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "packages/capabilities/process.ts",
       "fromBlob": "488307541c9049a7049dcdbe46fa31536eb5efc6",
       "toBlob": "640c6ee7e01645fb02c302fb7aabf819f64c49f6",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "packages/contracts/index.ts",
       "fromBlob": "b6671dfb6a78418b11bee7288f8074fc64d831e6",
-      "toBlob": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "toBlob": "17b92d73bba787477254c507ebb617512dc29588",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "packages/contracts/preferences.ts",
       "fromBlob": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c",
-      "toBlob": "72932c2d8927ed925b4d5862ab4ca9d8ae567532",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "toBlob": "7e5020822d385cc0c325d90e08b33ce7806b836b",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "fromBlob": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
+      "toBlob": "9662560799baaa38e9db8f062e9acdd80f1fee24",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/core/host-flags.ts",
+      "fromBlob": "917d7b93be01798183253b71f3a890e381dd3319",
+      "toBlob": "28e15ab127fb5777a934a435f7df8c070ee79772",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "packages/core/service.ts",
       "fromBlob": "eba52ff9a05bb6ac3cec1d64815042211618ae55",
-      "toBlob": "5ad24bad2f6baa95c56906acd40cc2b4953a5230",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "toBlob": "71d5504889db075aacc5ccfa0735d959ff6accab",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "packages/storage/store.ts",
       "fromBlob": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
       "toBlob": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "pnpm-lock.yaml",
       "fromBlob": "6ad62ffc1692d6c062ee93160be59b1bb204b32c",
-      "toBlob": "6eb03da62ef4576ba9f6a8b79560ea4960730052",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "toBlob": "5876523185128d0f7370e2f52f5babff06d340b0",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "scripts/browser-suites.ts",
       "fromBlob": "29d44224add7a88827df65df35f1101387cbe247",
-      "toBlob": "4d9809eb5abd3fd6d8937acca50f0cbe8a664040",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "toBlob": "12f2ee14d58459493ffeec5b327f26c9a11ff0df",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "scripts/research-baseline.ts",
+      "fromBlob": "39379359b60c10d0b89d6099df8880a97456132f",
+      "toBlob": "3c8a6cd78ada9f975f6fa5f0929d3c74968e742c",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     },
     {
       "path": "scripts/verify-readiness.ts",
       "fromBlob": "50f606625d853cb2e0a7bf51fc3cb758148c1a33",
       "toBlob": "4df875f95707ea84e3a2ccca8517c81bcfa2a8b1",
-      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "tests/build-runner.test.ts",
+      "fromBlob": "5a84db77dd1bae8ca34d3e0ed7596415420d48d9",
+      "toBlob": "77ae7e25f4c1295e7eb19170d0fd163bf8d582ea",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "tests/capabilities.test.ts",
+      "fromBlob": "d69899a869ab814be517c79e76e8004e6d15b94d",
+      "toBlob": "dcded42571324d82307cfde67d05d1c9d3736645",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "vitest.config.ts",
+      "fromBlob": "d71e0f2cf435de401a10f21807fde03618426124",
+      "toBlob": "92af121b081157b996b94d5c927605e6acd2d8be",
+      "note": "Current-main protected integration drift accepted for R4 requalification; final blob is evidence-locked at executionBaseSha."
     }
   ]
 }
