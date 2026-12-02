@@ -463,3 +463,16 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .surface-progress>div>span,.task-step-label>span { white-space:nowrap; }
 
 .working-status>span { color:var(--accent-fg); background:var(--accent-bg); border-radius:5px; padding:2px 6px; }
+
+.artifact-undo { height:48px; max-width:100%; margin:0 0 16px; padding:0 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); display:flex; align-items:center; gap:10px; box-sizing:border-box; animation:artifact-undo-in var(--ui-motion-insert) var(--ui-ease-enter); }
+.artifact-undo[data-leaving] { opacity:0; transition:opacity var(--ui-motion-remove) var(--ui-ease-move); }
+.artifact-undo>svg { color:var(--muted); flex:none; }
+.artifact-undo-message { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:450; line-height:18px; color:var(--text); }
+.artifact-undo-error { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:16px; color:var(--danger); }
+.artifact-undo-button { margin-left:auto; flex:none; min-height:32px; padding:8px 12px; border:0; border-radius:8px; background:var(--subtle); color:var(--text); font-size:12px; font-weight:600; }
+.artifact-undo-button:hover { background:var(--hover); }
+.artifact-undo-button:focus-visible { outline:2px solid var(--ui-focus-ring, #808080); outline-offset:2px; }
+@keyframes artifact-undo-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@media (prefers-reduced-motion:reduce) { .artifact-undo,.artifact-undo[data-leaving] { animation-duration:1ms; transition-duration:1ms; transform:none; } }
+:root[data-motion="reduced"] .artifact-undo,:root[data-motion="reduced"] .artifact-undo[data-leaving] { animation-duration:1ms; transition-duration:1ms; transform:none; }
+:root[data-motion="off"] .artifact-undo,:root[data-motion="off"] .artifact-undo[data-leaving] { animation:none; transition:none; }
