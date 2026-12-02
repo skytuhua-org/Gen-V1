@@ -1,7 +1,7 @@
 import {spawn, type ChildProcess} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {dirname, resolve} from 'node:path';
+import {basename,dirname, resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
 import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
@@ -20,13 +20,13 @@ const bytes=(value:string)=>Buffer.byteLength(value);
 
 class LlamaAdapter implements RuntimeAdapter{
  private callbacks!:RuntimeCallbacks;
- constructor(private readonly endpoint:string){}
+ constructor(private readonly endpoint:string,private readonly key:string){}
  configure(callbacks:RuntimeCallbacks){this.callbacks=callbacks;}
  async models(){return[{id:'local/model.gguf',provider:'local',name:'llama.cpp local GGUF'}];}
  async start(input:StartRun){
   const event=(type:string,value:Record<string,unknown>={})=>this.callbacks.onEvent({type,threadId:input.threadId,runId:input.runId,epoch:input.epoch,...value});
   event('input.processing',{inputIds:[input.inputId]});
-  const response=await fetch(this.endpoint+'/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:'model.gguf',messages:[{role:'user',content:input.prompt}],temperature:0,max_tokens:32,stop:[String.fromCharCode(10)]})});
+  const response=await fetch(this.endpoint+'/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+this.key},body:JSON.stringify({model:'model.gguf',messages:[{role:'user',content:input.prompt}],temperature:0,max_tokens:32,stop:[String.fromCharCode(10)]})});
   if(!response.ok)throw new Error('llama.cpp request failed with HTTP '+response.status);
   const body=await response.json() as {choices?:{message?:{content?:string}}[];usage?:{prompt_tokens?:number;completion_tokens?:number;prompt_tokens_details?:{cached_tokens?:number}};timings?:{cache_n?:number}};
   const content=body.choices?.[0]?.message?.content??'';
@@ -41,20 +41,21 @@ class LlamaAdapter implements RuntimeAdapter{
  async dispose(){}
 }
 
-async function waitHealth(port:number,child:ChildProcess,timeoutMs=30000){
+async function waitHealth(port:number,key:string,child:ChildProcess,timeoutMs=30000){
  const started=performance.now();
  while(performance.now()-started<timeoutMs){
   if(child.exitCode!==null)throw new Error('llama-server exited before health with code '+child.exitCode);
-  try{const response=await fetch(`http://127.0.0.1:${port}/health`);if(response.ok)return performance.now()-started;}catch{}
+  try{const response=await fetch(`http://127.0.0.1:${port}/health`,{headers:{authorization:'Bearer '+key}});if(response.ok)return performance.now()-started;}catch{}
   await new Promise(done=>setTimeout(done,100));
  }
  throw new Error('llama-server health timeout');
 }
 async function launch(server:string,model:string,port:number){
- const child=spawn(server,['-m',model,'--host','127.0.0.1','--port',String(port),'-c','2048','--parallel','1'],{stdio:['ignore','pipe','pipe']});
+ const key=randomBytes(24).toString('base64url');
+ const child=spawn(server,['-m',model,'--host','127.0.0.1','--port',String(port),'-c','2048','--parallel','1','--api-key',key],{stdio:['ignore','pipe','pipe']});
  let log='';child.stdout?.on('data',chunk=>{log=(log+chunk).slice(-12000)});child.stderr?.on('data',chunk=>{log=(log+chunk).slice(-12000)});
- const started=performance.now();const coldStartMs=await waitHealth(port,child);
- return{child,log,coldStartMs,startupWallMs:performance.now()-started};
+ const started=performance.now();let coldStartMs:number;try{coldStartMs=await waitHealth(port,key,child);}catch(error){await stop(child);throw error;}
+ return{child,log,coldStartMs,startupWallMs:performance.now()-started,key};
 }
 async function stop(child:ChildProcess){
  if(child.exitCode!==null)return;
@@ -62,11 +63,11 @@ async function stop(child:ChildProcess){
  await Promise.race([new Promise(done=>child.once('exit',done)),new Promise(done=>setTimeout(done,5000))]);
  if(child.exitCode===null)child.kill('SIGKILL');
 }
-async function measuredRequest(port:number,prompt:string,sequence:number,phase:'cold'|'repeated',serverStartupMs:number|null){
+async function measuredRequest(port:number,key:string,prompt:string,sequence:number,phase:'cold'|'repeated',serverStartupMs:number|null){
  const modelId='local/model.gguf';
  const input:StartRun={threadId:'m11-live-benchmark',runId:'benchmark-run',epoch:1,inputId:'benchmark-input-'+phase,inputIds:['benchmark-input-'+phase],modelId,accountId:null,prompt,sessionPath:null,resources:[]};
  const observations:unknown[]=[];
- const broker=await createHermesBroker({input,createRuntime:()=>new LlamaAdapter(`http://127.0.0.1:${port}`),scheduler:new RequestScheduler(1),onObservation:value=>observations.push(value)});
+ const broker=await createHermesBroker({input,createRuntime:()=>new LlamaAdapter(`http://127.0.0.1:${port}`,key),scheduler:new RequestScheduler(1),onObservation:value=>observations.push(value)});
  const wallStart=performance.now();
  try{
   broker.expect({sequence,inputIds:[input.inputId],phase:'foreground'});
@@ -98,21 +99,22 @@ async function main(){
   const seed=42;
   const sourceLines=Array.from({length:16},(_,index)=>'seed-42-message-'+index+':'+'é漢字'.repeat(8));
   const prompt='M01 long-session paired fixture excerpt. Retain this exact admitted context:\n'+sourceLines.join('\n')+'\nInstruction: output exactly this token: M01_BENCHMARK_OK';
-  const cold=await measuredRequest(options.port,prompt,1,'cold',server.coldStartMs);
-  const repeated=await measuredRequest(options.port,prompt,2,'repeated',null);
+  const cold=await measuredRequest(options.port,server.key,prompt,1,'cold',server.coldStartMs);
+  const repeated=await measuredRequest(options.port,server.key,prompt,2,'repeated',null);
   const run=(role:BenchmarkRun['role'],value:Awaited<ReturnType<typeof measuredRequest>>):BenchmarkRun=>({role,status:'PASS',measurement:value.measurement});
   const record=benchmarkRecordSchema.parse({
-   fixture:'long-session',model:'SmolLM2-135M-Instruct-Q8_0.gguf',account:null,seed,
-   config:'llama.cpp b12774 Windows CPU x64, one slot, context 2048, temperature 0; cold first request after real server/model startup versus repeated identical admitted context on the same warm slot',
+   fixture:'long-session',model:basename(options.model),account:null,seed,
+   config:'llama.cpp Windows CPU server identified by sha256 in the outer receipt, one slot, context 2048, temperature 0; cold first request after real server/model startup versus repeated identical admitted context on the same warm slot',
    baseline:run('baseline',cold),candidate:run('candidate',repeated),
    notes:[
     'Real local inference executed through the M11 Hermes broker and a live OpenAI-compatible llama.cpp server; no mock or synthetic inference is used.',
     'Baseline elapsed includes measured server/model cold startup; candidate repeats the byte-identical admitted context on the same warm server slot.',
     'Cost fields are byte budgets, not dollars. Provider dollar cost is unknown and remains null; there were no auxiliary model calls, so background cost bytes are measured zero.',
-    'Cache byte input/output are unmeasured and remain null. Separately, the provider usage record exposed 871 cached input tokens on the repeated request; token counts are never relabelled as bytes.',
+    'Cache byte input/output are unmeasured and remain null. Separately, the repeated run payload carries the provider-reported cached token count; token counts are never relabelled as bytes.',
    ],
   });
-  const output={schemaVersion:1,status:'PASS',generatedAt:new Date().toISOString(),toolchain:{llamaCppRelease:'b12774',serverSha256:serverSha,modelSha256:modelSha,serverLogTail:server.log.slice(-4000)},record,cold,repeated};
+  if(cold.measurement.completionQuality!==1||repeated.measurement.completionQuality!==1)throw new Error('benchmark quality sentinel failed');
+  const output={schemaVersion:1,status:'PASS',generatedAt:new Date().toISOString(),toolchain:{llamaCppRelease:'unversioned-server-binary',serverSha256:serverSha,modelSha256:modelSha,serverLogTail:server.log.slice(-4000)},record,cold,repeated};
   writeFileSync(options.out,JSON.stringify(output,null,2)+'\n');
   console.log(JSON.stringify({status:'PASS',out:options.out,cold:cold.measurement,repeated:repeated.measurement},null,2));
  }finally{await stop(server.child);}

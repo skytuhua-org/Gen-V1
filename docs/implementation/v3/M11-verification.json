@@ -462,7 +462,7 @@
         {
           "id": "cold-vs-repeated-identical-context",
           "status": "PASS",
-          "evidence": "PASS real local live inference through the M11 Hermes broker: cold request elapsed 984.378 ms including measured 334.445 ms llama.cpp server/model startup; repeated byte-identical admitted context elapsed 51.711 ms on the warm slot. Both requests returned exact quality sentinel, input 1467 bytes/output 16 bytes, no auxiliary calls; repeated provider usage reported 871 cached input tokens (tokens are not relabelled as bytes). Dollar cost and cache bytes remain unknown/null; byte-budget cost fields are not dollars."
+          "evidence": "PASS real local live inference through the M11 Hermes broker: cold request elapsed 952.378 ms including measured 337.322 ms server/model startup; repeated byte-identical context elapsed 58.811 ms. Both exact quality sentinel; repeated provider usage reported 871 cached input tokens (never relabelled as bytes). Dollar cost/cache bytes remain null."
         }
       ],
       "commands": [
@@ -482,14 +482,14 @@
             "18091"
           ],
           "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion on branch devin/m11-completion-7f41c2",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; llama.cpp b12774 Windows CPU x64 server sha256 e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3; SmolLM2-135M-Instruct-Q8_0.gguf sha256 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
-          "startedAt": "2026-12-02T05:33:14.656000Z",
-          "endedAt": "2026-12-02T05:33:22.656Z",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; llama.cpp server sha256 e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3; model sha256 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+          "startedAt": "2026-12-02T05:42:41.605000Z",
+          "endedAt": "2026-12-02T05:42:49.605Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-live-benchmark.log",
-          "logDigest": "dbc6236c5373696e33ea7d6236d4a507dcbc87a17c229a780b0d576f9c418ebe"
+          "logDigest": "ea4a4f8fadd3727a6d2fa388884018372ca84d0824c00669eeccadcb48e4bc84"
         }
       ],
       "artifactRefs": [
