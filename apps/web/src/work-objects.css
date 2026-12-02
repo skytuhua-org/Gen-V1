@@ -174,8 +174,8 @@
 .workflow-proposal-action > span[data-active] {visibility:visible;}
 .workflow-inline-controls .workflow-proposal-action[aria-disabled=true] {cursor:default;}
 .workflow-inline-controls .workflow-proposal-action[data-phase=ready][aria-disabled=true] {opacity:.55;background:var(--accent-solid);}
-.workflow-inline-controls .workflow-proposal-action[data-phase=sending] {color:var(--accent-fg);background:var(--accent-bg);}
-.workflow-inline-controls .workflow-proposal-action[data-phase=sent] {color:var(--success-fg);background:var(--success-bg);}
+.workflow-board[data-inline-proposal] .workflow-proposal-action[data-phase=sending] {color:var(--accent-fg);background:var(--accent-bg);}
+.workflow-board[data-inline-proposal] .workflow-proposal-action[data-phase=sent] {color:var(--success-fg);background:var(--success-bg);}
 .workflow-inline-proposal :is(.workflow-proposal-action,.ui-select-trigger,.workflow-related button):focus-visible {outline-offset:-2px;}
 .workflow-inline-moves {grid-column:1 / -1;display:grid;gap:4px;min-width:0;padding:0;margin:0;list-style:none;}
 .workflow-inline-moves li {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;}

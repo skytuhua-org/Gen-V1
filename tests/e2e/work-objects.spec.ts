@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 import {writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {taskDesignScenes} from '../../scripts/task-design-scenes';
@@ -643,6 +643,30 @@ test('desktop linked workflow keeps its proposed move and selected trace in view
 
 type WorkflowMotion='full'|'reduced'|'off';
 type WorkflowCue={duration:number;frames:Keyframe[];insideAction:boolean};
+const actionPalette={
+ ready:['--accent-ink','--accent-solid'],
+ sending:['--accent-fg','--accent-bg'],
+ sent:['--success-fg','--success-bg'],
+} as const;
+
+async function expectActionPalette(action:Locator,labelSelector:string,phase:keyof typeof actionPalette){
+ const [foregroundToken,backgroundToken]=actionPalette[phase];
+ const phaseExpect=expect.configure({soft:true});
+ await phaseExpect.poll(()=>action.evaluate((node,options)=>{
+  const activeLabel=node.querySelector(options.labelSelector)!;
+  const probe=document.createElement('span');
+  probe.style.position='absolute';
+  probe.style.color=`var(${options.foregroundToken})`;
+  probe.style.backgroundColor=`var(${options.backgroundToken})`;
+  node.parentElement!.append(probe);
+  const expected=getComputedStyle(probe);
+  const foreground=getComputedStyle(activeLabel).color,background=getComputedStyle(node).backgroundColor;
+  const result={foreground,background,expectedForeground:expected.color,expectedBackground:expected.backgroundColor};
+  probe.remove();
+  return {...result,foregroundMatches:result.foreground===result.expectedForeground,backgroundMatches:result.background===result.expectedBackground};
+ },{labelSelector,foregroundToken,backgroundToken}),{message:`The ${phase} action uses its semantic colors`,timeout:1500})
+  .toMatchObject({foregroundMatches:true,backgroundMatches:true});
+}
 
 async function savedWorkflowFixture(page:Page,motion:WorkflowMotion,action?:Parameters<typeof serveTaskFixture>[2]){
  const scene=taskDesignScenes().find(item=>item.id==='work-objects')!;
@@ -666,7 +690,9 @@ const savedMovePayload={sourceRevision:'review-board-1',moves:[{cardId:'retry',f
 for(const motion of ['full','reduced','off'] as const)test(`desktop saved workflow anchors its exact move proposal (${motion})`,async({page})=>{
  let release!:()=>void;
  const hold=new Promise<void>(resolve=>{release=resolve;});
- const {host}=await savedWorkflowFixture(page,motion,async()=>{await hold;return {accepted:true};});
+ const {host,snapshot}=await savedWorkflowFixture(page,motion,async()=>{await hold;return {accepted:true};});
+ if(motion!=='full')snapshot.settings.theme='light';
+ if(motion==='off')snapshot.settings.preferences={...snapshot.settings.preferences,customAccent:'#66CC99'};
  const submissions=()=>host.commands.filter(command=>command.type==='action.submit');
  await page.addInitScript(()=>{
   const cues:WorkflowCue[]=[];
@@ -684,6 +710,9 @@ for(const motion of ['full','reduced','off'] as const)test(`desktop saved workfl
  try{
   await page.goto('/');
   expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const theme=page.locator('html');
+  await expect(theme).toHaveAttribute('data-theme',motion==='full'?'dark':'light');
+  if(motion==='off')await expect.poll(()=>theme.evaluate(root=>root.style.getPropertyValue('--project-accent'))).toBe('#66CC99');
   const board=page.locator('.workflow-board');
   const button=(name:string)=>board.getByRole('button',{name,exact:true});
   const retry=button('Keep retries ordered');
@@ -717,6 +746,7 @@ for(const motion of ['full','reduced','off'] as const)test(`desktop saved workfl
   const live=await status.count()?await status.elementHandle():null;
   expect.soft(Boolean(live),'A live status is already mounted when the user submits').toBe(true);
   await expect(ready).toBeEnabled();
+  await expectActionPalette(ready,'[data-active]','ready');
   await ready.focus();
   const readyBox=await rect();
   await page.keyboard.press('Enter');
@@ -726,6 +756,15 @@ for(const motion of ['full','reduced','off'] as const)test(`desktop saved workfl
   expect.soft(await original!.evaluate(node=>node===document.activeElement),'Submitting retains keyboard focus').toBe(true);
   expect.soft(await rect()).toEqual(readyBox);
   await expect.poll(()=>submissions().map(command=>command.payload.payload)).toEqual([savedMovePayload]);
+  await expectActionPalette(pending,'[data-active]','sending');
+  if(motion==='off'){
+   snapshot.settings.theme='dark';
+   await host.publish();
+   await expect(theme).toHaveAttribute('data-theme','dark');
+   await expectActionPalette(pending,'[data-active]','sending');
+   await expect(pending).toBeFocused();
+   expect(await rect()).toEqual(readyBox);
+  }
   await page.keyboard.press('Enter');
   expect(submissions()).toHaveLength(1);
   release();
@@ -736,9 +775,25 @@ for(const motion of ['full','reduced','off'] as const)test(`desktop saved workfl
   expect.soft(await original!.evaluate(node=>node===document.activeElement)).toBe(true);
   expect.soft(await rect()).toEqual(readyBox);
   if(await button('Proposal sent').count()){
-   await expect(button('Proposal sent')).toBeDisabled();
+   const accepted=button('Proposal sent');
+   await expect(accepted).toBeDisabled();
+   await expectActionPalette(accepted,'[data-active]','sent');
    await expect(status).toHaveText('Proposal sent');
    expect(await live!.evaluate(node=>node.matches('[role=status].sr-only')||Boolean(node.closest('.sr-only')))).toBe(true);
+   if(motion!=='full'){
+    const nextTheme=motion==='off'?'light':'dark';
+    snapshot.settings.theme=nextTheme;
+    await host.publish();
+    await expect(theme).toHaveAttribute('data-theme',nextTheme);
+    await accepted.evaluate(async node=>{
+     void getComputedStyle(node).color;
+     const transitions=node.getAnimations().filter(animation=>animation instanceof CSSTransition);
+     await Promise.allSettled(transitions.map(transition=>transition.finished));
+    });
+    await expectActionPalette(accepted,'[data-active]','sent');
+    await expect(accepted).toBeFocused();
+    expect(await rect()).toEqual(readyBox);
+   }
    await page.keyboard.press('Enter');
    await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/snapshot'),host.publish()]);
    await expect(button('Proposal sent')).toBeFocused();
@@ -940,19 +995,6 @@ for(const inspector of workflowInspectors)for(const motion of ['full','reduced',
    const {tab,surface,evidence,button,select}=workflowInspector(page,inspector);
    await tab.press('Enter');
    const ready=button(inspector.label);
-   const expectStatusColors=async(name:string,tone:'accent'|'success')=>{
-    await expect.poll(()=>button(name).evaluate((node,token)=>{
-     const probe=document.createElement('span');
-     probe.style.color=`var(--${token}-fg)`;
-     probe.style.backgroundColor=`var(--${token}-bg)`;
-     node.parentElement!.append(probe);
-     const expected=getComputedStyle(probe),activeLabel=node.querySelector('[data-current]')!;
-     const foreground=getComputedStyle(activeLabel).color,background=getComputedStyle(node).backgroundColor;
-     const match={foreground,background,foregroundMatches:foreground===expected.color,backgroundMatches:background===expected.backgroundColor};
-     probe.remove();
-     return match;
-    },tone)).toMatchObject({foregroundMatches:true,backgroundMatches:true});
-   };
    await expect(surface).toBeVisible();
    expect.soft(await ready.count(),'There is no ask before evidence selection').toBe(0);
    expect.soft(await surface.getByText(inspector.filler,{exact:true}).count()).toBe(0);
@@ -980,7 +1022,7 @@ for(const inspector of workflowInspectors)for(const motion of ['full','reduced',
    expect.soft(await original!.evaluate(node=>node===document.activeElement),'Posting retains keyboard focus').toBe(true);
    expect.soft(await rect()).toEqual(readyBox);
    await expect.poll(submissions).toEqual(expected);
-   if(motion==='reduced')await expectStatusColors('Sending…','accent');
+   if(motion==='reduced')await expectActionPalette(pending,'[data-current]','sending');
    await page.keyboard.press('Enter');
    expect(submissions()).toEqual(expected);
    release();
@@ -992,7 +1034,7 @@ for(const inspector of workflowInspectors)for(const motion of ['full','reduced',
    expect.soft(await rect()).toEqual(readyBox);
    if(await accepted.count()){
     await expect(accepted).toBeDisabled();
-    if(motion==='reduced')await expectStatusColors('Request sent','success');
+    if(motion==='reduced')await expectActionPalette(accepted,'[data-current]','sent');
     await expect(status).toHaveText('Request sent');
     expect(await live!.evaluate(node=>node.matches('[role=status].sr-only')||Boolean(node.closest('.sr-only')))).toBe(true);
     await page.keyboard.press('Enter');
