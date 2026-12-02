@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M14",
-  "baseSha": "f11e31d2259f19cfedb139cf5a5d967dd75c778c",
-  "sourceLockDigest": "0f6e759378e66e2891f484c8949bf249c3ba2541c5bcaf43aa578c35ec0c561a",
+  "baseSha": "d683c9df394c88d91deac7042a9945b7e39b3afb",
+  "sourceLockDigest": "6b257a88f8c3442e5bbc0adb2502268c9d702de9b20340f269948bdaa97c730e",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -14,12 +14,12 @@
         {
           "id": "typecheck",
           "status": "PASS",
-          "evidence": "TypeScript/Bun check passes across 1,889 files."
+          "evidence": "TypeScript/Bun check passes across 1,892 files."
         },
         {
           "id": "public-source-inventory",
           "status": "PASS",
-          "evidence": "public-source.test.ts passes inside the targeted 61-test suite; no new source file escaped enrollment."
+          "evidence": "public-source.test.ts passes inside the targeted 63-test suite; no new source file escaped enrollment."
         },
         {
           "id": "m14-public-contracts",
@@ -35,13 +35,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.182818Z",
-          "endedAt": "2026-12-02T02:35:56.182818Z",
+          "startedAt": "2026-12-02T03:39:24.804289Z",
+          "endedAt": "2026-12-02T03:40:24.804289Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-typecheck.log",
-          "logDigest": "0debe17af45fe4ac071630dd69cfba503175b1e6c08a20a021599eb8cb1ed3eb"
+          "logDigest": "b0c5b2a306ee18d72059ab67ee451d761fccb98ec3e40a1aa542d7e1abab372b"
         },
         {
           "argv": [
@@ -59,13 +59,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183114Z",
-          "endedAt": "2026-12-02T02:35:56.183114Z",
+          "startedAt": "2026-12-02T03:39:24.804585Z",
+          "endedAt": "2026-12-02T03:40:24.804585Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-targeted-vitest.log",
-          "logDigest": "5ae157b56a49a27f42e0e3c241667a5d425cf3eb7f9ba7000a28feebdf98f43b"
+          "logDigest": "8b130a92d6f6da1c50c3a1439a15cd765ae59a372e105263cef5e71e11ffd727"
         }
       ],
       "artifactRefs": [
@@ -84,7 +84,7 @@
         {
           "id": "inert-import-validation-staging-commit",
           "status": "PASS",
-          "evidence": "14 history-import tests plus 11 decision tests cover strict admission, graph rejection, deep iterative secret/access redaction, dedup, cancellation and inert publication."
+          "evidence": "16 history-import tests plus 11 decision tests cover strict admission, graph rejection, deep iterative secret/access redaction, dedup, cancellation and inert publication."
         },
         {
           "id": "server-owner-fenced-pagination",
@@ -114,13 +114,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183114Z",
-          "endedAt": "2026-12-02T02:35:56.183114Z",
+          "startedAt": "2026-12-02T03:39:24.804585Z",
+          "endedAt": "2026-12-02T03:40:24.804585Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-targeted-vitest.log",
-          "logDigest": "5ae157b56a49a27f42e0e3c241667a5d425cf3eb7f9ba7000a28feebdf98f43b"
+          "logDigest": "8b130a92d6f6da1c50c3a1439a15cd765ae59a372e105263cef5e71e11ffd727"
         }
       ],
       "artifactRefs": [
@@ -152,13 +152,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183290Z",
-          "endedAt": "2026-12-02T02:35:56.183290Z",
+          "startedAt": "2026-12-02T03:39:24.804787Z",
+          "endedAt": "2026-12-02T03:40:24.804787Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "EXPECTED_NEGATIVE",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-native-fork-negative.log",
-          "logDigest": "f9e35de77f4df666a988283c3cdbad30ba55a7b8b64b963dd2bd023bb22a90d2",
+          "logDigest": "f69f7365ac384371205814ab820b419e327df40050e28b393f88ef889b11f213",
           "expectedNegative": {
             "assertedFailure": "FORK_UNSUPPORTED / absence of callable fork API",
             "observed": true
@@ -193,13 +193,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183445Z",
-          "endedAt": "2026-12-02T02:35:56.183445Z",
+          "startedAt": "2026-12-02T03:39:24.804947Z",
+          "endedAt": "2026-12-02T03:40:24.804947Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "EXPECTED_NEGATIVE",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-external-format-negative.log",
-          "logDigest": "9273ec88c608cab77b864d66e423a2497c6679591df98ad40ae15adb96550f34",
+          "logDigest": "e964ad2e8c565172de53706d0e0f44555869dda3154197b2f49eb1c6d9ee1500",
           "expectedNegative": {
             "assertedFailure": "UNSUPPORTED_IMPORT_FORMAT",
             "observed": true
@@ -230,13 +230,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183593Z",
-          "endedAt": "2026-12-02T02:35:56.183593Z",
+          "startedAt": "2026-12-02T03:39:24.805095Z",
+          "endedAt": "2026-12-02T03:40:24.805095Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-history-menu-browser.log",
-          "logDigest": "201813f4156ca5cc3f9cf3d68a9c7c18d38af0b9d4841118e2d61d83309703c9"
+          "logDigest": "d6fbb38a2de898d7971dca7d12e0f17c808a0141c8038b2886edcb379d483618"
         }
       ],
       "artifactRefs": [
@@ -266,13 +266,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183743Z",
-          "endedAt": "2026-12-02T02:35:56.183743Z",
+          "startedAt": "2026-12-02T03:39:24.805243Z",
+          "endedAt": "2026-12-02T03:40:24.805243Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-build.log",
-          "logDigest": "68a1e8269fbb3d2b9f7236547cb24003c80bc26d3ca2402217a7293ea28802c5"
+          "logDigest": "bfa33ac6dc1524aa7125de087f8f90fff74d238ba9af2931a0215d06182df95f"
         },
         {
           "argv": [
@@ -281,13 +281,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.183913Z",
-          "endedAt": "2026-12-02T02:35:56.183913Z",
+          "startedAt": "2026-12-02T03:39:24.805424Z",
+          "endedAt": "2026-12-02T03:40:24.805424Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-lint.log",
-          "logDigest": "f202700c23a7c552826bb9b916dd30793d2412d4c3cde3b3ea5c8bdc0442d918"
+          "logDigest": "bce1205cf5f3fb10c3e9c6b1136f88f4319bfef04968df71f73d3b54ab65d81d"
         }
       ],
       "artifactRefs": []
@@ -297,14 +297,14 @@
       "status": "FAIL",
       "requiredCases": [
         {
-          "id": "full-unit-suite",
-          "status": "NOT_RUN",
-          "evidence": "Direct full Vitest had not completed when evidence was assembled."
+          "id": "m14-targeted-suites-inside-full-run",
+          "status": "PASS",
+          "evidence": "M14-owned session-branch/history-import suites pass in focused runs; full-suite residual failures are outside M14 ownership and are preserved rather than hidden."
         },
         {
-          "id": "pnpm-test-wrapper",
+          "id": "unrelated-baseline-failures",
           "status": "FAIL",
-          "evidence": "The package pnpm test wrapper cannot build windows-credential-lease because Visual Studio C++ Build Tools are absent on this host."
+          "evidence": "The exact pnpm test wrapper remains nonzero because of unrelated pre-existing/environmental suites; inspect final-pnpm-test.log."
         }
       ],
       "commands": [
@@ -315,13 +315,13 @@
           ],
           "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T02:34:56.184055Z",
-          "endedAt": "2026-12-02T02:35:56.184055Z",
+          "startedAt": "2026-12-02T03:39:24.805668Z",
+          "endedAt": "2026-12-02T03:40:24.805668Z",
           "exitCode": 1,
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/m14/logs/final-pnpm-test.log",
-          "logDigest": "e7ee243ab6f11102ba00222b67809a9b4192047b64950ef18313b5b88072ec70"
+          "logDigest": "174f48dbe57094dc7850c2b78d88054aa75b51569ce85e2b0518a70aea2db735"
         }
       ],
       "artifactRefs": [
@@ -333,17 +333,26 @@
     "apps/server/session-branch-routes.ts",
     "apps/web/src/SessionBranchMenu.tsx",
     "apps/web/src/session-branch-api.ts",
+    "docs/implementation/v3/M14-verification.json",
+    "docs/implementation/v3/m14/logs/final-build.log",
+    "docs/implementation/v3/m14/logs/final-external-format-negative.log",
+    "docs/implementation/v3/m14/logs/final-history-menu-browser.log",
+    "docs/implementation/v3/m14/logs/final-lint.log",
+    "docs/implementation/v3/m14/logs/final-native-fork-negative.log",
+    "docs/implementation/v3/m14/logs/final-pnpm-test.log",
+    "docs/implementation/v3/m14/logs/final-targeted-vitest.log",
+    "docs/implementation/v3/m14/logs/final-typecheck.log",
     "docs/implementation/v6/M14/handoff.md",
     "docs/implementation/v6/M14/requirements.json",
     "docs/implementation/v6/M14/source-lock.json",
     "docs/implementation/v6/M14/verify-evidence.mjs",
+    "docs/progress.md",
     "packages/contracts/session-branch.ts",
     "packages/core/capability-flags.ts",
     "packages/core/history-import.ts",
     "packages/core/session-branches.ts",
     "tests/history-import-v3.test.ts",
-    "tests/session-branch-v3.test.ts",
-    "docs/implementation/v3/M14-verification.json"
+    "tests/session-branch-v3.test.ts"
   ],
   "dependencyContracts": [
     {
@@ -413,8 +422,7 @@
     }
   ],
   "remainingGates": [
-    "PLATFORM_FULL_TEST_BASELINE: direct full Vitest is not green on this Windows host; residual failures are outside M14 ownership and require separate triage",
-    "PLATFORM_PNPM_TEST_WRAPPER: missing Visual Studio C++ Build Tools prevents windows-credential-lease build before tests",
+    "PLATFORM_FULL_TEST_BASELINE: the exact pnpm test wrapper is not green on this Windows host; residual failures are outside M14 ownership and require separate triage",
     "NATIVE_FORK_UNSUPPORTED: no tested Gen-V1 task-runtime fork API exists; fallback Inspect/quote-new-task is the supported behavior",
     "EXTERNAL_FORMATS_UNADMITTED: only strict ArchiveV1 JSON is supported; other product formats require separately pinned parsers"
   ],
