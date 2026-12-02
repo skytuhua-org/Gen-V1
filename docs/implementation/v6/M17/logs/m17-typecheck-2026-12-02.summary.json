@@ -1,0 +1,5 @@
+{
+  "command": "pnpm typecheck",
+  "exitCode": 0,
+  "result": "no type errors in 1974 files"
+}

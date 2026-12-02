@@ -1,0 +1,5 @@
+{
+  "command": "pnpm build",
+  "exitCode": 0,
+  "result": "production web/plugin builds completed"
+}
