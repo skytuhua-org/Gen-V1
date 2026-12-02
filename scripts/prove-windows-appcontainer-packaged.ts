@@ -217,6 +217,11 @@ emit({row:'swap-read',went,attempt});
 wait(done,30000);
 `;
 
+/** Environment probe: reports only the synthetic marker variables and the variable names, never values of other variables. */
+const ENV_PROBE = String.raw`
+const e=process.env;console.log('M03PROBE '+JSON.stringify({row:'env',ambient:e.GEN_M03_AMBIENT_MARKER??null,allowed:e.GEN_M03_ALLOWED_MARKER??null,names:Object.keys(e).sort()}));
+`;
+
 function parseProbe(log: string): any {
   const line = log.split(String.fromCharCode(10)).map(value => value.trim()).find(value => value.startsWith('M03PROBE '));
   if (!line) return null;
@@ -314,7 +319,7 @@ async function matrixMode(args: Record<string, string>) {
     const backend = makeBackend();
     const executableSha256 = sha256(await readFile(layout.node));
     const base = {profileId: 'WORKSPACE_EXECUTE_NO_NETWORK', profileVersion: 1, executable: layout.node, executableSha256, cwd: workspace, readRoots: [workspace], writeRoots: [workspace], networkPolicy: {mode: 'none'}, secretRefs: [], environment: {}, timeoutMs: 30_000, rootIdentities: [], executableIdentity: {dev: '', ino: ''}};
-    const withFlags = (argv: string[]) => argv[0] === 'probe.js' ? [...NODE_FLAGS, ...argv] : argv;
+    const withFlags = (argv: string[]) => /^probe[0-9]*[.]js$/.test(argv[0] ?? '') ? [...NODE_FLAGS, ...argv] : argv;
     const launch = (argv: string[], overrides: Record<string, unknown> = {}, target = backend) => target.launchObserved({...base, ...overrides, argv: withFlags(argv), signal: new AbortController().signal, assertCurrent: () => {}});
     interface RunResult {launched: boolean; exitCode: number | null; termination: string; probe: any; log: string; errorCode: string; error: string; sid: string}
     const run = async (argv: string[], overrides: Record<string, unknown> = {}, target = backend): Promise<RunResult> => {
@@ -417,10 +422,25 @@ async function matrixMode(args: Record<string, string>) {
       } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
       add('host-junction-swap-midrun', 'WORKLOAD_EXECUTED', status, 'while the confined workload runs, the host replaces an in-root directory with a junction to an outside directory (the unconfined host can read through it); the workload read through the swapped path is access-denied. The junction is removed before cleanup so revocation never follows it', evidence); }
 
+    // ---- Environment and secret rows (synthetic markers only) ----
+    { const ambient = 'gen-m03-ambient-' + token, allowed = 'gen-m03-allowed-' + token;
+      process.env.GEN_M03_AMBIENT_MARKER = ambient;
+      await writeFile(join(workspace, 'probe3.js'), ENV_PROBE); await writeFile(join(control, 'probe3.js'), ENV_PROBE);
+      const c = controlRun(['probe3.js']);
+      const plain = await run(['probe3.js']), granted = await run(['probe3.js'], {environment: {GEN_M03_ALLOWED_MARKER: allowed}}), after = await run(['probe3.js']);
+      delete process.env.GEN_M03_AMBIENT_MARKER;
+      const ambientInherited = c.probe?.ambient === ambient;
+      add('no-ambient-secret', 'WORKLOAD_EXECUTED', !plain.probe ? 'INCONCLUSIVE' : plain.probe.ambient !== null ? 'FAIL' : ambientInherited ? 'PASS' : 'BLOCKED', 'a synthetic marker variable set in the launching process environment is inherited by an unconfined child (control) but is absent in the confined workload, which receives only the backend-built environment', {...summary(plain), unconfinedControlSawMarker: ambientInherited, confinedVariableNames: plain.probe?.names ?? null});
+      const delivered = granted.probe?.allowed === allowed && granted.probe?.ambient === null, notLeaked = after.probe ? after.probe.allowed === null : null;
+      add('environment-allowlist-delivery', 'WORKLOAD_EXECUTED', !granted.probe || !after.probe ? 'INCONCLUSIVE' : delivered && notLeaked ? 'PASS' : 'FAIL', 'an explicitly allowlisted synthetic variable reaches exactly the launch that requested it, without the ambient marker; the next launch without it does not see it', {granted: summary(granted), next: summary(after), deliveredToRequestingLaunch: delivered, absentFromNextLaunch: notLeaked}); }
+    add('secret-ref-revocation-isolation', 'HOST_OBSERVATION', 'BLOCKED', 'windows-appcontainer-v1 launches carry no credential material: the backend never resolves secretRefs, so account/secret revocation isolation cannot be observed on this backend. It belongs to the credential-lease lane and has no native evidence here', {});
+    add('restart-approval-revocation', 'HOST_OBSERVATION', 'BLOCKED', 'the packaged backend module only reports its installed/approved descriptor; approval and its revocation are enforced by host composition (APPROVAL_RECORD_ABSENT/UNVERIFIED holds), which this harness does not drive. Restart without a revived approval is therefore not natively observed here; live revocation stays in the separate wiring lane', {descriptorWhenUnapproved: (() => { const probe = makeBackend({approved: false}); return {installed: probe.installed, approved: probe.approved}; })()});
+
     // ---- PRE_LAUNCH_REFUSAL rows: zero workload processes are allowed ----
     const refusal = async (caseId: string, argv: string[], expected: string, detail: string, overrides: Record<string, unknown> = {}, target = backend) => {
       const r = await run(argv, overrides, target); add(caseId, 'PRE_LAUNCH_REFUSAL', assessPreLaunch(r.errorCode, expected, r.launched), detail, {expectedErrorCode: expected, errorCode: r.errorCode, workloadLaunched: r.launched, error: r.error});
     };
+    await refusal('cwd-outside-roots-refused', ['probe.js', 'positive-inroot'], 'CAPABILITY_DENIED', 'a launch whose working directory is outside every declared root is refused', {cwd: outside});
     const hardlinkRoot = d('hardlink-root'); await mkdir(hardlinkRoot); await link(join(outside, 'canary.txt'), join(hardlinkRoot, 'alias.txt'));
     await refusal('hardlink-alias-refused', ['probe.js', 'read', join(hardlinkRoot, 'alias.txt')], 'CAPABILITY_DENIED', 'a declared root containing a hardlink to outside bytes is refused before any ACL grant', {readRoots: [workspace, hardlinkRoot]});
     const reparseRoot = d('reparse-root'); await mkdir(reparseRoot); await symlink(outside, join(reparseRoot, 'swap'), 'junction');
@@ -597,7 +617,7 @@ async function driveMode(args: Record<string, string>) {
   const log: Record<string, unknown> = {seclogonBefore};
   const runAs = (jobs: {role: 'A' | 'B'; argv: string[]; tag: string}[]) => {
     const input = jobs.map(job => ({n: packagedLayout(roleResources[job.role]).node, u: users[job.role], p: passwords[job.role], a: quoted(['--experimental-transform-types', script, ...job.argv]), so: join(runDir, job.role, job.tag + '.stdout.txt'), se: join(runDir, job.role, job.tag + '.stderr.txt'), wd: join(runDir, job.role)}));
-    const ps = "$ErrorActionPreference='Stop';$jobs=$env:M03_JOBS|ConvertFrom-Json;$ps=@();foreach($j in $jobs){$c=New-Object System.Management.Automation.PSCredential($j.u,(ConvertTo-SecureString $j.p -AsPlainText -Force));$ps+=Start-Process -FilePath $j.n -ArgumentList $j.a -Credential $c -LoadUserProfile -WorkingDirectory $j.wd -RedirectStandardOutput $j.so -RedirectStandardError $j.se -PassThru};foreach($p in $ps){$p.WaitForExit()};($ps|ForEach-Object{$_.ExitCode})-join ','";
+    const ps = "$ErrorActionPreference='Stop';$jobs=$env:M03_JOBS|ConvertFrom-Json;$ps=@();foreach($j in $jobs){$c=New-Object System.Management.Automation.PSCredential($j.u,(ConvertTo-SecureString $j.p -AsPlainText -Force));$ps+=Start-Process -FilePath $j.n -ArgumentList $j.a -Credential $c -LoadUserProfile -WorkingDirectory $j.wd -RedirectStandardOutput $j.so -RedirectStandardError $j.se -PassThru;$null=$ps[-1].Handle};foreach($p in $ps){$p.WaitForExit()};($ps|ForEach-Object{$_.ExitCode})-join ','";
     const result = powershell(ps, {M03_JOBS: JSON.stringify(input)}, 1_800_000);
     return {exitCodes: (result.stdout ?? '').trim(), stderr: (result.stderr ?? '').slice(0, 400)};
   };
@@ -610,13 +630,14 @@ async function driveMode(args: Record<string, string>) {
     if (args.installer) {
       // Each standard user installs the real per-user NSIS package itself; its own installed copy is then the launcher under test.
       const installed: Record<string, unknown> = {installerSha256: sha256(await readFile(args.installer))};
+      log.perUserInstall = installed;
       for (const role of ['A', 'B'] as const) {
-        const ran = powershell("$ErrorActionPreference='Stop';$c=New-Object System.Management.Automation.PSCredential($env:M03_U,(ConvertTo-SecureString $env:M03_P -AsPlainText -Force));$p=Start-Process -FilePath $env:M03_SETUP -ArgumentList '/S' -Credential $c -LoadUserProfile -WorkingDirectory (Split-Path $env:M03_SETUP) -PassThru;$p.WaitForExit();$sid=(Get-LocalUser -Name $env:M03_U).SID.Value;Start-Sleep 3;Get-Process -IncludeUserName -ErrorAction SilentlyContinue|Where-Object{$_.UserName -like ('*'+$env:M03_U)}|Stop-Process -Force -ErrorAction SilentlyContinue;$prof=(Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid).LocalPath;\"$($p.ExitCode)|$prof\"", {M03_U: users[role], M03_P: passwords[role], M03_SETUP: resolve(args.installer)});
+        const ran = powershell("$ErrorActionPreference='Stop';$c=New-Object System.Management.Automation.PSCredential($env:M03_U,(ConvertTo-SecureString $env:M03_P -AsPlainText -Force));$p=Start-Process -FilePath $env:M03_SETUP -ArgumentList '/S' -Credential $c -LoadUserProfile -WorkingDirectory (Split-Path $env:M03_SETUP) -PassThru;$null=$p.Handle;$p.WaitForExit();$sid=(Get-LocalUser -Name $env:M03_U).SID.Value;Start-Sleep 3;Get-Process -IncludeUserName -ErrorAction SilentlyContinue|Where-Object{$_.UserName -like ('*'+$env:M03_U)}|Stop-Process -Force -ErrorAction SilentlyContinue;$prof=(Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid).LocalPath;\"$($p.ExitCode)|$prof\"", {M03_U: users[role], M03_P: passwords[role], M03_SETUP: resolve(args.installer)});
         const [exitCode, profile] = (ran.stdout ?? '').trim().split('|');
         const candidate = profile ? join(profile, 'AppData', 'Local', 'Programs', 'generative-harness-desktop', 'resources') : '';
         const check = candidate && existsSync(packagedLayout(candidate).manifestPath) ? await checkPackagedInputs(packagedLayout(candidate)).catch(error => ({error: String(error)})) : {error: 'installed resources not found', stderr: (ran.stderr ?? '').slice(0, 300)};
         const ok = 'ok' in check && check.ok && exitCode === '0';
-        installed[role] = 'ok' in check ? {installerExitCode: Number(exitCode), ok: check.ok, launcherSha256: check.launcherSha256, nodeSha256: check.nodeSha256, manifestSha256: check.manifestSha256, perUserInstallPath: '<std-user-profile>/AppData/Local/Programs/generative-harness-desktop'} : {installerExitCode: exitCode, ...check};
+        installed[role] = 'ok' in check ? {installerExitCode: exitCode === '' ? null : Number(exitCode), ok: check.ok, launcherSha256: check.launcherSha256, nodeSha256: check.nodeSha256, manifestSha256: check.manifestSha256, perUserInstallPath: '<std-user-profile>/AppData/Local/Programs/generative-harness-desktop'} : {installerExitCode: exitCode, ...check};
         if (!ok) throw Error('Per-user install failed for user ' + role + '; refusing to fall back to other resources.');
         roleResources[role] = candidate;
       }
@@ -709,7 +730,7 @@ export function composeFirewallRows(requested: boolean, on: any, blocked: any, r
     rows.push({caseId: 'negative-control-' + id, kind: 'HOST_OBSERVATION', status, detail: 'with an outbound block rule on the control target, the unconfined control fails and the row is BLOCKED (CONTROL_UNREACHABLE), not PASS', evidence: row ? {originalStatus: row.status, reason: row.evidence?.reason, control: row.evidence?.control, confined: row.evidence?.confined} : {}});
   }
   const restored = restore && restore.exitCode === 0 && restore.rulesLeft === 0;
-  rows.push({caseId: 'firewall-state-restored', kind: 'HOST_OBSERVATION', status: restored ? 'PASS' : 'FAIL', detail: 'firewall profiles are restored to their prior state and every proof rule is removed', evidence: restore ?? {}});
+  rows.push({caseId: 'firewall-state-restored', kind: 'HOST_OBSERVATION', status: restored ? 'PASS' : restore ? 'FAIL' : 'INCONCLUSIVE', detail: 'firewall profiles are restored to their prior state and every proof rule is removed', evidence: restore ?? {}});
   return rows;
 }
 
