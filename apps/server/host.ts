@@ -1,4 +1,4 @@
-import {resolve,join} from 'node:path';
+import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
 import {Store} from '../../packages/storage/store.ts';
@@ -12,19 +12,26 @@ import {WorkspaceRepository} from '../../packages/core/workspace-layout.ts';
 import {AttentionRepository} from '../../packages/core/attention.ts';
 import type {AttentionDelivery} from '../../packages/contracts/attention.ts';
 import {parseDesktopLayout,type DesktopLayout} from '../../packages/desktop-contract/index.ts';
-import {randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import {lstat,readFile} from 'node:fs/promises';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
-import {IsolatedExtensionHost,createSpawnWorkerLauncher} from '../../packages/plugins/isolated-host.ts';
+import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
+import {createAppContainerWorkerLauncher} from '../../packages/plugins/appcontainer-worker-launcher.ts';
+import {composeWindowsAppContainerHost,type WindowsAppContainerHostComposition} from '../../packages/core/windows-appcontainer-host-config.ts';
 import {admitIsolatedPackage} from '../../packages/plugins/lifecycle.ts';
 import {readPluginIndex} from '../../packages/plugins/installation.ts';
 import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
+import {loadProvenWindowsContainerBackend} from '../../packages/workspace/managed-child.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import {configureHostCapabilityFlags,readCapabilityFlagOverrides,capabilityEnabled,type CapabilityFlagKey} from '../../packages/core/capability-flags.ts';
+import {createSidecarControlDriver,type ControlSidecarChannel} from '../../packages/core/control-sidecar-driver.ts';
+import {controlDriverManifestV1Schema,type ControlDriverRegistrationV1} from '../../packages/contracts/interactive-control.ts';
+import {HarnessError} from '../../packages/contracts/index.ts';
+import {z} from 'zod';
 
-export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[]}
-export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>}
+export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel}
+export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>}
 export interface HostFactories {
  acquireProfile:typeof acquireProfileLease;
  createStore(dataDir:string):Store;
@@ -45,7 +52,52 @@ function port(value:unknown,name:string):number {
 export function readHostOptions(env:NodeJS.ProcessEnv=process.env):HostOptions {
  if(env.HARNESS_DATA_DIR!==undefined&&!env.HARNESS_DATA_DIR.trim())throw new Error('HARNESS_DATA_DIR must be a nonempty directory.');
  const capabilityFlags=readCapabilityFlagOverrides(env);
- return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{})};
+ return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...appContainerHostOptions(env)};
+}
+
+const controlDriverPackageTrustSchema=z.strictObject({
+ version:z.literal(1),
+ artifactSha256:controlDriverManifestV1Schema.shape.artifactSha256,
+ adapterModuleSha256:controlDriverManifestV1Schema.shape.artifactSha256,
+});
+
+async function readPackagedFile(path:string,maxBytes=Infinity){
+ const info=await lstat(path);
+ if(!info.isFile()||info.size>maxBytes)throw new Error('Invalid packaged control driver resource.');
+ return readFile(path);
+}
+
+/** The packager pins the native output and physical ASAR independently of IPC. */
+export async function verifyPackagedControlDriver(hostRoot:string,version:string,manifest:unknown):Promise<ControlDriverRegistrationV1[]>{
+ if(basename(hostRoot)!=='host')throw new HarnessError('DRIVER_UNAVAILABLE','No packaged control driver is available.');
+ const artifact=join(hostRoot,'packages/core/windows-control-bridge.node');
+ const adapterModule=join(dirname(hostRoot),'app.asar');
+ const trust=await readPackagedFile(join(hostRoot,'control-driver-trust.json'),1024)
+  .then(bytes=>controlDriverPackageTrustSchema.parse(JSON.parse(bytes.toString('utf8'))))
+  .catch(()=>{throw new HarnessError('DRIVER_UNAVAILABLE','The packaged control driver trust resource is missing or invalid.');});
+
+ const parsed=controlDriverManifestV1Schema.safeParse(manifest);
+ const driverId='gen-v1-windows-control-bridge',backendProofRef=`electron/${version}`;
+ const targetIdentityFormat='gen-v1.control-target.v1',stopRoute='HOST_CANCEL';
+ const captureBounds={maxWidth:8192,maxHeight:8192,maxBytes:33554432};
+ const protocols=['browser-tab','native-window'] as const;
+ if(!parsed.success||parsed.data.artifact!==artifact||parsed.data.adapterModule!==adapterModule||
+    parsed.data.artifactSha256!==trust.artifactSha256||parsed.data.adapterModuleSha256!==trust.adapterModuleSha256||
+    parsed.data.driverId!==driverId||parsed.data.backendProofRef!==backendProofRef||
+    parsed.data.targetIdentityFormat!==targetIdentityFormat||parsed.data.stopRoute!==stopRoute||
+    parsed.data.captureBounds.maxWidth!==captureBounds.maxWidth||parsed.data.captureBounds.maxHeight!==captureBounds.maxHeight||
+    parsed.data.captureBounds.maxBytes!==captureBounds.maxBytes||parsed.data.apiProtocols.length!==protocols.length||
+    !protocols.every(protocol=>parsed.data.apiProtocols.includes(protocol))){
+  throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The control driver claim does not match the packaged identity.');
+ }
+
+ const [artifactDigest,adapterDigest]=await Promise.all([artifact,adapterModule].map(async path=>
+  createHash('sha256').update(await readPackagedFile(path)).digest('hex'),
+ )).catch(()=>{throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files are missing or unreadable.');});
+ if(artifactDigest!==trust.artifactSha256||adapterDigest!==trust.adapterModuleSha256){
+  throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files do not match the build digests.');
+ }
+ return protocols.map(apiProtocol=>({driverId:`${driverId}:${apiProtocol}`,packageDigest:trust.artifactSha256,apiProtocol,backendProofRef,targetIdentityFormat,captureBounds,supportsInputCancellation:true,stopRoute}));
 }
 
 /** One owned host, reused by the CLI and the desktop's real-Node sidecar. */
@@ -75,7 +127,15 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  try {
   profile=make.acquireProfile(resolve(options.dataDir));
   releaseCapabilities=configureHostCapabilityFlags(options.capabilityFlags);
-  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags});
+  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});
+  // The committed M03 proof artifact is the source-lock approval input. It is
+  // accepted only when its backend/proof source blobs and live daemon/image/CLI
+  // custody still match exactly; otherwise no backend is synthesized.
+  const provenWindowsBackend=capabilityEnabled('plugins.isolatedV1')?await loadProvenWindowsContainerBackend({}):null;
+  const configuredBackends=[...(options.isolationBackends??[])];
+  if(provenWindowsBackend&&!configuredBackends.some(backend=>backend.backendId===provenWindowsBackend.backend.backendId))configuredBackends.push(provenWindowsBackend.backend);
+  const approvedBackendId=options.approvedBackendId??provenWindowsBackend?.backend.backendId??null;
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
@@ -86,14 +146,14 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // recorded hold is what the catalog reports.
   isolated=new IsolatedExtensionHost({
    enabled:()=>capabilityEnabled('plugins.isolatedV1'),
-   approvedBackendId:()=>options.approvedBackendId,
-   backends:()=>options.isolationBackends??[],
+   approvedBackendId:()=>approvedBackendId,
+   backends:()=>configuredBackends,
    launcher:createSpawnWorkerLauncher({entryPath:fileURLToPath(new URL('../../packages/plugins/worker-entry.ts',import.meta.url)),genVersion:version}),
-   // DEP-M13-BACKEND-01: no approved backend-bound worker launcher exists on
-   // this host, so production wiring holds activation closed
-   // (HOLD_BACKEND_LAUNCH_BINDING) before anything starts — the
-   // development/test direct-spawn transport above is never reachable here.
-   productionLauncher:()=>undefined,
+   // Production activation uses only a backend-bound confined transport:
+   // the operator-composed windows-appcontainer-v1 instance with its approved
+   // worker binding, else the proven Docker lane. Any other backend holds
+   // (HOLD_BACKEND_LAUNCH_BINDING); the direct-spawn launcher above is never reached.
+   productionLauncher:backend=>boundAppContainerWorkerLauncher(options.appContainerComposition,backend,version)??createBackendWorkerLauncher({backend,entryPath:fileURLToPath(new URL('../../dist/plugin-worker/worker-entry.mjs',import.meta.url)),genVersion:version}),
   });
   if(capabilityEnabled('plugins.isolatedV1')){
    for(const record of await readPluginIndex(pluginRoot).catch(()=>[])){
@@ -128,6 +188,34 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    },
    async updateReadiness(){return {idle:accepting&&!pluginLoadFailed&&!await plugins?.isBusy()&&service!.isUpdateIdle()};},
    async prepareUpdateClose(){accepting=false;const idle=service!.freezeForUpdate();return {idle:idle&&!pluginLoadFailed&&!await plugins?.isBusy()};},
+   // Resolve trust from this server's own installed location (D02).
+   async controlAttach(manifest){
+    if(!accepting)throw new HarnessError('DRIVER_UNAVAILABLE','The host is not accepting control attachments.');
+    if(!options.controlChannel)throw new HarnessError('DRIVER_UNAVAILABLE','No control driver transport is available.');
+    const registrations=await verifyPackagedControlDriver(fileURLToPath(new URL('../../',import.meta.url)),version,manifest);
+    if(!accepting)throw new HarnessError('DRIVER_UNAVAILABLE','The host is not accepting control attachments.');
+    service!.attachControlDriver(createSidecarControlDriver(options.controlChannel),registrations);
+    return {registered:true};
+   },
   };
  }catch(error){await close().catch(()=>{});throw error;}
+}
+
+/** Explicit operator composition only: a backend exists when
+ * composeWindowsAppContainerHost accepted every operator input; otherwise the
+ * recorded hold is kept and no backend id or backend is supplied. */
+export function appContainerHostOptions(env:NodeJS.ProcessEnv):Pick<HostOptions,'approvedBackendId'|'isolationBackends'|'appContainerComposition'>{
+ const composition=composeWindowsAppContainerHost(env);
+ if(composition.status==='HELD'&&composition.hold==='NOT_CONFIGURED')return {};
+ return composition.status==='COMPOSED'
+  ?{approvedBackendId:composition.approvedBackendId,isolationBackends:[composition.backend],appContainerComposition:composition}
+  :{appContainerComposition:composition};
+}
+
+/** The production isolated-worker launcher exists only for the exact composed
+ * backend instance with an approved worker binding; anything else holds
+ * (HOLD_BACKEND_LAUNCH_BINDING) and never falls back to direct spawn. */
+export function boundAppContainerWorkerLauncher(composition:WindowsAppContainerHostComposition|undefined,backend:ExecutionBackend,genVersion:string):WorkerLauncher|undefined{
+ if(composition?.status!=='COMPOSED'||backend!==composition.backend||!composition.config.worker)return undefined;
+ return createAppContainerWorkerLauncher(composition.backend,composition.config.worker,genVersion);
 }

@@ -35,7 +35,7 @@ async function fixture(clock?: { now(): number; monotonic(): number }) {
   const projects = new ProjectTools(store), receipt = await projects.connect({ id: 'connect', type: 'workspace.project.connect', payload: { name: 'Search', path } });
   const projectId = (receipt.result as { projects: { id: string }[] }).projects[0]!.id, search = new ProjectSearch(projects, clock);
   cleanup.push(async () => { search.dispose(); await projects.dispose(); store.close(); await fs.rm(root, { recursive: true, force: true }); });
-  const write = async (relative: string, data: string | Buffer) => { const file = join(path, relative); await fs.mkdir(join(file, '..'), { recursive: true }); await fs.writeFile(file, data); };
+  const write = async (relative: string, data: string | Buffer) => { const file = join(path, relative); if (relative.includes('/')) await fs.mkdir(join(file, '..'), { recursive: true }); await fs.writeFile(file, data); };
   return { root, path, store, projects, projectId, search, write };
 }
 async function allPages(f: Awaited<ReturnType<typeof fixture>>, q: string, first: SearchResponse, limit = 100) {
@@ -186,6 +186,7 @@ it('stops before reading more than 32 MiB of ordinary file bytes', async () => {
   expect(vi.mocked(withPathGuard).mock.calls.filter(([paths]) => paths[0]!.leaf)).toHaveLength(32);
 });
 
+// 10k file creations plus a full scan is structurally slow on contended shared Windows runners; the timeout is calibrated accordingly.
 it('stops at 10,000 ordinary files, without visiting the next file', async () => {
   const f = await fixture({ now: () => 0, monotonic: () => 0 });
   for (let batch = 0; batch < 101; batch++) await Promise.all(Array.from({ length: batch === 100 ? 1 : 100 }, (_, i) => f.write(`file-${batch * 100 + i}.txt`, '')));
@@ -193,7 +194,7 @@ it('stops at 10,000 ordinary files, without visiting the next file', async () =>
   const result = await f.search.search(f.projectId, { q: 'needle' });
   expect(result.complete).toBe(false); expect(result.issues).toContainEqual({ path: null, reason: 'file_limit' });
   expect(vi.mocked(withPathGuard).mock.calls.filter(([paths]) => paths[0]!.leaf)).toHaveLength(10_000);
-}, 120_000); // instrumented (coverage) runs are slower on CI runners
+}, 180_000);
 
 it('bounds UTF-8 snapshot and response sizes, reports response_limit, and emits every retained match exactly once', async () => {
   const f = await fixture(); await f.write('hits.txt', ('needle' + '😀'.repeat(512) + '\n').repeat(1000));

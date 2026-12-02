@@ -1,8 +1,11 @@
 import {randomBytes} from 'node:crypto';
 import {spawn,spawnSync,type ChildProcess} from 'node:child_process';
+import {dirname} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
-import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
+import {digestFileSha256,hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
+import type {InteractiveBackendProcess,InteractiveExecutionBackend} from '../core/windows-container-backend.ts';
 import {processEnvironment} from '../capabilities/process.ts';
+import {canonical,inside} from '../core/security.ts';
 import {
  WORKER_DRAIN_SETTLE_MS,WORKER_FRAME_MAX_BYTES,WORKER_HANDSHAKE_DEADLINE_MS,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,WORKER_SHUTDOWN_GRACE_MS,
  workerErrorPayloadSchema,workerFrameV1Schema,workerHelloPayloadSchema,workerReadyPayloadSchema,workerResponsePayloadSchema,
@@ -35,6 +38,10 @@ const sessionError=(code:string,message:string)=>new HarnessError(code,message);
 /* kinds, extra fields and oversize frames never reach dispatch.        */
 /* ------------------------------------------------------------------ */
 
+/** Serialize one WorkerFrameV1 to the wire format: a 4-byte unsigned
+ * little-endian byte-length prefix followed by UTF-8 JSON. The frame must
+ * satisfy `workerFrameV1Schema`; throws FRAME_TOO_LARGE when the encoded body
+ * exceeds the 1 MiB bound. */
 export function encodeWorkerFrame(frame:WorkerFrameV1):Buffer{
  const parsed=workerFrameV1Schema.parse(frame);
  const body=Buffer.from(JSON.stringify(parsed),'utf8');
@@ -42,8 +49,13 @@ export function encodeWorkerFrame(frame:WorkerFrameV1):Buffer{
  const out=Buffer.alloc(4+body.length);out.writeUInt32LE(body.length,0);body.copy(out,4);return out;
 }
 
+/** Incremental decoder for the same length-prefixed wire format. The
+ * announced length is rejected before any payload allocation; invalid UTF-8,
+ * unknown kinds, extra fields and oversize frames throw PROTOCOL_VIOLATION or
+ * FRAME_TOO_LARGE and never reach dispatch. */
 export class WorkerFrameDecoder{
  private buffered=Buffer.alloc(0);
+ /** Feed raw bytes; returns every complete frame the chunk finished. */
  push(chunk:Uint8Array):WorkerFrameV1[]{
   this.buffered=this.buffered.length?Buffer.concat([this.buffered,Buffer.from(chunk)]):Buffer.from(chunk);
   const frames:WorkerFrameV1[]=[];
@@ -70,21 +82,35 @@ export class WorkerFrameDecoder{
 /* whether termination was confirmed.                                   */
 /* ------------------------------------------------------------------ */
 
-export interface WorkerExit{code:number|null;signal:string|null}
+/** How a worker process ended: its exit code or terminating signal, either
+ * possibly null. */
+/** `cleanupConfirmed:false` marks an exit whose owned-process cleanup the
+ * transport could not confirm; callers must still treat cleanup as pending. */
+export interface WorkerExit{code:number|null;signal:string|null;cleanupConfirmed?:false}
+/** The owned channel to one worker process tree. `onFrame`/`onExit` REPLACE
+ * the current handler. */
 export interface WorkerTransport{
+ /** Write one frame to the worker; throws once the worker has exited. */
  send(frame:WorkerFrameV1):void;
+ /** Replace the frame handler. */
  onFrame(handler:(frame:WorkerFrameV1)=>void):void;
+ /** Replace the exit handler; invoked immediately if the exit already happened. */
  onExit(handler:(exit:WorkerExit)=>void):void;
  /** Kill the exact owned process tree. Resolves true only when termination
   * is confirmed; false means cleanup is uncertain. */
  terminate():Promise<boolean>;
 }
 
+/** Everything a launcher needs to start one generation: the verified package
+ * directory, the plug-in's private data directory and the generation it runs
+ * under. */
 interface WorkerLaunchSpec{
  packageDir:string;dataDir:string;generation:number;
  /** Child environment built from the host allowlist, never process.env. */
  env:Record<string,string|undefined>;
 }
+/** Starts one worker generation on an owned transport; the returned transport
+ * is the only channel the session ever uses. */
 export interface WorkerLauncher{launch(spec:WorkerLaunchSpec):Promise<WorkerTransport>}
 
 /** Real private-pipe transport over a spawned child process' stdio. The pipes
@@ -127,6 +153,7 @@ class PipeWorkerTransport implements WorkerTransport{
  }
 }
 
+/** Process-launch configuration for the development/test isolated-worker launcher. */
 export interface SpawnWorkerOptions{
  /** Absolute path of packages/plugins/worker-entry.ts (or its built output). */
  entryPath:string;
@@ -143,6 +170,83 @@ export function createSpawnWorkerLauncher(options:SpawnWorkerOptions):WorkerLaun
   const args=[...(options.importLoader?['--import',options.importLoader]:[]),options.entryPath,spec.packageDir,spec.dataDir,options.genVersion];
   const child=spawn(options.execPath??process.execPath,args,{cwd:spec.dataDir,env:spec.env,stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true});
   return new PipeWorkerTransport(child);
+ }};
+}
+
+/** WorkerFrameV1 transport over backend-owned interactive pipes. The byte
+ * streams have the same privacy and schema boundary as direct child pipes;
+ * process cleanup remains the backend's responsibility. */
+class BackendPipeWorkerTransport implements WorkerTransport{
+ private frameHandler:((frame:WorkerFrameV1)=>void)|undefined;
+ private exitHandler:((exit:WorkerExit)=>void)|undefined;
+ private exitInfo:WorkerExit|undefined;
+ constructor(private readonly process:InteractiveBackendProcess){
+  const decoder=new WorkerFrameDecoder();
+  process.onExit(exit=>{this.exitInfo=exit;this.exitHandler?.(exit);});
+  process.stdout.on('data',(chunk:Buffer)=>{
+   let frames:WorkerFrameV1[];
+   try{frames=decoder.push(chunk);}catch{void this.terminate();return;}
+   for(const frame of frames)this.frameHandler?.(frame);
+  });
+  process.stdin.on('error',()=>{});
+ }
+ send(frame:WorkerFrameV1):void{
+  if(this.exitInfo)throw new HarnessError('WORKER_EXITED','The isolated extension exited.');
+  this.process.stdin.write(encodeWorkerFrame(frame));
+ }
+ onFrame(handler:(frame:WorkerFrameV1)=>void):void{this.frameHandler=handler;}
+ onExit(handler:(exit:WorkerExit)=>void):void{this.exitHandler=handler;if(this.exitInfo)handler(this.exitInfo);}
+ terminate():Promise<boolean>{return this.process.terminate();}
+}
+
+/** Production confined-launcher configuration. `entryPath` must be the plain
+ * JavaScript worker bundle staged with the host runtime, not the TypeScript
+ * source file. */
+export interface BackendWorkerOptions{
+ backend:ExecutionBackend;
+ entryPath:string;
+ genVersion:string;
+ executable?:string;
+}
+const containerWorkerEnvironment=():Record<string,string>=>({
+ // Docker's Windows env-file transport does not preserve backslash path
+ // bytes reliably; forward slashes are accepted Win32 path separators here.
+ SystemRoot:'C:/Windows',WINDIR:'C:/Windows',PATH:'C:/Windows/System32;C:/Windows',
+ TEMP:'C:/m03/write0',TMP:'C:/m03/write0',
+ GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'NUL',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
+});
+const overlapKey=(path:string)=>process.platform==='win32'?path.toLowerCase():path;
+export async function assertWritableNamespaceDisjoint(readRoots:readonly string[],writeRoots:readonly string[]):Promise<void>{
+ const reads=await Promise.all(readRoots.map(path=>canonical(path)));
+ const writes=await Promise.all(writeRoots.map(path=>canonical(path)));
+ for(const read of reads)for(const write of writes){
+  const readKey=overlapKey(read),writeKey=overlapKey(write);
+  if(inside(readKey,writeKey)||inside(writeKey,readKey))throw new HarnessError('CAPABILITY_DENIED','The isolated extension writable data namespace overlaps a read-only package or runtime root.');
+ }
+}
+/** Production launcher bound to the approved M03 Windows container backend.
+ * Returns undefined for a backend that does not expose an interactive pipe
+ * launch, so activation remains fail-closed instead of silently falling back
+ * to direct spawn. The confined worker receives the exact package as a
+ * read-only root, only its private data directory as a writable root and a
+ * fixed nonsecret container environment — never process.env or host user
+ * profile paths. */
+export function createBackendWorkerLauncher(options:BackendWorkerOptions):WorkerLauncher|undefined{
+ const backend=options.backend as ExecutionBackend&Partial<InteractiveExecutionBackend>;
+ if(backend.backendId!=='windows-docker-container-v1'||typeof backend.launchInteractive!=='function')return undefined;
+ return{async launch(spec){
+  const executable=options.executable??process.execPath;
+  const runtimeRoot=dirname(options.entryPath);
+  await assertWritableNamespaceDisjoint([spec.packageDir,runtimeRoot],[spec.dataDir]);
+  const launched=await backend.launchInteractive!({
+   profileId:'ISOLATED_EXTENSION_NO_NETWORK',profileVersion:1,
+   executable,executableSha256:await digestFileSha256(executable),
+   argv:[options.entryPath,spec.packageDir,spec.dataDir,options.genVersion],cwd:spec.dataDir,
+   readRoots:[spec.packageDir,runtimeRoot],writeRoots:[spec.dataDir],
+   networkPolicy:{mode:'none'},secretRefs:[],
+   environment:containerWorkerEnvironment(),
+  });
+  return new BackendPipeWorkerTransport(launched);
  }};
 }
 
@@ -164,6 +268,11 @@ function terminateOnce(transport:WorkerTransport):Promise<boolean>{
  return attempt;
 }
 
+/** One authenticated worker generation on one transport. Handles the
+ * HELLO→READY handshake, REQUEST/CANCEL/RESPONSE dispatch with at most
+ * WORKER_MAX_INFLIGHT_REQUESTS in-flight calls, stale-generation filtering,
+ * bounded drain and a SHUTDOWN→grace→kill stop. A protocol violation or
+ * worker exit closes it permanently and rejects every pending call. */
 export class IsolatedWorkerSession{
  private readonly pending=new Map<number,PendingCall>();
  private nextRequestId=1;
@@ -188,7 +297,11 @@ export class IsolatedWorkerSession{
    transport.onExit(()=>finish(()=>reject(sessionError('WORKER_EXITED','The isolated extension exited before its handshake completed.'))));
    transport.onFrame(frame=>{
     if(frame.generation!==hello.generation){session.staleCount++;return;}
-    if(frame.kind==='ERROR'){finish(()=>reject(sessionError('HANDSHAKE_FAILED','The isolated extension refused the handshake.')));return;}
+    if(frame.kind==='ERROR'){
+     const detail=workerErrorPayloadSchema.safeParse(frame.payload);
+     finish(()=>reject(sessionError('HANDSHAKE_FAILED',`The isolated extension refused the handshake.${detail.success?` ${detail.data.code}: ${detail.data.message}`:''}`)));
+     return;
+    }
     if(frame.kind!=='READY'){finish(()=>reject(sessionError('PROTOCOL_VIOLATION','The isolated extension sent an unexpected frame during the handshake.')));return;}
     const parsed=workerReadyPayloadSchema.safeParse(frame.payload);
     if(!parsed.success||parsed.data.nonce!==nonce||parsed.data.pluginId!==hello.pluginId||parsed.data.packageDigest!==hello.packageDigest){finish(()=>reject(sessionError('PROTOCOL_VIOLATION','The isolated extension handshake identity did not match.')));return;}
@@ -244,10 +357,22 @@ export class IsolatedWorkerSession{
   for(const call of this.pending.values()){this.settleCall(call);call.reject(sessionError('WORKER_EXITED','The isolated extension exited.'));}this.pending.clear();
   this.onClosed?.('exit');
  }
+ /** Whether this session can still dispatch: false after a violation, a
+  * worker exit or a completed shutdown. */
  get isOpen():boolean{return this.open;}
+ /** Frames dropped for carrying a stale generation number. */
  get staleReplies():number{return this.staleCount;}
+ /** Snapshot of the currently in-flight calls. */
  get activeCalls():PendingCall[]{return [...this.pending.values()].map(call=>({...call}));}
+ /** Confirm owned transport cleanup, whether the worker exited naturally,
+  * violated the protocol or was asked to stop. */
+ confirmCleanup():Promise<boolean>{return terminateOnce(this.transport);}
 
+/** Dispatch one operation to the worker. `input` must clone to ≤256 KiB of
+ * JSON; `signal` cancels with a best-effort CANCEL frame. Throws
+ * WORKER_UNAVAILABLE before the handshake completes, PLUGIN_BUSY at 32
+ * in-flight calls, CANCELLED when aborted, and rejects on worker failure,
+ * OPERATION_FAILED replies and protocol violations. */
  async request(operation:string,input:unknown,signal?:AbortSignal):Promise<unknown>{
   if(!this.open||!this.handshakeDone)throw sessionError('WORKER_UNAVAILABLE','The isolated extension is unavailable.');
   if(this.pending.size>=WORKER_MAX_INFLIGHT_REQUESTS)throw sessionError('PLUGIN_BUSY','The isolated extension already has 32 in-flight requests.');
@@ -283,7 +408,14 @@ export class IsolatedWorkerSession{
  /** SHUTDOWN, bounded grace, then terminate the exact owned process tree.
   * 'stopped' only when exit or kill is confirmed; otherwise 'unconfirmed'. */
  async shutdown(graceMs=WORKER_SHUTDOWN_GRACE_MS):Promise<'stopped'|'unconfirmed'>{
-  if(this.exited){this.closedByWorker();return'stopped';}
+  if(this.exited){
+   // Process exit and owned-tree/container teardown are separate evidence.
+   // Even a natural exit is STOPPED only after the transport confirms its
+   // cleanup; backend transports may still be removing the container.
+   const confirmed=await terminateOnce(this.transport);
+   this.closedByWorker();
+   return confirmed?'stopped':'unconfirmed';
+  }
   if(this.open){try{this.transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:GENERATION_ZERO,generation:this.generation,kind:'SHUTDOWN',payload:null});}catch{/* transport already gone */}}
   const exited=await new Promise<boolean>(resolve=>{
    if(this.exited)return resolve(true);
@@ -291,7 +423,12 @@ export class IsolatedWorkerSession{
    this.transport.onExit(()=>{clearTimeout(timer);resolve(true);});
    if(this.exited){clearTimeout(timer);resolve(true);}
   });
-  if(exited){this.exited??={code:0,signal:null};this.closedByWorker();return'stopped';}
+  if(exited){
+   this.exited??={code:0,signal:null};
+   const confirmed=await terminateOnce(this.transport);
+   this.closedByWorker();
+   return confirmed?'stopped':'unconfirmed';
+  }
   const confirmed=await terminateOnce(this.transport);
   this.closedByWorker();
   return confirmed?'stopped':'unconfirmed';
@@ -302,6 +439,10 @@ export class IsolatedWorkerSession{
 /* IsolatedExtensionHost — host-owned leases over worker generations.    */
 /* ------------------------------------------------------------------ */
 
+/** Host-side state of one registered isolated extension: its verified V2
+ * manifest and directories, owner scopes, the current lease and worker
+ * session, a blocking hold code, whether private data is retained, the
+ * in-flight stop, and an admitted but not-yet-published STARTING generation. */
 export interface IsolatedExtensionRecord{
  manifest:PluginManifestV2;
  packageDir:string;
@@ -317,6 +458,8 @@ export interface IsolatedExtensionRecord{
  starting?:StartingGeneration|null;
 }
 
+/** A STARTING generation tracked from admission until its launch and
+ * handshake settle, so Stop can fence replacement on the outcome. */
 interface StartingGeneration{
  lease:PluginLeaseV1;
  /** Resolves (never rejects) once the launch/handshake path has finished and
@@ -324,6 +467,9 @@ interface StartingGeneration{
  settled:Promise<'stopped'|'unconfirmed'>;
 }
 
+/** Host wiring the isolated lane runs under: the feature flag, the approved
+ * backend id and installed backends for the admission gate, plus optional
+ * drain/shutdown/handshake bounds. */
 export interface IsolatedHostOptions{
  enabled:()=>boolean;
  approvedBackendId:()=>string|null|undefined;
@@ -344,6 +490,11 @@ export interface IsolatedHostOptions{
  handshakeDeadlineMs?:number;
 }
 
+/** Outcome of an update attempt: `UPDATED` with the new generation's lease;
+ * `MIGRATION_PLAN_REQUIRED` when the update needs a migration (always blocked
+ * on this host); `BLOCKED` when the admission gate held; or `UNKNOWN` when
+ * the old generation could not be confirmed stopped or the new one failed
+ * after the record was restored. */
 export type UpdateResult=
  |{status:'UPDATED';lease:PluginLeaseV1}
  |{status:'MIGRATION_PLAN_REQUIRED'}
@@ -352,6 +503,12 @@ export type UpdateResult=
 
 const declaredOperations=(manifest:PluginManifestV2)=>new Set([...manifest.toolSchemas.map(tool=>tool.name),...Object.values(manifest.lifecycle??{}).filter((value):value is string=>Boolean(value))]);
 
+/** Host-owned leases over worker generations. Registration is leased to one
+ * generation: revoking the lease revokes every tool and UI contribution at
+ * once. Activation only proceeds behind the feature flag with exactly one
+ * installed, independently approved M03 backend holding a current-platform
+ * PASS proof — otherwise it fails closed with a recorded hold. A generation
+ * whose stop was never confirmed stays UNKNOWN and fences the namespace. */
 export class IsolatedExtensionHost{
  private readonly records=new Map<string,IsolatedExtensionRecord>();
  private readonly generations=new Map<string,number>();
@@ -394,12 +551,27 @@ export class IsolatedExtensionHost{
  }
 
  private bind(record:IsolatedExtensionRecord,session:IsolatedWorkerSession,lease:PluginLeaseV1):void{
-  session.onClosed=()=>{if(record.session===session)record.session=null;if(record.lease===lease&&lease.state==='ACTIVE')lease.state='FAILED';};
+  // Keep the closed session attached until its transport cleanup is confirmed:
+  // process/container teardown is separate evidence from process exit.
+  session.onClosed=()=>{if(record.lease===lease&&lease.state==='ACTIVE')lease.state='FAILED';};
  }
 
+/** Launch the next generation for a registered plug-in and move its lease
+ * STARTING→ACTIVE once the worker handshake echoes the bound identity and
+ * advertises only manifest-declared operations. Throws NOT_FOUND,
+ * INVALID_STATE when a writable generation exists, the admission hold code
+ * (ACTIVATION_DISABLED, HOLD_BACKEND_SELECTION, HOLD_PLATFORM_PROOF,
+ * HOLD_BACKEND_LAUNCH_BINDING), or ACTIVATION_FAILED/protocol errors — a
+ * start-up with unconfirmed cleanup leaves the lease UNKNOWN, never STOPPED. */
  async activate(pluginId:string):Promise<PluginLeaseV1>{
   const record=this.records.get(pluginId);if(!record)throw new HarnessError('NOT_FOUND','The isolated extension is not registered.');
   if(record.lease&&['STARTING','ACTIVE','DRAINING','UNKNOWN'].includes(record.lease.state))throw new HarnessError('INVALID_STATE','The isolated extension already has a writable generation.');
+  const failedLease=record.lease?.state==='FAILED'?record.lease:null;
+  if(failedLease&&record.session){
+   const cleanup=await this.stop(record);
+   if(cleanup!=='stopped')throw new HarnessError('INVALID_STATE','The failed isolated extension cleanup could not be confirmed.');
+   if(record.lease!==failedLease&&record.lease&&['STARTING','ACTIVE','DRAINING','UNKNOWN'].includes(record.lease.state))throw new HarnessError('INVALID_STATE','The isolated extension already has a writable generation.');
+  }
   const gate=this.admission();
   if(!gate.ok){record.blocked=gate.hold;throw new HarnessError(gate.hold,gate.reason);}
   const generation=this.nextGeneration(pluginId);record.blocked=null;
@@ -444,6 +616,7 @@ export class IsolatedExtensionHost{
    // Exactly one cleanup outcome per admitted startup. Lower layers share the
    // same termination attempt (terminateOnce), so nothing is repeated.
    if(transport)cleanup=owned?await owned.shutdown(this.shutdownGraceMs).catch(()=>'unconfirmed' as const):(await terminateOnce(transport))?'stopped':'unconfirmed';
+   else if(code==='CLEANUP_FAILED')cleanup='unconfirmed';
    if(cleanup==='unconfirmed'){
     // Never report Stopped or free the writable namespace for a worker whose
     // exit was not proven.
@@ -456,6 +629,9 @@ export class IsolatedExtensionHost{
   }
  }
 
+/** Invoke a registered tool on the ACTIVE generation. Host mediation only
+ * allows operations present on the lease's tool registrations; throws
+ * UNAVAILABLE or GENERATION_STALE when the generation changed mid-call. */
  async dispatch(pluginId:string,operation:string,input:unknown,signal?:AbortSignal):Promise<unknown>{
   const record=this.records.get(pluginId);
   if(!record||!record.lease||record.lease.state!=='ACTIVE'||!record.session?.isOpen)throw new HarnessError('UNAVAILABLE','The isolated extension is unavailable.');
@@ -471,7 +647,8 @@ export class IsolatedExtensionHost{
  private stop(record:IsolatedExtensionRecord):Promise<'stopped'|'unconfirmed'>{
   if(record.stopping)return record.stopping;
   const lease=record.lease,session=record.session,starting=record.starting;
-  if(!lease||lease.state==='STOPPED'||lease.state==='FAILED')return Promise.resolve('stopped');
+  if(!lease||lease.state==='STOPPED')return Promise.resolve('stopped');
+  if(lease.state==='FAILED'&&!session)return Promise.resolve('stopped');
   // UNKNOWN with no session left to confirm: cleanup was never proven, so a
   // repeated Stop must not report Stopped or unfence the namespace.
   if(lease.state==='UNKNOWN'&&!session)return Promise.resolve('unconfirmed');
@@ -490,6 +667,11 @@ export class IsolatedExtensionHost{
     if(outcome==='stopped'&&!record.session){lease.state='STOPPED';return'stopped';}
     lease.state='UNKNOWN';record.session=null;return'unconfirmed';
    }
+   if(lease.state==='FAILED'){
+    const confirmed=session?await session.confirmCleanup():true;
+    if(confirmed){record.session=null;return'stopped';}
+    lease.state='UNKNOWN';record.session=null;return'unconfirmed';
+   }
    if(session)await session.drain(this.drainSettleMs);
    const shutdown=session?await session.shutdown(this.shutdownGraceMs):'stopped';
    if(shutdown==='stopped'){lease.state='STOPPED';record.session=null;return'stopped';}
@@ -500,12 +682,20 @@ export class IsolatedExtensionHost{
   return record.stopping;
  }
 
+/** Revoke the lease, drain, and stop the worker. Returns the resulting lease
+ * state — STOPPED only when exit was confirmed; UNKNOWN means cleanup was
+ * never proven and the namespace stays fenced. Throws NOT_FOUND. */
  async disable(pluginId:string):Promise<PluginLeaseState>{
   const record=this.records.get(pluginId);if(!record)throw new HarnessError('NOT_FOUND','The isolated extension is not registered.');
   await this.stop(record);
   return record.lease?.state??'STOPPED';
  }
 
+/** Replace a registered plug-in's generation. A migration-needing update is
+ * always MIGRATION_PLAN_REQUIRED on this host. Otherwise the old generation
+ * must stop confirmed before the new one activates; its record is restored on
+ * activation failure. Throws NOT_FOUND or INVALID_INPUT on a mismatched
+ * manifest identity. */
  async update(pluginId:string,next:{manifest:unknown;packageDir:string;dataDir:string;requiresMigration?:boolean;migrationPlan?:unknown}):Promise<UpdateResult>{
   const record=this.records.get(pluginId);if(!record)throw new HarnessError('NOT_FOUND','The isolated extension is not registered.');
   const manifest=pluginManifestV2Schema.parse(next.manifest);
@@ -526,9 +716,14 @@ export class IsolatedExtensionHost{
   catch(cause){record.manifest=previous.manifest;record.packageDir=previous.packageDir;record.dataDir=previous.dataDir;return{status:'UNKNOWN',reason:cause instanceof Error?cause.message:'The new generation could not start.'};}
  }
 
+/** The host-side record for a registered plug-in, or undefined. */
  record(pluginId:string):IsolatedExtensionRecord|undefined{return this.records.get(pluginId);}
+ /** Stale-generation frames dropped across every live session. */
  get droppedStaleReplies():number{let count=0;for(const record of this.records.values())count+=record.session?.staleReplies??0;return count;}
 
+ /** The Extensions surface rows: every trusted plug-in as ACTIVE plus each
+ * isolated record with its lease state, digest, declared capabilities and any
+ * blocking hold. Empty when the lane is disabled. */
  catalog(trusted:readonly PluginManifest[]=[]):ExtensionViewV1[]{
   // Flag off: the Extensions surface contributes nothing, trusted rows included.
   if(!this.options.enabled())return[];
@@ -539,5 +734,7 @@ export class IsolatedExtensionHost{
   return rows;
  }
 
+/** Stop every registered extension, fencing any generation whose shutdown
+ * was unconfirmed. */
  async close():Promise<void>{for(const record of this.records.values())await this.stop(record);}
 }

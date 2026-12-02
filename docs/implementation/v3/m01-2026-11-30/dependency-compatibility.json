@@ -1,0 +1,169 @@
+{
+  "format": "M01.DependencyExecutionReceipt.v1",
+  "status": "PASS",
+  "releaseApproved": false,
+  "startedAt": "2026-11-30T07:19:42.114Z",
+  "endedAt": "2026-11-30T07:21:50.072Z",
+  "platform": "win32-x64",
+  "nodeVersion": "v24.22.2",
+  "packageManagerVersion": "10.30.3",
+  "vitestVersion": "5.1.1",
+  "source": {
+    "headSha": "c2b36463d17d3b211111a37ad38ef83f45611379",
+    "treeSha": "2e728d92f86129c4c90c85053718de6b39de510d",
+    "sourceLockDigest": "4ff920ba9e4b1e64b82a18e2a5acf44427cfdf6ee9ae31d5ff9030de78832828",
+    "blobs": {
+      "package.json": "e23c7af0885390e7fd4a5c11db550f4ae2734ab1",
+      "pnpm-lock.yaml": "6ad62ffc1692d6c062ee93160be59b1bb204b32c",
+      "docs/architecture.md": "ee3afd4ceb16499595e33d1cc3e54789c1908ed6",
+      "scripts/test-browser.ts": "311a6c612e72fb3e444fff365698318e3b2f81a6",
+      "scripts/browser-suites.ts": "29d44224add7a88827df65df35f1101387cbe247",
+      "scripts/research-baseline.ts": "39379359b60c10d0b89d6099df8880a97456132f",
+      "scripts/select-regression-tests.ts": "ef4688d8731defaf2d3974a5e1a68324a6560cc6",
+      "scripts/run-dependency-contracts.ts": "8ec913d6047e77995bfa62b37b517e21969a603f",
+      "scripts/verify-readiness.ts": "50f606625d853cb2e0a7bf51fc3cb758148c1a33",
+      "evals/runner.ts": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "evals/cases.ts": "ebc6205fa39fdfb4f2b10e3456196bddcb726487",
+      "packages/capabilities/process.ts": "488307541c9049a7049dcdbe46fa31536eb5efc6",
+      "packages/storage/store.ts": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
+      "packages/core/service.ts": "eba52ff9a05bb6ac3cec1d64815042211618ae55",
+      "packages/contracts/index.ts": "b6671dfb6a78418b11bee7288f8074fc64d831e6",
+      "packages/contracts/preferences.ts": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c",
+      "packages/contracts/implementation-evidence.ts": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "packages/core/capability-flags.ts": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
+      "vitest.config.ts": "d71e0f2cf435de401a10f21807fde03618426124",
+      "tests/browser-runner.test.ts": "ebf352c09985550998131efc8c0c637f30ec2ae0",
+      "tests/build-runner.test.ts": "5a84db77dd1bae8ca34d3e0ed7596415420d48d9",
+      "tests/capabilities.test.ts": "d69899a869ab814be517c79e76e8004e6d15b94d",
+      "tests/store.test.ts": "dad15af8e98e714839fdbb791b88c6135d28372b",
+      "tests/compact-settings.test.ts": "8e45fea7c3c55edb790c77b40ac83a8e431ad4a1",
+      "tests/research-baseline.test.ts": "89490de3a58405b48f080baee5a9f411f3d4ec88",
+      "tests/regression-selection.test.ts": "7e8433e63ad6ffb9731aea6b99e16ffa8ee4eaf0"
+    }
+  },
+  "commands": [
+    {
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+        "--version"
+      ],
+      "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-current",
+      "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+      "startedAt": "2026-11-30T07:19:44.383Z",
+      "endedAt": "2026-11-30T07:19:44.768Z",
+      "exitCode": 0,
+      "termination": "NONE",
+      "status": "PASS",
+      "boundedLogRef": "C:\\Users\\Administrator\\repos\\m01-dependency-receipt-c2b36463\\00-package-manager.log",
+      "logDigest": "431f1c8159d7d085e459b8eea705f6446ab7574ac9b7a9146a0d80091acae745"
+    },
+    {
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+        "exec",
+        "vitest",
+        "run",
+        "--config",
+        "C:\\Users\\Administrator\\repos\\m01-dependency-receipt-c2b36463\\vitest.config.mjs"
+      ],
+      "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-current",
+      "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+      "startedAt": "2026-11-30T07:19:44.775Z",
+      "endedAt": "2026-11-30T07:21:47.905Z",
+      "exitCode": 0,
+      "termination": "NONE",
+      "status": "PASS",
+      "boundedLogRef": "C:\\Users\\Administrator\\repos\\m01-dependency-receipt-c2b36463\\10-contract-tests.log",
+      "logDigest": "3e174ebfabdec589e15aff7a18d3c38b17ffb045c43963e78b983066336d7380"
+    }
+  ],
+  "tests": [
+    {
+      "testId": "tests/browser-runner.test.ts",
+      "passed": 14,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    },
+    {
+      "testId": "tests/capabilities.test.ts",
+      "passed": 24,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    },
+    {
+      "testId": "tests/compact-settings.test.ts",
+      "passed": 5,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    },
+    {
+      "testId": "tests/store.test.ts",
+      "passed": 16,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    }
+  ],
+  "contracts": [
+    {
+      "name": "runtime-adapter",
+      "version": "b6671dfb6a78418b11bee7288f8074fc64d831e6",
+      "testIds": [
+        "tests/capabilities.test.ts",
+        "tests/store.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "store-command",
+      "version": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
+      "testIds": [
+        "tests/store.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "process-launcher",
+      "version": "488307541c9049a7049dcdbe46fa31536eb5efc6",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "eval-runner",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "browser-suite-registry",
+      "version": "29d44224add7a88827df65df35f1101387cbe247",
+      "testIds": [
+        "tests/browser-runner.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "preference-schema",
+      "version": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c",
+      "testIds": [
+        "tests/store.test.ts",
+        "tests/compact-settings.test.ts"
+      ],
+      "status": "PASS"
+    }
+  ],
+  "report": {
+    "path": "C:\\Users\\Administrator\\repos\\m01-dependency-receipt-c2b36463\\vitest.json",
+    "digest": "f095d86c1684516def5d35287e3f69c5c723edb3d23e7dcf675be23fbdb1838a"
+  },
+  "issues": []
+}

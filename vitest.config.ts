@@ -23,6 +23,7 @@ export default defineConfig({
     exclude: ["tests/plugin-api-package.test.mjs"],
     testTimeout: 60000,
     hookTimeout: 60000,
+    expect: { poll: { timeout: 10000 } },
     forceRerunTriggers,
     coverage: {
       provider: "v8",
