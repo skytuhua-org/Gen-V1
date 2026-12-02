@@ -112,7 +112,8 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
     }
     if (path === '/api/workspace') return route.fulfill({json: {projects: [], state: {version: 1, revision: 0, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}}});
     if (path !== '/api/commands') return route.fulfill({ status: 404 });
-    const command = route.request().postDataJSON() as HostCommand; commands.push(command);
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type !== 'settings.update') commands.push(command);
     let result: unknown = {};
     if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}};
     if (command.type === 'thread.mode') snapshot.threads[0].mode = command.payload.mode as typeof snapshot.threads[number]['mode'];
@@ -125,10 +126,11 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
     }
     snapshot.seq++;
     const event = command.type === 'settings.update' ? settingsEvent() : undefined;
+    // The real host can deliver an accepted settings event before the command
+    // response settles. Publish fixture observability only after that event
+    // dispatch completes so a test cannot finish while it is still in flight.
+    if (event) { await broadcast(event); commands.push(command); }
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result } });
-    // The real host broadcasts accepted settings writes to every snapshot subscriber
-    // (embedded conversations included); mirror that so tests see the same propagation.
-    if (event) await broadcast(event);
   });
   return {
     commands, snapshot,
