@@ -1,11 +1,11 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type RefObject} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type ReactNode,type RefObject} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import type {z} from 'zod';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {EXPLORATION_DATA_SCHEMAS,boundedExplorationData} from '../../../packages/ui-catalog/exploration';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
-import {ArtifactInline,ArtifactTitle,LinkedWorkflowTrace,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
+import {ArtifactInline,ArtifactTitle,LinkedWorkflowArchitecture,LinkedWorkflowTrace,SharedTraceLogs,inputPath,statePath,useTaskAction} from './task-context';
 import {useSecureArtifact} from './secure-artifact-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {createSpringValue} from './motion-spring';
@@ -20,6 +20,57 @@ function Heading({title,caption}:{title?:string;caption?:string}){
 }
 function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="work-object-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
+
+type InspectorSelection={revision:string;id:string};
+function useInspectorQuestion({actionId,dataBinding,stateKey}:{actionId?:string;dataBinding:string;stateKey:string},linked:boolean,kind:'node'|'span',selection:InspectorSelection|undefined){
+ const artifact=useSecureArtifact();
+ const inline=linked&&actionId!==undefined&&artifact?.agentActionIds?.includes(actionId)===true;
+ const scope=inline?(artifact?.active===false||artifact?.editable===false?null:
+  JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,actionId,dataBinding,stateKey])):undefined;
+ const action=useTaskAction(scope);
+ const key=scope&&selection?JSON.stringify([scope,selection.revision,selection.id]):undefined;
+ const currentKey=useRef(key),generation=useRef(0),receipt=useRef<HTMLSpanElement>(null);
+ const [attempted,setAttempted]=useState<string>(),[accepted,setAccepted]=useState<string>();
+ const sending=Boolean(key&&attempted===key&&action.busy),sent=Boolean(key&&accepted===key);
+ const disabled=action.busy||inline&&(!key||sent);
+ useLayoutEffect(()=>{
+  if(currentKey.current===key)return;
+  currentKey.current=key;
+  generation.current++;
+  setAttempted(undefined);
+  setAccepted(undefined);
+ },[key]);
+ useLayoutEffect(()=>{
+  if(!sent)return;
+  const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  return()=>motion?.cancel();
+ },[sent]);
+ const send=(revision:string,id:string)=>{
+  if(!actionId)return;
+  const payload={sourceRevision:revision,[kind==='node'?'nodeId':'spanId']:id};
+  if(!inline){void action.run(actionId,payload);return;}
+  if(disabled||selection?.revision!==revision||selection.id!==id)return;
+  const startedAt=generation.current;
+  setAttempted(key);
+  void action.run(actionId,payload).then(ok=>{
+   if(ok&&generation.current===startedAt&&currentKey.current===key)setAccepted(key);
+  });
+ };
+ return {inline,busy:action.busy,disabled,sending,sent,receipt,send,error:!inline||key&&attempted===key?action.error:''};
+}
+
+function InspectorQuestion({question,label,stale,error,onSend}:{question:ReturnType<typeof useInspectorQuestion>;label:string;stale?:string;error:string;onSend:()=>void}){
+ const phase=question.sent?'sent':question.sending?'sending':'ready';
+ return <div className="work-inspector-question">
+  <button type="button" className="primary work-inspector-question-action" data-phase={phase} aria-label={phase==='sent'?'Request sent':phase==='sending'?'Sending…':label} aria-disabled={question.disabled||undefined} onClick={onSend}>
+   <span aria-hidden="true" data-phase="ready" data-current={phase==='ready'||undefined}>{label}</span>
+   <span aria-hidden="true" data-phase="sending" data-current={phase==='sending'||undefined}>Sending…</span>
+   <span aria-hidden="true" data-phase="sent" data-current={phase==='sent'||undefined} ref={question.receipt}>Request sent</span>
+  </button>
+  <span className="sr-only work-inspector-question-status" role="status">{question.sent?'Request sent':''}</span>
+  {stale&&<p>{stale}</p>}<ActionError error={error||question.error}/>
+ </div>;
+}
 
 /** Only a deliberate local move animates; restored artifacts start settled. */
 function useBoardMotion(ref:RefObject<HTMLDivElement|null>,layout:string){
@@ -258,11 +309,12 @@ function architectureLayout(data:ArchitectureData,availableWidth?:number,compact
 }
 export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
- const inline=useContext(ArtifactInline),viewport=useRef<HTMLDivElement>(null),[availableWidth,setAvailableWidth]=useState(360);
- const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),markerId=useId().replace(/[^a-zA-Z0-9_-]/g,''),stage=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
+ const inline=useContext(ArtifactInline),workflowLinked=useContext(LinkedWorkflowArchitecture),viewport=useRef<HTMLDivElement>(null),[availableWidth,setAvailableWidth]=useState(360);
+ const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),markerId=useId().replace(/[^a-zA-Z0-9_-]/g,''),stage=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedWorkObjectData('ArchitectureCanvas',raw)?WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
  const compact=p.presentation==='compact';
  const selected=data?.nodes.find(node=>node.id===saved.selectedId),focus=saved.neighborsOnly===true,neighbors=new Set(selected?[selected.id,...data!.edges.flatMap(edge=>edge.from===selected.id?[edge.to]:edge.to===selected.id?[edge.from]:[])]:[]),layout=useMemo(()=>data?architectureLayout(data,inline?availableWidth:undefined,compact):null,[data,inline,availableWidth,compact]);
+ const question=useInspectorQuestion(p,workflowLinked,'node',data&&selected&&saved.sourceRevision===data.revision?{revision:data.revision,id:selected.id}:undefined);
  useLayoutEffect(()=>{const area=viewport.current;if(!inline||!area)return;const measure=()=>{if(area.clientWidth)setAvailableWidth(area.clientWidth);};measure();const observer=new ResizeObserver(measure);observer.observe(area);return()=>observer.disconnect();},[inline,Boolean(data)]);
  if(!data||!layout)return <p role="status" className="work-object-empty">Architecture data is unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
@@ -270,13 +322,16 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
   if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?data.nodes.length-1:Math.max(0,Math.min(data.nodes.length-1,index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)));const node=data.nodes[next];save({selectedId:node.id});const target=stage.current?.querySelector<HTMLButtonElement>(`[data-architecture-node="${node.id}"]`);selectionHalo(target??null);target?.focus({preventScroll:true});
  };
  const submit=()=>{
+  if(question.inline&&question.disabled)return;
   const raw=store.get(inputPath(p.dataBinding)),latest=boundedWorkObjectData('ArchitectureCanvas',raw)?WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(raw):null,current=object(store.get(statePath(p.stateKey)));
-  if(!latest?.success||current.sourceRevision!==latest.data.revision||!latest.data.nodes.some(node=>node.id===current.selectedId)){setSelectionError('This graph changed. Select a current node before sending.');return;}
-  if(p.actionId)void action.run(p.actionId,{sourceRevision:latest.data.revision,nodeId:current.selectedId});
+  const node=latest?.data?.nodes.find(node=>node.id===current.selectedId);
+  if(!latest?.success||current.sourceRevision!==latest.data.revision||!node){setSelectionError('This graph changed. Select a current node before sending.');return;}
+  question.send(latest.data.revision,node.id);
  };
  const heading=<Heading title={data.title} caption={`${data.nodes.length} nodes \u00b7 ${data.edges.length} connections`}/>;
  const focusButton=<button type="button" className="secondary" aria-pressed={focus} disabled={!selected} onClick={()=>save({neighborsOnly:!focus})}><Focus size={13}/>{compact?'Highlight connected nodes':'Focus neighbors'}</button>;
- return <section className="work-object architecture-canvas" data-presentation={p.presentation} aria-label={data.title??'Architecture schematic'}>
+ const label=p.actionLabel??'Ask about node',stale=selected&&saved.sourceRevision!==data.revision?'Select a node again after the source changed.':undefined;
+ return <section className="work-object architecture-canvas" data-presentation={p.presentation} data-inline-question={question.inline||undefined} aria-label={data.title??'Architecture schematic'}>
   {compact
    ? <div className="architecture-toolbar architecture-toolbar-compact">{heading}{focusButton}</div>
    : <>{heading}<div className="architecture-toolbar"><span><Workflow size={14}/>Supplied architecture</span>{focusButton}</div></>}
@@ -290,10 +345,10 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
    })}</svg>
    {data.nodes.map((node,index)=>{const position=layout.positions.get(node.id)!,Icon=nodeIcons[node.kind];return <button type="button" className={`architecture-node is-${node.kind}`} data-architecture-node={node.id} data-dimmed={focus&&selected&&!neighbors.has(node.id)?'true':'false'} key={node.id} style={{left:position.x,top:position.y}} aria-label={node.label} aria-pressed={selected?.id===node.id} onClick={event=>{save({selectedId:node.id});selectionHalo(event.currentTarget);}} onKeyDown={event=>keyboard(event,index)}><Icon size={17} aria-hidden="true"/><span><small>{node.kind}</small><strong>{node.label}</strong></span></button>;})}
   </div></div>
-  <MotionRegion open={Boolean(selected)}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={()=>{save({selectedId:node.id});selectionHalo(stage.current?.querySelector<HTMLElement>(`[data-architecture-node="${node.id}"]`)??null);}}><span>{node.label}<small>{edge.label??(outgoing?'Outgoing connection':'Incoming connection')}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No supplied connections.</p>}</div></div>}</MotionRegion>
+  <MotionRegion open={Boolean(selected)}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy">{question.inline?<div className="work-inspector-heading"><h4>{selected.label}</h4><InspectorQuestion question={question} label={label} stale={stale} error={selectionError} onSend={submit}/></div>:<h4>{selected.label}</h4>}{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={()=>{save({selectedId:node.id});selectionHalo(stage.current?.querySelector<HTMLElement>(`[data-architecture-node="${node.id}"]`)??null);}}><span>{node.label}<small>{edge.label??(outgoing?'Outgoing connection':'Incoming connection')}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No supplied connections.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No architecture nodes were supplied.</p>}
-  {p.actionId&&<footer className="work-object-footer"><span>{selected&&saved.sourceRevision!==data.revision?'Select a node again after the source changed.':'Select a node to inspect its connections.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Ask about node'}</button></footer>}
-  <ActionError error={selectionError||action.error}/><Source text={data.source}/>
+  {!question.inline&&p.actionId&&<footer className="work-object-footer"><span>{stale??'Select a node to inspect its connections.'}</span>{' '}<button type="button" className="primary" disabled={question.busy||!selected||Boolean(stale)} onClick={submit}>{question.busy?'Sending\u2026':label}</button></footer>}
+  {!question.inline&&<ActionError error={selectionError||question.error}/>}<Source text={data.source}/>
  </section>;
 }
 
@@ -316,9 +371,10 @@ function TraceEvents({span,events,sharedInventory}:{span:Span;events:TraceEvent[
   {other.length>0&&<details className="trace-events-other"><summary>Other supplied events ({other.length})</summary>{other.map(row)}</details>}
  </div>;
 }
-function SpanDetail({span}:{span:Span}){
+function SpanDetail({span,question}:{span:Span;question?:ReactNode}){
+ const title=<><h4>{span.name}</h4>{span.service&&<span className="trace-detail-service">{span.service}</span>}</>;
  return <div className="trace-detail">
-  <div><h4>{span.name}</h4>{span.service&&<span className="trace-detail-service">{span.service}</span>}{span.detail&&<p>{span.detail}</p>}</div>
+  <div>{question?<div className="work-inspector-heading">{title}{question}</div>:title}{span.detail&&<p>{span.detail}</p>}</div>
   <dl><div><dt>Status</dt><dd className={`trace-detail-status is-${span.status}`}>{span.status}</dd></div><div><dt>Relative start</dt><dd>{span.startMs===undefined?'Timing unavailable':milliseconds(span.startMs)}</dd></div><div><dt>Duration</dt><dd>{span.durationMs===undefined?'Timing unavailable':milliseconds(span.durationMs)}</dd></div></dl>
  </div>;
 }
@@ -338,10 +394,11 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline),workflowLinked=useContext(LinkedWorkflowTrace);
  const sharedInventory=useContext(SharedTraceLogs)==='trace';
- const p=WORK_OBJECT_SCHEMAS.TraceWaterfall.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),tree=useRef<HTMLDivElement>(null),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),[viewportWidth,setViewportWidth]=useState(0);
+ const p=WORK_OBJECT_SCHEMAS.TraceWaterfall.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),tree=useRef<HTMLDivElement>(null),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),[viewportWidth,setViewportWidth]=useState(0);
  const evidence=useRef<HTMLElement>(null),evidenceMotion=useRef<Animation|undefined>(undefined);
  const parsed=useMemo(()=>boundedWorkObjectData('TraceWaterfall',raw)?WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),query=typeof saved.query==='string'?saved.query.slice(0,200):'',status=['ok','error','unknown'].includes(String(saved.status))?String(saved.status):'all',zoom=[1,2,4].includes(Number(saved.zoom))?Number(saved.zoom):1;
  const collapsed=useMemo(()=>new Set(Array.isArray(saved.collapsedIds)&&saved.collapsedIds.length<=200?saved.collapsedIds.filter((value):value is string=>typeof value==='string'&&value.length<=160):[]),[saved.collapsedIds]),layout=useMemo(()=>data?traceLayout(data.spans,query,status,collapsed):null,[data,query,status,collapsed]),selected=data?.spans.find(span=>span.id===saved.selectedId);
+ const question=useInspectorQuestion(p,workflowLinked&&!sharedInventory,'span',data&&selected&&saved.sourceRevision===data.revision?{revision:data.revision,id:selected.id}:undefined);
  const inspected=selected??(p.eventsBinding&&!saved.selectedId?data?.spans.find(span=>!span.parentId):undefined);
  const rawEvents=p.eventsBinding?store.get(inputPath(p.eventsBinding)):undefined;
  const events=useMemo(()=>boundedExplorationData('LogExplorer',rawEvents)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(rawEvents).data?.events:undefined,[rawEvents]);
@@ -385,9 +442,11 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
   const next=event.key==='Home'?0:event.key==='End'?layout.rows.length-1:Math.max(0,Math.min(layout.rows.length-1,index+(event.key==='ArrowDown'?1:-1)));focusSpan(layout.rows[next].span);
  };
  const submit=()=>{
+  if(question.inline&&question.disabled)return;
   const raw=store.get(inputPath(p.dataBinding)),latest=boundedWorkObjectData('TraceWaterfall',raw)?WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse(raw):null,current=object(store.get(statePath(p.stateKey)));
-  if(!latest?.success||current.sourceRevision!==latest.data.revision||!latest.data.spans.some(span=>span.id===current.selectedId)){setSelectionError('This trace changed. Select a current span before sending.');return;}
-  if(p.actionId)void action.run(p.actionId,{sourceRevision:latest.data.revision,spanId:current.selectedId});
+  const span=latest?.data?.spans.find(span=>span.id===current.selectedId);
+  if(!latest?.success||current.sourceRevision!==latest.data.revision||!span){setSelectionError('This trace changed. Select a current span before sending.');return;}
+  question.send(latest.data.revision,span.id);
  };
  const labelWidth=inline?Math.min(220,Math.max(120,viewportWidth*.45)):220;
  const range=layout.end>layout.start?layout.end-layout.start:1,tabEntry=layout.rows.some(row=>row.span.id===inspected?.id)?inspected?.id:layout.rows[0]?.span.id,trackWidth=inline?Math.max(1,viewportWidth-labelWidth):Math.max(360,viewportWidth-220)*zoom;
@@ -405,13 +464,15 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const caption=p.eventsBinding?`${data.spans.length} recorded ${data.spans.length===1?'step':'steps'}`:`${data.spans.length} supplied spans`;
  const heading=<Heading title={title} caption={sharedInventory?undefined:caption}/>;
  const filters=<div className="trace-toolbar"><label className="trace-filter"><Search size={14}/><input type="search" aria-label={p.eventsBinding?'Filter request steps':'Filter spans'} placeholder={p.eventsBinding?'Find a request step…':'Filter spans...'} value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>;
- return <section className="work-object trace-waterfall" data-evidence={Boolean(p.eventsBinding)||undefined} data-workflow-linked={workflowLinked||undefined} aria-label={title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
+ const label=p.actionLabel??'Ask about span',stale=selected&&saved.sourceRevision!==data.revision?'Select a span again after the source changed.':undefined;
+ const localQuestion=question.inline&&selected?<InspectorQuestion question={question} label={label} stale={stale} error={selectionError} onSend={submit}/>:undefined;
+ return <section className="work-object trace-waterfall" data-evidence={Boolean(p.eventsBinding)||undefined} data-workflow-linked={workflowLinked||undefined} data-inline-question={question.inline||undefined} aria-label={title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
   {workflowLinked||sharedInventory?<div className="trace-linked-controls">{heading}{filters}</div>:<>{heading}{filters}</>}
   {p.eventsBinding||workflowLinked?<div className="trace-evidence-layout">{waterfall}<aside ref={evidence} className="trace-evidence" aria-label="Selected span evidence" role="region">
-   {inspected?<><SpanDetail span={inspected}/>{p.eventsBinding&&<TraceEvents key={inspected.id} span={inspected} events={events} sharedInventory={sharedInventory}/>}</>:<p className="trace-evidence-empty">{p.eventsBinding?'Choose a step to see its timing and logs.':'Choose a span to see its timing.'}</p>}
+   {inspected?<><SpanDetail span={inspected} question={localQuestion}/>{p.eventsBinding&&<TraceEvents key={inspected.id} span={inspected} events={events} sharedInventory={sharedInventory}/>}</>:<p className="trace-evidence-empty">{p.eventsBinding?'Choose a step to see its timing and logs.':'Choose a span to see its timing.'}</p>}
   </aside></div>:<>{waterfall}<MotionRegion open={Boolean(selected)}>{selected&&<SpanDetail span={selected}/>}</MotionRegion></>}
-  {p.actionId&&<footer className="work-object-footer"><span>{selected&&saved.sourceRevision!==data.revision?'Select a span again after the source changed.':'Times come from the supplied trace.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending\u2026':p.actionLabel??'Ask about span'}</button></footer>}
-  <ActionError error={selectionError||action.error}/><Source text={data.source}/>
+  {!question.inline&&p.actionId&&<footer className="work-object-footer"><span>{stale??'Times come from the supplied trace.'}</span>{' '}<button type="button" className="primary" disabled={question.busy||!selected||Boolean(stale)} onClick={submit}>{question.busy?'Sending\u2026':label}</button></footer>}
+  {!question.inline&&<ActionError error={selectionError||question.error}/>}<Source text={data.source}/>
  </section>;
 }
 export const WORK_OBJECT_REGISTRY:ComponentRegistry={WorkflowBoard,ArchitectureCanvas,TraceWaterfall};

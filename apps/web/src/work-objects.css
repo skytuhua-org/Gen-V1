@@ -184,3 +184,32 @@
  .workflow-board[data-inline-proposal] .workflow-inline-proposal {grid-template-columns:minmax(0,1fr);}
  .workflow-inline-controls {grid-area:auto / 1;justify-content:flex-start;}
 }
+
+.work-object[data-inline-question] .work-inspector-heading {
+ display:grid;grid-template-columns:minmax(0,1fr);min-width:0;align-items:start;gap:5px 10px;margin-bottom:7px;
+}
+.architecture-canvas[data-inline-question] .work-inspector-heading {
+ grid-template-columns:minmax(0,1fr) fit-content(52%);align-items:center;
+}
+.architecture-canvas[data-inline-question] .work-inspector-heading .work-inspector-question {justify-self:end;}
+.work-object[data-inline-question] .work-inspector-heading h4 {margin:0;overflow-wrap:anywhere;}
+.work-object[data-inline-question] .work-inspector-heading .trace-detail-service {margin:2px 0 0;}
+.architecture-canvas[data-inline-question] .architecture-detail-copy {min-width:0;overflow-wrap:anywhere;}
+.work-inspector-question {
+ display:grid;justify-items:start;align-content:start;gap:3px;min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
+.work-inspector-question .error-text,.work-inspector-question > p {margin:0;font-size:11px;}
+.work-inspector-question-action {
+ display:inline-grid;place-items:center;min-width:0;min-height:36px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.work-inspector-question-action > span {grid-area:1 / 1;visibility:hidden;min-width:0;}
+.work-inspector-question-action > span[data-current] {visibility:visible;}
+.work-object[data-inline-question] .work-inspector-question-action:focus-visible {outline-offset:-2px;}
+.work-inspector-question .work-inspector-question-action[aria-disabled=true] {cursor:default;}
+.work-inspector-question .work-inspector-question-action[data-phase=ready][aria-disabled=true] {opacity:.55;background:var(--accent-solid);}
+.work-object[data-inline-question] .work-inspector-question-action[data-phase=sending] {color:var(--accent-fg);background:var(--accent-bg);}
+.work-object[data-inline-question] .work-inspector-question-action[data-phase=sent] {color:var(--success-fg);background:var(--success-bg);}
+@container work-object (max-width:440px) {
+ .architecture-canvas[data-inline-question] .work-inspector-heading {grid-template-columns:minmax(0,1fr);}
+ .architecture-canvas[data-inline-question] .work-inspector-heading .work-inspector-question {justify-self:start;}
+}

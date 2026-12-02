@@ -88,7 +88,7 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   if(scene.id.startsWith('pr-')&&actionId==='resolve'){await phase('resolving');await delay(1100);await phase('resolving',8);await delay(900);await phase('resolving',42);await delay(600);await phase('ready');}
   else if(scene.id.startsWith('pr-')&&actionId==='merge'){await phase('merging');await delay(1600);await phase('merged');}
   else if((scene.id==='time-offered'&&actionId==='propose')||
-   (scene.id==='work-objects'&&actionId==='proposeMove')){
+   (scene.id==='work-objects'&&['proposeMove','inspectNode','inspectSpan'].includes(String(actionId)))){
    expect(acknowledgeProposal).toBeUndefined();
    await new Promise<void>(resolve=>{acknowledgeProposal=resolve;});
   }
@@ -471,6 +471,20 @@ async function actions(c:Context){
   check('Code','The complete supplied SQL stays behind explicit inspection.');await chapter('Inspect the supplied SQL');
  }else if(scene.id==='work-objects'){
   const board=page.getByRole('region',{name:'Release preparation',exact:true});
+  const activeInspector=page.getByRole('tabpanel').filter({visible:true});
+  const submissions=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+  const ask=async(kind:'node'|'span',number:number)=>{
+   const action=activeInspector.getByRole('button',{name:`Ask about ${kind}`,exact:true});
+   await mark(`Ask about the selected ${kind}`,action,async()=>{
+    await action.press('Enter');
+    await expect(activeInspector.getByRole('button',{name:'Sending…',exact:true})).toBeVisible();
+    await expect.poll(()=>submissions().length).toBe(number);
+    await chapter(`Sending the ${kind} question`);
+    host.acknowledgeProposal();
+    await expect(activeInspector.getByRole('button',{name:new RegExp(`^(Ask about ${kind}|Request sent)$`)})).toBeVisible();
+   });
+   await chapter(`Host acknowledges the ${kind} question`);
+  };
   const retry=board.getByRole('button',{name:'Keep retries ordered',exact:true});
   await mark('Move the card from Ready to In review',retry,()=>retry.press('Alt+ArrowRight'));
   await expect(board.getByRole('region',{name:'In review',exact:true}).getByRole('button',{name:'Keep retries ordered',exact:true})).toBeVisible();
@@ -486,9 +500,11 @@ async function actions(c:Context){
   await page.getByRole('button',{name:/^(Focus neighbors|Highlight connected nodes)$/}).press('Enter');
   check('ArchitectureCanvas','The linked card opens the supplied node and its real neighboring connections.');
   await chapter('Linked architecture node and connections');
+  await ask('node',1);
   const traceLink=button('Inspect trace: Validate grant');
   await mark('Inspect the linked trace span',traceLink,()=>traceLink.press('Enter'));
   await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toHaveAttribute('aria-selected','true');
+  await ask('span',2);
   await page.getByRole('treeitem',{name:'Parse document',exact:true}).press('Enter');
   check('TraceWaterfall','Exact linked span timing, nested source spans and the unknown duration remain inspectable.');
   await chapter('Linked trace and the supplied failure');
@@ -497,13 +513,16 @@ async function actions(c:Context){
   await mark('Send the staged move proposal',send,async()=>{
    await send.press('Enter');
    await expect(proposal.getByRole('button',{name:'Sending…',exact:true})).toBeVisible();
-   await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
+   await expect.poll(()=>submissions().length).toBe(3);
    await chapter('Waiting for the proposal acknowledgment');
    host.acknowledgeProposal();
    await expect(proposal.getByRole('button',{name:/^(Send move proposal|Proposal sent)$/})).toBeVisible();
   });
-  const submissions=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
-  expect(submissions).toEqual([{actionId:'proposeMove',payload:{sourceRevision:'review-board-1',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]}}]);
+  expect(submissions()).toEqual([
+   {actionId:'inspectNode',payload:{sourceRevision:'review-architecture-1',nodeId:'parser'}},
+   {actionId:'inspectSpan',payload:{sourceRevision:'review-trace-1',spanId:'grant'}},
+   {actionId:'proposeMove',payload:{sourceRevision:'review-board-1',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]}},
+  ]);
   await chapter('Host acknowledges the exact local move');
  }else if(scene.id==='delivery'){
   const chat=page.getByRole('main',{name:'Chat',exact:true});

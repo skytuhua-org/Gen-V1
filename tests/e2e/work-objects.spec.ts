@@ -885,6 +885,273 @@ for(const fallback of ['mismatched trace','native operation','passive'] as const
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 
+const workflowInspectors=[
+ {tab:'Architecture',binding:'architecture',surface:'.architecture-canvas',evidence:'.architecture-detail-copy',
+  subject:'Bounded parser',role:'button',other:'Document preview',selected:'aria-pressed',follow:'Inspect architecture: Bounded parser',
+  action:'inspectNode',label:'Ask about node',filler:'Select a node to inspect its connections.',
+  payload:{sourceRevision:'review-architecture-1',nodeId:'parser'}},
+ {tab:'Trace',binding:'trace',surface:'.trace-waterfall',evidence:'.trace-evidence',
+  subject:'Validate grant',role:'treeitem',other:'Parse document',selected:'aria-selected',follow:'Inspect trace: Validate grant',
+  action:'inspectSpan',label:'Ask about span',filler:'Times come from the supplied trace.',
+  payload:{sourceRevision:'review-trace-1',spanId:'grant'}},
+] as const;
+type WorkflowInspector=(typeof workflowInspectors)[number];
+
+function workflowInspector(page:Page,inspector:WorkflowInspector){
+ const tab=page.getByRole('tab',{name:inspector.tab,exact:true});
+ const surface=page.getByRole('tabpanel',{name:inspector.tab,exact:true}).locator(inspector.surface);
+ const evidence=surface.locator(inspector.evidence);
+ const button=(name:string)=>surface.getByRole('button',{name,exact:true});
+ const item=(name:string)=>surface.getByRole(inspector.role,{name,exact:true});
+ const follow=page.getByRole('button',{name:inspector.follow,exact:true});
+ const select=async()=>{
+  await page.getByRole('button',{name:'Bound document grants',exact:true}).press('Enter');
+  await follow.press('Enter');
+  await expect(follow).toBeFocused();
+  await expect(item(inspector.subject)).toHaveAttribute(inspector.selected,'true');
+  await expect(evidence.getByRole('heading',{name:inspector.subject,exact:true})).toBeVisible();
+ };
+ return {tab,surface,evidence,button,item,follow,select};
+}
+
+for(const inspector of workflowInspectors)for(const motion of ['full','reduced','off'] as const){
+ test(`desktop linked ${inspector.tab} anchors the exact evidence question (${motion})`,async({page})=>{
+  let release!:()=>void;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  const {host,snapshot}=await savedWorkflowFixture(page,motion,async()=>{await hold;return {accepted:true};});
+  if(motion==='reduced')snapshot.settings.theme='light';
+  const submissions=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({action:payload.actionId,payload:payload.payload}));
+  const expected=[{action:inspector.action,payload:inspector.payload}];
+  await page.addInitScript(()=>{
+   const cues:WorkflowCue[]=[];
+   Object.assign(window,{inspectorCues:cues});
+   const animate=Element.prototype.animate;
+   Element.prototype.animate=function(frames,options){
+    const animation=animate.call(this,frames,options);
+    if(this.closest('.architecture-canvas,.trace-waterfall')&&this.textContent?.trim()==='Request sent'&&Array.isArray(frames)){
+     cues.push({duration:Number(animation.effect?.getTiming().duration),frames,insideAction:Boolean(this.closest('button'))});
+    }
+    return animation;
+   };
+  });
+  try{
+   await page.goto('/');
+   expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+   const {tab,surface,evidence,button,select}=workflowInspector(page,inspector);
+   await tab.press('Enter');
+   const ready=button(inspector.label);
+   const expectStatusColors=async(name:string,tone:'accent'|'success')=>{
+    await expect.poll(()=>button(name).evaluate((node,token)=>{
+     const probe=document.createElement('span');
+     probe.style.color=`var(--${token}-fg)`;
+     probe.style.backgroundColor=`var(--${token}-bg)`;
+     node.parentElement!.append(probe);
+     const expected=getComputedStyle(probe),activeLabel=node.querySelector('[data-current]')!;
+     const foreground=getComputedStyle(activeLabel).color,background=getComputedStyle(node).backgroundColor;
+     const match={foreground,background,foregroundMatches:foreground===expected.color,backgroundMatches:background===expected.backgroundColor};
+     probe.remove();
+     return match;
+    },tone)).toMatchObject({foregroundMatches:true,backgroundMatches:true});
+   };
+   await expect(surface).toBeVisible();
+   expect.soft(await ready.count(),'There is no ask before evidence selection').toBe(0);
+   expect.soft(await surface.getByText(inspector.filler,{exact:true}).count()).toBe(0);
+   await select();
+   expect.soft(await surface.getAttribute('data-inline-question')).toBe('true');
+   expect.soft(await evidence.getByRole('button',{name:inspector.label,exact:true}).count(),'Ask is attached to the selected evidence').toBe(1);
+   expect.soft(await surface.getByText(inspector.filler,{exact:true}).count()).toBe(0);
+   const suppliedDetail=evidence.getByText(inspector.tab==='Architecture'?'Parses only the supplied resource.':'Relative start',{exact:true});
+   expect.soft((await ready.boundingBox())!.y,'Ask stays ahead of the supplied detail').toBeLessThan((await suppliedDetail.boundingBox())!.y);
+   expect(submissions()).toHaveLength(0);
+   const original=await ready.elementHandle();
+   const rect=()=>original!.evaluate((node,evidenceSelector)=>{
+    const box=node.getBoundingClientRect(),reference=(node.closest(evidenceSelector)??node.closest('.work-object'))!.getBoundingClientRect();
+    return [box.x-reference.x,box.y-reference.y,box.width,box.height].map(value=>Math.round(value*4)/4);
+   },inspector.evidence);
+   const status=surface.getByRole('status');
+   const live=await status.count()?await status.elementHandle():null;
+   expect.soft(Boolean(live),'The confirmation status is mounted before submitting').toBe(true);
+   await ready.focus();
+   const readyBox=await rect();
+   await page.keyboard.press('Enter');
+   const pending=button('Sending…');
+   await expect(pending).toBeDisabled();
+   expect.soft(await pending.getAttribute('aria-disabled')).toBe('true');
+   expect.soft(await original!.evaluate(node=>node===document.activeElement),'Posting retains keyboard focus').toBe(true);
+   expect.soft(await rect()).toEqual(readyBox);
+   await expect.poll(submissions).toEqual(expected);
+   if(motion==='reduced')await expectStatusColors('Sending…','accent');
+   await page.keyboard.press('Enter');
+   expect(submissions()).toEqual(expected);
+   release();
+   const finished=surface.getByRole('button',{name:new RegExp('^(?:'+inspector.label+'|Request sent)$')});
+   await expect(finished).toBeVisible();
+   const accepted=button('Request sent');
+   expect.soft(await accepted.count()).toBe(1);
+   expect.soft(await original!.evaluate(node=>node===document.activeElement),'Acknowledging retains the same focused node').toBe(true);
+   expect.soft(await rect()).toEqual(readyBox);
+   if(await accepted.count()){
+    await expect(accepted).toBeDisabled();
+    if(motion==='reduced')await expectStatusColors('Request sent','success');
+    await expect(status).toHaveText('Request sent');
+    expect(await live!.evaluate(node=>node.matches('[role=status].sr-only')||Boolean(node.closest('.sr-only')))).toBe(true);
+    await page.keyboard.press('Enter');
+    await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==='/api/snapshot'),host.publish()]);
+    await expect(accepted).toBeFocused();
+   }else await ready.press('Enter');
+   await page.waitForTimeout(250);
+   const cues=await page.evaluate(()=>(window as unknown as {inspectorCues:WorkflowCue[]}).inspectorCues);
+   expect.soft(cues,'One cue on the visible action label').toEqual(motion==='off'?[]:[{duration:motion==='full'?160:80,frames:[{opacity:expect.any(Number)},{opacity:1}],insideAction:true}]);
+   if(cues.length)expect(cues[0].frames[0].opacity).toBeLessThan(1);
+   expect.soft(submissions(),'An acknowledged request cannot be sent twice').toEqual(expected);
+  }finally{release();}
+ });
+}
+
+for(const inspector of workflowInspectors)for(const transition of ['source','selection'] as const){
+ test(`desktop linked ${inspector.tab} ignores a ${transition} round trip and retries a rejected question`,async({page})=>{
+  let release!:()=>void;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  const rejection='The evidence question could not be sent.';
+  let requests=0;
+  const {host,scene}=await savedWorkflowFixture(page,'off',async()=>{
+   requests++;
+   if(requests===1)await hold;
+   else if(requests===2)throw Error(rejection);
+   return {accepted:true};
+  });
+  const commands=()=>host.commands.filter(command=>command.type==='action.submit');
+  const {surface,button,item,follow,select}=workflowInspector(page,inspector);
+  const ready=button(inspector.label),pending=button('Sending…'),accepted=button('Request sent');
+  try{
+   await page.goto('/');
+   await select();
+   await ready.press('Enter');
+   await expect(pending).toBeDisabled();
+   await expect.poll(()=>commands().map(command=>command.payload.payload)).toEqual([inspector.payload]);
+   if(transition==='source'){
+    const source=scene.inputs[inspector.binding] as {revision:string};
+    host.setInput(inspector.binding,{...source,revision:source.revision+'-replacement'});
+    await host.publish();
+    const stale=surface.getByText(inspector.tab==='Architecture'?'Select a node again after the source changed.':'Select a span again after the source changed.',{exact:true});
+    await expect(stale).toBeVisible();
+    await expect(follow).toHaveCount(0);
+    const neutral=inspector.tab==='Architecture'?button('Highlight connected nodes'):surface.getByRole('searchbox',{name:'Filter spans',exact:true});
+    if(inspector.tab==='Architecture')await neutral.press('Enter');
+    else await neutral.fill('Validate');
+    await expect(stale).toBeVisible();
+    await expect(pending).toHaveCount(0);
+    expect(commands()).toHaveLength(1);
+    host.setInput(inspector.binding,source);
+    await host.publish();
+    await expect(follow).toHaveCount(1);
+    await expect(stale).toHaveCount(0);
+   }else{
+    await item(inspector.other).press('Enter');
+    await expect(item(inspector.other)).toHaveAttribute(inspector.selected,'true');
+    await expect(pending).toHaveCount(0);
+    await expect(ready).toBeDisabled();
+    await ready.press('Enter');
+    expect(commands()).toHaveLength(1);
+    await item(inspector.subject).press('Enter');
+   }
+   await expect(item(inspector.subject)).toHaveAttribute(inspector.selected,'true');
+   await expect(pending).toHaveCount(0);
+   await expect(ready).toBeDisabled();
+   release();
+   await expect(ready).toBeEnabled();
+   await expect(accepted).toHaveCount(0);
+   await ready.press('Enter');
+   await expect(surface.getByText(rejection,{exact:true})).toBeVisible();
+   await expect(ready).toBeFocused();
+   await expect(ready).toBeEnabled();
+   await page.keyboard.press('Enter');
+   await expect(accepted).toBeFocused();
+   await expect(accepted).toBeDisabled();
+   await expect(surface.getByText(rejection,{exact:true})).toHaveCount(0);
+   const inspectedRevision=transition==='source'?3:1;
+   expect(commands().map(({payload})=>({action:payload.actionId,question:payload.payload,revision:(payload.dataRevisions as Record<string,number>)[`input-${inspector.binding}`]})))
+    .toEqual([1,inspectedRevision,inspectedRevision].map(revision=>({action:inspector.action,question:inspector.payload,revision})));
+  }finally{release();}
+ });
+}
+
+for(const inspector of workflowInspectors)test(`desktop linked ${inspector.tab} keeps an exact question during neutral inspection changes`,async({page})=>{
+ let release!:()=>void;
+ const hold=new Promise<void>(resolve=>{release=resolve;});
+ const {host,snapshot,scene}=await savedWorkflowFixture(page,'off',async()=>{await hold;return {accepted:true};});
+ const sourceText='Authored evidence for the supplied workflow inspector.';
+ snapshot.data.find(row=>row.id===`input-${inspector.binding}`)!.value={...scene.inputs[inspector.binding] as object,source:sourceText};
+ const {surface,evidence,button,item,select}=workflowInspector(page,inspector);
+ const pending=button('Sending…'),accepted=button('Request sent');
+ try{
+  await page.goto('/');
+  await select();
+  await button(inspector.label).press('Enter');
+  await expect(pending).toBeDisabled();
+  const neutral=inspector.tab==='Architecture'?button('Highlight connected nodes'):surface.getByRole('searchbox',{name:'Filter spans',exact:true});
+  if(inspector.tab==='Architecture'){
+   await neutral.press('Enter');
+   await expect(neutral).toHaveAttribute('aria-pressed','true');
+   await expect(surface.locator('[data-architecture-node="queue"]')).toHaveAttribute('data-dimmed','true');
+  }else{
+   await button('Collapse Import request').press('Enter');
+   await expect(item(inspector.subject)).toHaveCount(0);
+   await neutral.fill('Parse');
+   await choose(page,'Span status','Error');
+   await expect(item(inspector.other)).toBeVisible();
+   await expect(item(inspector.subject)).toHaveCount(0);
+   await expect(evidence.locator('.trace-detail')).toContainText('12 ms');
+   await expect(evidence.locator('.trace-detail')).toContainText('32 ms');
+  }
+  await neutral.focus();
+  await expect(evidence.getByRole('heading',{name:inspector.subject,exact:true})).toBeVisible();
+  await expect(pending).toBeDisabled();
+  release();
+  await expect(accepted).toBeDisabled();
+  await expect(neutral).toBeFocused();
+  await surface.getByText('Source',{exact:true}).press('Enter');
+  await expect(surface.getByText(sourceText,{exact:true})).toBeVisible();
+  await expect(accepted).toBeDisabled();
+  expect(host.commands.filter(command=>command.type==='action.submit').map(command=>command.payload.payload)).toEqual([inspector.payload]);
+ }finally{release();}
+});
+
+for(const inspector of workflowInspectors)for(const fallback of ['mismatched state','native action','passive'] as const){
+ test(`desktop linked ${inspector.tab} preserves ${fallback} inspector behavior`,async({page})=>{
+  const {host,snapshot,scene}=await savedWorkflowFixture(page,'off');
+  const artifact=snapshot.artifacts[0],node=artifact.spec!.elements[inspector.binding];
+  if(fallback==='mismatched state')node.props.stateKey='independentInspector';
+  if(fallback==='native action')artifact.actions[inspector.action]={kind:'operation',operationId:'synthetic-inspector-operation'};
+  if(fallback==='passive')delete node.props.actionId;
+  const sourceText='Authored evidence for the supplied workflow inspector.';
+  snapshot.data.find(row=>row.id===`input-${inspector.binding}`)!.value={...scene.inputs[inspector.binding] as object,source:sourceText};
+  await page.goto('/');
+  const {tab,surface,evidence,button,item}=workflowInspector(page,inspector);
+  await tab.press('Enter');
+  await expect(surface).toBeVisible();
+  expect(await surface.getAttribute('data-inline-question')).toBeNull();
+  const ready=button(inspector.label);
+  if(fallback==='passive')await expect(ready).toHaveCount(0);
+  else{
+   await expect(ready).toBeDisabled();
+   await expect(surface.getByText(inspector.filler,{exact:true})).toBeVisible();
+  }
+  await item(inspector.subject).press('Enter');
+  await expect(item(inspector.subject)).toHaveAttribute(inspector.selected,'true');
+  await expect(surface.getByRole('heading',{name:inspector.subject,exact:true})).toBeVisible();
+  if(fallback!=='passive'){
+   await expect(ready).toBeEnabled();
+   if(await evidence.count())await expect(evidence.getByRole('button',{name:inspector.label,exact:true})).toHaveCount(0);
+  }
+  await surface.getByText('Source',{exact:true}).press('Enter');
+  await expect(surface.getByText(sourceText,{exact:true})).toBeVisible();
+  const board=page.locator('.workflow-board');
+  expect(await board.getAttribute('data-inline-proposal')).toBe(fallback==='mismatched state'&&inspector.tab==='Trace'?null:'true');
+  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ });
+}
+
 const navigationTrace={revision:'navigation-1',spans:[{id:'parent',name:'Parent',status:'ok'},{id:'branch',parentId:'parent',name:'Branch',status:'ok'},{id:'leaf',parentId:'branch',name:'Leaf',status:'error'},{id:'other',name:'Other root',status:'unknown'}]};
 async function traceState(page:Page,names:string[],entry:string,expanded:Record<string,boolean>,focused=entry){
  const tree=page.getByRole('tree',{name:'Supplied spans',exact:true});

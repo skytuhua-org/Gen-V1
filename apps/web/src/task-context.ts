@@ -3,6 +3,7 @@ import { createContext, createElement, useContext, useLayoutEffect, useRef, useS
 export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
 export const LinkedWorkflowTrace = createContext(false);
+export const LinkedWorkflowArchitecture = createContext(false);
 export const LinkedPlaceComparison = createContext(false);
 export const LinkedVisit = createContext(false);
 export const ImageExportSource = createContext<string | null>(null);
