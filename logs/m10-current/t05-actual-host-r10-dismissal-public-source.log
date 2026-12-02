@@ -1,0 +1,10 @@
+
+ RUN  v5.1.1 <checkout>
+
+·············
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  21:23:53
+   Duration  4.31s (tests 93%, import 5%, transform 2%)
+

@@ -9,6 +9,31 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 describe('desktop distribution custody',()=>{
+ it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-package-preflight-')),argv=process.argv;
+  const platform=Object.getOwnPropertyDescriptor(process,'platform')!,arch=Object.getOwnPropertyDescriptor(process,'arch')!;
+  vi.resetModules();
+  vi.doMock('electron-builder',()=>({build:vi.fn()}));
+  vi.doMock('../scripts/hermes-assets.ts',()=>({discoverHermesPython:async()=>({}),collectHermesPayload:async()=>({})}));
+  try{
+   Object.defineProperty(process,'platform',{...platform,value:'win32'});
+   Object.defineProperty(process,'arch',{...arch,value:'x64'});
+   process.argv=['node','package-desktop.ts','--output-root',root];
+   vi.stubEnv('HARNESS_INTEGRATION_WHEELS','relative-input');
+   const {version}=JSON.parse(await readFile('package.json','utf8'));
+   const release='desktop-release-'+version,receipt=join(root,release,'receipt.txt');
+   if(occupied){await mkdir(join(root,release));await writeFile(receipt,'preserve this release');}
+   await expect(import('../scripts/package-desktop.ts')).rejects.toThrow(occupied
+    ?'The desktop release destination already exists'
+    :'HARNESS_INTEGRATION_WHEELS must name an explicit absolute archive directory');
+   expect(await readdir(root)).toEqual(occupied?[release]:[]);
+   if(occupied)expect(await readFile(receipt,'utf8')).toBe('preserve this release');
+  }finally{
+   process.argv=argv;Object.defineProperty(process,'platform',platform);Object.defineProperty(process,'arch',arch);
+   vi.unstubAllEnvs();vi.doUnmock('electron-builder');vi.doUnmock('../scripts/hermes-assets.ts');
+   await rm(root,{recursive:true,force:true,maxRetries:5});
+  }
+ });
  it('never adopts an earlier stage with the same timestamp',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-stage-'));
   try{
@@ -175,7 +200,7 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
   mkdirSync(join(root,'scripts'));
   mkdirSync(join(root,'bin'));
   copyFileSync(new URL('../scripts/build.mjs',import.meta.url),join(root,'scripts','build.mjs'));
-  for(const name of ['build-widgets','build-plugin-runtime']){
+  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker']){
    writeFileSync(join(root,'scripts',name+'.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync('${name}.node-path',process.execPath);`);
   }
   for(const [name,line] of [['node','exit 23'],['pnpm','exit 0']]){
@@ -184,7 +209,7 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
    chmodSync(file,0o755);
   }
   expect(()=>execFileSync(process.execPath,['scripts/build.mjs'],{cwd:root,env:{...process.env,PATH:join(root,'bin')},stdio:'pipe'})).not.toThrow();
-  for(const name of ['build-widgets','build-plugin-runtime']){
+  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker']){
    expect(readFileSync(join(root,name+'.node-path'),'utf8')).toBe(process.execPath);
   }
  }finally{
