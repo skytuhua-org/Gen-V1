@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   Check,
   ChevronDown,
@@ -327,9 +329,9 @@ export function ShellSidebar({
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
           ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
           {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
-          {id: 'move-up', label: 'Move up', shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
+          {id: 'move-up', label: 'Move up', icon: <ArrowUp size={13} aria-hidden="true" />, shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, -1); }},
-          {id: 'move-down', label: 'Move down', shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
+          {id: 'move-down', label: 'Move down', icon: <ArrowDown size={13} aria-hidden="true" />, shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
