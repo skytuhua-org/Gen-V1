@@ -140,6 +140,7 @@ test('actual compact Settings uses every real section, complete grants/archive a
 test('account defaults refresh the unbound model catalog and model selection keeps exact command authority', async ({page}) => {
   const host = await setup(page); await host.open(); await host.nav.getByRole('tab', {name: 'Models & Accounts', exact: true}).click();
   const provider = host.dialog.locator('[data-provider="openai"]'); await provider.getByRole('radio', {name: 'Second account', exact: true}).check(); await provider.getByRole('button', {name: 'Use account', exact: true}).click();
+  await expect(provider.getByRole('button', {name: 'Use account', exact: true})).toBeDisabled();
   await expect(host.dialog.getByRole('combobox', {name: 'Default model', exact: true})).toBeEnabled();
   await host.dialog.getByRole('combobox', {name: 'Default model', exact: true}).click(); await page.getByRole('option', {name: 'Second model', exact: true}).click();
   await expect.poll(() => host.commands.some(command => command.type === 'settings.update' && command.payload.modelId === 'model-two')).toBe(true);
@@ -156,7 +157,7 @@ test('saved skill details use only the explicit endpoint when inspected', async 
 test('failed loading is explicit and retry loads real settings', async ({page}) => {
   const host = await setup(page); let fail = true; await page.route('**/api/shell/settings', route => fail ? route.fulfill({status: 503, json: {error: {message: 'Synthetic metadata failure'}}}) : route.fallback());
   await host.open(); await expect(host.dialog.getByRole('alert')).toContainText('Synthetic metadata failure'); expect(host.reads).not.toContain('/api/snapshot');
-  fail = false; await host.dialog.getByRole('button', {name: 'Retry settings', exact: true}).click(); await expect(host.nav).toBeVisible();
+  fail = false; await host.dialog.getByRole('button', {name: 'Reload settings', exact: true}).click(); await expect(host.nav).toBeVisible();
 });
 test('a changed scope aborts late metadata and the old result cannot replace the new scope', async ({page}) => {
   const host = await setup(page); let calls = 0, release!: () => void;
@@ -244,7 +245,7 @@ test('a refused or unconfirmed saved credential shows its readiness, explanation
   const host = await setup(page); let state = 'rejected'; const checks: string[] = [];
   const messages: Record<string, string> = {rejected: 'Kimi Code rejected this saved credential. Sign in again through the connection console. No app-side API billing fallback.', unavailable: 'Kimi Code could not confirm this saved credential (deadline, rate limit or provider error). Retry the check. No app-side API billing fallback.'};
   await page.route('**/api/account-auth?*', route => {const providerId = new URL(route.request().url()).searchParams.get('providerId')!; checks.push(providerId); return route.fulfill({json: {providerId, accountId: null, state, identity: {availability: 'unavailable', subject: null, email: null, organization: null, subscription: null}, lastCheckedAt: '2026-11-19T00:00:00.000Z', localSignout: true, message: messages[state]}});});
-  await host.open(); await host.nav.getByRole('button', {name: 'Models & Accounts', exact: true}).click(); await host.dialog.getByRole('button', {name: 'Kimi Code', exact: true}).click();
+  await host.open(); await host.nav.getByRole('tab', {name: 'Models & Accounts', exact: true}).click(); await host.dialog.getByRole('radio', {name: 'Kimi Code', exact: true}).click();
   const provider = host.dialog.locator('[data-provider="kimi-coding"]'), auth = provider.locator('.connection-account-auth');
   await expect(auth).toHaveAttribute('data-state', 'rejected'); await expect(auth.locator('.connection-auth-summary strong')).toHaveText('Not accepted'); await expect(auth).toContainText(messages.rejected);
   state = 'unavailable'; const kimiChecks = () => checks.filter(id => id === 'kimi-coding').length, before = kimiChecks(); await provider.getByRole('button', {name: 'Check connection', exact: true}).click();

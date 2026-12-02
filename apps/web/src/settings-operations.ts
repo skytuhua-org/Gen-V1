@@ -23,6 +23,8 @@ export function captureSettingsFocus(root: HTMLElement): SettingsFocusToken | nu
 
 export function restoreSettingsFocus(root: HTMLElement, token: SettingsFocusToken | null, deferred = false): boolean {
   if (!token || !root.isConnected || !root.closest('dialog[open]')) return false;
+  const current = root.ownerDocument.activeElement;
+  if (settingsElement(current) && current.closest('.ui-popover')) return true;
   if (token.active.isConnected && root.contains(token.active)) {
     if (usableSettingsControl(token.active)) {
       token.active.focus({ preventScroll: true });
