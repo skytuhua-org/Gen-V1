@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { taskDesignScenes } from '../../scripts/task-design-scenes';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
@@ -371,4 +371,328 @@ test('desktop source uses the ordinary renderer without a linked handoff form', 
   await expect(panel).toHaveAttribute('data-placement', 'floating');
   await expect(panel.locator('.document-window-prose')).toBeVisible();
   expect((await panel.boundingBox())!.height).toBe(640);
+});
+
+const draftHash = (text: string) => createHash('sha256').update(text).digest('hex');
+
+async function openDeliveryDraftReview(page: Page, motion: 'full' | 'reduced' | 'off') {
+  await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
+  const scene = taskDesignScenes().find(item => item.id === 'delivery')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+  snapshot.settings.theme = 'dark';
+  if (motion === 'off') snapshot.settings.preferences = { motion: 'off' };
+  snapshot.artifacts[0].title = scene.title;
+  snapshot.artifacts[0].actions.proposeDelivery = { kind: 'agent' };
+  snapshot.messages[0].role = 'user';
+  snapshot.messages[0].content = scene.request;
+  snapshot.threads[0].title = scene.threadTitle!;
+  snapshot.resources.push({
+    id: 'agreement', threadId: snapshot.threads[0].id, kind: 'attachment',
+    path: 'C:/synthetic-recording/agreement', label: 'agreement.pdf', writable: false, createdAt: snapshot.threads[0].createdAt,
+  });
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  const artifact = page.getByRole('region', { name: scene.title, exact: true });
+  const panel = artifact.getByRole('region', { name: 'Delivery handoff document window', exact: true });
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  return { host, artifact, panel, button, source: String(scene.inputs.handoff),
+    editor: panel.getByRole('textbox', { name: 'Document text', exact: true }),
+    prose: panel.locator('.document-window-prose'),
+    offer: panel.locator('.document-source-revision'),
+    notice: panel.getByText('New source available', { exact: true }),
+    replace: button('Replace draft'),
+    draft: () => host.snapshot.userStates[0].values.handoffDraft,
+  };
+}
+
+type SourceFrame = { body: number[]; scroll: number[]; offerHeight: number };
+
+async function captureDeliverySourceFrames(page: Page, body: Locator) {
+  await body.evaluate(node => {
+    const panel = node.closest('.document-text-window')!;
+    const conversation = node.closest('.conversation-scroll');
+    const frames: SourceFrame[] = [];
+    let frame: number;
+    const record = () => {
+      const box = node.getBoundingClientRect();
+      const offer = panel.querySelector<HTMLElement>('.document-source-revision');
+      frames.push({ body: [box.x, box.y, box.width, box.height], scroll: [node.scrollTop, conversation?.scrollTop ?? 0],
+        offerHeight: offer?.getBoundingClientRect().height ?? 0 });
+      frame = requestAnimationFrame(record);
+    };
+    record();
+    Object.assign(window, { deliverySourceFrames: { frames, stop: () => cancelAnimationFrame(frame) } });
+  });
+  return () => page.evaluate(() => {
+    const { frames, stop } = (window as unknown as { deliverySourceFrames: { frames: SourceFrame[]; stop: () => void } }).deliverySourceFrames;
+    stop();
+    return frames;
+  });
+}
+
+for (const motion of ['full', 'reduced', 'off'] as const) {
+  test(`desktop delivery anchors a draft when its source changes (${motion})`, async ({ page }) => {
+    const { host, artifact, panel, button, source, editor, prose, offer, notice, replace, draft } = await openDeliveryDraftReview(page, motion);
+    const note = artifact.getByRole('textbox', { name: 'Delivery note', exact: true });
+    const format = artifact.getByRole('combobox', { name: 'Format', exact: true });
+    const includeOriginal = artifact.getByRole('checkbox', { name: 'Include original in download', exact: true });
+    const prepare = artifact.getByRole('button', { name: 'Prepare download', exact: true });
+    const sourceFiles = artifact.getByRole('button', { name: 'Source files', exact: true });
+    await note.fill('Keep the reviewed bundle for the local handoff.');
+    await includeOriginal.uncheck();
+    await format.click();
+    await page.getByRole('option', { name: 'PDF and source', exact: true }).click();
+    await sourceFiles.press('Enter');
+    const sourcePdf = artifact.getByRole('link', { name: 'Open source PDF', exact: true });
+    await expect(sourcePdf).toHaveAttribute('href', '/api/resources/agreement/content');
+
+    await button('Edit draft').press('Enter');
+    await expect(editor).toBeFocused();
+    const oldEditor = await editor.elementHandle();
+    const oldProse = await prose.elementHandle();
+    const paragraphs = Array.from({ length: 32 }, (_, index) => `Local handoff detail ${index + 1}. Keep the reviewed agreement together.`);
+    const retained = [source, ...paragraphs].join('\n\n');
+    const exactDraft = (text: string, base: string) => ({ text, baseHash: draftHash(base), sourceId: 'binding:handoff' });
+    await editor.fill(retained);
+    await expect.poll(draft).toEqual(exactDraft(retained, source));
+    await page.evaluate(() => document.fonts.ready);
+    await panel.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
+    await editor.evaluate(node => {
+      (node as HTMLTextAreaElement).setSelectionRange(38, 45);
+      node.scrollTop = 150;
+    });
+    const selection = () => editor.evaluate(node => {
+      const field = node as HTMLTextAreaElement;
+      return [field.selectionStart, field.selectionEnd, field.scrollTop];
+    });
+    expect(await selection()).toEqual([38, 45, 150]);
+
+    const revealSource = async (body: Locator, text: string) => {
+      const stop = await captureDeliverySourceFrames(page, body);
+      host.setInput('handoff', text);
+      await host.publish();
+      await expect(notice).toBeVisible();
+      const footer = panel.locator(':scope > footer[data-delivery-source-footer]');
+      await expect(footer.getByRole('status').filter({ hasText: 'New source available' })).toHaveCount(1);
+      await expect(footer.getByRole('button', { name: 'Replace draft', exact: true })).toBeVisible();
+      await expect(panel.getByText('Local handoff draft', { exact: true })).toHaveCount(0);
+      await expect(panel.getByRole('button', { name: 'Use updated source', exact: true })).toHaveCount(0);
+      await expect(offer).toHaveAttribute('data-motion-phase', 'open');
+      const frames = await stop();
+      const [first] = frames;
+      const final = frames.at(-1)!;
+      expect(final.offerHeight).toBeGreaterThan(0);
+      expect(final.offerHeight).toBeLessThanOrEqual(36);
+      expect(frames.every(frame => frame.body.every((value, index) => Math.abs(value - first.body[index]) < .25)),
+        'The editor or preview stays anchored during every rendered frame').toBe(true);
+      expect(frames.map(frame => frame.scroll)).toEqual(frames.map(() => first.scroll));
+      const intermediate = frames.filter(frame => frame.offerHeight > 1 && frame.offerHeight < final.offerHeight - 1);
+      expect(intermediate.length > 0, 'Only full motion reveals the compact footer through intermediate heights').toBe(motion === 'full');
+      await expect(replace).toBeEnabled();
+    };
+
+    const revised = source.replace('saving the delivery bundle.', 'saving the revised delivery bundle.');
+    await revealSource(editor, revised);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(retained);
+    expect(await selection()).toEqual([38, 45, 150]);
+    expect(draft()).toEqual(exactDraft(retained, source));
+    expect(await editor.evaluate((node, previous) => node === previous, oldEditor)).toBe(true);
+
+    await replace.press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(revised);
+    await expect.poll(draft).toEqual(exactDraft(revised, revised));
+    await expect(replace).toHaveCount(0);
+    await expect(offer).toHaveAttribute('data-motion-phase', 'closed');
+    expect(await editor.evaluate((node, previous) => node === previous, oldEditor)).toBe(true);
+
+    const retainedPreview = [revised, ...paragraphs].join('\n\n');
+    await editor.fill(retainedPreview);
+    await expect.poll(draft).toEqual(exactDraft(retainedPreview, revised));
+    await button('Preview draft').press('Enter');
+    const edit = button('Edit draft');
+    await expect(edit).toBeFocused();
+    const oldEdit = await edit.elementHandle();
+    await expect(prose.getByText(paragraphs[0], { exact: true })).toBeVisible();
+    await panel.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
+    const previewScroll = await prose.evaluate(node => {
+      const scroll = node.closest('.conversation-scroll')!;
+      scroll.scrollTop = 80;
+      return scroll.scrollTop;
+    });
+    expect(previewScroll).toBeGreaterThan(0);
+    const newest = revised.replace('revised delivery bundle', 'final review bundle');
+    await revealSource(prose, newest);
+    await expect(edit).toBeFocused();
+    await expect(prose.getByText(paragraphs[0], { exact: true })).toBeVisible();
+    expect(draft()).toEqual(exactDraft(retainedPreview, revised));
+    expect(await prose.evaluate((node, previous) => node === previous, oldProse)).toBe(true);
+
+    await replace.press('Enter');
+    await expect(edit).toBeFocused();
+    expect(await edit.evaluate((node, previous) => node === previous, oldEdit)).toBe(true);
+    await expect(prose.getByText('Please review the completed service agreement before saving the final review bundle.', { exact: true })).toBeVisible();
+    await expect(prose.getByText(paragraphs[0], { exact: true })).toHaveCount(0);
+    await expect.poll(draft).toEqual(exactDraft(newest, newest));
+    expect(await prose.evaluate((node, previous) => node === previous, oldProse)).toBe(true);
+
+    await expect(note).toHaveValue('Keep the reviewed bundle for the local handoff.');
+    await expect(format).toHaveText('PDF and source');
+    await expect(includeOriginal).not.toBeChecked();
+    await expect(sourceFiles).toHaveAttribute('aria-expanded', 'true');
+    await expect(sourcePdf).toHaveAttribute('href', '/api/resources/agreement/content');
+    await expect(prepare).toBeEnabled();
+    expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
+  });
+}
+
+type DeliveryHashes = {
+  hold: (revision: string, text: string) => void;
+  waiting: () => string[];
+  release: (revision: string) => void;
+};
+
+async function controlDeliverySourceHashes(page: Page) {
+  await page.addInitScript(() => {
+    const digest = SubtleCrypto.prototype.digest;
+    const held = new Map<string, string>();
+    const pending = new Map<string, () => void>();
+    SubtleCrypto.prototype.digest = function (algorithm, data) {
+      const text = new TextDecoder().decode(data);
+      const revision = held.get(text);
+      const result = digest.call(this, algorithm, data);
+      if (!revision) return result;
+      held.delete(text);
+      return new Promise<void>(resolve => { pending.set(revision, resolve); }).then(() => result);
+    };
+    const control: DeliveryHashes = {
+      hold: (revision, text) => { held.set(text, revision); },
+      waiting: () => [...pending.keys()],
+      release: revision => {
+        const resume = pending.get(revision);
+        if (!resume) throw new Error(`Missing pending revision ${revision}`);
+        pending.delete(revision);
+        resume();
+      },
+    };
+    Object.assign(window, { deliveryDraftHashes: control });
+  });
+  return {
+    hold: (revision: string, text: string) => page.evaluate(([key, value]) =>
+      (window as unknown as { deliveryDraftHashes: DeliveryHashes }).deliveryDraftHashes.hold(key, value), [revision, text] as const),
+    waiting: () => page.evaluate(() =>
+      (window as unknown as { deliveryDraftHashes: DeliveryHashes }).deliveryDraftHashes.waiting()),
+    release: (revision: string) => page.evaluate(key =>
+      (window as unknown as { deliveryDraftHashes: DeliveryHashes }).deliveryDraftHashes.release(key), revision),
+  };
+}
+
+test('desktop delivery keeps typing available and guards a superseded source offer', async ({ page }) => {
+  const { hold, waiting, release } = await controlDeliverySourceHashes(page);
+  const { host, button, source, editor, offer, replace, draft } = await openDeliveryDraftReview(page, 'off');
+  const exactDraft = (text: string, base: string) => ({ text, baseHash: draftHash(base), sourceId: 'binding:handoff' });
+  await button('Edit draft').press('Enter');
+  const localDraft = source + '\n\nRetain these delivery notes.';
+  await editor.fill(localDraft);
+  await expect.poll(draft).toEqual(exactDraft(localDraft, source));
+
+  const second = source + '\n\nThis is the second verified source.';
+  await hold('second', second);
+  host.setInput('handoff', second);
+  await host.publish();
+  await expect.poll(waiting).toEqual(['second']);
+  await expect(editor).toBeFocused();
+  await expect(editor).toBeEditable({ timeout: 3000 });
+  await expect(replace).toHaveCount(0);
+  await editor.press('End');
+  await page.keyboard.insertText(' Keep typing.');
+  const firstEdit = localDraft + ' Keep typing.';
+  await expect.poll(draft).toEqual(exactDraft(firstEdit, source));
+
+  await release('second');
+  await expect(replace).toBeEnabled();
+  await expect(offer).toHaveAttribute('data-motion-phase', 'open');
+  await replace.focus();
+  await expect(replace).toBeFocused();
+  const oldReplace = await replace.elementHandle();
+
+  const third = source + '\n\nThis is the third verified source.';
+  await hold('third', third);
+  host.setInput('handoff', third);
+  await host.publish();
+  await expect.poll(waiting).toEqual(['third']);
+  await expect(replace).toHaveAttribute('aria-disabled', 'true');
+  await expect(replace).toBeFocused();
+  expect(await replace.evaluate((node, previous) => node === previous, oldReplace)).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(replace).toBeFocused();
+  await expect(editor).toHaveValue(firstEdit);
+  expect(draft()).toEqual(exactDraft(firstEdit, source));
+
+  await editor.focus();
+  await editor.press('End');
+  await page.keyboard.insertText(' Still local.');
+  const secondEdit = firstEdit + ' Still local.';
+  await expect.poll(draft).toEqual(exactDraft(secondEdit, source));
+  await release('third');
+  await expect(replace).toBeEnabled();
+  await expect(editor).toBeFocused();
+  expect(await replace.evaluate((node, previous) => node === previous, oldReplace)).toBe(true);
+  await expect(editor).toHaveValue(secondEdit);
+  await replace.press('Enter');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue(third);
+  await expect.poll(draft).toEqual(exactDraft(third, third));
+  await expect(replace).toHaveCount(0);
+  const adopted = host.commands.filter(command => command.type === 'state.save')
+    .map(command => (command.payload.values as { handoffDraft?: { text?: string } }).handoffDraft?.text)
+    .filter(text => text === second || text === third);
+  expect(adopted).toEqual([third]);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
+});
+
+test('desktop delivery restores focus when the verified source returns to the retained base', async ({ page }) => {
+  const { hold, waiting, release } = await controlDeliverySourceHashes(page);
+  const { host, button, source, editor, prose, offer, replace, draft } = await openDeliveryDraftReview(page, 'off');
+  await button('Edit draft').press('Enter');
+  const retain = 'Keep the local handoff note.';
+  const retained = source + '\n\n' + retain;
+  const exactDraft = { text: retained, baseHash: draftHash(source), sourceId: 'binding:handoff' };
+  await editor.fill(retained);
+  await expect.poll(draft).toEqual(exactDraft);
+
+  for (const view of ['editor', 'preview'] as const) {
+    if (view === 'preview') await button('Preview draft').press('Enter');
+    const destination = view === 'editor' ? editor : button('Edit draft');
+    const destinationNode = await destination.elementHandle();
+    const newer = source + `\n\nOffer the newer revision in ${view}.`;
+    host.setInput('handoff', newer);
+    await host.publish();
+    await expect(replace).toBeEnabled();
+    await replace.focus();
+    const replacementNode = await replace.elementHandle();
+
+    await hold(view, source);
+    host.setInput('handoff', source);
+    await host.publish();
+    await expect.poll(waiting).toEqual([view]);
+    await expect(replace).toHaveAttribute('aria-disabled', 'true');
+    await expect(replace).toBeFocused();
+    expect(await replace.evaluate((node, previous) => node === previous, replacementNode)).toBe(true);
+    await page.keyboard.press('Enter');
+    expect(draft()).toEqual(exactDraft);
+
+    await release(view);
+    await expect(replace).toHaveCount(0);
+    await expect(offer).toHaveAttribute('data-motion-phase', 'closed');
+    await expect.soft(destination, `The retired offer returns focus to the existing ${view} control`).toBeFocused({ timeout: 1200 });
+    expect(await destination.evaluate((node, previous) => node === previous, destinationNode)).toBe(true);
+    if (view === 'editor') await expect(editor).toHaveValue(retained);
+    else await expect(prose.getByText(retain, { exact: true })).toBeVisible();
+    expect(draft()).toEqual(exactDraft);
+  }
+  expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
 });

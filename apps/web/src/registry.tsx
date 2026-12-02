@@ -67,6 +67,7 @@ const OmitMigrationTotal = createContext(false);
 type DeliverySourcePanel = { children: string[]; fileBinding: string };
 type DeliveryHandoff = { note: string; original: string; formChildren: string[]; source?: DeliverySourcePanel };
 const DeliveryHandoffContext = createContext<DeliveryHandoff | null>(null);
+const DeliverySourceReviewContext = createContext(false);
 const DeliveryFieldsContext = createContext<DeliveryHandoff | null>(null);
 const DeliverySourceBinding = createContext<string | null>(null);
 const WorkflowInspectorTabs = createContext({ architecture: -1, trace: -1 });
@@ -407,9 +408,15 @@ function Split({ element, children }: ComponentRenderProps) {
     }
   }
   const delivery = types.length === 2 ? deliveryHandoff(element, elements) : null;
-  if (delivery) return <DeliveryHandoffContext value={delivery}>
-    <div className="surface-split" data-delivery-handoff style={{ gridTemplateColumns: columns }}>{children}</div>
-  </DeliveryHandoffContext>;
+  if (delivery) {
+    const [document, inspector] = Children.toArray(children);
+    return <DeliveryHandoffContext value={delivery}>
+      <div className="surface-split" data-delivery-handoff style={{ gridTemplateColumns: columns }}>
+        <DeliverySourceReviewContext value={true}>{document}</DeliverySourceReviewContext>
+        {inspector}
+      </div>
+    </DeliveryHandoffContext>;
+  }
   if (types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1) {
     const signing = linkedSigningDocument(element, elements, agentActions);
     return <DocumentPair columns={columns} split>{signing ? <LinkedSigningDocument binding={signing}>{children}</LinkedSigningDocument> : children}</DocumentPair>;
@@ -531,7 +538,20 @@ function Tree({ element: { props } }: ComponentRenderProps) {
 }
 function Code({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <figure className="code-block">{props.title ? <figcaption>{string(props.title)}</figcaption> : null}<pre><code>{typeof data === 'string' ? data : string(props.code, string(props.content, data ? display(data) : ''))}</code></pre></figure>; }
 function Diff({ element: { props } }: ComponentRenderProps) { const data = useData(props); const pair = data && typeof data === 'object' ? obj(data) : props; const code = typeof data === 'string' ? data : typeof pair.before === 'string' || typeof pair.after === 'string' ? [...string(pair.before).split('\n').map(line => `- ${line}`), ...string(pair.after).split('\n').map(line => `+ ${line}`)].join('\n') : string(props.diff, string(props.content)); return <pre className="diff">{code.split('\n').map((line, i) => <div key={i} className={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''}>{line || ' '}</div>)}</pre>; }
-function Document({ element: { props }, children }: ComponentRenderProps) { const data = useData(props); const text=typeof props.text==='string'?props.text:typeof data==='string'?data:undefined;const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';if(props.presentation==='window'||props.presentation==='embedded')return <WindowDocument props={props} text={text}/>; return <section className={`document${props.download ? ' document-download' : ''}`}><div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>{props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>; }
+function Document({ element: { props }, children }: ComponentRenderProps) {
+  const data = useData(props), deliverySourceReview = useContext(DeliverySourceReviewContext);
+  const text = typeof props.text === 'string' ? props.text : typeof data === 'string' ? data : undefined;
+  if (props.presentation === 'window' || props.presentation === 'embedded') {
+    return <WindowDocument props={props} text={text} deliverySourceReview={deliverySourceReview} />;
+  }
+  const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';
+  return <section className={`document${props.download ? ' document-download' : ''}`}>
+    <div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>
+    {props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}
+    {children}
+    {typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}
+  </section>;
+}
 function Progress({ element: { props } }: ComponentRenderProps) { const source = useData(props); const value = Number(source ?? props.value); const max = Number(props.max) || 100; return <div className="surface-progress"><div>{string(props.label)}{Number.isFinite(value) && <span>{value} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={Number.isFinite(value) ? value : undefined} max={max} /></div>; }
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
 function Timeline({ element: { props } }: ComponentRenderProps) {

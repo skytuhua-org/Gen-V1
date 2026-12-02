@@ -10,7 +10,7 @@ import {useDocumentEvidence} from './document-evidence';
 import {statePath} from './task-context';
 import {Markdown} from './Markdown';
 import {useDesktop,useDesktopCloseGuard} from './desktop-context';
-import {animateTask,reducedMotion} from './task-motion';
+import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import './document-window.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 
@@ -44,7 +44,7 @@ async function readText(response:Response){
 }
 
 /** A presentation of the owning artifact's text and draft, never a separate editor session. */
-export function WindowDocument({props,text}:{props:Record<string,unknown>;text?:string}){
+export function WindowDocument({props,text,deliverySourceReview=false}:{props:Record<string,unknown>;text?:string;deliverySourceReview?:boolean}){
  const workspace=useWorkspace(),scope=useSecureArtifact(),evidence=useDocumentEvidence(),desktop=useDesktop(),store=useStateStore(),localId=useId();
  const id=`${scope?.artifactId??'document'}:${localId}`,title=typeof props.title==='string'?props.title:'Document';
  const embedded=props.presentation==='embedded';
@@ -55,6 +55,7 @@ export function WindowDocument({props,text}:{props:Record<string,unknown>;text?:
  const controlled=Boolean(workspace.requestOpenDocument),moved=controlled?workspace.documentWindow?.id===id:localOpen;
  const open=(moved||embedded)&&scope?.active!==false&&scope?.editable!==false;
  const placement=embedded&&!moved?'embedded':controlled?workspace.documentWindow?.placement??'docked':localPlacement;
+ const compactSourceReview=deliverySourceReview&&placement==='embedded';
  const resourceId=typeof props.resourceId==='string'?props.resourceId:undefined,path=typeof props.resourcePath==='string'?props.resourcePath:'';
  const grant=resourceId?evidence?.resources.find(item=>item.id===resourceId&&item.threadId===scope?.threadId):undefined;
  const allowed=!resourceId||Boolean(grant),sourceId=resourceId?JSON.stringify([resourceId,path,grant?.identity??grant?.createdAt]):`binding:${String(props.dataBinding??'text')}`;
@@ -64,10 +65,53 @@ export function WindowDocument({props,text}:{props:Record<string,unknown>;text?:
  let sourceError='';try{if(source!==undefined)bounded(source);}catch(cause){sourceError=cause instanceof Error?cause.message:'Document unavailable.';}
  const visibleSource=allowed&&!sourceError?source:undefined,display=draft?.text??visibleSource??'';
  const [fingerprint,setFingerprint]=useState<{text:string;id:string;hash:string}|null>(null),[editError,setEditError]=useState('');
- const sourceHash=fingerprint?.id===sourceId&&fingerprint.text===visibleSource?fingerprint.hash:undefined,changed=Boolean(draft&&sourceHash&&(draft.baseHash?draft.baseHash!==sourceHash:draft.baseText!==visibleSource));
- useEffect(()=>{if(visibleSource===undefined)return;let current=true;void crypto.subtle.digest('SHA-256',new TextEncoder().encode(visibleSource)).then(bytes=>{if(current)setFingerprint({id:sourceId,text:visibleSource,hash:Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('')});}).catch(()=>{if(current)setEditError('The document could not be prepared for editing. Reopen it to try again.');});return()=>{current=false;};},[visibleSource,sourceId]);
- const saveDraft=(nextText:string,adopt=false)=>{if(!sourceHash||foreignDraft)return;try{bounded(nextText);const next={text:nextText,baseHash:adopt?sourceHash:draft?.baseHash??(draft?.baseText!==undefined&&draft.baseText!==visibleSource?undefined:sourceHash),...(draft?.baseText!==undefined&&draft.baseText!==visibleSource&&!adopt?{baseText:draft.baseText}:{}),sourceId};const values={...(store.getSnapshot().values as Record<string,unknown>),[String(props.editableStateKey)]:next};if(JSON.stringify(values).length>131072)throw new Error('This edit exceeds the saved draft limit. Shorten it before continuing.');store.set(draftPath,next);setEditError('');}catch(cause){setEditError(cause instanceof Error?cause.message:'The draft could not be saved.');}};
+ const verifiedSource=fingerprint?.id===sourceId?fingerprint:null;
+ const sourceHash=verifiedSource?.text===visibleSource?verifiedSource?.hash:undefined;
+ const sourceDiffers=Boolean(draft&&verifiedSource&&(draft.baseHash?draft.baseHash!==verifiedSource.hash:draft.baseText!==verifiedSource.text));
+ const changed=Boolean(sourceHash&&sourceDiffers);
+ const offerSource=compactSourceReview&&visibleSource!==undefined&&sourceDiffers;
+ const canEditDraft=!foreignDraft&&Boolean(sourceHash||compactSourceReview&&draft&&visibleSource!==undefined);
+ const saveDraft=(nextText:string,adopt=false)=>{
+  if(!canEditDraft||adopt&&!sourceHash)return false;
+  try{
+   bounded(nextText);
+   const keepBaseText=!adopt&&draft?.baseText!==undefined&&(!sourceHash||draft.baseText!==visibleSource);
+   const baseHash=adopt?sourceHash:draft?.baseHash??(keepBaseText?undefined:sourceHash);
+   const next:Draft={text:nextText,baseHash,...(keepBaseText?{baseText:draft?.baseText}:{}),sourceId};
+   const values={...(store.getSnapshot().values as Record<string,unknown>),[String(props.editableStateKey)]:next};
+   if(JSON.stringify(values).length>131072)throw new Error('This edit exceeds the saved draft limit. Shorten it before continuing.');
+   store.set(draftPath,next);setEditError('');
+   return true;
+  }catch(cause){
+   setEditError(cause instanceof Error?cause.message:'The draft could not be saved.');
+   return false;
+  }
+ };
  const windowRef=useRef<HTMLElement>(null),editor=useRef<HTMLTextAreaElement>(null),prose=useRef<HTMLDivElement>(null),editToggle=useRef<HTMLButtonElement>(null),opener=useRef<HTMLButtonElement>(null),stopDrag=useRef<()=>void>(()=>{}),dragPointer=useRef<number|null>(null),focused=useRef(false),previousOpen=useRef<boolean|undefined>(undefined),[rendered,setRendered]=useState(open),[position,setPosition]=useState<{x:number;y:number}|null>(null);
+ const sourceReplace=useRef<HTMLButtonElement>(null);
+ const focusDraft=()=>{
+  const edit=editor.current;
+  (edit&&!edit.hidden?edit:editToggle.current)?.focus({preventScroll:true});
+ };
+ useEffect(()=>{
+  if(visibleSource===undefined)return;
+  let current=true;
+  void crypto.subtle.digest('SHA-256',new TextEncoder().encode(visibleSource)).then(bytes=>{
+   if(!current)return;
+   const hash=Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+   if(sourceReplace.current&&sourceReplace.current===document.activeElement){
+    const latest=draftValue(store.get(draftPath));
+    const returnedToDraft=latest?.sourceId===sourceId&&(latest.baseHash?latest.baseHash===hash:latest.baseText===visibleSource);
+    // Keep focus before the retiring offer becomes inert.
+    if(returnedToDraft)focusDraft();
+   }
+   setFingerprint({id:sourceId,text:visibleSource,hash});
+  }).catch(()=>{if(current)setEditError('The document could not be prepared for editing. Reopen it to try again.');});
+  return()=>{current=false;};
+ },[visibleSource,sourceId,draftPath,store]);
+ const replaceSource=()=>{
+  if(changed&&visibleSource!==undefined&&saveDraft(visibleSource,true))focusDraft();
+ };
  const previousEditing=useRef(editing);
  useLayoutEffect(()=>{
   if(!embedded||previousEditing.current===editing)return;
@@ -126,17 +170,25 @@ export function WindowDocument({props,text}:{props:Record<string,unknown>;text?:
  const unavailable=!allowed?'Access to this document is no longer available.':sourceError||error;
  const panel=(open||rendered)&&<section ref={windowRef} role="region" aria-label={`${title} document window`} className="document-text-window" data-escape-scope={placement!=='embedded'?'':undefined} data-placement={placement} data-native-owner={nativeOwner} inert={!open} aria-hidden={!open} style={style} onScrollCapture={rememberView} onKeyDown={event=>{if(placement!=='embedded'&&event.key==='Escape'&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.stopPropagation();close();}}}>
   <header>{placement==='embedded'?<div className="document-window-heading"><FileText size={14}/><strong>{title}</strong></div>:<button className="document-window-move" aria-label={`Move ${title}`} onPointerDown={move} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const box=windowRef.current!.getBoundingClientRect();moveTo(box.left+(event.key==='ArrowRight'?12:event.key==='ArrowLeft'?-12:0),box.top+(event.key==='ArrowDown'?12:event.key==='ArrowUp'?-12:0));}}><GripVertical size={14}/><strong>{title}</strong></button>}
-   {embedded&&typeof props.editableStateKey==='string'&&<button ref={editToggle} type="button" className="quiet document-edit-toggle" disabled={!editing&&(!sourceHash||foreignDraft)} onClick={()=>setEditing(value=>!value)}>{editing?'Preview draft':'Edit draft'}</button>}
+   {embedded&&typeof props.editableStateKey==='string'&&<button ref={editToggle} type="button" className="quiet document-edit-toggle" disabled={!editing&&!canEditDraft} onClick={()=>setEditing(value=>!value)}>{editing?'Preview draft':'Edit draft'}</button>}
    <button className="icon-button" aria-label={placement==='docked'?'Float document':'Dock document'} onClick={()=>{setPosition(null);if(placement==='embedded')launch();else place(placement==='docked'?'floating':'docked');}}>{placement==='docked'?<PanelRightClose size={15}/>:<PanelRightOpen size={15}/>}</button>
    {placement!=='embedded'&&<button className="icon-button document-window-close" aria-label={embedded?'Return to handoff':'Close document'} onClick={close}><X size={15}/></button>}
   </header>
   {unavailable?<ErrorState className="document-window-message" message={unavailable} onRetry={allowed&&resourceId?()=>setRetry(value=>value+1):undefined}/>:visibleSource===undefined?<p className="document-window-message" role="status">{reading?'Reading document…':'Document content is not available.'}</p>:<>
-   {changed&&<div className="document-source-update" role="status"><span>New source available</span><button className="quiet" onClick={()=>saveDraft(visibleSource,true)}>Use updated source</button></div>}
+   {!compactSourceReview&&changed&&<div className="document-source-update" role="status"><span>New source available</span><button className="quiet" onClick={()=>saveDraft(visibleSource,true)}>Use updated source</button></div>}
    {foreignDraft&&<p className="document-window-message" role="status">A draft for another source is retained. Reopen that document to edit it.</p>}
    {editError&&<p className="document-window-message error-text" role="alert">{editError}</p>}
-   {Boolean(props.editableStateKey)&&<textarea ref={editor} hidden={!showEditor} className="document-text-editor" aria-label="Document text" value={display} maxLength={MAX_CHARS} readOnly={!sourceHash||foreignDraft} onChange={event=>saveDraft(event.target.value)}/>}
+   {Boolean(props.editableStateKey)&&<textarea ref={editor} hidden={!showEditor} className="document-text-editor" aria-label="Document text" value={display} maxLength={MAX_CHARS} readOnly={!canEditDraft} onChange={event=>saveDraft(event.target.value)}/>}
    {(!showEditor||embedded)&&<div ref={prose} hidden={showEditor} className="document-window-prose">{!showEditor&&<Markdown text={display}/>}</div>}
-   <footer>{props.editableStateKey?<span role="status">{scope?.saveStatus??'Draft retained locally'}</span>:<span>Prepared document</span>}<span>{embedded?'Local handoff draft':'Editing this draft does not deliver it.'}</span></footer>
+   <footer data-delivery-source-footer={compactSourceReview||undefined}>
+    {props.editableStateKey?<span role="status">{scope?.saveStatus??'Draft retained locally'}</span>:<span>Prepared document</span>}
+    {compactSourceReview?<MotionRegion open={offerSource} className="document-source-revision">
+     <div className="document-source-revision-content">
+      <span role="status">{offerSource?'New source available':''}</span>
+      <button ref={sourceReplace} type="button" className="quiet" aria-disabled={!changed} onClick={replaceSource}>Replace draft</button>
+     </div>
+    </MotionRegion>:<span>{embedded?'Local handoff draft':'Editing this draft does not deliver it.'}</span>}
+   </footer>
   </>}
  </section>;
  if(embedded)return <div className="document-embedded">{panel}</div>;

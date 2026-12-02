@@ -43,6 +43,13 @@
 .document-text-window .document-edit-toggle {flex:none;min-height:30px;padding:4px 8px;color:var(--text);font-size:12px;}
 .document-text-window :is(.document-text-editor,.document-window-prose)[hidden] {display:none;}
 .document-text-window[data-placement=embedded]>footer {flex-direction:row;flex-wrap:wrap;gap:4px 12px;padding:8px 12px;}
+.document-text-window>footer[data-delivery-source-footer] {align-items:center;flex-wrap:nowrap;gap:var(--ui-space-2);}
+.document-text-window>footer[data-delivery-source-footer]>span {min-width:0;overflow-wrap:anywhere;}
+.document-source-revision {flex:1;min-width:0;}
+.document-source-revision-content {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--ui-space-1) var(--ui-space-2);font-size:11px;}
+.document-source-revision-content>.quiet {min-height:var(--ui-row-compact);padding:2px var(--ui-space-2);font-size:11px;}
+.document-source-revision-content>.quiet:focus-visible {outline-offset:-2px;}
+.document-source-revision-content>.quiet[aria-disabled=true] {color:var(--muted);cursor:default;}
 .document-text-window[data-placement=embedded] .document-window-prose .markdown {font-size:inherit;line-height:1.55;}
 .document-text-window[data-placement=embedded] .document-window-prose .markdown :is(h1,h2,h3) {font-size:13px;margin-block:10px 4px;}
 .document-text-window[data-placement=embedded] .document-window-prose .markdown :is(h1,h2,h3):first-child {margin-top:0;}
