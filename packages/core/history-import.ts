@@ -180,13 +180,14 @@ interface ImportSafetyReport {
 function inspectArchiveSafety(doc: ArchiveV1Document): ImportSafetyReport {
   const secretFields: ImportFieldReportV1[] = [];
   const accessLinks: ImportAccessLinkV1[] = [];
+  const boundedPath = (path: string) => path.length <= 300 ? path : `${path.slice(0, 240)}…${path.slice(-59)}`;
   const push = <T>(list: T[], item: T) => { if (list.length < 256) list.push(item); };
   const scanText = (pathFor: () => string, value: unknown) => {
     if (typeof value !== 'string' || !value) return;
     URL_PATTERN.lastIndex = 0;
     for (const match of value.matchAll(URL_PATTERN)) {
       const found = linkKind(match[0]);
-      if (found) push(accessLinks, { path: pathFor(), kind: found.kind, host: found.host });
+      if (found) push(accessLinks, { path: boundedPath(pathFor()), kind: found.kind, host: found.host });
     }
   };
   type ScanFrame = { value: unknown; segment: string; parent: ScanFrame | null };
@@ -212,7 +213,7 @@ function inspectArchiveSafety(doc: ArchiveV1Document): ImportSafetyReport {
       if (current && typeof current === 'object')
         for (const [field, nested] of Object.entries(current)) {
           const child: ScanFrame = { value: nested, segment: field, parent: frame };
-          if (secretField(field)) push(secretFields, { path: pathFor(child), field });
+          if (secretField(field)) push(secretFields, { path: boundedPath(pathFor(child)), field });
           stack.push(child);
         }
     }
@@ -365,8 +366,8 @@ const fencedReceipt = (owner: ImportOwner, receipt: ImportReceiptV1 | null): Imp
 
 export interface CommitOutcome { receipt: ImportReceiptV1; conversations: string[]; deduplicated: boolean }
 
-/** Runs inside Store.command — the validated entity set and its receipt are
- * published atomically. A secret-classified document cannot publish. */
+/** Runs inside Store.command — the validated redacted entity set and its
+ * receipt are published atomically. Unscrubbed legacy staging cannot publish. */
 export function commitImport(store: Store, owner: ImportOwner, importId: string): CommitOutcome {
   const staging = store.get<ImportStagingV1>('importStaging', importId);
   if (!staging) {

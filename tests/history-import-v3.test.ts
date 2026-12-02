@@ -198,6 +198,22 @@ describe('host import commands', () => {
     expect(imported.provenance).toMatchObject({ apiKey: '[redacted-secret-field]', nested: { clientSecret: '[redacted-secret-field]' } });
     expect(imported.messages[0]!.text).toContain('token=redacted');
   });
+  it('stages and commits deeply nested redacted provenance with bounded report paths', async () => {
+    __setCapabilityFlagForTests('sessions.inertImportV1', true);
+    const f = await fixture();
+    let nested: unknown = { apiKey: 'PRIVATE-DEEP' };
+    for (let index = 0; index < 3000; index++) nested = [nested];
+    const staged = (await stage(f, archive({ provenance: { nested } }))).result as {
+      staged: { importId: string };
+      preview: { secretFields: { path: string; field: string }[] };
+    };
+    const report = staged.preview.secretFields.find(item => item.field === 'apiKey');
+    expect(report).toBeTruthy();
+    expect(report!.path.length).toBeLessThanOrEqual(300);
+    const committed = (await f.send('historyImport.commit', { importId: staged.staged.importId }, f.thread.id)).result as { receipt: ImportReceiptV1 };
+    expect(committed.receipt.messageCount).toBe(2);
+    expect(JSON.stringify(f.store.all('importedConversation', f.thread.id))).not.toContain('PRIVATE-DEEP');
+  });
   it('keeps imported system/tool text inert — no operations, grants, memory or runtime dispatch', async () => {
     __setCapabilityFlagForTests('sessions.inertImportV1', true);
     const f = await fixture();
