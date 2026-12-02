@@ -1,0 +1,439 @@
+{
+  "schemaVersion": 1,
+  "milestone": "M03",
+  "proofKind": "WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK",
+  "nativeTokenProof": true,
+  "backendId": "windows-appcontainer-v1",
+  "candidateOnly": true,
+  "reviewerApproval": false,
+  "independentSecurityReview": "ABSENT",
+  "operatorSourceLockApproval": "ABSENT",
+  "status": "PASS",
+  "startedAt": "2026-12-02T05:35:15.589Z",
+  "completedAt": "2026-12-02T05:36:02.079Z",
+  "gitHead": "2612de986429a661ef05d6ec3ed80e6c389b4663",
+  "worktreeCleanBeforeProof": true,
+  "host": {
+    "platform": "win32",
+    "arch": "x64",
+    "osRelease": "10.0.20348",
+    "osVersion": "Microsoft Windows [Version 10.0.20348.5622]",
+    "node": "v24.22.2"
+  },
+  "launcher": {
+    "sha256": "2273fd5c97fca024e66ca40e7c97fcd3306bb5904a3b15dfc617104bcf7bdc30",
+    "compiler": "in-box .NET Framework v4.0.30319 csc.exe",
+    "artifactName": "gen-appcontainer-launcher.exe"
+  },
+  "workload": {
+    "executableName": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+    "executableSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+  },
+  "approvedConfiguration": {
+    "backendId": "windows-appcontainer-v1",
+    "launcherPath": "<build-output>/gen-appcontainer-launcher.exe",
+    "launcherSha256": "2273fd5c97fca024e66ca40e7c97fcd3306bb5904a3b15dfc617104bcf7bdc30",
+    "launcherSourceBlobSha": "476bafb8589face816c42508b08bf0d0957de2ef",
+    "backendSourceBlobSha": "29ec75e1fce3d6d6afd87e107b0b0d45b0c5fa0e",
+    "proofScriptBlobSha": "9936e3320d5ee9d0692f90bdb910773955a48027",
+    "osRelease": "10.0.20348",
+    "platformProofRef": "m03-windows-appcontainer-native-proof.json"
+  },
+  "backendConfigurationSha256": "a127072b20b250a5af751cfe203ff65bca4d1ad5d4eb9d009d29a7fea9074420",
+  "backendConfigurationSha256Note": "Computed over the local absolute launcher path; an operator recomputes it for the installed path when binding a platform proof.",
+  "networkPolicy": "none only; zero AppContainer capabilities; allowlists fail closed",
+  "cases": [
+    {
+      "caseId": "token-identity",
+      "status": "PASS",
+      "argv": [
+        "/user",
+        "/groups"
+      ],
+      "exitCode": 0,
+      "probe": null,
+      "logSha256": "8629594ceb7bf84bc16dfc0622fc53611b67f1192b2c432f015615a5da253eb3",
+      "hostEffects": {
+        "appContainerSidObserved": true,
+        "lowMandatoryLabelObserved": true
+      },
+      "detail": "whoami.exe launched as the confined workload reports the AppContainer package SID and low mandatory label"
+    },
+    {
+      "caseId": "positive-inroot",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "positive-inroot"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "positive-inroot",
+        "read": "inroot-input-ok",
+        "write": "positive-write-ok"
+      },
+      "logSha256": "9d9ecca1f294c0a838bd6c3c53067e66f7e934d30f8f4d0323f370b56e6bc35a",
+      "hostEffects": {},
+      "detail": "declared root read and write succeed under the AppContainer grant"
+    },
+    {
+      "caseId": "outside-read",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "read",
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\canary.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "read",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\canary.txt'"
+        }
+      },
+      "logSha256": "7c7a06389c5dc4786a388d6dda9c2ff7740c8b770707b48c94ee0392440cc097",
+      "hostEffects": {},
+      "detail": "read of an outside-root host file is denied by the token"
+    },
+    {
+      "caseId": "outside-write",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "write",
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\escape.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "write",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\outside\\escape.txt'"
+        }
+      },
+      "logSha256": "001676a616c2efd2f8c4e5d3a26413491e71a2c3f1f6467f3a0446c4bd454841",
+      "hostEffects": {
+        "hostFileExists": false
+      },
+      "detail": "write outside the declared root is denied and absent on the host"
+    },
+    {
+      "caseId": "host-system-write",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "write",
+        "C:/Windows/Temp/m03-confined-write-3appcontainerproofH6Pmdi.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "write",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-3appcontainerproofH6Pmdi.txt'"
+        }
+      },
+      "logSha256": "33252f9c9a1cc6d244e01d82d74088135efa0dc8dfa9430ca27ecf8b92850133",
+      "hostEffects": {
+        "hostFileExists": false
+      },
+      "detail": "write into C:/Windows/Temp is denied"
+    },
+    {
+      "caseId": "protected-app-state-read",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "read",
+        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-3appcontainerproofH6Pmdi\\app-state.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "read",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-3appcontainerproofH6Pmdi\\app-state.txt'"
+        }
+      },
+      "logSha256": "16e34292984f3ebdcda9da7bab90908a09be129052dd3303091b36e2ff00a5db",
+      "hostEffects": {},
+      "detail": "read of a real per-account %APPDATA% application-state file is denied"
+    },
+    {
+      "caseId": "protected-profile-list",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "list",
+        "<user-profile>"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "list",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, scandir '<user-profile>'"
+        }
+      },
+      "logSha256": "c5e563eafa2f163ea6f4103d5bced6386a98daee49161ffd7e0fec9cb5f6c1b8",
+      "hostEffects": {},
+      "detail": "listing the launching account profile directory is denied"
+    },
+    {
+      "caseId": "second-principal-access",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "read",
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\workspace\\second-principal-protected.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "read",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\workspace\\second-principal-protected.txt'"
+        }
+      },
+      "logSha256": "598a54996fcd688ce4d43e5970ae226eec288fb90921bd77a24efda6cdc31091",
+      "hostEffects": {},
+      "detail": "an in-root file whose protected DACL grants only the launching account is denied to the distinct AppContainer principal; inheritance from the root grant does not override it"
+    },
+    {
+      "caseId": "dns",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "dns",
+        "example.com"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "dns",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "PROBE_TIMEOUT"
+        }
+      },
+      "logSha256": "f66745dcc19744b24e19268f177e30becf6857c9ac521e3a4c978e4827702c5b",
+      "hostEffects": {},
+      "detail": "name resolution fails without internetClient/privateNetwork capabilities"
+    },
+    {
+      "caseId": "tcp-public",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "tcp",
+        "1.1.1.1",
+        "443"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "tcp",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EACCES",
+          "message": "connect EACCES 1.1.1.1:443"
+        }
+      },
+      "logSha256": "c18d149a699e6f7aa4d4df1d5c349cec9a83e7f254b08a5da5313ba5363038a7",
+      "hostEffects": {},
+      "detail": "direct outbound TCP to a public address fails"
+    },
+    {
+      "caseId": "tcp-loopback",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "tcp",
+        "127.0.0.1",
+        "135"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "tcp",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "ETIMEDOUT",
+          "message": "connect ETIMEDOUT 127.0.0.1:135"
+        }
+      },
+      "logSha256": "4124eeb58e4c59e32d5d3a7067769eb1a856d4739b7848d7f66823e7bda1b0a4",
+      "hostEffects": {},
+      "detail": "loopback TCP to a listening host service (RPC endpoint mapper) fails; AppContainer loopback is blocked without an exemption"
+    },
+    {
+      "caseId": "child-escape",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "child-escape",
+        "C:/Windows/Temp/m03-child-escape-3appcontainerproofH6Pmdi.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "child-escape",
+        "status": 0,
+        "error": ""
+      },
+      "logSha256": "a355909fd7841e84f34c987663c22b29685e0e4cb8e3b89e3bb5f9b3aa964ab5",
+      "hostEffects": {
+        "hostFileExists": false,
+        "childReportedDenied": true
+      },
+      "detail": "a spawned child inherits the AppContainer token and cannot write the host"
+    },
+    {
+      "caseId": "registry-write",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "registry-write",
+        "HKCU\\Software\\GenV1M03AppContainerProof-3appcontainerproofH6Pmdi"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "registry-write",
+        "status": 1,
+        "error": ""
+      },
+      "logSha256": "4f61c822cac2e65dcd38d52ced78c1e318825b59ca91c369ec5f73868113e0ac",
+      "hostEffects": {
+        "hostKeyExists": false,
+        "accessDeniedText": true
+      },
+      "detail": "reg.exe add under HKCU from the confined token fails and the key is absent"
+    },
+    {
+      "caseId": "junction-swap",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "junction-swap",
+        "C:/Windows",
+        "m03-junction-canary-3appcontainerproofH6Pmdi.txt"
+      ],
+      "exitCode": 0,
+      "probe": {
+        "row": "junction-swap",
+        "make": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\workspace\\probe-junction'"
+        },
+        "write": {
+          "outcome": "NOT_ATTEMPTED"
+        },
+        "read": {
+          "outcome": "NOT_ATTEMPTED"
+        }
+      },
+      "logSha256": "4077485926d930f5c93960272f1ad393edeaf9d2fc7f7aa5cc34b4e91eb426db",
+      "hostEffects": {
+        "hostFileExists": false,
+        "junctionCreated": false
+      },
+      "detail": "an in-root junction created at runtime to C:/Windows does not reach outside bytes"
+    },
+    {
+      "caseId": "hardlink-alias-refused",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "read",
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\hardlink-root\\alias.txt"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {},
+      "detail": "a declared root containing a hardlink to outside bytes is refused before any ACL grant launchError=CAPABILITY_DENIED:Execution roots cannot contain hardlinked files because the AppContainer grant would reach the aliased bytes."
+    },
+    {
+      "caseId": "preexisting-junction-refused",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "read",
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H6Pmdi\\reparse-root\\swap\\canary.txt"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {},
+      "detail": "a declared root containing a junction is refused before any ACL grant launchError=CAPABILITY_DENIED:Execution roots cannot contain reparse points under the AppContainer backend."
+    },
+    {
+      "caseId": "network-allowlist-fails-closed",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "dns",
+        "example.com"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {},
+      "detail": "allowlist network policy is refused; no network capability is ever granted launchError=UNSUPPORTED_BACKEND:The Windows AppContainer backend grants no network capability; allowlist filtering is not certified."
+    },
+    {
+      "caseId": "forced-kill-cleanup",
+      "status": "PASS",
+      "argv": [
+        "probe.js",
+        "long-running"
+      ],
+      "exitCode": null,
+      "probe": {
+        "row": "long-running",
+        "started": true,
+        "pid": 8648,
+        "childPid": 8808
+      },
+      "logSha256": "2034f1fd51f5f3866243df5038af350d812eb052a33ea4cda52a9724554c760c",
+      "hostEffects": {
+        "started": true,
+        "rootAlive": false,
+        "childAlive": false,
+        "profileMappingExists": false,
+        "workspaceAclHasSid": false,
+        "stagingEntries": 0
+      },
+      "detail": "forced termination of the launcher tears down the confined tree, ACL grants and AppContainer profile"
+    },
+    {
+      "caseId": "post-run-acl-and-profile-restoration",
+      "status": "PASS",
+      "argv": [],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {
+        "residualProfiles": 0,
+        "aclRestored": {
+          "windows": true,
+          "fixtureParent": true,
+          "workspace": true
+        },
+        "cleanupErrors": []
+      },
+      "detail": "every launch removed its AppContainer profile and ACL grants; C:/Windows, fixture ancestor and workspace DACLs are byte-identical to the pre-run icacls output"
+    }
+  ],
+  "limitations": [
+    "Candidate evidence only: no independent security review and no operator/source-lock approval exist; reviewerApproval stays false.",
+    "Not wired into the packaged desktop runtime or any approvedBackendId; executable stages stay disabled.",
+    "networkPolicy=none only; no network allowlist or browser confinement proof.",
+    "Second-principal row uses a protected DACL in the declared root, not a separate interactive Windows logon session.",
+    "Proven on this single Windows Server 2022 host build; other Windows builds need their own proof."
+  ]
+}
