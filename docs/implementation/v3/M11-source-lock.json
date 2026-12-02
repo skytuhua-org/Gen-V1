@@ -61,7 +61,7 @@
     },
     {
       "path": "packages/runtime-hermes/worker.py",
-      "blobSha": "474c34adcf551abf5d713b469d1f99f2d0ee8540"
+      "blobSha": "144d02842e3acacf64331d12ee92790fe9504c75"
     },
     {
       "path": "packages/storage/store.ts",

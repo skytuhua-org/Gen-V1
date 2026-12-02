@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M11",
   "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
-  "sourceLockDigest": "33722dc86f896df2a5b1ac9d27090176bfdbd8bbfb14586b8a012469252b800b",
+  "sourceLockDigest": "e8354ae9077aec29dad44ba6e5e7b5653c57037fdb30375ea7287eccb6717c61",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -49,7 +49,7 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -92,7 +92,7 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -144,7 +144,7 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -216,7 +216,7 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -267,7 +267,7 @@
             "--pretty",
             "false"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:15:01.721Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -319,7 +319,7 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -377,7 +377,7 @@
             "--suite",
             "usage-context"
           ],
-          "cwdIdentity": "isolated M11 worktree C:\\Users\\Administrator\\repos\\Gen-V1-m11",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; Playwright chromium",
           "startedAt": "2026-11-15T10:26:00Z",
           "endedAt": "2026-11-15T10:26:30Z",
@@ -392,7 +392,7 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M11 worktree C:\\Users\\Administrator\\repos\\Gen-V1-m11",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-11-15T10:32:00Z",
           "endedAt": "2026-11-15T10:32:30Z",
@@ -407,7 +407,7 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:16:06.409Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -440,7 +440,7 @@
             "pnpm",
             "test:no-lease"
           ],
-          "cwdIdentity": "isolated M11 worktree C:\\Users\\Administrator\\repos\\Gen-V1-m11",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-11-15T10:00:00Z",
           "endedAt": "2026-11-15T10:12:00Z",
@@ -510,7 +510,7 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -535,7 +535,7 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -551,7 +551,7 @@
             "-3.14",
             "tests/hermes_source_worker.py"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Python 3.14; pinned vendored Hermes source",
           "startedAt": "2026-12-02T04:11:38.592Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -559,7 +559,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-source-worker.log",
-          "logDigest": "62138a1d426165b07f7e0eb04fe84803748dc83814c0803ed308833182b00231"
+          "logDigest": "dfd9bf67b600230a30151e117b253bcbbee5fb711997c159143546984348ecc1"
         },
         {
           "argv": [
@@ -567,7 +567,7 @@
             "-3.14",
             "tests/hermes_source_contract.py"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Python 3.14; pinned vendored Hermes source",
           "startedAt": "2026-12-02T04:14:36.489Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -621,7 +621,7 @@
             "tests/context-compiler-v3.test.ts",
             "tests/request-preparation-service-v3.test.ts"
           ],
-          "cwdIdentity": "isolated M11 worktree C:\\Users\\Administrator\\repos\\Gen-V1-m11",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-11-15T11:54:00Z",
           "endedAt": "2026-11-15T11:54:05Z",
@@ -692,7 +692,7 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -739,7 +739,7 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -764,7 +764,7 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -783,7 +783,7 @@
             "--pretty",
             "false"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:15:01.721Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -798,7 +798,7 @@
             "pnpm",
             "lint"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:15:38.451Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
@@ -813,7 +813,7 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:16:06.409Z",
           "endedAt": "2026-12-02T04:27:49.809Z",
