@@ -147,7 +147,7 @@ it('labels a missing startup bundle as a source fallback',async()=>{
  try {
   const source=join(root,'apps/server/main.ts');
   expect(startupHostLaunch(root,true)).toEqual({
-   args:['--import',expect.stringContaining('tsx/dist/loader.mjs'),source],
+   args:['--import',expect.stringContaining('tsx/dist/loader.mjs'),'--import',expect.stringContaining('trusted-module-resolution-preload.ts'),source],
    note:expect.stringMatching(/source fallback/i),
   });
  } finally { await rm(root,{recursive:true,force:true}); }
@@ -159,7 +159,7 @@ it('reports the actually selected source or available bundle',async()=>{
   const bundleDirectory=join(root,'dist/host'),bundle=join(bundleDirectory,'main.mjs');
   await mkdir(bundleDirectory,{recursive:true});await writeFile(bundle,'// synthetic bundle fixture');
   expect(startupHostLaunch(root,false)).toEqual({
-   args:['--import',expect.stringContaining('tsx/dist/loader.mjs'),join(root,'apps/server/main.ts')],
+   args:['--import',expect.stringContaining('tsx/dist/loader.mjs'),'--import',expect.stringContaining('trusted-module-resolution-preload.ts'),join(root,'apps/server/main.ts')],
    note:'node --import tsx apps/server/main.ts',
   });
   expect(startupHostLaunch(root,true)).toEqual({args:[bundle],note:'dist/host/main.mjs'});
