@@ -71,8 +71,8 @@ export function withSettingsFocusRetention<T>(operation: () => Promise<T>): Prom
  return request;
 }
 
-export function settingsOperation<T>(operation: () => Promise<T>): Promise<T> {
- const request = withSettingsFocusRetention(operation);
+export function settingsOperation<T>(operation: () => Promise<T>, options?: { retainFocus?: boolean }): Promise<T> {
+ const request = options?.retainFocus === false ? operation() : withSettingsFocusRetention(operation);
  pending.add(request);
  void request.then(() => pending.delete(request), () => pending.delete(request));
  return request;
@@ -96,7 +96,7 @@ export class SettingsRefreshError extends Error {
 export async function persistSettingsChange(write: () => Promise<unknown>, refresh: () => Promise<unknown>): Promise<void> {
  const focus = activeSettingsFocus();
  try {
-  await settingsOperation(write);
+  await settingsOperation(write, { retainFocus: false });
   try { await refresh(); }
   catch {
    try { await refresh(); }
