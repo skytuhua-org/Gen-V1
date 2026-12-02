@@ -57,7 +57,10 @@ export function decodeArchiveBytes(bytes: Uint8Array): ArchiveV1Document {
   catch { throw error('UNSUPPORTED_IMPORT_FORMAT', 'The import is not UTF-8 ArchiveV1 JSON. Binary and other product export formats are not supported.'); }
   let value: unknown;
   try { value = JSON.parse(text); }
-  catch { throw formatError('JSON_SYNTAX', 'The document is not valid JSON.'); }
+  catch (cause) {
+    if (cause instanceof RangeError) throw formatError('JSON_TOO_DEEP', 'The document nesting is pathologically deep.');
+    throw formatError('JSON_SYNTAX', 'The document is not valid JSON.');
+  }
   const parsed = archiveV1DocumentSchema.safeParse(value);
   if (!parsed.success)
     throw formatError('SCHEMA', parsed.error.issues.slice(0, 8).map(issue => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; '));
@@ -92,8 +95,25 @@ function validateArchiveSemantics(doc: ArchiveV1Document): void {
           throw formatError('MALFORMED_ATTACHMENT', `attachmentRef "${ref.slice(0, 80)}" on message "${message.id}" is not an inert opaque identifier.`);
     }
   }
-  if (doc.provenance !== undefined && Buffer.byteLength(JSON.stringify(doc.provenance), 'utf8') > ARCHIVE_V1_LIMITS.maxProvenanceBytes)
-    throw formatError('PROVENANCE_TOO_LARGE', `provenance exceeds ${ARCHIVE_V1_LIMITS.maxProvenanceBytes} bytes.`);
+  if (doc.provenance !== undefined) {
+    if (provenanceDepth(doc.provenance) > ARCHIVE_V1_LIMITS.maxProvenanceDepth)
+      throw formatError('PROVENANCE_TOO_DEEP', `provenance nesting exceeds ${ARCHIVE_V1_LIMITS.maxProvenanceDepth} levels.`);
+    if (Buffer.byteLength(JSON.stringify(doc.provenance), 'utf8') > ARCHIVE_V1_LIMITS.maxProvenanceBytes)
+      throw formatError('PROVENANCE_TOO_LARGE', `provenance exceeds ${ARCHIVE_V1_LIMITS.maxProvenanceBytes} bytes.`);
+  }
+}
+
+function provenanceDepth(root: unknown): number {
+  let maximum = 1;
+  const stack: Array<[unknown, number]> = [[root, 1]];
+  while (stack.length) {
+    const [value, depth] = stack.pop()!;
+    maximum = Math.max(maximum, depth);
+    if (depth > ARCHIVE_V1_LIMITS.maxProvenanceDepth) return depth;
+    if (Array.isArray(value)) for (const item of value) stack.push([item, depth + 1]);
+    else if (value && typeof value === 'object') for (const nested of Object.values(value)) stack.push([nested, depth + 1]);
+  }
+  return maximum;
 }
 
 function validateConversationGraph(doc: ArchiveV1Document, conversation: ArchiveV1Conversation): void {

@@ -98,10 +98,22 @@ describe('ArchiveV1 format admission', () => {
   });
   it('scans and redacts deeply nested provenance iteratively without overflowing the host stack', () => {
     let nested: unknown = { apiKey: 'PRIVATE-DEEP' };
-    for (let index = 0; index < 3000; index++) nested = [nested];
+    for (let index = 0; index < 128; index++) nested = [nested];
     const prepared = prepareImport(bytes(archive({ provenance: { nested } })));
     expect(prepared.safety.secretFields.some(item => item.field === 'apiKey')).toBe(true);
     expect(JSON.stringify(prepared.document.provenance)).not.toContain('PRIVATE-DEEP');
+  });
+
+  it('rejects pathologically deep provenance before publication as a typed format error', () => {
+    let nested: unknown = { apiKey: 'PRIVATE-TOO-DEEP' };
+    for (let index = 0; index < 3000; index++) nested = [nested];
+    const failure = throwsHarness(() => decodeArchiveBytes(bytes(archive({ provenance: { nested } }))));
+    expect(failure.code).toBe('IMPORT_FORMAT_ERROR');
+    expect(JSON.stringify(failure.details)).toContain('PROVENANCE_TOO_DEEP');
+    const veryDeep = '['.repeat(100_000) + JSON.stringify({ apiKey: 'x' }) + ']'.repeat(100_000);
+    const messageJson = JSON.stringify(message('m'));
+    const raw = `{"version":1,"sourceProduct":"other-product","exportedAt":"2026-01-02T00:00:00Z","conversations":[{"externalId":"c","messages":[${messageJson}]}],"provenance":{"nested":${veryDeep}}}`;
+    expect(throwsHarness(() => decodeArchiveBytes(Buffer.from(raw, 'utf8'))).code).toBe('IMPORT_FORMAT_ERROR');
   });
 
   it('rejects duplicate ids, missing parents, cross-conversation parents, oversized text and malformed attachment refs', () => {
@@ -202,7 +214,7 @@ describe('host import commands', () => {
     __setCapabilityFlagForTests('sessions.inertImportV1', true);
     const f = await fixture();
     let nested: unknown = { apiKey: 'PRIVATE-DEEP' };
-    for (let index = 0; index < 3000; index++) nested = [nested];
+    for (let index = 0; index < 128; index++) nested = [nested];
     const staged = (await stage(f, archive({ provenance: { nested } }))).result as {
       staged: { importId: string };
       preview: { secretFields: { path: string; field: string }[] };

@@ -99,6 +99,7 @@ export const ARCHIVE_V1_LIMITS = Object.freeze({
   maxAttachmentRefBytes: 512,
   maxImportWarnings: 256,
   maxProvenanceBytes: 64 * 1024,
+  maxProvenanceDepth: 256,
 });
 
 const archiveV1RoleSchema = z.enum(['user', 'assistant', 'system', 'tool']);

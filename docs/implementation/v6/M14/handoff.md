@@ -212,7 +212,7 @@ content. The Hermes/Pi/official task-runtime objects were instantiated in
 `tests/session-branch-v3.test.ts` and structurally have no callable fork API.
 This does not claim native fork support: Pi SDK fork primitives remain
 unintegrated and untested through Gen-V1 task custody, so native fork remains
-fail-closed `UNSUPPORTED`. Deep nested provenance scanning/redaction is iterative and report paths are bounded to the public 300-character contract, so admitted pathological provenance can still be staged without publishing secrets.
+fail-closed `UNSUPPORTED`. Provenance scanning/redaction is iterative and report paths are bounded to the public 300-character contract; provenance deeper than 256 levels is rejected as pathological before digesting, staging or publication, so hostile nesting cannot overflow host serialization.
 
 ## Evidence
 
