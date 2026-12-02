@@ -124,6 +124,12 @@ describe('AgentWorkV1 admission and role gates', () => {
     await f.coordinator.stop(f.ctx, work.workId);
     const resumed = await f.coordinator.resume(f.ctx, work.workId);
     expect(resumed.state).toBe('RUNNING');
+    // A resume admitted by the parent's new run carries that run's authority into dispatch.
+    await f.coordinator.stop(f.ctx, work.workId);
+    const nextParent = {...f.ctx, runId: 'parent-next-run', epoch: 2};
+    f.store.internal('fixture.parentNextRun', f.parentThread.id, () => {const t = f.store.get<Thread>('thread', f.parentThread.id)!; f.store.put('thread', t.id, t.id, {...t, runId: nextParent.runId, epoch: nextParent.epoch});});
+    const resumedAgain = await f.coordinator.resume(nextParent, work.workId);
+    expect(resumedAgain).toMatchObject({state: 'RUNNING', parentOwner: nextParent});
     expect(resumed.childOwner.epoch).toBe(2);
     expect(f.store.get<Thread>('thread', work.childOwner.threadId)).toMatchObject({modelId: 'openai/profile-model', accountId: 'profile-account'});
   });

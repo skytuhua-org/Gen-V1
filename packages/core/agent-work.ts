@@ -931,7 +931,7 @@ export class AgentWorkCoordinator {
 
     const epoch = work.childOwner.epoch + 1;
     const resumed: AgentWorkV1 = AgentWorkV1Schema.parse({...work,
-      state: 'QUEUED', childOwner: {threadId: work.childOwner.threadId, runId: null, epoch},
+      state: 'QUEUED', parentOwner: {threadId: ctx.threadId, runId: ctx.runId, epoch: ctx.epoch}, childOwner: {threadId: work.childOwner.threadId, runId: null, epoch},
       outputRef: null, repairAttempts: 0, failureReason: undefined,
       updatedAt: new Date().toISOString(), revision: work.revision + 1});
     this.hooks.store.internal('agentWork.resumed', ctx.threadId, () => {
