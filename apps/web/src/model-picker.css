@@ -67,8 +67,11 @@
 .model-picker-unavailable h3{margin:0;color:var(--text);font-size:13px;font-weight:600;line-height:18px}
 .model-picker-unavailable p{margin:4px 0 0;color:var(--muted);font-size:12px;font-weight:400;line-height:16px}
 .model-picker-unavailable .secondary{height:32px;margin-top:12px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:500}
-.model-picker-empty{margin:0;padding:12px 8px;font-size:14px;line-height:1.4;color:var(--text);box-sizing:border-box}
-.model-picker-empty>span{display:block;margin-top:4px;font-size:12px;color:var(--muted)}
+.model-picker-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:32px 16px;text-align:center;color:var(--ui-fg-muted,var(--muted))}
+.model-picker-empty h3{margin:0;font-size:13px;font-weight:600;color:var(--ui-fg,var(--text))}
+.model-picker-empty p{margin:0;font-size:12px;line-height:1.4}
+.model-picker-empty svg{opacity:.6;margin-bottom:2px}
+.model-picker-empty .quiet{margin-top:4px}
 @keyframes model-picker-in{from{opacity:0;transform:translateY(var(--model-picker-travel)) scale(.985)}to{opacity:1;transform:none}}
 @keyframes model-picker-out{to{opacity:0;transform:scale(.985)}}
 @keyframes model-picker-check-in{from{opacity:.2;transform:scale(.8)}to{opacity:1;transform:none}}

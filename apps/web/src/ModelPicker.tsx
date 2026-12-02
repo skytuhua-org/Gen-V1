@@ -2,7 +2,7 @@ import {useEffect,useId,useMemo,useRef,useState,useImperativeHandle,type Ref,typ
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {workareaBoundary} from './popover-boundary';
-import {Bot,Check,ChevronDown,CircleAlert,LayoutGrid,Search,Star} from 'lucide-react';
+import {Bot,Check,ChevronDown,CircleAlert,LayoutGrid,Search,SearchX,Star} from 'lucide-react';
 import type {ModelInfo} from '../../../packages/contracts';
 import type {ModelSource} from './project-model-defaults';
 import {SUBSCRIPTION_CONNECTIONS} from '../../../packages/contracts/connections';
@@ -47,7 +47,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return models.filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+providerLabel(model.provider)).toLowerCase().includes(token)));
  },[models,query]);
- const favoriteCount=filtered.filter(model=>favorites.includes(model.id)).length,totalFavoriteCount=models.filter(model=>favorites.includes(model.id)).length;
+ const favoriteCount=filtered.filter(model=>favorites.includes(model.id)).length;
  const groups=useMemo(()=>{
   const scoped=filter.kind==='provider'?filtered.filter(model=>model.provider===filter.provider):filter.kind==='favorites'?filtered.filter(model=>favorites.includes(model.id)):filtered;
   const result=new Map<string,ModelInfo[]>();
@@ -102,7 +102,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  function pickerTabOrder():HTMLElement[]{
   const root=popover.current,input=search.current;if(!root||!input)return[];
   const focusable=visibleFocusable(root),rail=focusable.filter(element=>element.closest('.model-picker-rail'));
-  const rest=focusable.filter(element=>!element.closest('.model-picker-rail')&&element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-new-task')||element.classList.contains('model-picker-effort')||element.classList.contains('model-picker-settings')));
+  const rest=focusable.filter(element=>!element.closest('.model-picker-rail')&&element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-new-task')||element.classList.contains('model-picker-effort')||element.classList.contains('model-picker-settings')||element.classList.contains('quiet')));
   return emptyModels?[input,...rest]:[input,...rail,...rest];
  }
  function focusAfterTrigger(){
@@ -156,6 +156,13 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
     <div className="model-picker-search"><Search size={16} aria-hidden="true"/><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={active?optionId(active):undefined} onChange={event=>{setQuery(event.target.value);setActiveId(modelId);setKeyboard(false);}} onKeyDown={navigate}/><kbd aria-hidden="true">Esc</kbd></div>
     <div id={id+'-list'} role={emptyModels?undefined:'listbox'} aria-label="Available models" tabIndex={-1} className="model-picker-list">
      {emptyModels&&<div className="model-picker-unavailable"><h3>No models available</h3><p>Connect the original account to use this conversation.</p>{onOpenSettings&&<button type="button" className="secondary model-picker-settings" onClick={()=>{close();onOpenSettings();}}>Open model settings</button>}</div>}
+     {!emptyModels&&groups.length===0&&<div className="model-picker-empty" aria-live="polite"><SearchX size={16} aria-hidden="true"/><h3>No matching models</h3>{query.trim()?<>
+      <p>No models match “{query.trim()}”.</p>
+      <button type="button" className="quiet" onClick={()=>{setQuery('');setActiveId(modelId);search.current?.focus();}}>Clear search</button>
+     </>:<>
+      <p>{filter.kind==='favorites'?'Star a model to pin it here.':filter.kind==='provider'?`No ${providerLabel(filter.provider)} models are enabled.`:''}</p>
+      <button type="button" className="quiet" onClick={()=>applyFilter({kind:'all'})}>Show all models</button>
+     </>}</div>}
      {groups.map(([value,group])=><div role="group" aria-label={providerLabel(value)} className="model-picker-group" key={value}><div className="model-picker-provider" aria-hidden="true">{providerLabel(value)}</div>{group.map(model=>{
       const shortcut=visible.indexOf(model),favorite=favorites.includes(model.id);
       return <div className="model-picker-row" key={model.id}>
@@ -163,9 +170,6 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
        <button type="button" className="model-picker-favorite" aria-pressed={favorite} aria-label={(favorite?'Remove ':'Add ')+model.id+(favorite?' from favorites':' to favorites')} tabIndex={model.id===active?.id?0:-1} onClick={event=>{event.stopPropagation();toggleFavorite(model);}}><Star size={14} aria-hidden="true" fill={favorite?'currentColor':'none'}/></button>
       </div>;
      })}</div>)}
-     {!emptyModels&&!visible.length&&(filter.kind==='favorites'&&totalFavoriteCount===0
-      ?<p className="model-picker-empty" role="status">No favorites yet<span>Star a model to keep it here.</span></p>
-      :<p className="model-picker-empty" role="status">No models found<span>Try another model or provider name.</span></p>)}
     </div>
     {!emptyModels&&scopeHint&&<p className="model-picker-scope" role="note">{scopeHint}</p>}
     {!emptyModels&&onNewTask&&<button type="button" className="model-picker-new-task" disabled={!modelId} onClick={()=>{onNewTask(modelId);close();}}>Start new task with {name}</button>}
