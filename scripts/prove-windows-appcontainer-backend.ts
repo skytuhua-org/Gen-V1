@@ -116,7 +116,7 @@ async function main() {
       let exitCode: number | null = null, log = '', probe: any = null, error = '', errorCode = '';
       try {
         const launched = await launch(argv, overrides);
-        sids.add(launched.identityToken.split(':')[1] ?? '');
+        sids.add((launched.identityToken ?? '').split(':')[1] ?? '');
         exitCode = (await launched.wait()).exitCode;
         log = (await launched.log()).text; probe = parseProbe(log);
         await launched.terminate();
@@ -182,7 +182,7 @@ async function main() {
     let killLog = '';
     try {
       const launched = await launch(['probe.js', 'long-running']);
-      const sid = launched.identityToken.split(':')[1] ?? '';
+      const sid = (launched.identityToken ?? '').split(':')[1] ?? '';
       sids.add(sid);
       let started: any = null;
       for (let attempt = 0; attempt < 200 && !started; attempt++) { started = parseProbe((await launched.log()).text); if (!started) await new Promise(accept => setTimeout(accept, 50)); }

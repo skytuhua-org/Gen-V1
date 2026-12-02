@@ -1,0 +1,93 @@
+import {existsSync} from 'node:fs';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir,release} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {createWindowsAppContainerBackend,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
+import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
+
+const GIT='a'.repeat(40),PROOF_REF='unit-appcontainer-proof';
+const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
+function configuration(launcherPath='C:/launcher.exe',launcherSha256='e'.repeat(64),overrides:Partial<WindowsAppContainerApprovedBackendConfiguration>={}):WindowsAppContainerApprovedBackendConfiguration{
+  return{backendId:'windows-appcontainer-v1',launcherPath,launcherSha256,launcherSourceBlobSha:GIT,backendSourceBlobSha:GIT,proofScriptBlobSha:GIT,osRelease:release(),platformProofRef:PROOF_REF,...overrides};
+}
+function options(overrides:Record<string,unknown>={}){
+  return{backendId:'windows-appcontainer-v1',launcherPath:'C:/launcher.exe',stagingRoot:join(tmpdir(),'appc-unit-staging'),installed:true,approved:true,proof:null,approvedConfiguration:configuration(),...overrides};
+}
+function request(over:Record<string,unknown>={}){
+  return{profileId:'WORKSPACE_EXECUTE_NO_NETWORK',profileVersion:1,executable:process.execPath,executableSha256:'0'.repeat(64),argv:[],cwd:tmpdir(),readRoots:[],writeRoots:[],networkPolicy:{mode:'none' as const},secretRefs:[],environment:{},timeoutMs:20_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:new AbortController().signal,assertCurrent:()=>{},...over};
+}
+
+describe('Windows AppContainer backend configuration',()=>{
+  it('is a distinct backend id from the Docker container lane',()=>{
+    expect(()=>createWindowsAppContainerBackend(options({backendId:'windows-docker-container-v1'}) as never)).toThrow(/AppContainer backend/);
+    expect(()=>createWindowsAppContainerBackend(options({approvedConfiguration:{...configuration(),backendId:'windows-docker-container-v1'}}) as never)).toThrow(/AppContainer backend/);
+  });
+  it('requires exact digests and a matching launcher path',()=>{
+    expect(()=>createWindowsAppContainerBackend(options({approvedConfiguration:configuration('C:/launcher.exe','not-a-digest')}) as never)).toThrow(/launcherSha256/);
+    for(const field of ['launcherSourceBlobSha','backendSourceBlobSha','proofScriptBlobSha'] as const)
+      expect(()=>createWindowsAppContainerBackend(options({approvedConfiguration:configuration(undefined,undefined,{[field]:'x'})}) as never)).toThrow(new RegExp(field));
+    expect(()=>createWindowsAppContainerBackend(options({launcherPath:'C:/other.exe'}) as never)).toThrow(/launcher path/);
+  });
+  it('never self-approves and stays unselectable without operator approval',()=>{
+    const backend=createWindowsAppContainerBackend(options({installed:false,approved:false}) as never);
+    expect(backend.installed).toBe(false);expect(backend.approved).toBe(false);
+    expect(selectBackend('windows-appcontainer-v1',[backend]).status).toBe('BLOCKED_BACKEND_SELECTION');
+    expect(selectBackend(null,[backend]).status).toBe('UNSUPPORTED_BACKEND');
+  });
+  it('binds a platform proof to the exact configuration, source and proof script',()=>{
+    const digest=windowsAppContainerConfigurationSha256(configuration());
+    const proof={platformProofRef:PROOF_REF,platform:'win32',status:'PASS' as const,recordedAt:'2026-12-02T00:00:00Z',backendId:'windows-appcontainer-v1',backendConfigurationSha256:digest,backendSourceBlobSha:GIT,proofScriptBlobSha:GIT};
+    const backend=createWindowsAppContainerBackend(options({proof}) as never);
+    expect(backend.configurationDigest).toBe(digest);
+    expect(hasCurrentPlatformProof(backend)).toBe(process.platform==='win32');
+    expect(hasCurrentPlatformProof({...backend,proof:{...proof,backendConfigurationSha256:'0'.repeat(64)}})).toBe(false);
+    for(const mutate of [{backendConfigurationSha256:'1'.repeat(64)},{backendSourceBlobSha:'b'.repeat(40)},{proofScriptBlobSha:'b'.repeat(40)},{platformProofRef:'other'},{backendId:'windows-docker-container-v1'}])
+      expect(()=>createWindowsAppContainerBackend(options({proof:{...proof,...mutate}}) as never)).toThrow(/not bound/);
+  });
+  it.skipIf(process.platform!=='win32')('fails closed for network allowlists before any launcher call',async()=>{
+    const backend=createWindowsAppContainerBackend(options() as never);
+    await expect(backend.launchObserved(request({networkPolicy:{mode:'allowlist',origins:['https://example.com']}}) as never)).rejects.toMatchObject({code:'UNSUPPORTED_BACKEND'});
+  });
+});
+
+const nativeAvailable=process.platform==='win32'&&process.arch==='x64'&&!!process.env.SystemRoot&&existsSync(join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe'));
+describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',()=>{
+  let root='',launcher='',launcherSha256='';
+  beforeAll(async()=>{
+    root=await mkdtemp(join(tmpdir(),'appc-native-'));
+    const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');
+    const built=await buildWindowsAppContainerLauncher(join(root,'bin','gen-appcontainer-launcher.exe'));
+    launcher=built.artifact;launcherSha256=built.sha256;
+  },120_000);
+  afterAll(async()=>{if(root)await rm(root,{recursive:true,force:true,maxRetries:5});});
+  async function nativeFixture(name:string){
+    const base=join(root,name),workspace=join(base,'workspace'),outside=join(base,'outside');
+    await mkdir(workspace,{recursive:true});await mkdir(outside,{recursive:true});
+    await writeFile(join(outside,'secret.txt'),'outside-secret');
+    const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(base,'staging'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256)});
+    const executableSha256=sha256(await readFile(process.execPath));
+    return{base,workspace,outside,backend,executableSha256};
+  }
+  it('confines file access to the declared root and cleans up the AppContainer profile',async()=>{
+    const f=await nativeFixture('confine');
+    await writeFile(join(f.workspace,'p.js'),"const fs=require('fs');fs.writeFileSync('in.txt','ok');let r;try{fs.readFileSync(process.argv[2]);r='READ'}catch(e){r=e.code}let w;try{fs.writeFileSync(process.argv[3],'x');w='WROTE'}catch(e){w=e.code}console.log('RESULT',r,w)");
+    const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['p.js',join(f.outside,'secret.txt'),join(f.outside,'escape.txt')],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    expect(launched.identityToken).toMatch(/^windows-appcontainer:S-1-15-2-/);
+    expect(await launched.wait()).toEqual({exitCode:0,termination:'NONE'});
+    expect((await launched.log()).text).toContain('RESULT EPERM EPERM');
+    await launched.terminate();
+    expect(await readFile(join(f.workspace,'in.txt'),'utf8')).toBe('ok');
+    expect(existsSync(join(f.outside,'escape.txt'))).toBe(false);
+  },60_000);
+  it('refuses roots containing hardlinks and rejects a changed launcher',async()=>{
+    const f=await nativeFixture('refuse');
+    const {link}=await import('node:fs/promises');
+    await link(join(f.outside,'secret.txt'),join(f.workspace,'alias.txt'));
+    await expect(f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['-e','0'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+    const stale=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(f.base,'staging2'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,'f'.repeat(64))});
+    const clean=join(f.base,'clean');await mkdir(clean);
+    await expect(stale.launchObserved(request({executableSha256:f.executableSha256,argv:['-e','0'],cwd:clean,readRoots:[clean],writeRoots:[clean]}) as never)).rejects.toMatchObject({code:'EXECUTION_BINDING_CHANGED'});
+  },60_000);
+});
