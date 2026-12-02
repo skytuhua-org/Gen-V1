@@ -155,11 +155,22 @@ This changes the launcher source. The original #3182 proof (launcher
 merged `main` at `2ca58bd67` (temporary `Users`-only account, Medium
 integrity, 31/31 PASS, launcher `a750d673…`).
 
-**That proof is now stale.** The host-wiring/live-revocation change (#3224)
-changes `packages/core/windows-appcontainer-backend.ts`, so the committed
-proof's backend source blob no longer matches the running source and
-composition rejects it (`EVIDENCE_MISMATCH`). No committed proof currently
-passes for this source.
+The host-wiring/live-revocation change (#3224) changed
+`packages/core/windows-appcontainer-backend.ts`, which made that proof stale.
+The proof-hardening change (#3232) then moved the artifact to schema v3 (39
+cases). The committed proof was regenerated with
+`scripts/prove-windows-appcontainer-backend.ts --two-user` at the #3232 head
+`ce09565a5`, with #3224 head `6496b9d4f` merged in:
+- **Accounts:** two temporary `Users`-only accounts at Medium integrity, not
+  elevated and not administrators. Both were deleted afterwards.
+- **Result:** 39/39 PASS, including the unconfined network controls and both
+  kill orders of the concurrent two-user rows.
+- **Launcher:** `a750d673…`.
+- **Firewall:** all profiles were OFF on the proof host (recorded in
+  `hostTokenContext`).
+
+If #3224 or #3232 changes the bound sources before merging, the proof must be
+regenerated again.
 
 Before activation, the 39-case (schema v3) native repository proof lane
 (`scripts/prove-windows-appcontainer-backend.ts`) must be rerun as a standard
