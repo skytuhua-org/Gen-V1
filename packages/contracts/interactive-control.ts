@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 import { toolOwnerSchema } from './tool-effects.ts';
 
 /** M16 consented browser and desktop actions — contract layer.
@@ -15,7 +16,7 @@ export const CONTROL_QUEUE_CAP = 16;
 export const CONTROL_MAX_OBSERVATION_AGE_MS = 2_000;
 
 const nonEmpty = z.string().min(1);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 
 /** D01/S01: three separately named modes. Only the first may reuse M06 QA
  * defaults; an existing session never inherits access from a visible
@@ -24,7 +25,6 @@ export const controlModeSchema = z.enum(['FRESH_VERIFICATION_BROWSER', 'CONSENTE
 export type ControlMode = z.infer<typeof controlModeSchema>;
 
 export const controlTargetKindSchema = z.enum(['APPLICATION', 'BROWSER_TAB']);
-export type ControlTargetKind = z.infer<typeof controlTargetKindSchema>;
 
 /** Interact operations. CAPTURE is deliberately absent: observation is a
  * separate permission from input (D03). */
@@ -41,7 +41,6 @@ export const controlGeometryV1Schema = z.strictObject({
   height: z.number().positive(),
   dpiScale: z.number().positive(),
 });
-export type ControlGeometryV1 = z.infer<typeof controlGeometryV1Schema>;
 
 /** Exact selected target identity. `creationIdentity` is a non-reused
  * process/session creation identity issued by the approved driver (a browser
@@ -115,7 +114,6 @@ export const captureScopeV1Schema = z.strictObject({
   kind: z.enum(['WINDOW', 'TAB', 'REGION']),
   region: controlGeometryV1Schema.nullable(),
 });
-export type CaptureScopeV1 = z.infer<typeof captureScopeV1Schema>;
 
 export const captureV1Schema = z.strictObject({
   artifactId: nonEmpty,
@@ -125,7 +123,6 @@ export const captureV1Schema = z.strictObject({
   sourceOwner: nonEmpty,
   captureScope: captureScopeV1Schema,
 });
-export type CaptureV1 = z.infer<typeof captureV1Schema>;
 
 /** D02: approved driver registration. A driver must name one immutable
  * executable/package digest, its API protocol, backend/profile proof, the
@@ -200,7 +197,6 @@ export function classifyControlAction(action: ControlActionKind, redactedParamet
  * what makes the disabled capability presentation visible; it grants nothing
  * by itself. */
 export const consentRequestStateSchema = z.enum(['PENDING', 'GRANTED', 'DENIED', 'UNAVAILABLE', 'EXPIRED']);
-export type ConsentRequestState = z.infer<typeof consentRequestStateSchema>;
 
 export const consentRequestV1Schema = z.strictObject({
   consentId: nonEmpty,

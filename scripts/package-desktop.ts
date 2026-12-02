@@ -3,19 +3,23 @@ import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {build,type Configuration} from 'electron-builder';
-import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,REQUIRED_RUNTIME_FILES,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256} from './desktop-assets.ts';
+import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,REQUIRED_RUNTIME_FILES,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256} from './desktop-assets.ts';
 import {collectHermesPayload,discoverHermesPython,stageHermesPayload,verifyHermesPayload,verifyRelocatedHermesPython} from './hermes-assets.ts';
 import {collectIntegrationPayload,stageIntegrationPayload,verifyIntegrationPayload,verifyRelocatedIntegrations} from './integration-assets.ts';
 import {collectGitTools,stageGitTools} from './git-assets.ts';
 import {buildWindowsCredentialLease} from './build-windows-credential-lease.ts';
 import {buildWindowsControlBridge} from './build-windows-control-bridge.ts';
+import {stageWindowsAppContainerPayload,verifyWindowsAppContainerPayload} from './appcontainer-assets.ts';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('This package target requires Windows x64');
-const root=resolve('.'),dist=readDesktopOutputRoot(process.argv.slice(2)),pkg=JSON.parse(await readFile('package.json','utf8')),release=await reserveDesktopRelease(dist,pkg.version),stage=await reserveDesktopStage(dist),host=resolve(stage,'desktop-host'),cache=resolve('.harness-desktop-cache');
-const python=await discoverHermesPython(),hermes=await collectHermesPayload(root,python);
+const root=resolve('.'),dist=readDesktopOutputRoot(process.argv.slice(2)),pkg=JSON.parse(await readFile('package.json','utf8'));
+// Reject occupied output before expensive input checks, without reserving it yet.
+await checkDesktopReleaseAvailable(dist,pkg.version);
 const wheelDirectory=process.env.HARNESS_INTEGRATION_WHEELS;
 if(wheelDirectory!==undefined&&(!wheelDirectory||!isAbsolute(wheelDirectory)))throw Error('HARNESS_INTEGRATION_WHEELS must name an explicit absolute archive directory');
+const python=await discoverHermesPython(),hermes=await collectHermesPayload(root,python);
 const integrations=await collectIntegrationPayload(root,wheelDirectory===undefined?{}:{canonicalPython:{wheelDirectory,pythonExecutable:join(python.directory,'python.exe')}});await collectGitTools(root);
+const release=await reserveDesktopRelease(dist,pkg.version),stage=await reserveDesktopStage(dist),host=resolve(stage,'desktop-host'),cache=resolve('.harness-desktop-cache');
 if(integrations.pythonProjection)console.log('HARNESS_PYTHON_INPUT_DIAGNOSIS='+JSON.stringify(integrations.pythonInputDiagnosis));
 await mkdir(host,{recursive:true});await mkdir(cache,{recursive:true});
 const run=(file:string,args:string[],cwd:string,extraEnv:Record<string,string>={})=>new Promise<void>((accept,reject)=>{const child=spawn(file,args,{cwd,windowsHide:true,stdio:'inherit',env:{...process.env,...extraEnv}});child.on('error',reject);child.on('exit',code=>code===0?accept():reject(Error(file+' exited '+code)));});
@@ -26,6 +30,13 @@ const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core')
 const controlAddonSha256=createHash('sha256').update(await readFile(controlAddon)).digest('hex');
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
 await copyTree(resolve('dist/plugin-runtime'),resolve(host,'dist/plugin-runtime'));
+await copyTree(resolve('dist/plugin-worker'),resolve(host,'dist/plugin-worker'));
+await mkdir(resolve(host,'docs/implementation/v3'),{recursive:true});
+await copyFile(resolve('docs/implementation/v3/m03-windows-container-proof.json'),resolve(host,'docs/implementation/v3/m03-windows-container-proof.json'));
+await mkdir(resolve(host,'scripts'),{recursive:true});
+await copyFile(resolve('scripts/prove-windows-container-backend.ts'),resolve(host,'scripts/prove-windows-container-backend.ts'));
+// Stages windows-appcontainer-v1 inputs only; nothing here configures or approves that backend.
+const appContainer=await stageWindowsAppContainerPayload(root,host);
 await copyTree(resolve('dist/web'),resolve(host,'dist/web'));await copyTree(resolve('dist/widget-runtime'),resolve(host,'dist/widget-runtime'));
 await copyTree(resolve('dist/desktop-app'),resolve(stage,'desktop-app'));
 await copyTree(resolve('third-party/t3code'),resolve(host,'third-party/t3code'));
@@ -47,7 +58,7 @@ const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),
  const resources=resolve(context.appOutDir,'resources');
  await writeControlDriverPackageTrust(resources,controlAddonSha256);
  for(const file of REQUIRED_RUNTIME_FILES){if(!(await lstat(resolve(resources,file))).isFile())throw Error('Packaged runtime is incomplete: '+file);}
- const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
+ const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyWindowsAppContainerPayload(packagedHost,appContainer);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
 }} as Configuration};
 const result=await build(options);
 const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};

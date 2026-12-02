@@ -1,4 +1,6 @@
 import {spawn,type ChildProcess} from 'node:child_process';
+import { networkProxySettingsFor } from '../../packages/core/network-proxy-settings.ts';
+import { networkProxyChildEnvFor } from '../../packages/core/network-proxy-env.ts';
 import {isAbsolute,basename,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isConnectionProviderId,type ConnectionProviderId} from '../../packages/contracts/connections.ts';
@@ -53,7 +55,7 @@ try {
   [Console]::Out.WriteLine('{"type":"error"}')
   exit 1
 } finally {
-  if ($process -and -not $process.HasExited) { try { & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F 1>$null 2>$null } catch {} }
+  if ($process -and -not $process.HasExited) { try { & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F 1>$null 2>$null } catch { <# Best effort; the child may already be gone. #> } }
 }
 `;
 
@@ -68,6 +70,9 @@ function paths(options:DesktopSignInOptions){
 export async function launchDesktopSignIn(options:DesktopSignInOptions):Promise<DesktopSignInHandle>{
  if(options.signal?.aborted)throw Error('Subscription sign-in cancelled.');
  const launch=paths(options),env:NodeJS.ProcessEnv={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
+ // #1531 T03: the desktop process reads the profile policy itself (the backend transport snapshot lives in the sidecar); env only, argv untouched.
+ const proxyPolicy=await networkProxySettingsFor(options.dataDir).policy().catch(()=>null);
+ Object.assign(env,networkProxyChildEnvFor(proxyPolicy));
  const child:ChildProcess=spawn(launch.executable,['-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',helper],{env,windowsHide:true,stdio:['pipe','pipe','ignore']});
  let started=false,startSettled=false,finished=false,cancelled=false,exitCode:number|undefined,buffer='',startTimer:ReturnType<typeof setTimeout>|undefined,stopping:Promise<void>|undefined,failure:string|undefined;
  let acceptStart!:(handle:DesktopSignInHandle)=>void,rejectStart!:(error:Error)=>void,acceptCompletion!:()=>void,rejectCompletion!:(error:Error)=>void;
@@ -101,7 +106,8 @@ export async function launchDesktopSignIn(options:DesktopSignInOptions):Promise<
    else {invalid();return;}
   }
  });
- child.once('exit',settle);
+ // The helper's final receipt can still be buffered when the process exits.
+ child.once('close',settle);
  startTimer=setTimeout(()=>{failure='The subscription sign-in console did not become ready.';void terminateTree().catch(retainFailure);},15000);
  child.stdin?.on('error',()=>{});child.stdin?.write(JSON.stringify({nodePath:options.nodePath,hostRoot:options.hostRoot,arguments:launch.arguments})+'\n');
  options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();

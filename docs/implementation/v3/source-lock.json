@@ -1,43 +1,298 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "055007ff9ab43fc24cfbc0af76b0b4cea3db473d",
+  "executionBaseSha": "0a8fa82a5dc0bfc44dcb2ef4d5f0f28ed9ee364b",
   "inspectedPaths": [
-    { "path": "package.json", "blobSha": "fa399f6542a4886e6d8cbf7d6eecfe498e2967c0" },
-    { "path": "pnpm-lock.yaml", "blobSha": "e6b064fc166611e518f4cf1297d9b00493d9eaaf" },
-    { "path": "docs/architecture.md", "blobSha": "b1317bfadb1c6b3b2e7f3c6324890e55ff2f5b7c" },
-    { "path": "scripts/test-browser.ts", "blobSha": "c852d2479795e2c5f9c16d31a474ce09aa49ab05" },
-    { "path": "scripts/browser-suites.ts", "blobSha": "15205d180fec22bcd21307d79eea8947405da473" },
-    { "path": "evals/runner.ts", "blobSha": "074f6c1f321df213ac39f2f3e58b627d3319163f" },
-    { "path": "evals/cases.ts", "blobSha": "f1a9ebfea2e63a18f2fcb8540e3306088f3bb3ae" },
-    { "path": "packages/capabilities/process.ts", "blobSha": "2943b34b36a18b5abc43aee410bfe9950498aeea" },
-    { "path": "packages/storage/store.ts", "blobSha": "ebab3cba8d56e074d0377623bffd2054790f622b" },
-    { "path": "packages/core/service.ts", "blobSha": "eab452b47b375d23961989fc07da7815cbebda78" },
-    { "path": "packages/contracts/index.ts", "blobSha": "15e6c254349ac6ad6ce1d1b16898d40bd1ea31d8" },
-    { "path": "packages/contracts/preferences.ts", "blobSha": "5cd7a562f3e331c06ffc82454f06075013080131" },
-    { "path": "packages/integrations/manifest.ts", "blobSha": "c0213612f6dac191c612e1bb17983cffc3f98148" },
-    { "path": "packages/core/widgets.ts", "blobSha": "2dee9250362882b96dc6bb46b2e49de9da742cfb" },
-    { "path": "vitest.config.ts", "blobSha": "d6efe75f6d0a1c0a2d4cd325ea5cf54ea5c0f0cb" },
-    { "path": "tests/browser-runner.test.ts", "blobSha": "53be8ff80fa2a799f3941cbd0d09db8a98f7af90" },
-    { "path": "tests/build-runner.test.ts", "blobSha": "5a84db77dd1bae8ca34d3e0ed7596415420d48d9" },
-    { "path": "tests/capabilities.test.ts", "blobSha": "d67bd813a4dac8c0223842a7dc778681d4ec3b3d" },
-    { "path": "tests/store.test.ts", "blobSha": "bb8dca6f2f4d209d9bb2d2412cbf87e56a5cf777" }
-  ],
-  "publicContracts": [
-    { "name": "runtime-adapter", "version": "15e6c254349ac6ad6ce1d1b16898d40bd1ea31d8", "testIds": ["tests/capabilities.test.ts", "tests/store.test.ts"] },
-    { "name": "store-command", "version": "ebab3cba8d56e074d0377623bffd2054790f622b", "testIds": ["tests/store.test.ts"] },
-    { "name": "process-launcher", "version": "2943b34b36a18b5abc43aee410bfe9950498aeea", "testIds": ["tests/capabilities.test.ts"] },
-    { "name": "eval-runner", "version": "074f6c1f321df213ac39f2f3e58b627d3319163f", "testIds": ["tests/capabilities.test.ts"] },
-    { "name": "browser-suite-registry", "version": "15205d180fec22bcd21307d79eea8947405da473", "testIds": ["tests/browser-runner.test.ts"] },
-    { "name": "preference-schema", "version": "5cd7a562f3e331c06ffc82454f06075013080131", "testIds": ["tests/store.test.ts", "tests/compact-settings.test.ts"] }
-  ],
-  "acceptedDependencyCommits": [],
-  "approvedDrift": [
+    {
+      "path": "docs/architecture.md",
+      "blobSha": "ee3afd4ceb16499595e33d1cc3e54789c1908ed6"
+    },
+    {
+      "path": "evals/README.md",
+      "blobSha": "69f4d5d63522ba75f4749bf3f129517e72817914"
+    },
+    {
+      "path": "evals/cases.ts",
+      "blobSha": "ebc6205fa39fdfb4f2b10e3456196bddcb726487"
+    },
+    {
+      "path": "evals/runner.ts",
+      "blobSha": "45cef4cce2712d15d978d2bf333db6d463057d78"
+    },
+    {
+      "path": "package.json",
+      "blobSha": "e23c7af0885390e7fd4a5c11db550f4ae2734ab1"
+    },
+    {
+      "path": "packages/capabilities/process.ts",
+      "blobSha": "488307541c9049a7049dcdbe46fa31536eb5efc6"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/contracts/index.ts",
+      "blobSha": "b6671dfb6a78418b11bee7288f8074fc64d831e6"
+    },
+    {
+      "path": "packages/contracts/preferences.ts",
+      "blobSha": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c"
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+    },
+    {
+      "path": "packages/core/host-flags.ts",
+      "blobSha": "917d7b93be01798183253b71f3a890e381dd3319"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "blobSha": "eba52ff9a05bb6ac3cec1d64815042211618ae55"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "blobSha": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "blobSha": "6ad62ffc1692d6c062ee93160be59b1bb204b32c"
+    },
     {
       "path": "scripts/browser-suites.ts",
-      "fromBlob": "800aa98314856a9e3920babd2ff351e7605ffc5f",
-      "toBlob": "15205d180fec22bcd21307d79eea8947405da473",
-      "note": "The file evolved on main between the audit ancestor and the execution base (the plan-window-reset suite was added in that span). Inspection and contract verification run against the execution base."
+      "blobSha": "29d44224add7a88827df65df35f1101387cbe247"
+    },
+    {
+      "path": "scripts/research-baseline.ts",
+      "blobSha": "39379359b60c10d0b89d6099df8880a97456132f"
+    },
+    {
+      "path": "scripts/run-dependency-contracts.ts",
+      "blobSha": "8ec913d6047e77995bfa62b37b517e21969a603f"
+    },
+    {
+      "path": "scripts/select-regression-tests.ts",
+      "blobSha": "ef4688d8731defaf2d3974a5e1a68324a6560cc6"
+    },
+    {
+      "path": "scripts/test-browser.ts",
+      "blobSha": "311a6c612e72fb3e444fff365698318e3b2f81a6"
+    },
+    {
+      "path": "scripts/validate-m01-m03-integration.mjs",
+      "blobSha": "2baf856212ac8f9a01919924e818a3942804da98"
+    },
+    {
+      "path": "scripts/validate-m01-m03-integration.test.mjs",
+      "blobSha": "79d385d5571c99c0deb0985dedb3cf6ed91eb9d6"
+    },
+    {
+      "path": "scripts/verify-readiness.ts",
+      "blobSha": "50f606625d853cb2e0a7bf51fc3cb758148c1a33"
+    },
+    {
+      "path": "tests/baseline-cancellation-v3.test.ts",
+      "blobSha": "918bc6358a2021925c3d54392139b7b172f94178"
+    },
+    {
+      "path": "tests/baseline-command-timeout-v3.test.ts",
+      "blobSha": "c5dc518be7375ab86eb9bd19e5800f74adbcdff8"
+    },
+    {
+      "path": "tests/baseline-concurrent-edits-v3.test.ts",
+      "blobSha": "a06a761913b7bf022445bfd4f68efd9f2f713367"
+    },
+    {
+      "path": "tests/baseline-memory-conflict-v3.test.ts",
+      "blobSha": "7931499bfc0887a1f5f4e9397ff1b634f4b6f3e5"
+    },
+    {
+      "path": "tests/baseline-oversized-output-v3.test.ts",
+      "blobSha": "a520cdd1e46a4b46b781bd2ec1edab99b21f6f82"
+    },
+    {
+      "path": "tests/baseline-package-manager-v3.test.ts",
+      "blobSha": "1846442b9ef7e8ce7d2e0a1912e545cc9e1f7ccc"
+    },
+    {
+      "path": "tests/baseline-workloads-v3.test.ts",
+      "blobSha": "afd18158ce4ba5418bbb764a8ef6f332fb3c71e5"
+    },
+    {
+      "path": "tests/browser-runner.test.ts",
+      "blobSha": "ebf352c09985550998131efc8c0c637f30ec2ae0"
+    },
+    {
+      "path": "tests/build-runner.test.ts",
+      "blobSha": "5a84db77dd1bae8ca34d3e0ed7596415420d48d9"
+    },
+    {
+      "path": "tests/capabilities.test.ts",
+      "blobSha": "d69899a869ab814be517c79e76e8004e6d15b94d"
+    },
+    {
+      "path": "tests/compact-settings.test.ts",
+      "blobSha": "8e45fea7c3c55edb790c77b40ac83a8e431ad4a1"
+    },
+    {
+      "path": "tests/dependency-contract-execution-v3.test.ts",
+      "blobSha": "17a520caae53a6923776e1686639eeb273181981"
+    },
+    {
+      "path": "tests/evidence-aggregation-v3.test.ts",
+      "blobSha": "9535083457f791ef0d99f3aed5a79cc95fe66c99"
+    },
+    {
+      "path": "tests/fixtures/offline-benchmark-receipt.ts",
+      "blobSha": "bffa0e7fa7c9f42759074ede4470fcae90e9890d"
+    },
+    {
+      "path": "tests/readiness-manifest.test.ts",
+      "blobSha": "92cfcdcfddf6be142fd95b882cead8e7b8636e5e"
+    },
+    {
+      "path": "tests/regression-selection-keys-v3.test.ts",
+      "blobSha": "b32a3d7b8537d116433e55e29862bbeeabaa50eb"
+    },
+    {
+      "path": "tests/regression-selection.test.ts",
+      "blobSha": "7e8433e63ad6ffb9731aea6b99e16ffa8ee4eaf0"
+    },
+    {
+      "path": "tests/research-baseline.test.ts",
+      "blobSha": "89490de3a58405b48f080baee5a9f411f3d4ec88"
+    },
+    {
+      "path": "tests/source-lock-ancestry-v3.test.ts",
+      "blobSha": "990d3e6e3ecbc17b268ef1cb29e511b7cd6fa896"
+    },
+    {
+      "path": "tests/source-lock-drift-v3.test.ts",
+      "blobSha": "2c5db208721f8e9db5fae70da53444c99bf6d4e3"
+    },
+    {
+      "path": "tests/store.test.ts",
+      "blobSha": "dad15af8e98e714839fdbb791b88c6135d28372b"
+    },
+    {
+      "path": "vitest.config.ts",
+      "blobSha": "d71e0f2cf435de401a10f21807fde03618426124"
+    }
+  ],
+  "publicContracts": [
+    {
+      "name": "runtime-adapter",
+      "version": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
+      "testIds": [
+        "tests/capabilities.test.ts",
+        "tests/store.test.ts"
+      ]
+    },
+    {
+      "name": "store-command",
+      "version": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
+      "testIds": [
+        "tests/store.test.ts"
+      ]
+    },
+    {
+      "name": "process-launcher",
+      "version": "640c6ee7e01645fb02c302fb7aabf819f64c49f6",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ]
+    },
+    {
+      "name": "eval-runner",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ]
+    },
+    {
+      "name": "browser-suite-registry",
+      "version": "4d9809eb5abd3fd6d8937acca50f0cbe8a664040",
+      "testIds": [
+        "tests/browser-runner.test.ts"
+      ]
+    },
+    {
+      "name": "preference-schema",
+      "version": "72932c2d8927ed925b4d5862ab4ca9d8ae567532",
+      "testIds": [
+        "tests/store.test.ts",
+        "tests/compact-settings.test.ts"
+      ]
+    }
+  ],
+  "acceptedDependencyCommits": [
+    "0f7c2259c894f49947021e4ba5f77f3ab5595cf6",
+    "150491aa8e7af5e506b1db01dcd471b979736381",
+    "1a75b4b2e0846abe9b6926a3b392df40dd9f1416",
+    "402d660a16013e180c84b72c1ab1f4e9da0963ea",
+    "4b7b29ef963b7a63d8b0aa1813602b78e7d786df",
+    "6d630da54863c24946dbf7647ceff40d84617ca4",
+    "a27d04570b609579062d3ce4d9b7f0e35bb2de0f",
+    "abbdca816b199111a47983f318cc2a261bdf6289",
+    "d37087a16262ec972054c07bc60006dacf72eb45",
+    "ee62f4a11aa352828a582b19318f0f4619b8c29e",
+    "f6b30d6d755bedce405dcac3a24a0afff115a965"
+  ],
+  "approvedDrift": [
+    {
+      "path": "package.json",
+      "fromBlob": "e23c7af0885390e7fd4a5c11db550f4ae2734ab1",
+      "toBlob": "f39b706a0c7d7366654d35b1a524d39f79a9306a",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/capabilities/process.ts",
+      "fromBlob": "488307541c9049a7049dcdbe46fa31536eb5efc6",
+      "toBlob": "640c6ee7e01645fb02c302fb7aabf819f64c49f6",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/contracts/index.ts",
+      "fromBlob": "b6671dfb6a78418b11bee7288f8074fc64d831e6",
+      "toBlob": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/contracts/preferences.ts",
+      "fromBlob": "1e5a97b1b79f5790ac936466a02a53d0a3766a5c",
+      "toBlob": "72932c2d8927ed925b4d5862ab4ca9d8ae567532",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/core/service.ts",
+      "fromBlob": "eba52ff9a05bb6ac3cec1d64815042211618ae55",
+      "toBlob": "5ad24bad2f6baa95c56906acd40cc2b4953a5230",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "fromBlob": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
+      "toBlob": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "fromBlob": "6ad62ffc1692d6c062ee93160be59b1bb204b32c",
+      "toBlob": "6eb03da62ef4576ba9f6a8b79560ea4960730052",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "scripts/browser-suites.ts",
+      "fromBlob": "29d44224add7a88827df65df35f1101387cbe247",
+      "toBlob": "4d9809eb5abd3fd6d8937acca50f0cbe8a664040",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
+    },
+    {
+      "path": "scripts/verify-readiness.ts",
+      "fromBlob": "50f606625d853cb2e0a7bf51fc3cb758148c1a33",
+      "toBlob": "4df875f95707ea84e3a2ccca8517c81bcfa2a8b1",
+      "note": "Current-main protected integration drift accepted for R3 requalification; final blob is evidence-locked at executionBaseSha."
     }
   ]
 }
