@@ -89,13 +89,14 @@ export function systemToolEnv(): NodeJS.ProcessEnv {
 const powerShellArgs = (script: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')];
 const POWERSHELL = () => systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe');
 // PowerShell startup can be delayed well beyond 30s on a heavily parallel Windows host.
+export const WINDOWS_POWERSHELL_TIMEOUT_MS = 120_000;
 export function runPowerShellJson(script: string): unknown {
-  const result = spawnSync(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 120_000});
+  const result = spawnSync(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: WINDOWS_POWERSHELL_TIMEOUT_MS});
   if (result.status !== 0 || !result.stdout.trim()) throw new Error(`PowerShell query failed (${result.status ?? result.error?.message ?? "no status"}): ${(result.stderr ?? "").trim().replace(/_x000D__x000A_/g, " ").replace(/<[^>]*>/g, " ").slice(-400) ?? ""}`);
   return JSON.parse(result.stdout);
 }
 /** Same query without blocking the event loop (used by the live revocation fence). */
-export function runPowerShellJsonAsync(script: string, timeoutMs = 30_000): Promise<unknown> {
+export function runPowerShellJsonAsync(script: string, timeoutMs = WINDOWS_POWERSHELL_TIMEOUT_MS): Promise<unknown> {
   return new Promise((accept, reject) => {
     execFile(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024}, (error, stdout) => {
       if (error || !stdout.trim()) { reject(new Error(`PowerShell query failed: ${error?.message ?? 'no output'}`.slice(0, 400))); return; }

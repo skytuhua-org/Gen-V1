@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {z} from 'zod';
 import {Sha256Hex} from '../packages/contracts/hashing.ts';
 import {APPROVAL_MAX_VALIDITY_MS, APPROVAL_ROLES, DEFAULT_APPROVAL_ROLE_KEY_IDS, approvalConfigurationSha256, approvalKeyId, approvalKeyIdLabel, approvalRecordSchema, approvalSignedBytes, approvalStatementSchema, canonicalJson, hostBindingSha256, parseCanonicalJson, verifyWindowsAppContainerApproval, type ApprovalAnchorKey, type ApprovalRecord, type ApprovalRole, type ApprovalStatement, type ApprovalTrustAnchor, type ApprovalVerification, type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
-import {APPROVAL_POLICY_PATHS, DESCRIBE_SECURED_OBJECT_PS, WINDOWS_DIR, readWindowsTrustAnchor, systemToolEnv, windowsHostBinding, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
+import {APPROVAL_POLICY_PATHS, DESCRIBE_SECURED_OBJECT_PS, WINDOWS_DIR, WINDOWS_POWERSHELL_TIMEOUT_MS, readWindowsTrustAnchor, systemToolEnv, windowsHostBinding, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
 import {REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha, windowsAppContainerHostConfigSchema} from '../packages/core/windows-appcontainer-host-config.ts';
 import {WINDOWS_APPCONTAINER_BACKEND_ID, windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 
@@ -129,7 +129,7 @@ export function writeRestrictedSecretFile(path: string, contents: string, option
     const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${createSecretFilePs(path, userSid)}`;
     // PowerShell startup can be delayed well beyond 30s on a heavily parallel Windows host.
     const result = spawnSync(systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-      {input: contents, encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 120_000});
+      {input: contents, encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: WINDOWS_POWERSHELL_TIMEOUT_MS});
     if (result.status !== 0 || !result.stdout.trim()) {
       const detail = result.error?.message || (result.stderr ?? '').replace(/<[^>]*>/g, ' ').trim().slice(-300);
       throw new Error(`The private key file could not be created with a custodian-only descriptor: ${detail}`);
