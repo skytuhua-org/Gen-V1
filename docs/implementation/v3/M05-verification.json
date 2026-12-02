@@ -17925,7 +17925,7 @@
         {
           "id": "installed-seven-day-elapsed-retention",
           "status": "NOT_RUN",
-          "evidence": "HOLD_ELAPSED_INSTALLED_RETENTION: real elapsed retention is under observation. Start/custody record docs/implementation/v3/M05-elapsed-retention-start-20261201.json preserves deletedAt 2026-12-01T09:54:35.648Z, eligibleAfter 2026-12-08T09:54:35.648Z, item 10743c17-b27b-4ca7-ae1b-5730aaa2f649, installer digest and copied profile. Preparation record docs/implementation/v3/M05-elapsed-retention-prep-20261202.json adds scripts/verify-m05-elapsed-retention.ts and a SHA-verified post-Forget/pre-purge SQLite backup for future replay. The proof script currently refuses before the real eligibility instant; no completion claim."
+          "evidence": "NOT_RUN. The real seven-day proof remained time-gated, then the user explicitly directed on 2026-12-02: \"can you not do seven days. It is just wasting time\". Waiver record docs/implementation/v3/M05-elapsed-retention-waiver-20261202.json stops further waiting. Preparation record docs/implementation/v3/M05-elapsed-retention-prep-20261202.json and scripts/verify-m05-elapsed-retention.ts remain available, but no accelerated, synthetic-clock, purge-completion, or no-resurrection completion is claimed."
         },
         {
           "id": "T03-R10-complete-review-state-matrix",
@@ -18032,7 +18032,8 @@
         "docs/implementation/v3/m05-logs/m05-elapsed-proof-unit-20261202.log",
         "docs/implementation/v3/m05-logs/m05-elapsed-proof-typecheck-20261202.log",
         "docs/implementation/v3/m05-logs/m05-elapsed-proof-lint-20261202.log",
-        "docs/implementation/v3/m05-logs/m05-elapsed-proof-gate-20261202.log"
+        "docs/implementation/v3/m05-logs/m05-elapsed-proof-gate-20261202.log",
+        "docs/implementation/v3/M05-elapsed-retention-waiver-20261202.json"
       ]
     }
   ],
@@ -19157,6 +19158,7 @@
     "docs/implementation/v3/M05-dependency-windows-ci-43710475131.json",
     "docs/implementation/v3/M05-elapsed-retention-prep-20261202.json",
     "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
+    "docs/implementation/v3/M05-elapsed-retention-waiver-20261202.json",
     "docs/implementation/v3/M05-evidence-integrity.json",
     "docs/implementation/v3/M05-faq-readiness-review-43724428807.json",
     "docs/implementation/v3/M05-final-evidence-assembly-review-20261116.json",
@@ -25450,7 +25452,7 @@
     }
   ],
   "remainingGates": [
-    "HOLD_ELAPSED_INSTALLED_RETENTION: real seven-day elapsed installed retention evidence is not claimed or compressed.",
+    "installed-seven-day-elapsed-retention remains NOT_RUN as contract evidence; the user explicitly waived waiting for the real elapsed proof on 2026-12-02, so no completion is claimed.",
     "T03-R10 review-state matrix is executed within the documented App/installed evidence boundaries in docs/implementation/v3/M05-R10-inventory-20261201.json.",
     "Production activation remains default off and independently gated; external embeddings/recall, user-wide sharing and auto-acceptance remain disabled."
   ],
