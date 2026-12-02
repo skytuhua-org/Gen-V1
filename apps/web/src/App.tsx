@@ -566,7 +566,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const pluginWorkspaces=plugins.flatMap(plugin=>(plugin.workspaces??[]).map(contribution=>({pluginId:plugin.id,contribution})));
   const selectPluginWorkspace=async(pluginId:string,workspaceId:string)=>{await journalFlush();await prepareEditorHandoff();const key=pluginId+':'+workspaceId;setOpenedPluginWorkspaces(items=>items.some(item=>item.pluginId===pluginId&&item.workspaceId===workspaceId)?items:[...items,{pluginId,workspaceId}]);setSelectedPluginWorkspace(key);setSelectedPluginId(pluginId);};
   const selectPlugin=async(id:string)=>{await journalFlush();await prepareEditorHandoff();setSelectedPluginWorkspace(null);setOpenedPlugins(value=>value.includes(id)?value:[...value,id]);setSelectedPluginId(id);};
-  const desktop=useDesktop(),projectPathPlaceholder=desktop&&typeof navigator!=='undefined'&&navigator.platform.startsWith('Win')?'C:\\Projects\\My project':'/Users/you/Projects/my-project',desktopSurface=desktop?.context.surface,pinnedThreadId=embeddedThreadId??(desktopSurface?.kind==='thread'?desktopSurface.threadId:undefined),navigationOnly=desktopSurface?.kind==='navigation';
+  const desktop=useDesktop(),hostPlatform=typeof navigator!=='undefined'?navigator.platform:'',projectPathPlaceholder=hostPlatform.startsWith('Win')?'C:\\Projects\\My project':hostPlatform.startsWith('Linux')?'/home/you/projects/my-project':'/Users/you/Projects/my-project',desktopSurface=desktop?.context.surface,pinnedThreadId=embeddedThreadId??(desktopSurface?.kind==='thread'?desktopSurface.threadId:undefined),navigationOnly=desktopSurface?.kind==='navigation';
   useDesktopCloseGuard('composer-journal:'+String(embeddedThreadId??'shell'),()=>prepareSourceJournal());
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
@@ -943,7 +943,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     return applySplitWorkspaceCommand(createSplitWorkspaceLayout(convSplitState.layout.id),'view.open',{view:threadView});
   },[customDock,convSplitState.layout,thread?.id]);
   const savedLayoutActions=useSplitLayoutProfileActions({prepare:()=>prepareWorkspace(),save:layoutSplitState.saveProfile,send:layoutSplitState.send,refresh:splitProfiles.refresh},splitWorkspaceId);
-  const [projectConnectOpen,setProjectConnectOpen]=useState(false),[projectName,setProjectName]=useState(''),[projectPath,setProjectPath]=useState(''),[projectConnectError,setProjectConnectError]=useState(''),[projectConnectFormError,setProjectConnectFormError]=useState('');
+  const [projectConnectOpen,setProjectConnectOpen]=useState(false),[projectName,setProjectName]=useState(''),[projectPath,setProjectPath]=useState(''),[projectConnectError,setProjectConnectError]=useState(''),[projectConnectFormError,setProjectConnectFormError]=useState(''),[projectPathTouched,setProjectPathTouched]=useState(false);
+  const projectPathInvalid=useMemo(()=>{const value=projectPath.trim();if(!value)return false;return hostPlatform.startsWith('Win')?!/^[A-Za-z]:[\\/]/.test(value)&&!value.startsWith('\\\\'):!value.startsWith('/');},[projectPath,hostPlatform]);
+  const projectPathError=projectPathInvalid&&projectPathTouched;
   const [projectPicker,setProjectPicker]=useState<ProjectSelection|null>(null),[projectPicking,setProjectPicking]=useState(false),[projectPickerError,setProjectPickerError]=useState('');
   const openProjectSelection=(threadId?:string,opener:HTMLElement|null=document.activeElement as HTMLElement|null,prepare?:PrepareThread,initialActiveProjectId?:string)=>{
     setProjectPickerError('');
@@ -967,7 +969,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     if(projectConnectPending.current)return;
     cancelAnimationFrame(projectFocusFrame.current);
     projectConnectTarget.current={...binding,opener:document.activeElement as HTMLElement|null};
-    setProjectConnectError('');setProjectConnectFormError('');setProjectConnectOpen(true);
+    setProjectConnectError('');setProjectConnectFormError('');setProjectPathTouched(false);setProjectConnectOpen(true);
   };
   const closeProjectConnect=()=>{
     if(projectConnectPending.current)return;
@@ -1005,7 +1007,8 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const target=projectConnectTarget.current;
     if(!target||projectConnectPending.current)return;
     const picker=projectConnectPicker.current;
-    const name=projectName,path=projectPath;
+    if(projectPathInvalid){setProjectPathTouched(true);setProjectConnectError('');setProjectConnectFormError('');projectConnectPath.current?.focus({preventScroll:true});return;}
+    const name=projectName,path=projectPath.trim();
     projectConnectPending.current=true;setProjectConnecting(true);
     setProjectConnectError('');setProjectConnectFormError('');
     let connected=false;
@@ -1623,10 +1626,12 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
           value={projectName} aria-describedby="connect-project-name-hint" onChange={event=>setProjectName(event.target.value)}/></label>
         <small id="connect-project-name-hint" className="field-hint">Shown in the project picker · up to 100 characters</small>
         <label className="field">Local folder<input ref={projectConnectPath} required maxLength={4096} readOnly={projectConnecting}
-          value={projectPath} placeholder={projectPathPlaceholder} aria-invalid={Boolean(projectConnectError)}
-          aria-describedby={projectConnectError?'connect-project-path-error':undefined} onChange={event=>{setProjectPath(event.target.value);setProjectConnectError('');}}/></label>
+          value={projectPath} placeholder={projectPathPlaceholder} aria-invalid={Boolean(projectConnectError)||projectPathError}
+          aria-describedby={projectConnectError||projectPathError?'connect-project-path-hint connect-project-path-error':'connect-project-path-hint'}
+          onBlur={()=>setProjectPathTouched(true)} onChange={event=>{setProjectPath(event.target.value);setProjectConnectError('');}}/></label>
+        <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
         {projectConnectFormError&&<p role="alert" className="error-text">{projectConnectFormError}</p>}
-        {projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
+        {projectPathError? <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path — it must start with / (or a drive letter on Windows).</p> : projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
         <footer className="dialog-actions">
           <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
           <button className="primary" disabled={projectConnecting||!projectName.trim()||!projectPath.trim()}>{projectConnecting?'Connecting…':'Connect project'}</button>
