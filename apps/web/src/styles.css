@@ -260,7 +260,11 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 :root[data-motion=off] .artifact-source[data-closing=true] { opacity:0; }
 .artifact-archived { opacity:.7; }
 .artifact[data-artifact-pending] .artifact-body { position:relative; }
+.artifact[data-artifact-pending] .artifact-body:not(:has(.artifact-content)) { min-height:160px; }
+.artifact-frame-canvas[data-artifact-pending] .artifact-body:not(:has(.artifact-content)) { min-height:200px; }
 .artifact-restoring { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted); background:var(--surface); }
+.artifact[data-artifact-pending] .artifact-body:not(:has(.artifact-content)) .artifact-restoring { min-height:160px; }
+.artifact-frame-canvas[data-artifact-pending] .artifact-body:not(:has(.artifact-content)) .artifact-restoring { min-height:200px; }
 .artifact-frame-canvas .artifact-restoring { background:transparent; }
 .artifact-restoring .loading-state-status { margin:0; }
 
