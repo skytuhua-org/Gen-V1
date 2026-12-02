@@ -22,7 +22,7 @@ test('thread note drafts survive reload and accepted notes can be forgotten', as
   await page.getByRole('button', { name: 'Add memory note' }).click(); await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('date-format'); await page.getByRole('textbox', { name: 'New thread note' }).fill('Use UTC for exported dates.');
   await page.reload(); await expect(page.getByRole('textbox', { name: 'New thread note' })).toHaveValue('Use UTC for exported dates.');
   await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveValue('Use UTC for exported dates.');
-  await page.reload(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveValue('Use UTC for exported dates.'); await page.getByRole('button', { name: 'Forget date-format' }).click(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveCount(0);
+  await page.reload(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveValue('Use UTC for exported dates.'); await page.getByRole('button', { name: 'Forget date-format' }).click(); await page.getByRole('button', { name: 'Confirm forget date-format', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveCount(0);
 });
 test('subscription inventory exposes OAuth, plan keys and official runtimes with explicit connection commands', async ({ page }) => {
   await serveTaskFixture(page, taskFixture(simple));
@@ -58,9 +58,9 @@ test('an older note draft cannot silently overwrite a newer agent note, includin
   await page.goto('/'); await openNotes(page);
   await page.getByRole('textbox', { name: 'Note constraint', exact: true }).fill('My pending draft');
   snapshot.memory![0] = { ...snapshot.memory![0], revision: 2, content: 'Newer agent constraint' }; await host.publish();
-  await page.getByRole('button', { name: 'Save note', exact: true }).click(); await expect(page.getByRole('status').filter({hasText:'This note changed'})).toBeVisible(); expect(submitted).toEqual([1]); expect(snapshot.memory![0].content).toBe('Newer agent constraint');
+  await page.getByRole('button', { name: 'Save note', exact: true }).click(); await expect(page.getByRole('alert').filter({hasText:'This note changed'})).toBeVisible(); expect(submitted).toEqual([1]); expect(snapshot.memory![0].content).toBe('Newer agent constraint');
   await page.reload(); await expect(page.getByRole('textbox', { name: 'Note constraint', exact: true })).toHaveValue('My pending draft'); await page.getByRole('button', { name: 'Save note', exact: true }).click(); await expect.poll(() => submitted.length).toBe(2); expect(submitted[1]).toBe(1);
-  await page.getByText('A newer saved note is available', { exact: true }).click(); await page.getByRole('button', { name: 'Use saved note', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note constraint', exact: true })).toHaveValue('Newer agent constraint');
+  await page.getByText('A newer saved note is available', { exact: true }).click(); await page.getByRole('button', { name: 'Use saved note', exact: true }).click(); await page.getByRole('button', { name: 'Discard my edits and use saved note', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note constraint', exact: true })).toHaveValue('Newer agent constraint');
 });
 test('a saved note named new never shares a journal or mount identity with a fresh note', async ({ page }) => {
   const snapshot = taskFixture(simple); snapshot.memory = [{ id: 'm', threadId: 'task-thread', key: 'new', content: 'Existing saved note', revision: 1, author: 'user', updatedAt: '' }];
