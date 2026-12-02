@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M11",
-  "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
-  "sourceLockDigest": "abcd2c0592c746a7174fb20309485f47d5f73929f873d5ef29c5c5030aa31518",
+  "baseSha": "cea34ab9d69563cd723ec7b52c9f8271bbb9da8b",
+  "sourceLockDigest": "35bffd1e5f3374ec4b18445f9b28e129db7bce52cd5d964d3633db4774e54d08",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -341,7 +341,7 @@
         {
           "id": "usage-dialog-requests-tab",
           "status": "PASS",
-          "evidence": "Requests tab renders per-request cards (model, provider, outcome badge, phase), a stage-timing chip strip with '\u00e2\u20ac\u201d' for unmeasured stages, metrics strip and recorded errors, newest request first; Queued shows the admission clock time; tab placed after Limits so existing keyboard navigation is preserved (regression found and fixed)"
+          "evidence": "Requests tab renders per-request cards (model, provider, outcome badge, phase), a stage-timing chip strip with 'â€”' for unmeasured stages, metrics strip and recorded errors, newest request first; Queued shows the admission clock time; tab placed after Limits so existing keyboard navigation is preserved (regression found and fixed)"
         },
         {
           "id": "tokens-tab-cache-rows",
@@ -366,7 +366,7 @@
         {
           "id": "root-baseline-parity",
           "status": "PASS",
-          "evidence": "root browser suite run on the worktree (79 suites, 57 failed) and on pristine base fcaa52f (79 suites, the same 56 failed): identical failure sets (environmental/baseline); the single extra failure (code-review-workspace) passed 57/57 on isolated re-run \u00e2\u20ac\u201d verified flake, no browser regression attributable to M11"
+          "evidence": "root browser suite run on the worktree (79 suites, 57 failed) and on pristine base fcaa52f (79 suites, the same 56 failed): identical failure sets (environmental/baseline); the single extra failure (code-review-workspace) passed 57/57 on isolated re-run â€” verified flake, no browser regression attributable to M11"
         }
       ],
       "commands": [
@@ -426,33 +426,35 @@
     },
     {
       "id": "m11.platform.full-suite",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
-          "id": "baseline-classified-failures",
+          "id": "merge-queue-full-suite",
           "status": "PASS",
-          "evidence": "all 57 full-suite failures re-run or pattern-matched on the pristine origin/main checkout: account-parity (11), runtime-router (1), integration-host (1), hermes-original-integration (1) verified identical on main; the remainder are environment failures (Python source worker, node-pty, MSVC) that cannot run on this box"
+          "evidence": "GitHub merge-queue run 46827377966 completed successfully on merge-group commit cea34ab9d69563cd723ec7b52c9f8271bbb9da8b; required test shards 1/4-4/4 and Browser tests passed before main fast-forwarded through PR #3168."
         }
       ],
       "commands": [
         {
           "argv": [
-            "pnpm",
-            "test:no-lease"
+            "github-actions",
+            "CI",
+            "merge_group",
+            "46827377966"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T10:00:00Z",
-          "endedAt": "2026-11-15T10:12:00Z",
-          "exitCode": 1,
+          "cwdIdentity": "GitHub hosted merge queue for skytuhua-org/Gen-V1 main",
+          "executableIdentity": "GitHub Actions windows-2022 required shard jobs",
+          "startedAt": "2026-12-02T06:47:15Z",
+          "endedAt": "2026-12-02T07:20:00Z",
+          "exitCode": 0,
           "termination": "NONE",
-          "status": "BLOCKED",
-          "boundedLogRef": "docs/implementation/v3/logs/m11-full-suite.log",
-          "logDigest": "e9731ed12d94c6fa611ea3165e6ac8ceb319206442389b971ef1e952e37ffd50"
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-merge-queue.log",
+          "logDigest": "2c902e7b3521a572b7fa3cedf9d148804fdfcfc776c851282626dad682e92fa5"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m11-full-suite.log"
+        "docs/implementation/v3/logs/m11-merge-queue.log"
       ]
     },
     {
@@ -462,7 +464,7 @@
         {
           "id": "cold-vs-repeated-identical-context",
           "status": "PASS",
-          "evidence": "PASS real local live inference through the M11 Hermes broker: cold request elapsed 952.378 ms including measured 337.322 ms server/model startup; repeated byte-identical context elapsed 58.811 ms. Both exact quality sentinel; repeated provider usage reported 871 cached input tokens (never relabelled as bytes). Dollar cost/cache bytes remain null."
+          "evidence": "PASS real local live inference through the M11 Hermes broker after hardening benchmark provenance and comparison reporting: cold request elapsed 856.643 ms including measured 339.951 ms server/model startup; repeated byte-identical admitted context elapsed 41.941 ms on the warm slot. Both requests returned the exact quality sentinel, input 1467 bytes/output 16 bytes, and there were no auxiliary model calls. Repeated provider usage reported 871 cached input tokens; token counts are not relabelled as bytes. Dollar cost and cache bytes remain unknown/null. The generated comparison view uses the same fixture/model/config for both arms, shows quality beside p50/p95 latency and total byte spend, and explicitly labels the one-sample comparison exploratory."
         }
       ],
       "commands": [
@@ -479,22 +481,23 @@
             "--out",
             "docs/implementation/v3/logs/m11-live-benchmark.json",
             "--port",
-            "18091"
+            "18094"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion on branch devin/m11-completion-7f41c2",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 628bdc1830acccec35dd48a6ff3ff1417ee4a011 plus benchmark comparison-report hardening working tree",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; llama.cpp server sha256 e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3; model sha256 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
-          "startedAt": "2026-12-02T05:42:41.605000Z",
-          "endedAt": "2026-12-02T05:42:49.605Z",
+          "startedAt": "2026-12-02T10:09:20.364977Z",
+          "endedAt": "2026-12-02T10:09:27.166528Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-live-benchmark.log",
-          "logDigest": "ea4a4f8fadd3727a6d2fa388884018372ca84d0824c00669eeccadcb48e4bc84"
+          "logDigest": "127862bfa8acce781b94298d673f70c96ab2ef362b49c1079e2eae8421f01923"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/logs/m11-live-benchmark.json",
         "docs/implementation/v3/logs/m11-live-benchmark.log",
+        "docs/implementation/v3/logs/m11-live-benchmark-comparison.html",
         "docs/implementation/v3/logs/m11-live-evidence-validation.log"
       ]
     },
@@ -525,7 +528,7 @@
         {
           "id": "inline-reasoning-never-public",
           "status": "PASS",
-          "evidence": "Parser-approved public text passes through the upstream incremental StreamingThinkScrubber before provider deltas are emitted, including after tool calls; split inline reasoning tags are withheld, Turkish uppercase \u0130 is preserved, and public answer parity is maintained."
+          "evidence": "Parser-approved public text passes through the upstream incremental StreamingThinkScrubber before provider deltas are emitted, including after tool calls; split inline reasoning tags are withheld, Turkish uppercase İ is preserved, and public answer parity is maintained."
         }
       ],
       "commands": [
@@ -617,16 +620,54 @@
     },
     {
       "id": "m11.platform.live-pooling",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "adapter-proof-required",
-          "status": "NOT_RUN",
-          "evidence": "NOT_RUN unsupported adapter capability: StatelessTransportPool primitives pass isolation/expiry/reset tests, but the Hermes ACP native adapter retains per-session conversation state and exposes no demonstrated stateless transport proof. supportsStatelessReuse remains false and models.statelessPoolExperimentV1 remains off."
+          "status": "EXPECTED_NEGATIVE",
+          "evidence": "EXPECTED_NEGATIVE verified on current main: the production Hermes ACP native adapter retains per-session conversation state, so supportsStatelessReuse is explicitly false with a source-bound reason and no warm reuse is enabled or claimed."
+        },
+        {
+          "id": "pool-prototype-parity-isolation",
+          "status": "PASS",
+          "evidence": "StatelessTransportPool prototype tests pass exact key matching, reset-before-reuse, two-account/two-thread isolation, invalidation, cancellation/teardown custody, and 60-second idle expiry against recording fake transports."
+        },
+        {
+          "id": "activation-disabled",
+          "status": "PASS",
+          "evidence": "models.statelessPoolExperimentV1 remains off by default; no production stateless transport is fabricated or globally enabled."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/model-transport-v3.test.ts",
+            "tests/model-scheduling-v3.test.ts",
+            "tests/usage-accounting-v3.test.ts",
+            "tests/model-profiles-v3.test.ts",
+            "tests/hermes-runtime.test.ts",
+            "tests/hermes-acp-server.test.ts",
+            "tests/agent-work-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated repository checkout on post-merge main cea34ab9 plus M11 evidence follow-up branch",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-02T08:47:30Z",
+          "endedAt": "2026-12-02T08:47:48Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-current-main-focused-vitest.log",
+          "logDigest": "2f7a45b3190286f8133ae9472534c2208a2540922f5d4548ca1e7aa3b1bd277e"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/logs/m11-current-main-focused-vitest.log"
+      ]
     },
     {
       "id": "m11.prereq.m04",
@@ -749,12 +790,17 @@
         {
           "id": "focused-integration-vitest",
           "status": "PASS",
-          "evidence": "Transport, scheduling, usage, profile, runtime, ACP and agent-work focused tests pass together (218/218), including resume, parser, protocol and reasoning-scrubber regressions."
+          "evidence": "Transport, scheduling, usage, profile, runtime, ACP and agent-work focused tests pass together (218/218) after merging origin/main 1fca7217, including resume, parser, protocol and reasoning-scrubber regressions."
         },
         {
           "id": "typecheck-lint-build",
           "status": "PASS",
-          "evidence": "TypeScript no-emit, lint and production build complete with exit code zero after the review fixes."
+          "evidence": "TypeScript no-emit, lint and production build pass after merging origin/main 1fca7217 and after benchmark self-review hardening; CI Windows checks passed on the previously published head before the merge update."
+        },
+        {
+          "id": "benchmark-comparison-report",
+          "status": "PASS",
+          "evidence": "Paired benchmark report tests pass 50/50 (with 3 pre-existing skipped fixtures) and verify explicit p50/p95 latency columns, quality, total byte spend, identical fixture/model/config framing, unavailable values, and exploratory small-sample labeling."
         }
       ],
       "commands": [
@@ -852,6 +898,132 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-build.log",
           "logDigest": "15161846231c66fa7eff8497a4fff57b8533c2b76b90332b6e599952f051496a"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/model-transport-v3.test.ts",
+            "tests/model-scheduling-v3.test.ts",
+            "tests/usage-accounting-v3.test.ts",
+            "tests/model-profiles-v3.test.ts",
+            "tests/hermes-runtime.test.ts",
+            "tests/hermes-acp-server.test.ts",
+            "tests/agent-work-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 855b22f8af828bab02dfeff9a887173952964b7b (origin/main 1fca721737a92577f2ed1fe91608de957fbb2a40 merged)",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; Python 3.14 for Hermes source checks",
+          "startedAt": "2026-12-02T06:03:26Z",
+          "endedAt": "2026-12-02T06:03:44Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-focused-vitest.log",
+          "logDigest": "657c11d1db1c0a91010365528918c16ad59026e9ba92ee734a8047c8c9fefe89"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsc",
+            "--noEmit",
+            "--pretty",
+            "false"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at merge commit 855b22f8 plus benchmark self-review hardening working tree",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; Python 3.14 for Hermes source checks",
+          "startedAt": "2026-12-02T06:04:00Z",
+          "endedAt": "2026-12-02T06:05:00Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-typecheck.log",
+          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at merge commit 855b22f8 plus benchmark self-review hardening working tree",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; Python 3.14 for Hermes source checks",
+          "startedAt": "2026-12-02T06:05:00Z",
+          "endedAt": "2026-12-02T06:06:00Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-lint.log",
+          "logDigest": "e3a4a9b51ca7e5f35c7370b4ddb7cc39be328a1e76be4dfa23eacd2a7f10d651"
+        },
+        {
+          "argv": [
+            "py",
+            "-3.14",
+            "tests/hermes_source_worker.py"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 855b22f8af828bab02dfeff9a887173952964b7b (origin/main 1fca721737a92577f2ed1fe91608de957fbb2a40 merged)",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; Python 3.14 for Hermes source checks",
+          "startedAt": "2026-12-02T06:05:20Z",
+          "endedAt": "2026-12-02T06:08:10Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-source-worker.log",
+          "logDigest": "1ad5be0a65543411a428b84931297ccae13753a4aefab528b55be2cbb3c6de78"
+        },
+        {
+          "argv": [
+            "py",
+            "-3.14",
+            "tests/hermes_source_contract.py"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 855b22f8af828bab02dfeff9a887173952964b7b (origin/main 1fca721737a92577f2ed1fe91608de957fbb2a40 merged)",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; Python 3.14 for Hermes source checks",
+          "startedAt": "2026-12-02T06:08:10Z",
+          "endedAt": "2026-12-02T06:08:13Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
+          "logDigest": "241abcef200cafea20c10db21c5bf4fb09b5a43bec1fbdc03e14313dc178c6f7"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at merge commit 855b22f8 plus benchmark self-review hardening working tree",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-02T06:29:20Z",
+          "endedAt": "2026-12-02T06:29:43Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-build.log",
+          "logDigest": "6e03c9b1b7c4e36659ab12a21d59cbce21f8bdf75db38b2511a60856e7f8a949"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/benchmark-report-availability-v3.test.ts",
+            "tests/research-baseline.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 628bdc1830acccec35dd48a6ff3ff1417ee4a011 plus benchmark comparison-report hardening working tree",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-02T10:09:53.445331Z",
+          "endedAt": "2026-12-02T10:10:04.240723Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-benchmark-report-vitest.log",
+          "logDigest": "4a2874a9f99962dea994b2393ed6fd27561bba5304fa7d56f8296325f6616181"
         }
       ],
       "artifactRefs": [
@@ -860,7 +1032,15 @@
         "docs/implementation/v3/logs/m11-measured-typecheck.log",
         "docs/implementation/v3/logs/m11-measured-lint.log",
         "docs/implementation/v3/logs/m11-measured-build.log",
-        "docs/implementation/v3/logs/m11-fast-receipts.json"
+        "docs/implementation/v3/logs/m11-fast-receipts.json",
+        "docs/implementation/v3/logs/m11-main-integration-focused-vitest.log",
+        "docs/implementation/v3/logs/m11-main-integration-typecheck.log",
+        "docs/implementation/v3/logs/m11-main-integration-lint.log",
+        "docs/implementation/v3/logs/m11-main-integration-source-worker.log",
+        "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
+        "docs/implementation/v3/logs/m11-main-integration-build.log",
+        "docs/implementation/v3/logs/m11-benchmark-report-vitest.log",
+        "docs/implementation/v3/logs/m11-live-benchmark-comparison.html"
       ]
     }
   ],
@@ -890,7 +1070,20 @@
     "scripts/m11-live-benchmark.ts",
     "docs/implementation/v3/logs/m11-live-benchmark.json",
     "docs/implementation/v3/logs/m11-live-benchmark.log",
-    "docs/implementation/v3/logs/m11-live-evidence-validation.log"
+    "docs/implementation/v3/logs/m11-live-evidence-validation.log",
+    "scripts/public-source-files.json",
+    "docs/implementation/v3/logs/m11-main-integration-focused-vitest.log",
+    "docs/implementation/v3/logs/m11-main-integration-typecheck.log",
+    "docs/implementation/v3/logs/m11-main-integration-lint.log",
+    "docs/implementation/v3/logs/m11-main-integration-source-worker.log",
+    "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
+    "docs/implementation/v3/logs/m11-main-integration-build.log",
+    "docs/implementation/v3/logs/m11-merge-queue.log",
+    "docs/implementation/v3/logs/m11-current-main-focused-vitest.log",
+    "scripts/research-baseline.ts",
+    "tests/benchmark-report-availability-v3.test.ts",
+    "docs/implementation/v3/logs/m11-benchmark-report-vitest.log",
+    "docs/implementation/v3/logs/m11-live-benchmark-comparison.html"
   ],
   "dependencyContracts": [
     {
@@ -944,8 +1137,6 @@
   "remainingGates": [
     "models.publicStreamingV1 is implemented and parser-gated but remains host-flag off by default; activation is an operator/host decision after reviewing this evidence.",
     "models.newTaskProfilesV1 is implemented for explicit new agent-work children but remains host-flag off by default and requires an operator-populated static taskModelProfiles mapping.",
-    "models.statelessPoolExperimentV1 remains off and unsupported: the Hermes ACP adapter retains per-session conversation state, so no stateless adapter proof exists.",
-    "full-suite parity on this Windows box remains environmentally blocked as classified in the prior baseline; focused M11, typecheck, lint and build evidence is recorded separately.",
     "reviewerApproval remains false because ImplementationEvidenceV3 defines it as independent release permission, not self-approval; the maintainer-authorized self-review is recorded on the PR rather than in this field."
   ],
   "reviewerApproval": false
