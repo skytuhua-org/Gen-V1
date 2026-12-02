@@ -30,17 +30,29 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
   const [sizes, setSizes] = useState<[Size | null, Size | null]>([null, null]);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const stage = useRef<HTMLDivElement>(null), slider = useRef<HTMLInputElement>(null), drag = useRef<number | null>(null);
-  const spring = useRef<ReturnType<typeof createSpringValue> | null>(null), percent = useRef(view.percent); percent.current = view.percent;
+  const spring = useRef<ReturnType<typeof createSpringValue> | null>(null);
+  const endpoint = view.percent === 0 ? 'after' : view.percent === 100 ? 'before' : undefined;
+  const overlayPosition = {
+    percent: view.percent,
+    rangeText: `${Math.round(view.percent)}% ${beforeLabel}`,
+    endpointLabel: endpoint === 'after' ? afterLabel : endpoint === 'before' ? beforeLabel : undefined,
+  };
+  const currentPosition = useRef(overlayPosition); currentPosition.current = overlayPosition;
   const ready = Boolean(sizes[0] && sizes[1] && !error);
   const applyGeometry = (split: number) => {
     const node = stage.current; if (!node) return;
     const fraction = Math.min(100, Math.max(0, split)) / 100;
+    const { percent, rangeText, endpointLabel } = currentPosition.current;
     node.style.setProperty('--image-compare-width', `${100 - fraction * 50}%`);
     node.style.setProperty('--image-compare-after-left', `${fraction * 50}%`);
-    node.style.setProperty('--image-compare-clip', `${(100 - percent.current) * (1 - fraction)}%`);
+    node.style.setProperty('--image-compare-clip', `${(100 - percent) * (1 - fraction)}%`);
     node.style.setProperty('--image-compare-divider-opacity', String(1 - fraction));
     node.toggleAttribute('data-split-active', fraction > 0);
     node.style.setProperty('--image-compare-split-progress', String(fraction));
+    const range = slider.current;
+    const valueText = endpointLabel && fraction === 0 && node.dataset.ready === 'true'
+      ? `${endpointLabel} only` : rangeText;
+    if (range && range.getAttribute('aria-valuetext') !== valueText) range.setAttribute('aria-valuetext', valueText);
   };
   useLayoutEffect(() => {
     const initial = view.mode === 'split' ? 100 : 0;
@@ -49,7 +61,7 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
     return () => { stopObservingMotion(); spring.current?.dispose(); spring.current = null; };
   }, []);
   useLayoutEffect(() => { spring.current?.to(view.mode === 'split' ? 100 : 0, readMotionPolicy() !== 'full'); }, [view.mode]);
-  useLayoutEffect(() => { applyGeometry(spring.current?.value ?? (view.mode === 'split' ? 100 : 0)); }, [view.percent]);
+  useLayoutEffect(() => { applyGeometry(spring.current?.value ?? (view.mode === 'split' ? 100 : 0)); }, [view.percent, beforeLabel, afterLabel, feedback, ready]);
   useEffect(() => {
     if (ready || error) return;
     const timer = setTimeout(() => setError('Images are taking too long to load. Check access and retry.'), 15_000);
@@ -81,7 +93,7 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
       <button type="button" aria-pressed={view.mode === 'overlay'} onClick={() => change({ mode: 'overlay' })}>Overlay</button>
       <button type="button" aria-pressed={view.mode === 'split'} onClick={() => change({ mode: 'split' })}>Side by side</button>
     </div>}
-    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-feedback={feedback || undefined} aria-busy={!ready && !error}
+    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-feedback={feedback || undefined} data-overlay-endpoint={endpoint} aria-busy={!ready && !error}
       style={{ '--image-compare-position': `${view.percent}%`, '--image-compare-split-height-ratio': splitHeightRatio } as CSSProperties}
       onPointerDown={start} onPointerMove={event => { if (!feedback && drag.current === event.pointerId) position(event); }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={event => { if (drag.current === event.pointerId) drag.current = null; }}>
       {!error && <div className="image-compare-images" style={{ visibility: ready ? 'visible' : 'hidden' }} key={retry}>
@@ -95,7 +107,7 @@ function ImagePair({ props, view, change, feedback = false, setFeedbackTarget }:
       {error && <div className="image-compare-message"><p role="status">{error}</p><button type="button" onClick={() => { setSizes([null, null]); setError(''); setRetry(value => value + 1); }}>Retry images</button></div>}
     </div>
     {!feedback &&
-      <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" aria-valuetext={`${Math.round(view.percent)}% ${beforeLabel}`} disabled={!ready || view.mode !== 'overlay'} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>}
+      <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" disabled={!ready || view.mode !== 'overlay'} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>}
     {different && !feedback && <p className="image-compare-size-note">Different image sizes</p>}
   </>;
 }

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { deflateSync, crc32 } from 'node:zlib';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 import { taskDesignScenes } from '../../scripts/task-design-scenes';
@@ -35,6 +35,194 @@ async function fixture(page: Page, differentSizes = false, workbench = false) {
   return { ...host, requests: () => requests, deny() { denied = true; }, allow() { denied = false; }, hold() { delayed = new Promise<void>(resolve => { release = resolve; }); }, release() { release(); } };
 }
 const ready = async (page: Page) => { await bootstraps.get(page); await expect(page.locator('html')).toHaveAttribute('data-motion', /^(system|reduced|off)$/); await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toBeEnabled(); };
+
+async function comparisonPixels(page: Page, stage: Locator) {
+  const screenshot = await stage.screenshot();
+  return page.evaluate(async encoded => {
+    const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const y = Math.floor(bitmap.height * .52);
+    const sampled = [.27, .73].map(fraction =>
+      [...context.getImageData(Math.floor(bitmap.width * fraction), y, 1, 1).data]);
+    bitmap.close();
+    return sampled;
+  }, screenshot.toString('base64'));
+}
+
+type ComparisonFrame = { fraction: number; badges: (string | null)[]; divider: boolean; valueText: string | null };
+async function sampleComparisonMode(page: Page, button: Locator, target: 'split' | 'overlay') {
+  await button.evaluate((control, targetMode) => {
+    const compare = control.closest('.image-compare')!;
+    const stage = compare.querySelector<HTMLElement>('.image-compare-stage')!;
+    const slider = compare.querySelector('.image-compare-position input')!;
+    const painted = (node: Element) => Boolean(node.getClientRects().length) &&
+      getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
+    const frames = new Promise<ComparisonFrame[]>(resolve => {
+      control.addEventListener('click', () => {
+        const observed: ComparisonFrame[] = [];
+        const deadline = performance.now() + 2500;
+        const sample = () => {
+          const fraction = Number(stage.style.getPropertyValue('--image-compare-split-progress'));
+          observed.push({
+            fraction,
+            badges: [...stage.querySelectorAll('.image-compare-label')].filter(painted).map(node => node.textContent),
+            divider: [...stage.querySelectorAll('.image-compare-divider')].some(painted),
+            valueText: slider.getAttribute('aria-valuetext'),
+          });
+          if ((stage.dataset.mode === targetMode && fraction === (targetMode === 'split' ? 1 : 0)) || performance.now() >= deadline) {
+            resolve(observed);
+          } else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }, { once: true });
+    });
+    Object.assign(window, { comparisonModeFrames: frames });
+  }, target);
+  await button.press('Enter');
+  await expect(button).toBeFocused();
+  return page.evaluate(() => (window as unknown as { comparisonModeFrames: Promise<ComparisonFrame[]> }).comparisonModeFrames);
+}
+
+for (const motion of ['full', 'reduced', 'off'] as const) test(`desktop image comparison names the visible authored image at exact overlay limits (${motion})`, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const host = await fixture(page, false, true);
+  if (motion !== 'full') host.snapshot.settings.preferences = { motion };
+  const beforeLabel = 'Original elevation supplied for architectural publication';
+  const afterLabel = 'Revised elevation showing the approved facade treatment';
+  Object.assign(host.snapshot.artifacts[0].spec!.elements.compare.props, { beforeLabel, afterLabel });
+  await page.goto('/');
+  await ready(page);
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  await expect(page.locator('html')).toHaveAttribute('data-motion', motion === 'full' ? 'system' : motion);
+  const stage = page.locator('.image-compare-stage');
+  const slider = page.locator('.image-compare-position input');
+  const labels = [beforeLabel, afterLabel];
+  const visibleBadges = () => stage.locator('.image-compare-label').evaluateAll(nodes =>
+    nodes.filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' &&
+      Number(getComputedStyle(node).opacity) > 0).map(node => node.textContent));
+  const visibleDivider = () => stage.locator('.image-compare-divider').evaluateAll(nodes =>
+    nodes.some(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' &&
+      Number(getComputedStyle(node).opacity) > 0));
+  const beforeColor = [30, 80, 140, 255], afterColor = [195, 115, 45, 255];
+  await expect(slider).toHaveValue('50');
+  await expect(slider).toHaveAttribute('aria-valuetext', `50% ${beforeLabel}`);
+  await expect.poll(visibleBadges).toEqual(labels);
+  expect(await visibleDivider()).toBe(true);
+  expect(await comparisonPixels(page, stage)).toEqual([beforeColor, afterColor]);
+  await slider.focus();
+  const range = await slider.boundingBox(), stageBox = await stage.boundingBox();
+  const before = stage.locator('.image-compare-before img'), after = stage.locator('.image-compare-after img');
+  await expect(before).toHaveAttribute('alt', beforeLabel);
+  await expect(after).toHaveAttribute('alt', afterLabel);
+  const targets = [stage, slider, before, after];
+  const original = await Promise.all(targets.map(target => target.elementHandle()));
+  const requests = host.requests();
+  const expectLimit = async (percent: 0 | 100, label: string) => {
+    await expect(slider).toHaveValue(String(percent));
+    await expect(slider).toHaveAttribute('aria-valuetext', `${label} only`);
+    expect(await visibleBadges()).toEqual([label]);
+    expect(await visibleDivider()).toBe(false);
+    const survivingBadge = stage.locator('.image-compare-label').filter({ hasText: label });
+    expect(await survivingBadge.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await slider.boundingBox()).toEqual(range);
+    expect(await stage.boundingBox()).toEqual(stageBox);
+  };
+
+  await slider.press('Home');
+  await expect(slider).toBeFocused();
+  await expectLimit(0, afterLabel);
+  expect(await comparisonPixels(page, stage)).toEqual([afterColor, afterColor]);
+  await slider.press('ArrowRight');
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveValue('1');
+  await expect(slider).toHaveAttribute('aria-valuetext', `1% ${beforeLabel}`);
+  expect(await visibleBadges()).toEqual(labels);
+  expect(await visibleDivider()).toBe(true);
+  await slider.press('End');
+  await expect(slider).toBeFocused();
+  await expectLimit(100, beforeLabel);
+  expect(await comparisonPixels(page, stage)).toEqual([beforeColor, beforeColor]);
+  await slider.press('ArrowLeft');
+  await expect(slider).toHaveValue('99');
+  await expect(slider).toHaveAttribute('aria-valuetext', `99% ${beforeLabel}`);
+  expect(await visibleBadges()).toEqual(labels);
+  expect(await visibleDivider()).toBe(true);
+
+  const bounds = stageBox!;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(bounds.x + bounds.width * .52, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(bounds.x - 15, y, { steps: 3 });
+    await expectLimit(0, afterLabel);
+    await page.mouse.move(bounds.x + bounds.width + 15, y, { steps: 3 });
+    await expectLimit(100, beforeLabel);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect.poll(() => host.snapshot.userStates[0].values.comparison).toMatchObject({ percent: 100, mode: 'overlay' });
+
+  const split = page.getByRole('button', { name: 'Side by side', exact: true });
+  const overlay = page.getByRole('button', { name: 'Overlay', exact: true });
+  const splitting = await sampleComparisonMode(page, split, 'split');
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(slider).toBeDisabled();
+  expect(splitting.at(-1)?.fraction).toBe(1);
+  const rollback = await sampleComparisonMode(page, overlay, 'overlay');
+  expect(rollback.at(-1)?.fraction).toBe(0);
+  for (const frame of [...splitting, ...rollback]) {
+    const visiblySplit = frame.fraction > 0;
+    expect(frame).toMatchObject({
+      badges: visiblySplit ? labels : [beforeLabel],
+      divider: false,
+      valueText: visiblySplit ? `100% ${beforeLabel}` : `${beforeLabel} only`,
+    });
+  }
+  const intermediate = (frames: ComparisonFrame[]) => frames.filter(frame => frame.fraction > 0 && frame.fraction < 1);
+  if (motion === 'full') {
+    expect(new Set(intermediate(splitting).map(frame => frame.fraction)).size).toBeGreaterThan(1);
+    expect(new Set(intermediate(rollback).map(frame => frame.fraction)).size).toBeGreaterThan(1);
+  } else {
+    expect(intermediate(splitting)).toEqual([]);
+    expect(intermediate(rollback)).toEqual([]);
+  }
+  await expect(overlay).toHaveAttribute('aria-pressed', 'true');
+  await expect(slider).toBeEnabled();
+  await expectLimit(100, beforeLabel);
+  expect(await Promise.all(targets.map((target, index) =>
+    target.evaluate((node, prior) => node === prior, original[index])))).toEqual([true, true, true, true]);
+  expect(host.requests()).toBe(requests);
+
+  await expect.poll(() => host.snapshot.userStates[0].values.comparison).toMatchObject({ percent: 100, mode: 'overlay' });
+  await page.reload();
+  await ready(page);
+  await expect(page.locator('html')).toHaveAttribute('data-motion', motion === 'full' ? 'system' : motion);
+  await expect(slider).toHaveValue('100');
+  await expect(slider).toHaveAttribute('aria-valuetext', `${beforeLabel} only`);
+  expect(await visibleBadges()).toEqual([beforeLabel]);
+  expect(await visibleDivider()).toBe(false);
+  await expect(overlay).toHaveAttribute('aria-pressed', 'true');
+  expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
+});
+
+test('desktop restored fractional positions keep both images named when a rounded range reads an edge', async ({ page }) => {
+  const host = await fixture(page);
+  host.snapshot.settings.preferences = { motion: 'off' };
+  for (const [position, rounded] of [[.25, 0], [99.75, 100]] as const) {
+    host.snapshot.userStates[0].values.comparison = { percent: position, mode: 'overlay' };
+    await page.goto('/');
+    await ready(page);
+    const stage = page.locator('.image-compare-stage');
+    await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toHaveAttribute('aria-valuetext', `${rounded}% Before`);
+    expect(await stage.evaluate(node => (node as HTMLElement).style.getPropertyValue('--image-compare-position'))).toBe(`${position}%`);
+    await expect(stage.locator('.image-compare-label-before')).toBeVisible();
+    await expect(stage.locator('.image-compare-label-after')).toBeVisible();
+    await expect(stage.locator('.image-compare-divider')).toHaveCSS('opacity', '1');
+  }
+});
 
 test('desktop export workbench retains its pixels and proposal while pinning feedback to the after image', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -695,11 +883,34 @@ test('mode changes keep the same loaded images and do not distort different sour
   await page.locator('.image-compare').screenshot({ path: testInfo.outputPath('image-compare-dark-split.png') });
 });
 test('changing either source clears prior pixels while loading and a denied replacement stays cleared until retry', async ({ page }) => {
-  const host = await fixture(page); await page.goto('/'); await ready(page); host.hold(); host.deny(); host.snapshot.artifacts[0].spec!.elements.compare.props.afterResourceId = 'replacement'; host.snapshot.artifacts[0].revision++; await host.publish();
-  await expect(page.locator('.image-compare').getByRole('status')).toContainText('Loading images'); await expect(page.locator('.image-compare-stage')).toHaveAttribute('data-ready', 'false'); await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toBeDisabled();
-  host.release(); await expect(page.locator('.image-compare').getByRole('status')).toContainText('After image could not be loaded'); await expect(page.locator('.image-compare img')).toHaveCount(0);
+  const host = await fixture(page);
+  await page.goto('/');
+  await ready(page);
+  const slider = page.getByRole('slider', { name: 'Comparison position', exact: true });
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Before only');
+  await expect.poll(() => host.snapshot.userStates[0].values.comparison).toMatchObject({ percent: 100, mode: 'overlay' });
+  host.hold();
+  host.deny();
+  host.snapshot.artifacts[0].spec!.elements.compare.props.afterResourceId = 'replacement';
+  host.snapshot.artifacts[0].revision++;
+  await host.publish();
+  await expect(page.locator('.image-compare').getByRole('status')).toContainText('Loading images');
+  await expect(page.locator('.image-compare-stage')).toHaveAttribute('data-ready', 'false');
+  await expect(slider).toBeDisabled();
+  await expect.soft(slider).toHaveAttribute('aria-valuetext', '100% Before', { timeout: 1000 });
+
+  host.release();
+  await expect(page.locator('.image-compare').getByRole('status')).toContainText('After image could not be loaded');
+  await expect(page.locator('.image-compare img')).toHaveCount(0);
+  await expect.soft(slider).toHaveAttribute('aria-valuetext', '100% Before', { timeout: 1000 });
   await expect(page.getByRole('button', { name: 'Retry images', exact: true })).toBeVisible();
-  host.allow(); await page.getByRole('button', { name: 'Retry images', exact: true }).click(); await ready(page); await expect(page.getByRole('img', { name: 'After', exact: true })).toHaveAttribute('src', '/api/resources/replacement/content');
+  host.allow();
+  await page.getByRole('button', { name: 'Retry images', exact: true }).click();
+  await ready(page);
+  await expect(page.getByRole('img', { name: 'After', exact: true })).toHaveAttribute('src', '/api/resources/replacement/content');
+  await expect(slider).toHaveValue('100');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Before only');
 });
 test('narrow and reduced-motion comparison remains keyboard operable without travelling mode effects', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ reducedMotion: 'reduce' }); await fixture(page); await page.goto('/'); await ready(page);

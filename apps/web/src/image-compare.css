@@ -15,6 +15,10 @@
 .image-compare-label-after { right:11px; }
 .image-compare-divider { position:absolute; left:var(--image-compare-position); top:0; bottom:0; width:2px; transform:translateX(-50%); background:#fff; opacity:var(--image-compare-divider-opacity); pointer-events:none; box-shadow:0 1px 5px -1px #10101580; }
 .image-compare-divider>span { position:absolute; top:50%; left:50%; display:flex; align-items:center; justify-content:center; width:34px; height:34px; transform:translate(-50%,-50%); color:#202023; background:#fff; border-radius:50%; box-shadow:0 2px 9px -2px #10101565; }
+.image-compare-stage[data-overlay-endpoint] .image-compare-divider,
+.image-compare-stage[data-overlay-endpoint=before]:not([data-split-active]) .image-compare-label-after,
+.image-compare-stage[data-overlay-endpoint=after]:not([data-split-active]) .image-compare-label-before { display:none; }
+.image-compare-stage[data-overlay-endpoint]:not([data-split-active]) .image-compare-label { max-width:calc(100% - 22px); }
 .image-compare-stage:has(+.image-compare-position input:focus-visible) { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:3px; }
 .image-compare-position { display:flex; align-items:center; gap:12px; min-width:0; padding:9px 1px 0; }
 .image-compare-position input { min-width:0; flex:1; width:100%; height:22px; padding:0; border:0; background:transparent; accent-color:var(--accent); }

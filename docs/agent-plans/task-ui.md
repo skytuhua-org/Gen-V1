@@ -757,3 +757,16 @@ Design decision. The empty-state message explains the unavailable action. Use th
 #### R61 terminal-state check
 
 The native stock fixture continues to supply the same neutral ready sentence after all assignment tabs have been reviewed and both totals have converged. Keep that obsolete sentence hidden in the exact completed review too, so it does not return when the user finishes. This applies only when the bound progress is at its supplied maximum, the authored tab state is a completed stock review, and the table counts agree. Preserve a genuine completed message, receipt, and the original status when terminal sources disagree. T227 and T228 keep the same file ownership. The main matched clips still document the live evidence resize and the original supplied counts and SQL. The terminal case receives its own native comparison and regression test.
+
+
+### DEC2-TASK-UI-R62 · Show the visible image at comparison limits
+
+**Baseline.** `codex/task-ui-prototype-rollout` at `5d19fe28e8c444f35b4e6c5dd48b7e56b7573842`, draft [#3087](https://github.com/skytuhua-org/Gen-V1/pull/3087), and [R61 handoff](#issuecomment-7353185274). Frozen desktop harness `:5985`, HTML SHA256 `3d31b37029d4d2bb90ccba8ce0dd11942034675ee016d245995f44a9c1aa0264`. In the stock Image export overlay, only one image fills the canvas at either limit, yet both labels and a clipped divider handle still appear.
+
+**Design.** At a settled 0% overlay, show the authored After label only. At 100%, show the authored Before label only. Give the one label the room normally reserved for both. Hide the edge divider at exact 0% and 100%, since it does not mark an overlay boundary. The range keeps its native position, keyboard order, pointer capture and width. Announce the visible image at a settled limit through the same range. Keep both labels when the overlay mixes pixels and during the Side by side transition, using the existing spring geometry. Keep the loaded source images, labels, grants, feedback and draft state available in their existing views. No new visible copy or control.
+
+| Task | Scope and dependency | Acceptance |
+|---|---|---|
+| T230 | Own `apps/web/src/ImageCompare.tsx` and `apps/web/src/image-compare.css` after exact native T231 RED. | Show one correct label and no clipped handle at either settled limit, with no movement of the range. Partial overlay and split show both sources at the existing scale and motion. Authored labels, image loading, original view, feedback and proposal work as before. |
+| T231 | Own `tests/e2e/image-compare.spec.ts` at native 1920×1080 DPR1. | Prove baseline RED, both endpoint pixels and authored labels, interior/near-edge behavior, stable stage/range/image identities and focus, saved mode policy and spring under full, reduced and off. Run relevant desktop companions. |
+| T232 | Canonical plan, existing draft and matched native review assets. | Capture keyboard and pointer limits and the real Side by side transition in the same source-backed harness at 1920×1080. Review both decoded recordings and publish images and MP4s directly in conversation. Broader design review stays open. |
