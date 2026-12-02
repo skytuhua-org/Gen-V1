@@ -27,9 +27,9 @@ export function createAppContainerWorkerLauncher(backend: WindowsAppContainerBac
       argv: ['--preserve-symlinks', '--preserve-symlinks-main', entry, spec.packageDir, spec.dataDir, genVersion],
       cwd: spec.dataDir, readRoots: [spec.packageDir, dirname(entry)], writeRoots: [spec.dataDir], networkPolicy: {mode: 'none'}, secretRefs: [],
       environment: Object.fromEntries(Object.entries(spec.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(entry[0]))),
-      timeoutMs: 24 * 60 * 60 * 1000, rootIdentities: [], executableIdentity: {dev: '', ino: ''}, signal: controller.signal, assertCurrent: () => {},
+      timeoutMs: 24 * 60 * 60 * 1000, rootIdentities: [], executableIdentity: {dev: '', ino: ''}, signal: controller.signal, assertCurrent: () => backend.assertCurrent(),
     });
-    return new AppContainerWorkerTransport(launched, stdin, stdout, controller);
+    return new AppContainerWorkerTransport(launched, stdin, stdout, controller, () => backend.assertCurrent());
   }};
 }
 
@@ -39,7 +39,7 @@ class AppContainerWorkerTransport implements WorkerTransport {
   private exitInfo: WorkerExit | undefined;
   private naturalExit: WorkerExit | undefined;
   private termination: Promise<boolean> | undefined;
-  constructor(private readonly launched: Awaited<ReturnType<WindowsAppContainerBackend['launchInteractive']>>['launched'], private readonly stdin: NodeJS.WritableStream, stdout: NodeJS.ReadableStream, private readonly controller: AbortController) {
+  constructor(private readonly launched: Awaited<ReturnType<WindowsAppContainerBackend['launchInteractive']>>['launched'], private readonly stdin: NodeJS.WritableStream, stdout: NodeJS.ReadableStream, private readonly controller: AbortController, private readonly assertCurrent: () => void) {
     const decoder = new WorkerFrameDecoder();
     stdout.on('data', (chunk: Buffer) => {
       let frames: WorkerFrameV1[];
@@ -58,6 +58,7 @@ class AppContainerWorkerTransport implements WorkerTransport {
   private exited(exit: WorkerExit): void { if (this.exitInfo) return; this.exitInfo = exit; this.exitHandler?.(exit); }
   send(frame: WorkerFrameV1): void {
     if (this.exitInfo || this.naturalExit) throw new HarnessError('WORKER_EXITED', 'The isolated extension exited.');
+    this.assertCurrent();
     this.stdin.write(encodeWorkerFrame(frame));
   }
   onFrame(handler: (frame: WorkerFrameV1) => void): void { this.frameHandler = handler; }

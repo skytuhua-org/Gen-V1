@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs';
+import {existsSync,readdirSync,statSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {createWindowsAppContainerBackend,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
+import {createApprovalFence} from '../packages/core/windows-appcontainer-approval-fence.ts';
 
 const GIT='a'.repeat(40),PROOF_REF='unit-appcontainer-proof';
 const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
@@ -86,6 +87,50 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(dacl(f.workspace)).toBe(beforeRoot);
     expect(dacl(join(f.workspace,'p.js'))).toBe(beforeFile);
   },60_000);
+  it('revokes every owned live launch of every consumer on approval lapse and admits no new launch',async()=>{
+    const f=await nativeFixture('revoke');
+    const lapse=createApprovalFence({statementId:'00000000-0000-4000-8000-000000000003',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]},async()=>({status:'UNAVAILABLE',reason:'synthetic'}),{setTimer:()=>({cancel:()=>{}})});
+    const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(f.base,'staging-fenced'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256),fence:lapse});
+    const second=join(f.base,'workspace2');await mkdir(second,{recursive:true});
+    for(const dir of [f.workspace,second])await writeFile(join(dir,'hang.js'),"setInterval(()=>{},1000)");
+    const launch=(cwd=f.workspace)=>backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','hang.js'],cwd,readRoots:[cwd],writeRoots:[cwd],timeoutMs:300_000}) as never);
+    // Two consumers (e.g. verification and background work) share one backend.
+    const a=await launch(),b=await launch(second);
+    expect(backend.revocationOutcome()).toBeNull();
+    lapse.revoke({state:'REVOKED',reason:'synthetic statement revocation'});
+    await expect(a.wait()).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    await expect(b.wait()).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    await expect(backend.revocationOutcome()).resolves.toBe('CONFIRMED');
+    await expect(launch()).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(()=>backend.assertCurrent()).toThrow(expect.objectContaining({code:'APPROVAL_LAPSED'}));
+  },120_000);
+  it('does not report CONFIRMED before a launch that was still starting at the lapse has settled',async()=>{
+    const f=await nativeFixture('mid-start');
+    const lapse=createApprovalFence({statementId:'00000000-0000-4000-8000-000000000004',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]},async()=>({status:'UNAVAILABLE',reason:'synthetic'}),{setTimer:()=>({cancel:()=>{}})});
+    const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(f.base,'staging-mid'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256),fence:lapse});
+    await writeFile(join(f.workspace,'hang.js'),"setInterval(()=>{},1000)");
+    let settled=false;
+    const starting=backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','hang.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace],timeoutMs:300_000}) as never).finally(()=>{settled=true;});
+    void starting.catch(()=>{});
+    lapse.revoke({state:'REVOKED',reason:'synthetic revocation while the launch is starting'});
+    const outcome=await backend.revocationOutcome();
+    expect(settled).toBe(true);
+    expect(outcome).toBe('CONFIRMED');
+    await expect(starting).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(existsSync(join(f.base,'staging-mid'))?readdirSync(join(f.base,'staging-mid')).filter(name=>name!=='ledger'):[]).toEqual([]);
+  },120_000);
+  it('terminates a launch whose approval lapsed during the launcher status wait',async()=>{
+    const f=await nativeFixture('status-lapse');
+    let calls=0;
+    const fence={assertCurrent(){if(++calls>=3)throw Object.assign(new Error('synthetic lapse during the status wait'),{code:'APPROVAL_LAPSED'});},onLapse:()=>()=>{}};
+    const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(f.base,'staging-lapse'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256),fence});
+    await writeFile(join(f.workspace,'beat.js'),"const fs=require('fs');setInterval(()=>fs.appendFileSync('beat.txt','.'),50)");
+    await expect(backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','beat.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never)).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(calls).toBe(3);
+    const size=()=>existsSync(join(f.workspace,'beat.txt'))?statSync(join(f.workspace,'beat.txt')).size:0;
+    const before=size();await new Promise(resolve=>setTimeout(resolve,600));
+    expect(size()).toBe(before);
+  },120_000);
   it('builds byte-identical launchers from the same source',async()=>{
     const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');
     const again=await buildWindowsAppContainerLauncher(join(root,'bin2','gen-appcontainer-launcher.exe'));

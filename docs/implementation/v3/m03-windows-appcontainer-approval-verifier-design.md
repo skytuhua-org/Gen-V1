@@ -337,26 +337,14 @@ Implemented in the verifier module:
   injected). The first lapse latches, `onLapse` runs once and polling stops.
   A throwing reader gives `UNKNOWN`, which is treated like `REVOKED`.
 
-**Not implemented (blocking gate for M03 acceptance):**
-- Connecting `onLapse` to the composed host, so that:
-  - new dispatch stops;
-  - only owned confined generations are terminated through the existing
-    `terminateOnce` cleanup;
-  - stores and history are kept;
-  - the host reports `UNKNOWN` when the watcher fails.
-- Native evidence for that path.
-- Registry change notification. Polling bounds revocation latency at one
-  interval.
-
-This needs composition wiring, which is not claimed here. Until it lands,
-revocation is restart-only and M03 lifecycle/revocation must not be marked
-complete.
+**Wired (successor host-wiring / live-revocation PR):** see "Live revocation
+integration" below. Native evidence covers synthetic revocation only; no real
+anchor, key or statement exists.
 
 ### Still blocked
 
 - Organizational signer and key custody, and real HKLM provisioning.
 - Administrator ledger provisioning.
-- Wiring the verifier and watcher into `composeWindowsAppContainerHost`.
 - Independent security review.
 - Operator source-lock approval.
 - Packaged evidence.
@@ -430,4 +418,86 @@ activation**. Wiring must:
 - keep the watcher off the dispatch path, non-blocking and asynchronous;
 - come with native evidence.
 
-The watcher and currentness check exist; none of this integration does.
+Implemented by the successor wiring PR; see "Live revocation integration".
+
+## Live revocation integration (host wiring)
+
+Composition (`composeWindowsAppContainerHost`):
+- `approvalRecord` uses the verifier's `ApprovalRecord` schema (statement +
+  two role signatures); optional `approvalRoleKeyIds` default to
+  `security-review-v1` / `operator-source-lock-v1`.
+- The host recomputes every `ApprovalVerifierInput` field from what it
+  observed: evidence bytes digest, launcher file digest, Git blob ids of the
+  running launcher/backend/proof-script sources, `os.release()`, worker entry
+  and Node digests (or null without a worker), and `configurationSha256` of the
+  raw `JSON.parse` result minus `approvalRecord`. If canonicalization throws,
+  composition holds `CONFIG_INVALID`.
+- The default verifier uses the Windows HKLM deps. With no provisioned anchor
+  it holds `APPROVAL_RECORD_UNVERIFIED` (`TRUST_ANCHOR_UNAVAILABLE`), so
+  production stays dormant.
+
+Fence (`windows-appcontainer-approval-fence.ts`), one per composition:
+- `assertCurrent()` is synchronous and does no I/O. It throws
+  `APPROVAL_LAPSED` once latched, or when `now > notAfter` (valid while
+  `now <= notAfter`, the same inclusive boundary as the verifier).
+- The HKLM anchor is re-read asynchronously (`execFile`, no `spawnSync` on the
+  event loop) every 60 s. Reads never overlap, and a read over 30 s is
+  `UNKNOWN`.
+- Expiry has its own timer, armed in chunks of at most 24 h.
+- **UNKNOWN policy:** an unreadable anchor, a reader error or a timeout latches
+  `UNKNOWN`, which fails closed exactly like `REVOKED`.
+- **Maximum revocation latency:** 90 s after an HKLM revocation, epoch raise or
+  key removal (60 s interval + 30 s read timeout). Expiry is enforced at the
+  next `assertCurrent()` call and by the expiry timer.
+- **No revival:** the latch is permanent. Only a new host composition (host
+  restart) with a freshly verified statement creates a new fence.
+
+Enforcement points:
+- **Shared backend:** the composed `windows-appcontainer-v1` backend is the one
+  instance in `isolationBackends` for every consumer (verification, background
+  work, debug, code intelligence, plug-in workers). It checks the fence before
+  launch, again after the launcher status wait (up to ~80 s; a lapse there
+  terminates the just-started launch), and in `launch()` (no noop callback).
+  On lapse it terminates every owned live launch it registered; nothing else
+  is signalled. A launch that is still starting is owned from its first fence
+  check, so revocation waits for it to settle (the post-status re-check
+  terminates it). `revocationOutcome()` is `CONFIRMED` only when every owned
+  launch, including those still starting, was terminated and cleaned up,
+  otherwise `UNKNOWN`.
+- **Outcome reporting:** the host reads `revocationOutcome()` together with the
+  isolated lane's `revokeAll()` result and records it on the lane. If either is
+  unconfirmed, the `APPROVAL_LAPSED` hold reason states that confined-launch
+  cleanup is `UNKNOWN` (sticky), and the host logs it.
+- **Non-extension consumers:** a revoked launch's `wait()` rejects with
+  `APPROVAL_LAPSED`, so verification and background runs report that failure
+  code rather than success or a timeout.
+- **Worker transport:** `send()` refuses every frame after a lapse.
+- **IsolatedExtensionHost:** admission holds `APPROVAL_LAPSED`; dispatch checks
+  the fence before sending and again after the response, so a response that
+  raced the lapse is never returned. On lapse `revokeAll()` cancels in-flight
+  calls without a drain, gives a 1 s `SHUTDOWN` grace, then uses
+  `terminateOnce`. A generation whose cleanup is unconfirmed stays `UNKNOWN`
+  and its namespace stays fenced. Stores and data directories are kept.
+- **No fallback, within a run:** revocation never drops the composition or
+  selects another backend. When `windows-appcontainer-v1` is selected and no
+  approval-bound launcher exists, admission holds `HOLD_BACKEND_LAUNCH_BINDING`;
+  the generic backend launcher, direct spawn and Docker are never used for it.
+- **No fallback, across restarts:** once an operator supplies any
+  AppContainer configuration (approved id or config path), composition that
+  holds for any reason (approval missing, revoked, expired or superseded,
+  stale proof, binding mismatch) selects no extension backend at all
+  (`selectIsolationBackends`). The proven Docker lane is not even loaded; it is
+  considered only when no AppContainer configuration is supplied. An approval
+  failure therefore holds the extension lane instead of moving it to Docker or
+  an unconfined launcher. Removing the AppContainer configuration is an
+  explicit operator change of backend, not a fallback.
+- **Transient anchor-read failures:** a single failed or slow registry read
+  latches `UNKNOWN` and revokes until the host is recomposed. This is a
+  deliberate fail-closed trade-off (a read failure cannot be distinguished
+  from tampering with the reader); availability is restored only by restart
+  with a freshly verified statement.
+
+Still blocked before activation: organizational signer/key custody and real
+HKLM provisioning, an independent security review and operator source-lock
+approval of the final sources, a regenerated native proof for the changed
+backend source, and packaged evidence.

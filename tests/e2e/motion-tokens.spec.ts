@@ -46,7 +46,7 @@ for (const width of [1024, 1440]) {
   test(`project and sidebar hover colors use 120ms at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await standalone(page, 'project-picker');
-    await hoverTiming(page.getByRole('button', { name: 'Thread filter: all', exact: true }));
+    await hoverTiming(page.getByRole('button', { name: /^(Filter threads|Thread filter: all)$/ }));
     await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
     await hoverTiming(page.getByRole('option', { name: 'Beta', exact: true }));
     await page.keyboard.press('Escape');

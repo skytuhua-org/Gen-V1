@@ -111,7 +111,7 @@ test('actual App reports an uncertain restore without claiming success',async({p
  const projectId='project';snapshot.threads[0].projectId=projectId;
  await serveTaskFixture(page,snapshot);
  const hash='a'.repeat(64),owner={projectId,threadId:'task-thread',workingCopyId:'copy',binding:hash};
- const checkpoint={id:'checkpoint',label:'Before edit',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,expiresAt:null};
+ const checkpoint={id:'checkpoint',label:'Before edit',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,capturedCount:1,excludedCount:0,retention:'AVAILABLE',sourceCut:hash,expiresAt:null};
  const calls:string[]=[];let approval='';
  await page.route(`**/api/projects/${projectId}/**`,async route=>{
   const url=new URL(route.request().url());calls.push(url.pathname);
