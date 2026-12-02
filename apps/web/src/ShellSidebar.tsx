@@ -40,7 +40,7 @@ import { projectColor, threadDragPayload } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
 import { useThreadMove } from './sidebar-thread-move';
-import { REORDER_PAUSED, useThreadReorder, type SidebarSection } from './sidebar-reorder';
+import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
 
 const threadAge = (value: string, now: number) => {
@@ -274,7 +274,7 @@ export function ShellSidebar({
       let message: string;
       switch (outcome.kind) {
         case 'moved':
-          message = `Moved ${outcome.item.title} ${outcome.direction < 0 ? 'up' : 'down'} to position ${outcome.position} of ${outcome.total}`;
+          message = `Moved “${displayThreadTitle(outcome.item)}” to position ${outcome.position} of ${outcome.total}`;
           break;
         case 'boundary':
           message = outcome.direction < 0 ? 'Already at the top' : 'Already at the bottom';
@@ -314,14 +314,23 @@ export function ShellSidebar({
     win?.requestAnimationFrame(() => { if (!focus()) win.requestAnimationFrame(focus); });
   };
 
-  const renderMenu = (item: Thread) => (
-    <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
+  const renderMenu = (item: Thread) => {
+    const reorderRows = { pinned, working, flat: orderedRemaining, settled }[sectionOf(item, preferences.showWorkingSection)];
+    const reorderIndex = reorderRows.findIndex(row => row.id === item.id);
+    const reorderDisabledTitle = search.trim()
+      ? 'Reordering is paused while searching'
+      : filter !== 'all' ? REORDER_PAUSED : undefined;
+    return <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
       <ActionMenu label={`Options for ${displayThreadTitle(item)}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
-        open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)}
+        open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)} menuClassName="sidebar-thread-options"
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
           ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
           {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
+          {id: 'move-up', label: 'Move up', shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
+            title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, -1); }},
+          {id: 'move-down', label: 'Move down', shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
+            title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
@@ -331,8 +340,8 @@ export function ShellSidebar({
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
-    </span>
-  );
+    </span>;
+  };
 
   const row = (item: Thread, compactSettled = false) => {
     const branch = details[item.id]?.branch;

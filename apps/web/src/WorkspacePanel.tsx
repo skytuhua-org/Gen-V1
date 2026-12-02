@@ -2,13 +2,14 @@ import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {ChevronLeft,ChevronRight,Pin,Plus,X} from 'lucide-react';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ActionMenu} from '../../../packages/ui-shell/ActionMenu';
-import type {Snapshot} from '../../../packages/contracts';
+import type {ArtifactRecord, Snapshot} from '../../../packages/contracts';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {useWorkspace,type WorkspaceTab} from './workspace-context';
 import type {ShellLayout} from './shell-layout';
 import {WorkspaceLauncher} from './WorkspacePanelBodies';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
+import {ApiError, command} from './api';
 import type {workspacePanelBounds} from './panel-geometry';
 export {UsageSummary,snapshotDiffs} from './WorkspacePanelBodies';
 
@@ -26,6 +27,71 @@ export function ResizeHandle({ label, value, minimum, maximum, change, side }: {
     element.setPointerCapture?.(pointerId);
   }} />;
 }
+function ArchivedArtifactRow({ artifact, pending, failure, restore }: { artifact: ArtifactRecord; pending: boolean; failure: 'retry' | 'missing' | undefined; restore: (artifact: ArtifactRecord) => Promise<void> }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (failure) button.current?.focus(); }, [failure]);
+  return <div className="workspace-archived-row" data-error={failure || undefined} data-archived-artifact={artifact.id}>
+    <span className="workspace-archived-title" title={artifact.title}>{artifact.title}</span>
+    {failure && <span className="workspace-archived-error" role="alert">{failure === 'missing' ? 'The artifact is no longer available.' : 'The artifact could not be restored. Try again.'}</span>}
+    {failure !== 'missing' && <button ref={button} className="workspace-archived-restore" disabled={pending} aria-label={failure ? 'Retry' : `Restore ${artifact.title}`} onClick={() => void restore(artifact)}>{pending ? 'Restoring…' : failure ? 'Retry' : 'Restore'}</button>}
+  </div>;
+}
+
+function ArchivedArtifacts({ snapshot, threadId, refresh }: { snapshot: Snapshot; threadId?: string; refresh: (snapshot?: Snapshot) => Promise<void> }) {
+  const workspace = useWorkspace();
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [failures, setFailures] = useState<Record<string, 'retry' | 'missing'>>({});
+  const [missing, setMissing] = useState<Record<string, ArtifactRecord>>({});
+  const [announcement, setAnnouncement] = useState('');
+  const focusArtifact = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusArtifact.current;
+    if (!id || workspace.activeArtifactId !== id) return;
+    let cancelled = false, timer = 0, attempts = 0;
+    const focus = () => {
+      if (cancelled || focusArtifact.current !== id) return;
+      const button = document.querySelector<HTMLButtonElement>(`[data-artifact-id="${CSS.escape(id)}"].artifact-in-workspace [aria-label="Return artifact to conversation"]`);
+      if (button && !button.disabled) { button.focus({ preventScroll: true }); focusArtifact.current = null; return; }
+      if (++attempts < 40) timer = window.setTimeout(focus, 50); else focusArtifact.current = null;
+    };
+    focus();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [workspace.activeArtifactId, snapshot.seq]);
+  const restore = async (artifact: ArtifactRecord) => {
+    if (pendingId) return;
+    setPendingId(artifact.id);
+    setFailures(previous => { const next = { ...previous }; delete next[artifact.id]; return next; });
+    try {
+      await command('artifact.restore', { artifactId: artifact.id }, artifact.threadId);
+      await refresh();
+      const text = `${artifact.title} restored.`;
+      setAnnouncement('');
+      window.setTimeout(() => setAnnouncement(text), 0);
+      focusArtifact.current = artifact.id;
+      workspace.requestOpenArtifact(artifact.id);
+    } catch (error) {
+      await refresh().catch(() => {});
+      if (error instanceof ApiError && error.code === 'INVALID_INPUT') return;
+      if (error instanceof ApiError && error.code === 'NOT_FOUND') {
+        setMissing(previous => ({ ...previous, [artifact.id]: artifact }));
+        setFailures(previous => ({ ...previous, [artifact.id]: 'missing' }));
+      } else setFailures(previous => ({ ...previous, [artifact.id]: 'retry' }));
+    } finally { setPendingId(null); }
+  };
+  const archived = snapshot.artifacts
+    .filter(item => item.threadId === threadId && item.lifecycle === 'archived')
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.title.localeCompare(right.title, undefined, { numeric: true }));
+  const rows = [...archived, ...Object.values(missing).filter(item => !archived.some(artifact => artifact.id === item.id))];
+  if (!rows.length && !announcement) return null;
+  return <>
+    <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
+    {rows.length > 0 && <section className="workspace-archived" aria-labelledby="workspace-archived-heading">
+      <h2 id="workspace-archived-heading">Archived</h2>
+      {rows.map(artifact => <ArchivedArtifactRow key={artifact.id} artifact={artifact} pending={pendingId === artifact.id} failure={failures[artifact.id]} restore={restore} />)}
+    </section>}
+  </>;
+}
+
 export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,onConnect,regionRef }: { regionRef?:RefObject<HTMLElement | null>; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
   const workspace = useWorkspace();
   const content = useRef<HTMLDivElement>(null);
@@ -199,7 +265,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     ]} menuClassName="workspace-tab-menu" menuWidth={220}/>;})()}
     {handoffError&&<p role="status" className="error-text">{handoffError}</p>}
     <div ref={content} className="workspace-panel-content" role="tabpanel" id={`workspace-view-${workspace.activeTab}`} aria-labelledby={`workspace-tab-${workspace.activeTab}`}>
-      {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div>{!activeArtifact && <WorkspaceLauncher />}</>}
+      {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div><ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />{!activeArtifact && <WorkspaceLauncher />}</>}
       {workspace.activeTab !== 'artifact' && <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={onReviewHandled} excerptComposer={excerptComposer} kind={workspace.activeTab} binding={{authority:{kind:'local'},...(threadId?{threadId}:{}),...(preferredResourceId?{resourceId:preferredResourceId}:{})}} snapshot={snapshot} refresh={refresh} preferences={preferences} onConnect={onConnect}/>}
     </div>
   </aside>;
