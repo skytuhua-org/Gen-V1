@@ -311,6 +311,111 @@ for (const policy of ['os-reduced', 'reduced', 'off'] as const) {
   });
 }
 
+type GateSample = {
+  measuring: string | null; pending: string | null; busy: string | null;
+  inert: boolean; ariaHidden: string | null; value: string; sameNodes: boolean;
+  visibility: string[]; visibilityTransitions: string[];
+};
+
+const restorationPolicies = [
+  { name: 'OS reduced', os: 'reduce', preference: 'system' },
+  { name: 'normal motion', os: 'no-preference', preference: 'system' },
+  { name: 'app reduced', os: 'no-preference', preference: 'reduced' },
+  { name: 'app off', os: 'no-preference', preference: 'off' },
+] as const;
+
+for (const policy of restorationPolicies) test(`native saved artifact restoration gate is immediate (${policy.name})`, async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: policy.os });
+  const recovered = 'Recovered from the saved local journal';
+  await holdArtifactJournal(page, { note: recovered, open: false });
+  const snapshot = taskFixture({ root: 'body', elements: {
+    body: { type: 'Stack', props: { gap: 'sm' }, children: ['note', 'action', 'details'] },
+    note: { type: 'Input', props: { stateKey: 'note', label: 'Artifact note' } },
+    action: { type: 'Button', props: { actionId: 'ask', label: 'Continue current artifact', tone: 'primary' } },
+    details: { type: 'Disclosure', props: { stateKey: 'open', title: 'Additional details' }, children: ['nested'] },
+    nested: { type: 'Input', props: { stateKey: 'nested', label: 'Closed detail' } },
+  } }, {}, { note: 'Host note', open: false });
+  snapshot.settings.preferences = { motion: policy.preference };
+  snapshot.settings.theme = 'light';
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, matchMedia('(prefers-reduced-motion: reduce)').matches]))
+    .toEqual([1920, 1080, 1, policy.os === 'reduce']);
+
+  const artifact = page.locator('.artifact[data-artifact-id="task-surface"]');
+  await expect(artifact.locator('.artifact-content .field input').first()).toBeAttached();
+  await expect(artifact).toHaveAttribute('data-artifact-measuring', 'true');
+  await expect(artifact).toHaveAttribute('data-artifact-pending', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-motion', policy.preference);
+  await expect(artifact.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveCount(0);
+
+  await artifact.evaluate(element => {
+    const shell = element as HTMLElement;
+    const selectors = ['.artifact-body', '.artifact-content', '.artifact-content .field input', '.surface-action button', '.disclosure-trigger', '.disclosure-branch-region .task-motion-inner'];
+    const elements = selectors.map(selector => shell.querySelector<HTMLElement>(selector)!);
+    const [body, content, input] = elements as [HTMLElement, HTMLElement, HTMLInputElement, ...HTMLElement[]];
+    const read = (): GateSample => ({
+      measuring: shell.getAttribute('data-artifact-measuring'), pending: shell.getAttribute('data-artifact-pending'),
+      busy: body.getAttribute('aria-busy'), inert: content.inert, ariaHidden: content.getAttribute('aria-hidden'),
+      value: input.value, sameNodes: shell.isConnected && selectors.every((selector, index) => shell.querySelector(selector) === elements[index]),
+      visibility: [shell, ...elements].map(node => getComputedStyle(node).visibility),
+      visibilityTransitions: shell.getAnimations({ subtree: true }).flatMap(animation => {
+        if (!(animation instanceof CSSTransition) || animation.transitionProperty !== 'visibility') return [];
+        const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+        return [target instanceof Element ? (target.getAttribute('class') || target.localName) : 'visibility'];
+      }),
+    });
+    const held = read();
+    Object.assign(window, { restorationGate: new Promise<{ held: GateSample; measured?: GateSample; ready: GateSample }>(resolve => {
+      let measured: GateSample | undefined;
+      const observer = new MutationObserver(() => {
+        const sample = read();
+        if (sample.measuring === null && sample.pending === 'true') measured = sample;
+        if (sample.pending !== null) return;
+        observer.disconnect();
+        resolve({ held, measured, ready: sample });
+      });
+      observer.observe(shell, { attributes: true, attributeFilter: ['data-artifact-measuring', 'data-artifact-pending'] });
+    }) });
+  });
+
+  await releaseArtifactJournal(page);
+  const samples = await page.evaluate(() => (window as unknown as {
+    restorationGate: Promise<{ held: GateSample; measured?: GateSample; ready: GateSample }>;
+  }).restorationGate);
+  expect(samples.held).toEqual({ measuring: 'true', pending: 'true', busy: 'true', inert: true, ariaHidden: 'true', value: 'Host note', sameNodes: true,
+    visibility: ['hidden', 'hidden', 'hidden', 'hidden', 'hidden', 'hidden', 'hidden'], visibilityTransitions: [] });
+  expect.soft(samples.measured).toEqual({ measuring: null, pending: 'true', busy: 'true', inert: true, ariaHidden: 'true', value: recovered, sameNodes: true,
+    visibility: ['visible', 'visible', 'hidden', 'hidden', 'hidden', 'hidden', 'hidden'], visibilityTransitions: [] });
+  expect.soft(samples.ready).toEqual({ measuring: null, pending: null, busy: null, inert: false, ariaHidden: null, value: recovered, sameNodes: true,
+    visibility: ['visible', 'visible', 'visible', 'visible', 'visible', 'visible', 'hidden'], visibilityTransitions: [] });
+  const note = artifact.getByRole('textbox', { name: 'Artifact note', exact: true });
+  await expect(note).toBeVisible();
+  await expect(note).toHaveValue(recovered);
+  await expect(artifact.getByRole('button', { name: 'Continue current artifact', exact: true })).toBeEnabled();
+  await expect(artifact.getByRole('button', { name: 'Additional details', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(artifact.getByRole('textbox', { name: 'Closed detail', exact: true })).toHaveCount(0);
+  const activity = await note.evaluate(node => {
+    const style = getComputedStyle(node);
+    return { properties: style.transitionProperty.split(',').map(property => property.trim()),
+      duration: style.transitionDuration.split(',').map(Number.parseFloat), delay: style.transitionDelay.split(',').map(Number.parseFloat),
+      entrance: node.closest('.artifact')!.getAnimations({ subtree: true }).some(animation => animation.effect instanceof KeyframeEffect &&
+        animation.effect.target instanceof Element && animation.effect.target.matches('.artifact,.artifact-body')) };
+  });
+  expect(activity.entrance).toBe(false);
+  if (policy.os === 'no-preference' && policy.preference === 'system') {
+    expect(Math.max(...activity.duration)).toBeGreaterThan(0);
+  } else {
+    expect.soft(Math.max(...activity.duration)).toBe(0);
+    expect.soft(Math.max(...activity.delay)).toBe(0);
+  }
+  if (policy.preference === 'reduced') expect(activity.properties).toEqual(['opacity', 'color', 'background-color', 'border-color']);
+  if (policy.preference === 'off') expect(activity.properties).toEqual(['none']);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+});
+
 for (const expanded of [false, true]) test(`delayed journal restoration preserves first-paint geometry and ${expanded ? 'modal' : 'inline'} focus`, async ({ page }) => {
   await holdArtifactJournal(page); await recordEntrances(page);
   await fixture(page, '?restored' + (expanded ? '&expanded' : ''));
