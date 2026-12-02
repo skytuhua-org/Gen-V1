@@ -47,7 +47,20 @@ fixture.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:
   store.put('settings','global',null,fixture.settings);
   store.put('operation',popupOperation.id,popupOperation.threadId,popupOperation);
  });
- new WorkspaceRepository(store).command({id:randomUUID(),type:'workspace.native.update',payload:{layout:{version:1,windows:[{surface:{kind:'main'},bounds:{x:40,y:40,width:960,height:720},visible:true,alwaysOnTop:false}]}}});
+ // Open editable surfaces through the saved startup layout. Directly detaching them
+ // from main would trigger the intentional editor-handoff close path.
+ const seededSurfaces=[
+  {kind:'main'},
+  {kind:'navigation'},
+  {kind:'workspace',tab:'files'},
+  {kind:'thread',threadId:'task-thread'},
+  {kind:'plan',threadId:'task-thread'},
+  {kind:'usage',threadId:'task-thread'},
+  {kind:'artifact',threadId:'task-thread',artifactId:'task-surface'},
+  {kind:'agent',threadId:'task-thread',agentId:'reader'},
+  {kind:'browser',browserId:'physical-display-review'},
+ ];
+ new WorkspaceRepository(store).command({id:randomUUID(),type:'workspace.native.update',payload:{layout:{version:1,windows:seededSurfaces.map((surface,index)=>({surface,bounds:{x:40+index*24,y:40+index*18,width:900,height:680},visible:true,alwaysOnTop:false}))}}});
  store.close();
 }
 const ports=await freePorts();
@@ -181,8 +194,8 @@ try{
   {kind:'artifact',threadId:'task-thread',artifactId:'task-surface'},
   {kind:'agent',threadId:'task-thread',agentId:'reader'},
   {kind:'browser',browserId:'physical-display-review'},
-  {kind:'plugin',pluginId:'physical-display-fixture',scopeId:'physical-display-fixture',surfaceId:'workspace'},
  ] as const;
+ checks.push({name:'plugin surface opens through the real packaged desktop bridge',status:'unverified',details:'No installed plug-in fixture is available to authorize a plugin surface; the harness does not fabricate one.'});
  for(const surface of surfaceSpecs){
   try{
    const opened=await detach(mainPage,surface as DesktopSurface);
