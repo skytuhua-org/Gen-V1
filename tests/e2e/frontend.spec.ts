@@ -1271,6 +1271,26 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   expect(state.csrf.every(token => token === 'test-csrf-token')).toBe(true);
 });
 
+test('renaming a thread keeps its sidebar position and activity timestamp', async ({ page }) => {
+  const initial = populated();
+  initial.threads[0]!.updatedAt = '2026-10-29T23:05:00.000Z';
+  initial.threads[1]!.updatedAt = '2026-10-29T23:01:00.000Z';
+  const state = await host(page, initial); await page.goto('/');
+  const rows = page.locator('.sidebar-thread-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('Second task');
+  const beforeTime = await rows.nth(1).locator('time').first().getAttribute('datetime');
+  await rows.nth(1).hover();
+  await rows.nth(1).getByRole('button', { name: 'Options for Second task', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename thread' }).click();
+  await page.getByRole('textbox', { name: 'Thread name' }).fill('Renamed second task');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(rows.nth(1)).toContainText('Renamed second task');
+  await expect(rows.nth(0)).not.toContainText('Renamed second task');
+  await expect(rows.nth(1).locator('time').first()).toHaveAttribute('datetime', beforeTime!);
+  expect(state.snapshot.threads.find(item => item.id === 'two')?.updatedAt).toBe('2026-10-29T23:01:00.000Z');
+});
+
 test('SSE refresh accepts newer sequences and ignores duplicates and stale events', async ({ page }) => {
   const state = await host(page, populated()); await page.goto('/');
   await expect(page.getByText('Review the source-backed records below.')).toBeVisible();
