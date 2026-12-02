@@ -5,8 +5,10 @@ const text = 'Could you show me the smallest useful change?';
 const flushEffects = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 async function fixture(page: Page, pending = false, suggestion = text) {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Prediction integration fixture' } } } });
+  snapshot.threads[0].projectId = 'project';
   snapshot.settings.preferences = { composerPredictions: true };
   const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/projects/project/context?*', route => route.fulfill({ json: { project: { id: 'project', name: 'Reusable task surfaces', authority: { kind: 'local' }, createdAt: '2026-10-29T23:00:00.000Z' }, threadId: 'task-thread', machineName: 'Fixture', editor: { available: false, label: 'Editor' }, branch: null, head: null, changes: { added: null, removed: null, files: null }, lineage: [], scripts: [], capabilities: { git: false, terminal: false, pullRequests: false } } }));
   const calls: { threadId: string; replyId: string; modelId: string }[] = [];
   let release: (() => Promise<void>) | undefined;
   await page.route('**/api/composer-prediction', async route => {
@@ -21,7 +23,7 @@ async function fixture(page: Page, pending = false, suggestion = text) {
   const settle = async (suffix = 'one') => {
     const thread = snapshot.threads[0]; thread.runId = `run-${suffix}`; thread.epoch++; thread.status = 'working';
     await host.publish(); await expect(page.getByRole('button', { name: 'Stop agent', exact: true })).toBeVisible();
-    snapshot.messages.push({ id: `reply-${suffix}`, threadId: thread.id, role: 'assistant', runId: thread.runId, content: 'The current reply has settled.', createdAt: new Date().toISOString() });
+    snapshot.messages.push({ id: `reply-${suffix}`, threadId: thread.id, role: 'assistant', runId: thread.runId, content: `The current reply has settled. ${suffix}`, createdAt: new Date().toISOString() });
     thread.runId = null; thread.status = 'ready'; await host.publish();
   };
   return { ...host, calls, draft, settle, release: () => release?.() };
@@ -125,7 +127,7 @@ test('model, account and thread changes reject late results and do not restore h
   host.snapshot.threads[0].accountId = 'new-pinned-account'; await host.publish(); await host.release(); await expect(page.locator('.composer-prediction-text')).toHaveCount(0);
   await host.settle('two'); await expect.poll(() => host.calls.length).toBe(2);
   host.snapshot.threads[0].modelId = 'test/replaced'; await host.publish(); await host.release(); await expect(page.locator('.composer-prediction-text')).toHaveCount(0);
-  const current = host.snapshot.threads[0]; host.snapshot.threads.push({ ...current, id: 'different-thread', title: 'Different prediction owner', modelId: 'test/model' }); host.snapshot.activeThreadId = 'different-thread'; await host.publish();await page.getByRole('button',{name:'Different prediction owner',exact:true}).click();
+  const current = host.snapshot.threads[0]; host.snapshot.threads.push({ ...current, id: 'different-thread', title: 'Different prediction owner', modelId: 'test/model' }); host.snapshot.activeThreadId = 'different-thread'; await host.publish();await page.getByRole('button',{name:/^Different prediction owner/}).click();
   await host.draft.focus(); await flushEffects(page); expect(host.calls).toHaveLength(2); await expect(page.locator('.composer-prediction-text')).toHaveCount(0);
 });
 
@@ -141,7 +143,7 @@ test('desktop workspace snapshot notifications witness the run without SSE event
     };
   });
   const host = await fixture(page); await host.settle(); await expect(page.locator('.composer-prediction-text')).toHaveText(text);
-  await host.publish(); await expect(page.locator('.composer [role="status"]')).toHaveText(`Suggested message: ${text} Tab to accept. Escape to dismiss.`); expect(host.calls).toHaveLength(1);
+  await host.publish(); await expect(page.locator('.composer [role="status"][aria-live="polite"]')).toHaveText(`Suggested message: ${text} Tab to accept. Escape to dismiss.`); expect(host.calls).toHaveLength(1);
   await page.reload(); await host.draft.focus(); await flushEffects(page); await expect(page.locator('.composer-prediction-text')).toHaveCount(0); expect(host.calls).toHaveLength(1);
 });
 

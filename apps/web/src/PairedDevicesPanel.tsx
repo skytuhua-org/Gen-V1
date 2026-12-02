@@ -6,8 +6,8 @@ import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
 /** M17 paired devices management surface (U01/G). The approval screen names
  * the claimed device fingerprint, the exact requested project scopes and the
  * read-only/control distinction: VIEW_TASKS is read-only, VIEW_EVIDENCE is a
- * separate explicit consent, and remote input submission is not available in
- * this release — no mutation control is ever presented as enabled (S08).
+ * separate explicit consent, and SUBMIT_INPUT is a separate explicit grant
+ * shown enabled only when the host proves durable input and exact authority (S08).
  * Revoke is local and immediate with a visible last-seen time. Remote access
  * requires a configured authenticated TLS transport; downloaded device data
  * cannot be remotely undisclosed with certainty (S09). */
@@ -28,7 +28,7 @@ const post = (url: string, body: unknown = {}) =>
 const SCOPE_LABEL: Record<string, string> = {
   VIEW_TASKS: 'Read tasks',
   VIEW_EVIDENCE: 'Read evidence (separate consent)',
-  SUBMIT_INPUT: 'Submit input (unavailable)',
+  SUBMIT_INPUT: 'Submit input (explicit grant)',
 };
 const projectLabel = (id: string) => id === 'personal' ? 'Personal tasks (no project)' : id;
 
@@ -61,7 +61,9 @@ export function PairedDevicesPanel() {
       <h2>Paired devices</h2>
       <p className="settings-card-intro">
         Paired devices receive a read-only view of approved projects over a configured authenticated TLS transport.
-        Remote input submission is not available in this release, and devices never see task mutation controls.
+        {surface?.submitInputAvailable
+          ? 'Remote input submission is a separate explicit grant limited to exact durable input and prepared-operation approval.'
+          : 'Remote input submission is unavailable on this host; requests for it fail closed.'}
         Data already downloaded to a device cannot be remotely undisclosed with certainty.
       </p>
       {error && <p role="alert" className="error-text">{error}</p>}
@@ -73,14 +75,18 @@ export function PairedDevicesPanel() {
               Fingerprint: {pending.deviceIdentity?.fingerprint ?? 'not supplied'} ·
               Projects: {pending.requestedProjects.map(projectLabel).join(', ') || 'none'} ·
               Permission: {pending.requestedScopes.map(scope => SCOPE_LABEL[scope] ?? scope).join(', ') || 'none'} ·
-              Read only (no remote control)
+              {pending.requestedScopes.includes('SUBMIT_INPUT')
+                ? surface?.submitInputAvailable
+                  ? 'Includes explicit remote input submission; exact operation approval only'
+                  : 'Remote input is unavailable; approval fails closed'
+                : 'Read only (no remote control)'}
             </p>
             {pending.requestedScopes.includes('VIEW_EVIDENCE') && (
               <label className="field"><input type="checkbox" checked={evidenceConsent} onChange={event => setEvidenceConsent(event.target.checked)} /> Explicitly consent to evidence read access</label>
             )}
           </div>
           <div className="settings-row-control">
-            <button type="button" className="secondary" disabled={busy || (pending.requestedScopes.includes('VIEW_EVIDENCE') && !evidenceConsent)} onClick={() => confirm(pending)}>Approve read-only access</button>
+            <button type="button" className="secondary" disabled={busy || (pending.requestedScopes.includes('VIEW_EVIDENCE') && !evidenceConsent) || (pending.requestedScopes.includes('SUBMIT_INPUT') && !surface?.submitInputAvailable)} onClick={() => confirm(pending)}>{pending.requestedScopes.includes('SUBMIT_INPUT') ? 'Approve requested access' : 'Approve read-only access'}</button>
             <button type="button" className="quiet" disabled={busy} onClick={() => deny(pending)}>Deny</button>
           </div>
         </section>
@@ -103,7 +109,11 @@ export function PairedDevicesPanel() {
               Fingerprint: {device.fingerprint ?? 'not supplied'} ·
               Projects: {device.approvedProjects.map(projectLabel).join(', ') || 'none'} ·
               {device.scopes.map(scope => SCOPE_LABEL[scope] ?? scope).join(', ')} ·
-              Read only{device.lastSeenAt ? ` · Last seen ${new Date(device.lastSeenAt).toLocaleString()}` : ' · Never connected'}
+              {device.scopes.includes('SUBMIT_INPUT')
+                ? surface?.submitInputAvailable
+                  ? 'Explicit input submission granted; exact approvals only'
+                  : 'Input grant is unavailable on this host'
+                : 'Read only'}{device.lastSeenAt ? ` · Last seen ${new Date(device.lastSeenAt).toLocaleString()}` : ' · Never connected'}
             </p>
           </div>
           <div className="settings-row-control">

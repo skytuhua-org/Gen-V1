@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "bundleId": "M14",
-  "baseSha": "d683c9df394c88d91deac7042a9945b7e39b3afb",
-  "sourceLockDigest": "6b257a88f8c3442e5bbc0adb2502268c9d702de9b20340f269948bdaa97c730e",
+  "baseSha": "5c0ecfc4276be915d9fce907a27b12e0562226b7",
+  "sourceLockDigest": "782da6a4fa0351a75a688ce0941b789957af5397b04e4f943811c1416b33d820",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -14,17 +14,17 @@
         {
           "id": "typecheck",
           "status": "PASS",
-          "evidence": "TypeScript/Bun check passes across 1,892 files."
+          "evidence": "TypeScript/Bun check passes across 1,974 files."
         },
         {
           "id": "public-source-inventory",
           "status": "PASS",
-          "evidence": "public-source.test.ts passes inside the targeted 63-test suite; no new source file escaped enrollment."
+          "evidence": "public-source.test.ts passes inside the targeted 68-test suite."
         },
         {
-          "id": "m14-public-contracts",
+          "id": "dependency-contracts-current",
           "status": "PASS",
-          "evidence": "BranchRequestV1 and HistoricalCursorV1 are exported strict schemas and covered by tests."
+          "evidence": "11 dependency/contract files pass: 312 tests passed, 3 skipped."
         }
       ],
       "commands": [
@@ -33,15 +33,15 @@
             "pnpm",
             "typecheck"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.804289Z",
-          "endedAt": "2026-12-02T03:40:24.804289Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-typecheck.log",
-          "logDigest": "b0c5b2a306ee18d72059ab67ee451d761fccb98ec3e40a1aa542d7e1abab372b"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-typecheck.log",
+          "logDigest": "f7d37af5ceec264e81bafe5a83d7e668a65c7dcc1c67aefa4e8c02b4ad3870d7"
         },
         {
           "argv": [
@@ -49,23 +49,28 @@
             "exec",
             "vitest",
             "run",
-            "tests/session-branch-v3.test.ts",
-            "tests/history-import-v3.test.ts",
-            "tests/history-import-decisions-v6.test.ts",
-            "tests/server-session-branch-read.test.ts",
-            "tests/session-branch-menu.test.ts",
-            "tests/public-source.test.ts",
+            "tests/runtime-pi.test.ts",
+            "tests/hermes-runtime.test.ts",
+            "tests/official-history-ownership.test.ts",
+            "tests/store.test.ts",
+            "tests/conversation-read-models.test.ts",
+            "tests/m14-evidence-gates.test.ts",
+            "tests/research-baseline.test.ts",
+            "tests/m01-m02-compatibility.test.ts",
+            "tests/tool-effects-v3.test.ts",
+            "tests/request-preparation-service-v3.test.ts",
+            "tests/project-memory-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.804585Z",
-          "endedAt": "2026-12-02T03:40:24.804585Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-targeted-vitest.log",
-          "logDigest": "8b130a92d6f6da1c50c3a1439a15cd765ae59a372e105263cef5e71e11ffd727"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-dependency-contracts.log",
+          "logDigest": "2261456e3dc37f9e89ca082a436c8a834745a7d8418f054472489046eadbca6f"
         }
       ],
       "artifactRefs": [
@@ -79,12 +84,12 @@
         {
           "id": "branch-inspect-quote-owner-fencing",
           "status": "PASS",
-          "evidence": "16 session-branch tests cover fixed immutable captures, paging/cursor binding, owner revocation/removal, quote-new-task lineage, flags and no file/tool effects."
+          "evidence": "68 targeted tests pass, including fixed immutable captures, signed cursor paging, revocation/removal, quoted-new-task lineage, first-request reference delivery, flags and no file/tool effects."
         },
         {
           "id": "inert-import-validation-staging-commit",
           "status": "PASS",
-          "evidence": "16 history-import tests plus 11 decision tests cover strict admission, graph rejection, deep iterative secret/access redaction, dedup, cancellation and inert publication."
+          "evidence": "Strict admission, graph/attachment rejection, deep iterative redaction, exact destination-owner digest dedup, cancellation and inert publication are covered."
         },
         {
           "id": "server-owner-fenced-pagination",
@@ -112,15 +117,15 @@
             "tests/public-source.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.804585Z",
-          "endedAt": "2026-12-02T03:40:24.804585Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-targeted-vitest.log",
-          "logDigest": "8b130a92d6f6da1c50c3a1439a15cd765ae59a372e105263cef5e71e11ffd727"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-targeted-vitest.log",
+          "logDigest": "aa91087e1441fe23578242382fd2d80b368a122b8d50facc260c153ea556e9ec"
         }
       ],
       "artifactRefs": [
@@ -150,15 +155,15 @@
             "native fork",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.804787Z",
-          "endedAt": "2026-12-02T03:40:24.804787Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "EXPECTED_NEGATIVE",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-native-fork-negative.log",
-          "logDigest": "f69f7365ac384371205814ab820b419e327df40050e28b393f88ef889b11f213",
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-targeted-vitest.log",
+          "logDigest": "aa91087e1441fe23578242382fd2d80b368a122b8d50facc260c153ea556e9ec",
           "expectedNegative": {
             "assertedFailure": "FORK_UNSUPPORTED / absence of callable fork API",
             "observed": true
@@ -191,15 +196,15 @@
             "rejects ZIP",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.804947Z",
-          "endedAt": "2026-12-02T03:40:24.804947Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "EXPECTED_NEGATIVE",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-external-format-negative.log",
-          "logDigest": "e964ad2e8c565172de53706d0e0f44555869dda3154197b2f49eb1c6d9ee1500",
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-targeted-vitest.log",
+          "logDigest": "aa91087e1441fe23578242382fd2d80b368a122b8d50facc260c153ea556e9ec",
           "expectedNegative": {
             "assertedFailure": "UNSUPPORTED_IMPORT_FORMAT",
             "observed": true
@@ -217,7 +222,7 @@
         {
           "id": "history-menu-browser",
           "status": "PASS",
-          "evidence": "Real Playwright Chromium history-menu suite passes 3/3: fork omission/support rendering, quote labeling, menu layout, accessibility focus and descriptions."
+          "evidence": "Real Playwright Chromium history-menu suite passes 5/5, including conditional separate Restore-files entry and omission when restore is unavailable."
         }
       ],
       "commands": [
@@ -228,15 +233,15 @@
             "--suite",
             "history-menu"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.805095Z",
-          "endedAt": "2026-12-02T03:40:24.805095Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-history-menu-browser.log",
-          "logDigest": "d6fbb38a2de898d7971dca7d12e0f17c808a0141c8038b2886edcb379d483618"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-history-menu-browser.log",
+          "logDigest": "8b016fee8ed51b88049f10650ba2471443fab58a79c58f35c5a2c1119ca3e977"
         }
       ],
       "artifactRefs": [
@@ -264,30 +269,30 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.805243Z",
-          "endedAt": "2026-12-02T03:40:24.805243Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-build.log",
-          "logDigest": "bfa33ac6dc1524aa7125de087f8f90fff74d238ba9af2931a0215d06182df95f"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-build.log",
+          "logDigest": "1d58e0c652f77830294bf36713eddada35714632bad6d26f3f0a9e76d0e4f1b0"
         },
         {
           "argv": [
             "pnpm",
             "lint"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.805424Z",
-          "endedAt": "2026-12-02T03:40:24.805424Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-lint.log",
-          "logDigest": "bce1205cf5f3fb10c3e9c6b1136f88f4319bfef04968df71f73d3b54ab65d81d"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-lint.log",
+          "logDigest": "82320ea23bbcaa3dfa1c0e59096fb751e28839a7e4fb923eb87da376d04116e7"
         }
       ],
       "artifactRefs": []
@@ -299,12 +304,12 @@
         {
           "id": "m14-targeted-suites-inside-full-run",
           "status": "PASS",
-          "evidence": "M14-owned session-branch/history-import suites pass in focused runs; full-suite residual failures are outside M14 ownership and are preserved rather than hidden."
+          "evidence": "No failing file in the full run is an M14-owned session-branch/history-import/history-menu suite."
         },
         {
           "id": "unrelated-baseline-failures",
           "status": "FAIL",
-          "evidence": "The exact pnpm test wrapper remains nonzero because of unrelated pre-existing/environmental suites; inspect final-pnpm-test.log."
+          "evidence": "pnpm test exits 1: 9 failed files / 797 passed / 9 skipped; 16 failed tests, 9,924 passed, 174 skipped. Failures are unrelated desktop/Hermes original integration, source-workbench Hermes, integration MCP/inventory and managed-child workspace environment/provisioning classes."
         }
       ],
       "commands": [
@@ -313,15 +318,15 @@
             "pnpm",
             "test"
           ],
-          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m14",
+          "cwdIdentity": "<repo> (repository root)",
           "executableIdentity": "pnpm",
-          "startedAt": "2026-12-02T03:39:24.805668Z",
-          "endedAt": "2026-12-02T03:40:24.805668Z",
+          "startedAt": "2026-12-02T21:09:34.862Z",
+          "endedAt": "2026-12-02T21:09:35.862Z",
           "exitCode": 1,
           "termination": "NONE",
           "status": "FAIL",
-          "boundedLogRef": "docs/implementation/v3/m14/logs/final-pnpm-test.log",
-          "logDigest": "174f48dbe57094dc7850c2b78d88054aa75b51569ce85e2b0518a70aea2db735"
+          "boundedLogRef": "docs/implementation/v3/m14/logs/repair-pnpm-test.log",
+          "logDigest": "db139ee164a3700127ac97d79a783c26455cc96e8969fbaace4bc035146ffbd7"
         }
       ],
       "artifactRefs": [
@@ -332,6 +337,7 @@
   "changedFiles": [
     "apps/server/session-branch-routes.ts",
     "apps/web/src/SessionBranchMenu.tsx",
+    "apps/web/src/file-checkpoint-api.ts",
     "apps/web/src/session-branch-api.ts",
     "docs/implementation/v3/M14-verification.json",
     "docs/implementation/v3/m14/logs/final-build.log",
@@ -342,6 +348,13 @@
     "docs/implementation/v3/m14/logs/final-pnpm-test.log",
     "docs/implementation/v3/m14/logs/final-targeted-vitest.log",
     "docs/implementation/v3/m14/logs/final-typecheck.log",
+    "docs/implementation/v3/m14/logs/repair-build.log",
+    "docs/implementation/v3/m14/logs/repair-dependency-contracts.log",
+    "docs/implementation/v3/m14/logs/repair-history-menu-browser.log",
+    "docs/implementation/v3/m14/logs/repair-lint.log",
+    "docs/implementation/v3/m14/logs/repair-pnpm-test.log",
+    "docs/implementation/v3/m14/logs/repair-targeted-vitest.log",
+    "docs/implementation/v3/m14/logs/repair-typecheck.log",
     "docs/implementation/v6/M14/handoff.md",
     "docs/implementation/v6/M14/requirements.json",
     "docs/implementation/v6/M14/source-lock.json",
@@ -351,7 +364,9 @@
     "packages/core/capability-flags.ts",
     "packages/core/history-import.ts",
     "packages/core/session-branches.ts",
+    "tests/e2e/history-menu.spec.ts",
     "tests/history-import-v3.test.ts",
+    "tests/session-branch-menu.test.ts",
     "tests/session-branch-v3.test.ts"
   ],
   "dependencyContracts": [
@@ -422,8 +437,8 @@
     }
   ],
   "remainingGates": [
-    "PLATFORM_FULL_TEST_BASELINE: the exact pnpm test wrapper is not green on this Windows host; residual failures are outside M14 ownership and require separate triage",
-    "NATIVE_FORK_UNSUPPORTED: no tested Gen-V1 task-runtime fork API exists; fallback Inspect/quote-new-task is the supported behavior",
+    "PLATFORM_FULL_TEST_BASELINE: exact pnpm test remains nonzero for unrelated desktop/Hermes/integration/provisioning failures; no M14-owned suite failed",
+    "NATIVE_FORK_UNSUPPORTED: no tested Gen-V1 task-runtime fork API exists; Inspect and explicitly labeled quoted-new-task are the supported behavior",
     "EXTERNAL_FORMATS_UNADMITTED: only strict ArchiveV1 JSON is supported; other product formats require separately pinned parsers"
   ],
   "reviewerApproval": false

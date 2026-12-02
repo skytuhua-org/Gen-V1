@@ -22,7 +22,7 @@ type FileIdentity={dev:string;ino:string;sha256:string};
 type OwnedCache={path:string;dev:string;ino:string;file:FileIdentity}|null;
 type MemoryRetention={seed:InstalledMemorySeed;observations:InstalledMemoryObservation[];mode:InstalledMemoryMode};
 type InstalledVerificationOwner={setup:string;setupSha256:string;installDirectory:string;guid:string};
-export type InstalledVerificationOptions={memoryRetention?:boolean;memoryEnabled?:boolean;singleInstallAcceptance?:boolean;onVerifiedInstalledPage?:InstalledVerifierIntegrationCallback;installedBuildBinding?:InstalledVerifierBuildBinding;scenarioEnvironment?:NodeJS.ProcessEnv;prepareScenario?:(directory:string)=>Promise<unknown>;integrationDisclosure?:{scope:string;inference:string;auth:string}};
+export type InstalledVerificationOptions={memoryRetention?:boolean;memoryEnabled?:boolean;singleInstallAcceptance?:boolean;controlBrowserEnabled?:boolean;onVerifiedInstalledPage?:InstalledVerifierIntegrationCallback;installedBuildBinding?:InstalledVerifierBuildBinding;scenarioEnvironment?:NodeJS.ProcessEnv;prepareScenario?:(directory:string)=>Promise<unknown>;integrationDisclosure?:{scope:string;inference:string;auth:string}};
 
 /** Each additional installed scenario owns a new evidence directory. */
 export async function prepareInstalledMemoryPhaseDirectory(ownedDirectory:string,owner:InstalledVerificationOwner,phase:'enabled-memory'|'flag-free'='enabled-memory'):Promise<string>{
@@ -269,8 +269,13 @@ function baseEnvironment():NodeJS.ProcessEnv{
  return env;
 }
 /** Explicit installed phases cannot inherit ambient harness feature activation. */
-export function installedVerificationEnvironment(directory:string,ports:readonly[number,number,number],memoryMode?:InstalledMemoryMode,extraEnvironment?:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
- return {...baseEnvironment(),...extraEnvironment,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_PORT:String(ports[0]),HARNESS_DESKTOP_WIDGET_PORT:String(ports[1]),...(memoryMode==='enabled'?{HARNESS_FLAG_MEMORY_PROJECT_V1:'true'}:{})};
+export function installedVerificationEnvironment(directory:string,ports:readonly[number,number,number],memoryMode?:InstalledMemoryMode,controlBrowserEnabled=false,extraEnvironment?:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
+ return {...baseEnvironment(),...extraEnvironment,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_PORT:String(ports[0]),HARNESS_DESKTOP_WIDGET_PORT:String(ports[1]),...(memoryMode==='enabled'?{HARNESS_FLAG_MEMORY_PROJECT_V1:'true'}:{}),...(controlBrowserEnabled?{HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1:'true'}:{})};
+}
+/** The checked-in M16 browser proof keeps launch 1 as the default-off control
+ * and activates the feature only for launch 2, where its callback runs. */
+export function installedControlBrowserLaunch(controlBrowserEnabled:boolean|undefined,iteration:number){
+ return controlBrowserEnabled===true&&iteration===2;
 }
 export async function runOwned(file:string,args:string[],options:{cwd:string;env:NodeJS.ProcessEnv;timeoutMs:number;rawTail?:boolean;phase?:OwnedPhase;onStderr?:(stderr:string)=>void;onObservation?:(value:OwnedProcessObservation)=>void;sampleProgress?:(elapsedMs:number,active:()=>boolean)=>Promise<InstalledPathProgress>}){
  const started=Date.now(),phase=options.phase??'verification',observation=newOwnedProcessObservation(phase,options.timeoutMs,started);options.onObservation?.(observation);
@@ -465,10 +470,11 @@ export async function assertInstalledConnectionReady(providerId:string,read:()=>
  catch(cause){const detail=cause instanceof Error?cause.message:'Readiness check failed.';throw Error(`Installed subscription ${providerId}: ${detail}`,{cause});}
 }
 
-async function launchInstalled(executable:string,directory:string,iteration:number,receipt:Record<string,unknown>,ports:readonly[number,number,number],memory?:MemoryRetention,integration?:InstalledVerifierIntegrationOffer,extraEnvironment?:NodeJS.ProcessEnv){
+async function launchInstalled(executable:string,directory:string,iteration:number,receipt:Record<string,unknown>,ports:readonly[number,number,number],memory?:MemoryRetention,integration?:InstalledVerifierIntegrationOffer,controlBrowserEnabled=false,extraEnvironment?:NodeJS.ProcessEnv){
  if(memory)await (await import('./installed-memory-retention.ts')).assertInstalledMemoryProfile(memory.seed);
  const [hostPort,widgetPort,debugPort]=ports,nonce=randomUUID(),origin='http://127.0.0.1:'+hostPort,debugOrigin='http://127.0.0.1:'+debugPort;
- const child=spawn(executable,['--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--enable-automation','--harness-verification='+nonce],{cwd:win32.dirname(executable),env:installedVerificationEnvironment(directory,ports,memory?.mode,extraEnvironment),windowsHide:false,stdio:['ignore','pipe','pipe']});
+ const child=spawn(executable,['--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--enable-automation','--harness-verification='+nonce],{cwd:win32.dirname(executable),env:installedVerificationEnvironment(directory,ports,memory?.mode,controlBrowserEnabled,extraEnvironment),windowsHide:false,stdio:['ignore','pipe','pipe']});
+
  let startupCapture:ReturnType<typeof observeInstalledStartup>|undefined;const startupDiagnostic:Record<string,unknown>={};
  const refreshStartup=()=>{try{if(startupCapture)Object.assign(startupDiagnostic,startupCapture.read());}catch{}};
  let browser:Browser|undefined,verifiedOwner=false,launchError:Error|undefined;const started=Date.now();child.once('error',error=>{launchError=error;});
@@ -502,7 +508,7 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
   await page.evaluate(()=>window.close()).catch(error=>{if(!page.isClosed())throw error;});await waitForOwnedExit(child);assertInstalledCleanExit(child);
   await expect.poll(async()=>{try{return (await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(false);
   if(memory)memory.observations.push(await (await import('./installed-memory-retention.ts')).observeInstalledMemoryStorage(memory.seed,iteration,memory.mode));
-  const result={iteration,mode:'personal',memoryMode:memory?.mode??null,pid:child.pid,readyMs,verifiedOwner,ports:{hostPort,widgetPort,debugPort},exitCode:child.exitCode,executable,passed:true};
+  const result={iteration,mode:'personal',memoryMode:memory?.mode??null,controlBrowserEnabled,pid:child.pid,readyMs,verifiedOwner,ports:{hostPort,widgetPort,debugPort},exitCode:child.exitCode,executable,passed:true};
   (receipt.launches as unknown[]).push(result);return result;
  }finally{
   if(verifiedOwner)await browser?.close().catch(()=>{});
@@ -589,20 +595,22 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
    if(resolution.status==='bound')integrationOffer={callback:options.onVerifiedInstalledPage,provenance:resolution.provenance,buildReference:resolution.buildReference,controlAddon};
    receipt.installedIntegration=resolution.status==='bound'?{status:'bound',buildReference:resolution.buildReference,controlAddon}:{status:'unbound',missing:resolution.missing,controlAddon};
   }
+  if(options.controlBrowserEnabled===true&&!integrationOffer)throw Error('The checked-in M16 browser-control proof requires a bound installed integration callback.');
   const usedPorts=new Set<number>();
   let legacyPorts:readonly[number,number,number]|undefined;
   const runScenario=async(scenario:'retention'|'enabled'|'flag-free',directory:string,memory?:MemoryRetention)=>{
-   const integration=(options.singleInstallAcceptance?scenario==='flag-free':scenario!=='enabled')?integrationOffer:undefined;
+   const scenarioIntegration=(options.singleInstallAcceptance?scenario==='flag-free':scenario!=='enabled')?integrationOffer:undefined;
+   const integration=(iteration:number)=>scenarioIntegration&&(options.controlBrowserEnabled!==true||installedControlBrowserLaunch(options.controlBrowserEnabled,iteration))?scenarioIntegration:undefined;
    if(!executableIdentity){
     const ports=legacyPorts??=await verificationPorts();
-    await launchInstalled(executable,directory,1,receipt,ports,memory,integration,options.scenarioEnvironment);
-    await launchInstalled(executable,directory,2,receipt,ports,memory,integration,options.scenarioEnvironment);
+    await launchInstalled(executable,directory,1,receipt,ports,memory,integration(1),installedControlBrowserLaunch(options.controlBrowserEnabled,1),options.scenarioEnvironment);
+    await launchInstalled(executable,directory,2,receipt,ports,memory,integration(2),installedControlBrowserLaunch(options.controlBrowserEnabled,2),options.scenarioEnvironment);
     return;
    }
    const launches:unknown[]=[],launchDiagnostics:unknown[]=[],launchReadiness:unknown[]=[],integrations:unknown[]=[];
-   const evidence={scenario,directory,installDirectory,setupSha256:setupIdentity.sha256,executableSha256:executableIdentity.sha256,launches,launchDiagnostics,launchReadiness,...(integration?{integrations}:{}),memoryObservations:memory?.observations,passed:false};
+   const evidence={scenario,directory,installDirectory,setupSha256:setupIdentity.sha256,executableSha256:executableIdentity.sha256,launches,launchDiagnostics,launchReadiness,...(scenarioIntegration?{integrations}:{}),memoryObservations:memory?.observations,passed:false};
    try{
-    await runInstalledAcceptanceLaunches({directory,executable,executableIdentity,usedPorts,launch:(iteration,ports)=>launchInstalled(executable,directory,iteration,evidence,ports,memory,integration,options.scenarioEnvironment)});
+    await runInstalledAcceptanceLaunches({directory,executable,executableIdentity,usedPorts,launch:(iteration,ports)=>launchInstalled(executable,directory,iteration,evidence,ports,memory,integration(iteration),installedControlBrowserLaunch(options.controlBrowserEnabled,iteration),options.scenarioEnvironment)});
     evidence.passed=true;
    }finally{
     (receipt.launches as unknown[]).push(...launches);

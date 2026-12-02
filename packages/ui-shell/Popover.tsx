@@ -6,6 +6,23 @@ import './tokens.css';
 
 const popoverAnchors = new WeakMap<Element, () => Element | null>();
 
+const popoverFocusProxies = new WeakMap<Element, HTMLElement>();
+export function setPopoverFocusProxy(anchor: Element, proxy: HTMLElement) {
+  popoverFocusProxies.set(anchor, proxy);
+}
+
+function visible(element: HTMLElement | null | undefined): element is HTMLElement {
+  if (!element?.isConnected || !element.getClientRects().length) return false;
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  return style?.visibility !== 'hidden' && style?.display !== 'none';
+}
+
+function escapeFocusTarget(anchor: HTMLElement | null): HTMLElement | null {
+  if (!anchor) return null;
+  const proxy = popoverFocusProxies.get(anchor);
+  return !visible(anchor) && visible(proxy) ? proxy : anchor;
+}
+
 function isDescendantPopover(container: Element | null, target: Node): boolean {
   if (!container) return false;
   let current = target instanceof Element ? target.closest('.ui-popover') : null;
@@ -156,7 +173,7 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
     style={{ ...style, ...popupGeometry, position: 'fixed', '--popover-max-height': `${geometry.height}px` } as CSSProperties & { '--popover-max-height': string }} onKeyDown={event => {
       onKeyDown?.(event);
       if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        event.preventDefault(); event.stopPropagation(); dismiss.current(); anchor.current?.focus();
+        event.preventDefault(); event.stopPropagation(); dismiss.current(); escapeFocusTarget(anchor.current)?.focus();
       }
     }}>{children}</div>, root);
 }

@@ -226,9 +226,27 @@ PASS is not host verification and not approval.
 
 ## Limits
 
-- Tests never write the registry. The generated PowerShell is checked as text,
-  and its ACL is checked against `evaluateTrustAnchorSnapshot` with a modelled
-  snapshot. It has not been run against a real HKLM on a shared machine.
+- The default tests never write the registry: the generated PowerShell is checked
+  as text and its ACL against a modelled snapshot.
+- The opt-in `tests/windows-appcontainer-approval-provisioning.native.test.ts`
+  (`GEN_M03_SYNTHETIC_HKLM=1`, elevated Windows) runs the generated scripts for
+  real, labelled SYNTHETIC/NOT APPROVAL. It uses a fresh, marker-tagged
+  `HKLM:\SOFTWARE\GenM03SyntheticApprovalStaging-<uuid>` root through
+  `approvalPolicyPathsUnder`, never `HKLM:\SOFTWARE\Policies\Gen` (checked to be
+  unchanged before and after), with throwaway keys and a throwaway standard user.
+  It checks: refusal for a standard user, exact owner/protected DACL/value kinds,
+  standard-user read but no write, owner or DACL change, evaluator acceptance,
+  key-id non-overwrite, idempotent re-run, rotation, append-only revocation,
+  waiting on the revocation mutex, MinimumEpoch never lowered, and fail-closed
+  wrong value kinds, missing values, untrusted writer ACEs and untrusted owners
+  (re-running the provisioning script repairs the descriptor). Cleanup of the
+  root, user, profile and files is verified in `afterAll`. It does not exercise
+  the fixed production path, the concurrent-change abort inside the mutex, or a
+  non-elevated administrator token. A pass is not approval.
+- The provisioning script requires `HKLM:\SOFTWARE\Policies` to exist and does
+  not lock it; the host also rejects that key if it is not owned by SYSTEM,
+  Administrators or TrustedInstaller. Keys created by the built-in Administrator
+  account are owned by that user, so do not create the parent by hand.
 - The ledger, host wiring, live revocation and packaged proof are separate scopes.
 - Who the custodians are and how keys are rotated and backed up is an
   organisational decision outside this tool.

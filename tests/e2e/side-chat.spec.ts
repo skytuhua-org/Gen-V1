@@ -100,7 +100,7 @@ test('invalid main message timestamps render no time or day divider',async({page
 test('/btw opens independent floating conversation while the main run and Stop remain available',async({page})=>{
  const host=await fixture(page);await page.goto('/');const main=page.getByRole('textbox',{name:'Message',exact:true});await main.fill('/btw Why does this fail?');await main.press('Enter');
  const side=page.getByRole('region',{name:'Side conversation window',exact:true});await expect(side).toBeVisible();await expect(side.getByText('Why does this fail?',{exact:true})).toBeVisible();
- await expect(main).toHaveValue('');await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await expect(page.locator('.breadcrumb')).toContainText('Source-bound task fixture');
+ await expect(main).toHaveValue('');await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Reusable task surfaces / Source-bound task fixture',exact:true})).toBeVisible();
  expect(host.commands.find(command=>command.type==='thread.create')?.payload.sideParentId).toBe('task-thread');expect(host.commands.find(command=>command.type==='message.send')?.threadId).toBe('side-1');
  await side.getByRole('button',{name:'Stop side response',exact:true}).click();expect(host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual(['side-1']);
  expect(await page.locator('.sidebar .thread-list').innerText()).not.toContain('Side question');
