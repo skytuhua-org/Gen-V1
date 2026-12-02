@@ -27,7 +27,7 @@ function ReviewExcerpts({ item }: { item: ReviewItem }) {
   return item.evidence?.length ? <dl className="review-material-excerpts">{item.evidence.map((excerpt, index) => <div key={index}><dt>{excerpt.label}</dt><dd>{excerpt.value}</dd></div>)}</dl> : null;
 }
 
-function ReviewPatch({ item }: { item: ReviewItem }) {
+function ReviewPatch({ item, compact }: { item: ReviewItem; compact: boolean }) {
   const container = useRef<HTMLDivElement>(null), previous = useRef(item.id);
   useLayoutEffect(() => {
     if (previous.current === item.id) return;
@@ -38,8 +38,8 @@ function ReviewPatch({ item }: { item: ReviewItem }) {
   const patch = item.patch;
   if (!patch) return null;
   return <div className="review-patch-slot" ref={container}>
-    <figure className="review-hunk" aria-label="Selected patch">
-      <figcaption><strong>{item.label}</strong><code>{patch.file}</code></figcaption>
+    <figure className="review-hunk" aria-label="Selected patch" aria-description={compact ? item.label : undefined}>
+      <figcaption>{!compact && <strong>{item.label}</strong>}<code>{patch.file}</code></figcaption>
       <div className="review-hunk-lines">
         {([['Before', patch.before, patch.beforeStart, '−'], ['After', patch.after, patch.afterStart, '+']] as const).map(([side, excerpt, start, marker]) =>
           excerpt === '' ? null : excerpt.replace(/\r?\n$/, '').split(/\r?\n/).map((line, index) =>
@@ -77,8 +77,8 @@ function ReviewMark({ value }: { value: ReviewDecision }) {
   return <span className="review-item-marker" aria-hidden="true">{value === 'approve' ? <Check size={14}/> : value === 'revise' ? <MessageSquare size={13}/> : value === 'defer' ? <Pause size={13}/> : <Circle size={13}/>}</span>;
 }
 
-function ReviewDecisionPanel({ item, value, group, update, pagination }: {
-  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode;
+function ReviewDecisionPanel({ item, value, group, update, pagination, submission }: {
+  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode; submission?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(item.id);
@@ -92,6 +92,7 @@ function ReviewDecisionPanel({ item, value, group, update, pagination }: {
     <h4 ref={heading}>{item.label}</h4>
     <ReviewEditor value={value} group={group} update={update}/>
     {pagination}
+    {submission}
   </section>;
 }
 
@@ -132,7 +133,10 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const reviewPath=statePath(p.stateKey),saved=object(store.get(reviewPath)),reviews=object(saved.items);
  const entries=reviewEntries(data?.items??[],reviews),draft=JSON.stringify(entries);
  const acknowledged=receipt!==null&&receipt.source===source&&receipt.draft===draft;
- const passages = p.presentation === 'passages';
+ const passages = p.presentation === 'passages', patchNotes = p.presentation === 'patch-notes';
+ const compactPatch = patchNotes && Boolean(p.actionId) && data?.items.length === 2
+  && Boolean(data.items[0].patch) !== Boolean(data.items[1].patch)
+  && data.items[0].label.toLowerCase() !== data.items[1].label.toLowerCase();
  const selected = data?.items.find(item => item.id === saved.selectedId) ?? data?.items[0];
  useLayoutEffect(() => {
   const pane = passagePane.current;
@@ -155,13 +159,18 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  useLayoutEffect(()=>{
   if(!acknowledged||cue.current!==draft)return;
   cue.current=null;
-  const motion=animateTask(receiptNote.current,[{opacity:.48,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  const frames=compactPatch
+   ?[{opacity:.48},{opacity:1}]
+   :[{opacity:.48,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}];
+  const motion=animateTask(receiptNote.current,frames,160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
- },[acknowledged,draft]);
+ },[acknowledged,draft,compactPatch]);
  if(!data||!selected||source===null)return <p className="interaction-unavailable" role="status">Review items are unavailable from the connected source.</p>;
  const index=data.items.indexOf(selected),current=reviewValue(reviews[selected.id]);
  const completed=entries.filter(item=>item.decision!==null).length,remaining=data.items.length-completed,needsComment=entries.some(item=>item.decision==='revise'&&!item.comment.trim());
- const unavailable=action.busy||acknowledged,label=p.actionLabel??'Send review',actionLabel=action.busy?'Sending…':acknowledged?'Review sent':label;
+ const phase=action.busy?'sending':acknowledged?'sent':'ready';
+ const labels={ready:p.actionLabel??'Send review',sending:'Sending…',sent:'Review sent'};
+ const unavailable=phase!=='ready';
  const update=(patch:Partial<Review>,selectedId=selected.id)=>{const latest=object(store.get(statePath(p.stateKey))),items=object(latest.items);store.set(statePath(p.stateKey),{...latest,selectedId,items:{...items,[selectedId]:{...reviewValue(items[selectedId]),...patch}}});setError('');};
  const select=(id:string)=>{const latest=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...latest,selectedId:id});setError('');};
  const submit=async()=>{
@@ -179,7 +188,24 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    setReceipt({source,draft:submittedDraft});
   }
  };
- const patchNotes = p.presentation === 'patch-notes';
+ const requirementsId=`${group}-requirements`;
+ const explainChanges=!acknowledged&&remaining===0&&needsComment;
+ const commentGuidance='Explain the requested changes before sending.';
+ const receiptText=`${data.items.length} ${data.items.length===1?'decision':'decisions'} sent for review`;
+ const submission=p.actionId&&<div className={`interaction-footer${compactPatch?' review-compact-submission':''}`}>
+   {!compactPatch&&<span id={requirementsId} className="interaction-note review-readiness">
+    {!acknowledged&&(remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?commentGuidance:`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`)}
+    <span role="status">{acknowledged&&<span className="review-submission-receipt" ref={receiptNote}><Check size={13} aria-hidden="true"/>{receiptText}</span>}</span>
+   </span>}
+   <button type="button" className="primary review-submit-action" aria-describedby={!compactPatch||explainChanges?requirementsId:undefined}
+    aria-disabled={unavailable||undefined} aria-busy={action.busy||undefined} aria-label={labels[phase]} data-phase={phase} onClick={()=>void submit()}>
+    {Object.entries(labels).map(([key,label])=><span key={key} ref={compactPatch&&key==='sent'?receiptNote:undefined}
+     data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
+   </button>
+   {compactPatch&&<span className="sr-only" role="status">{acknowledged?receiptText:''}</span>}
+   {compactPatch&&explainChanges&&<p id={requirementsId} className="interaction-note review-readiness">{commentGuidance}</p>}
+  </div>;
+ const submissionError=(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>;
  const preservePagerFocus = Boolean(p.presentation);
  const previous = data.items[index - 1], next = data.items[index + 1];
  const pagination = <div className="review-item-pagination">
@@ -189,18 +215,18 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    <button type="button" className="quiet" aria-label="Next item" disabled={!preservePagerFocus && !next}
      aria-disabled={preservePagerFocus && !next || undefined} onClick={() => { if (next) select(next.id); }}>Next<ChevronRight size={14}/></button>
  </div>;
- return <section className="interaction-tools interaction-review review-queue" data-presentation={p.presentation} aria-label={data.title??'Review queue'}>
+ return <section className="interaction-tools interaction-review review-queue" data-presentation={p.presentation} data-compact-patch={compactPatch||undefined} aria-label={data.title??'Review queue'}>
   <Heading title={data.title} detail={`${completed} of ${data.items.length} reviewed`}/>
   {p.presentation ? <>
     <div className="review-task-layout">
       <div className={`review-evidence-layout${passages ? ' review-passage-evidence' : ''}`} ref={passages ? passagePane : undefined}
         role={passages ? 'region' : undefined} aria-label={passages ? 'Review passages' : undefined} tabIndex={passages ? 0 : undefined}>
-        {patchNotes && <ReviewPatch item={selected}/>}
+        {patchNotes && <ReviewPatch item={selected} compact={compactPatch}/>}
         {data.items.map(item => {
           const active = item.id === selected.id, value = reviewValue(reviews[item.id]);
           return <article className="review-evidence-item" data-selected={active} key={item.id} aria-labelledby={`${group}-item-${item.id}`}>
             <header className="review-evidence-heading">
-              <h4 id={`${group}-item-${item.id}`}>{item.label}</h4>
+              <h4 id={`${group}-item-${item.id}`} className={compactPatch&&active?'sr-only':undefined}>{item.label}</h4>
               <button type="button" className={`quiet review-evidence-selection decision-${value.decision ?? 'none'}`} aria-label={`Review ${item.label}`} aria-current={active ? 'step' : undefined} onClick={() => select(item.id)}>
                 <ReviewMark value={value.decision}/>
                 <span>{value.decision ? decisionName(value.decision) : active ? 'Reviewing' : 'Review'}</span>
@@ -213,7 +239,8 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
           </article>;
         })}
       </div>
-      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination}/>
+      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination}
+        submission={patchNotes?<>{submission}{submissionError}</>:undefined}/>
     </div>
   </> : <div className="review-queue-layout">
    <div className="review-item-detail"><ReviewMaterial item={selected} index={index} count={data.items.length}/>
@@ -222,17 +249,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    </div>
    <nav aria-label="Review items"><ol>{data.items.map((item,itemIndex)=>{const value=reviewValue(reviews[item.id]);return <li key={item.id}><button type="button" className={`review-item-nav decision-${value.decision??'none'}`} aria-current={item.id===selected.id?'step':undefined} onClick={()=>select(item.id)}><ReviewMark value={value.decision}/><span><strong>{item.label}</strong><small>{decisionName(value.decision)}</small></span><span className="sr-only">Item {itemIndex+1}</span></button></li>;})}</ol></nav>
   </div>}
-  {p.actionId&&<div className="interaction-footer">
-   <span id={`${group}-requirements`} className="interaction-note review-readiness">
-    {!acknowledged&&(remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?'Explain the requested changes before sending.':`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`)}
-    <span role="status">{acknowledged&&<span className="review-submission-receipt" ref={receiptNote}><Check size={13} aria-hidden="true"/>{data.items.length} {data.items.length===1?'decision':'decisions'} sent for review</span>}</span>
-   </span>
-   <button type="button" className="primary review-submit-action" aria-describedby={`${group}-requirements`}
-    aria-disabled={unavailable||undefined} aria-busy={action.busy||undefined} aria-label={actionLabel} onClick={()=>void submit()}>
-    {[...new Set([label,'Sending…','Review sent'])].map(text=><span key={text} data-active={text===actionLabel||undefined} aria-hidden="true">{text}</span>)}
-   </button>
-  </div>}
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/>
+  {!patchNotes&&<>{submission}{submissionError}</>}<Source text={data.source}/>
  </section>;
 }
 

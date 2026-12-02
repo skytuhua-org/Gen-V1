@@ -100,9 +100,15 @@
 .review-submit-action>span{grid-area:1 / 1;visibility:hidden}
 .review-submit-action>span[data-active]{visibility:visible}
 .review-submit-action[aria-disabled=true]{opacity:.55;cursor:default}
+.review-queue[data-presentation=patch-notes] .review-decision-panel .interaction-footer{margin-top:8px;gap:6px 8px}
+.review-queue[data-presentation=patch-notes] .review-submit-action{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.review-decision-panel > .error-text{margin-top:6px}
+.review-compact-submission .review-submit-action{margin-inline-start:auto}
+.review-compact-submission .review-readiness{flex-basis:100%}
+.review-compact-submission button.primary.review-submit-action[data-phase=sent]{opacity:1;color:var(--success);background:transparent}
 @container interaction-tools (width > 560px){
- .review-queue[data-presentation=passages] .review-decision-panel .review-decisions{gap:4px}
- .review-queue[data-presentation=passages] .review-decision-panel .review-decision-choice{padding-inline:7px}
+ .review-queue:is([data-presentation=passages],[data-compact-patch]) .review-decision-panel .review-decisions{gap:4px}
+ .review-queue:is([data-presentation=passages],[data-compact-patch]) .review-decision-panel .review-decision-choice{padding-inline:7px}
  .review-passage-evidence{max-block-size:min(360px,36dvh);overflow:auto;overflow-anchor:none;scrollbar-width:thin;align-content:start}
  .review-passage-evidence:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 }

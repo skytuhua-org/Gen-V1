@@ -84,7 +84,7 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   const actionId=command.payload.actionId;
   if(scene.id.startsWith('pr-')&&actionId==='resolve'){await phase('resolving');await delay(1100);await phase('resolving',8);await delay(900);await phase('resolving',42);await delay(600);await phase('ready');}
   else if(scene.id.startsWith('pr-')&&actionId==='merge'){await phase('merging');await delay(1600);await phase('merged');}
-  else if(scene.id==='records'&&actionId==='submitRecords'){await recordWait(stills,480);}
+  else if(scene.id==='records'&&actionId==='submitRecords'||scene.id==='review-patch'&&actionId==='sendReview'){await recordWait(stills,480);}
   else if(scene.id==='questions'&&actionId==='answer'){
    host.setInput('retry',{status:'pending'});await publish();await recordWait(stills,600);
    host.setInput('retry',{status:'ready',answer:'Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.',followupsPending:true});await publish();await recordWait(stills,500);
@@ -223,7 +223,12 @@ async function actions(c:Context){
   if(scene.id==='review-patch'){await click(button('Full supplied patch'));check('Diff','The separate supplied full patch remains available in source inspection.');}
   await chapter('Decisions attached to the supplied material');
   await recordedAction(button('Send review'),'Submit the item decisions');
-  expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({reviews:[{itemId:'signature',decision:'revise',comment},{itemId:'empty',decision:'approve',comment:''}]});
+  const submitted=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+  expect(submitted).toEqual([{actionId:'sendReview',payload:{reviews:[{itemId:'signature',decision:'revise',comment},{itemId:'empty',decision:'approve',comment:''}]}}]);
+  if(scene.id==='review-patch'){
+   await expect(button('Review sent')).toBeVisible();
+   await chapter('Review acknowledgment beside the source wording');
+  }
   await page.reload();
   await expect(accept).toBeChecked({timeout:20000});
   await chapter('Review restored after reload');

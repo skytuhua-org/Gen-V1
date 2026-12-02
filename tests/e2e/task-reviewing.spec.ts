@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
 // Explicit renderer fixtures. No source write, publishing or provider execution.
@@ -139,6 +140,176 @@ test('desktop patch review keeps its decision controls anchored on a note-only i
   expect(await inspector.boundingBox()).toEqual(anchor);
   expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
 });
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`desktop saved patch review anchors decisions and the exact submission (${motion})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.addInitScript(() => {
+      const original = Element.prototype.animate;
+      const receipts: { frames: Keyframe[]; duration: number | CSSNumericValue | string | undefined }[] = [];
+      Object.assign(window, { patchReceiptCues: receipts });
+      Element.prototype.animate = function (frames, options) {
+        if (this.closest('.review-submit-action') && this.textContent === 'Review sent' && Array.isArray(frames)) {
+          receipts.push({ frames, duration: typeof options === 'number' ? options : options?.duration });
+        }
+        return original.call(this, frames, options);
+      };
+    });
+    const scene = taskDesignScenes().find(entry => entry.id === 'review-patch')!;
+    const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+    snapshot.artifacts[0].title = scene.title;
+    snapshot.artifacts[0].actions.sendReview = { kind: 'agent' };
+    snapshot.messages[0].role = 'user';
+    snapshot.messages[0].content = scene.request;
+    snapshot.threads[0].title = scene.threadTitle!;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const host = await serveTaskFixture(page, snapshot, async () => { await held; });
+    await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+
+    const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
+    const inspector = queue.getByRole('region', { name: 'Review decision', exact: true });
+    const signature = queue.getByRole('article', { name: 'Public signature', exact: true });
+    const empty = queue.getByRole('article', { name: 'Empty basket', exact: true });
+    const hunk = queue.getByRole('figure', { name: 'Selected patch', exact: true });
+    const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
+    const next = inspector.getByRole('button', { name: 'Next item', exact: true });
+    const previous = inspector.getByRole('button', { name: 'Previous item', exact: true });
+    const button = (name: string) => queue.getByRole('button', { name, exact: true });
+    const send = button('Send review');
+    const count = queue.getByRole('status');
+    const disclosure = page.getByRole('button', { name: 'Full supplied patch', exact: true });
+    const reviewComment = 'State which callers were checked.';
+    const commands = () => host.commands.filter(command => command.type === 'action.submit')
+      .map(({ payload }) => ({ actionId: payload.actionId, payload: payload.payload }));
+    const cues = () => page.evaluate(() => (window as unknown as { patchReceiptCues: unknown[] }).patchReceiptCues);
+    const visibleTextCount = (text: string) => queue.getByText(text, { exact: true }).filter({ visible: true })
+      .evaluateAll(nodes => nodes.filter(node => {
+        const { width, height } = node.getBoundingClientRect();
+        return width > 1 && height > 1 && getComputedStyle(node).clip === 'auto';
+      }).length);
+    const geometry = () => queue.evaluate(node => {
+      const boxes = (selector: string) => node.querySelector(selector)!.getBoundingClientRect().toJSON();
+      return {
+        action: boxes('.review-submit-action'),
+        pager: boxes('.review-item-pagination'),
+        comment: boxes('.review-comment textarea'),
+      };
+    });
+    try {
+      await page.goto('/');
+      expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+      await expect(hunk).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expect(signature.getByText('Checkout totals now include item quantity. Existing callers keep the same total(items) signature.', { exact: true })).toBeVisible();
+      await expect(empty.getByText('An empty basket returns zero without throwing.', { exact: true })).toBeVisible();
+      await expect(hunk).toContainText('return sum + item.price;');
+      await expect(hunk).toContainText('return sum + item.price * item.quantity;');
+      await expect(hunk.getByText('Before line 12', { exact: true })).toBeAttached();
+      await expect(hunk.getByText('After line 12', { exact: true })).toBeAttached();
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+      expect.soft(await visibleTextCount('Public signature')).toBe(1);
+      expect.soft(await hunk.locator('figcaption').innerText()).toBe('src/total.ts');
+      await expect.soft(hunk).toHaveAccessibleDescription('Public signature', { timeout: 800 });
+      expect.soft(await visibleTextCount('0 of 2 reviewed')).toBe(1);
+      expect.soft(await queue.getByText('Decide on 2 more items.', { exact: true }).count()).toBe(0);
+      expect.soft(await inspector.getByRole('button', { name: 'Send review', exact: true }).count()).toBe(1);
+
+      const choices = inspector.locator('.review-decision-choice');
+      await expect(choices).toHaveText(['Accept', 'Request changes', 'Defer']);
+      expect.soft(await choices.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)).toBe(1);
+      const initial = await geometry();
+      expect.soft(initial.action.top).toBeGreaterThanOrEqual(initial.pager.bottom);
+      expect.soft(initial.action.top - initial.pager.bottom, 'Submit belongs directly after its decision pager').toBeLessThanOrEqual(16);
+      const control = await send.elementHandle();
+      const announcement = await count.elementHandle();
+
+      await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
+      await next.press('Enter');
+      await expect(next).toBeFocused();
+      await expect(next).toBeDisabled();
+      await expect(hunk).toHaveCount(0);
+      await expect(empty.getByText('No code hunk supplied for this item.', { exact: true })).toBeVisible();
+      await expect(empty.getByRole('button', { name: 'Review Empty basket', exact: true })).toHaveAttribute('aria-current', 'step');
+      expect.soft(await visibleTextCount('Empty basket')).toBe(1);
+      const note = await geometry();
+      expect.soft(note.action).toEqual(initial.action);
+      expect.soft(note.comment).toEqual(initial.comment);
+      await inspector.getByRole('radio', { name: 'Accept', exact: true }).check();
+      await expect(queue.getByText('Explain the requested changes before sending.', { exact: true })).toBeVisible();
+      await send.press('Enter');
+      await expect(queue.getByRole('status').filter({ hasText: 'Add a comment explaining the requested changes.' })).toBeVisible();
+      await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
+      expect(commands()).toEqual([]);
+      await comment.fill(reviewComment);
+      await next.press('Enter');
+      await expect(inspector.getByRole('radio', { name: 'Accept', exact: true })).toBeChecked();
+      await expect(signature).toContainText(reviewComment);
+      await previous.press('Enter');
+      await expect(previous).toBeFocused();
+      await expect(previous).toBeDisabled();
+      await expect(hunk).toContainText('src/total.ts');
+      await expect(comment).toHaveValue(reviewComment);
+      expect.soft((await geometry()).action).toEqual(initial.action);
+      await next.press('Enter');
+
+      await disclosure.press('Enter');
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+      const fullPatch = page.locator('.artifact .diff');
+      await expect(fullPatch).toBeVisible();
+      await expect(fullPatch).toContainText('return sum + item.price * item.quantity;');
+      expect.soft(await visibleTextCount('2 of 2 reviewed')).toBe(1);
+      expect.soft(await queue.getByText('Ready to send 2 decisions.', { exact: true }).count()).toBe(0);
+      const ready = (await geometry()).action;
+      await send.press('Enter');
+      const sending = button('Sending…');
+      await expect(sending).toBeFocused();
+      await expect(sending).toHaveAttribute('aria-busy', 'true');
+      expect((await geometry()).action).toEqual(ready);
+      expect(await sending.evaluate((node, original) => node === original, control)).toBe(true);
+      const expected = [{
+        actionId: 'sendReview',
+        payload: { reviews: [
+          { itemId: 'signature', decision: 'revise', comment: reviewComment },
+          { itemId: 'empty', decision: 'approve', comment: '' },
+        ] },
+      }];
+      await expect.poll(commands).toEqual(expected);
+      await sending.press('Enter');
+      release();
+      const sent = button('Review sent');
+      await expect(sent).toBeFocused();
+      await expect(sent).toBeDisabled();
+      expect((await geometry()).action).toEqual(ready);
+      expect(await sent.evaluate((node, original) => node === original, control)).toBe(true);
+      expect.soft(await visibleTextCount('Review sent')).toBe(1);
+      const announced = count.filter({ hasText: '2 decisions sent for review' });
+      await expect(announced).toHaveText('2 decisions sent for review');
+      expect(await announced.evaluate((node, original) => node === original, announcement)).toBe(true);
+      expect.soft(await visibleTextCount('2 decisions sent for review')).toBe(0);
+      const acceptedCue = [{ frames: [{ opacity: .48 }, { opacity: 1 }], duration: motion === 'reduce' ? 80 : 160 }];
+      await expect.configure({ soft: true }).poll(cues, { timeout: 1200 }).toEqual(acceptedCue);
+      await expect.poll(() => sent.evaluate(node => node.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running').length)).toBe(0);
+      await sent.press('Enter');
+      expect(commands()).toEqual(expected);
+
+      await host.publish();
+      await expect(sent).toBeFocused();
+      expect.soft(await cues()).toEqual(acceptedCue);
+      await page.reload();
+      await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+      await expect(inspector.getByRole('radio', { name: 'Accept', exact: true })).toBeChecked();
+      await expect(sent).toHaveCount(0);
+      expect(await cues()).toEqual([]);
+      await previous.press('Enter');
+      await expect(comment).toHaveValue(reviewComment);
+      expect(commands()).toEqual(expected);
+    } finally {
+      release();
+    }
+  });
+}
 
 test('desktop copy review keeps labeled decisions compact with stable pager focus and motion', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
