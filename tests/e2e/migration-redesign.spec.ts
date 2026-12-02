@@ -320,6 +320,27 @@ async function watchMigrationTabMotion(page: Page) {
     (window as unknown as { migrationTabCues: { name: string; opacity: number[]; duration: number }[] }).migrationTabCues);
 }
 
+async function changedMarkerPixels(page: Page, idle: Buffer, running: Buffer) {
+  return page.evaluate(async screenshots => {
+    const pixels = async (encoded: string) => {
+      const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return context.getImageData(0, 0, canvas.width, canvas.height).data;
+    };
+    const [before, after] = await Promise.all(screenshots.map(pixels));
+    let changed = 0;
+    for (let index = 0; index < before.length; index += 4) {
+      const delta = Math.max(...[0, 1, 2].map(channel => Math.abs(before[index + channel]! - after[index + channel]!)));
+      if (delta > 8) changed++;
+    }
+    return changed;
+  }, [idle.toString('base64'), running.toString('base64')]);
+}
+
 for (const motion of ['full', 'reduced', 'off'] as const) {
   test(`desktop stock migration anchors Projects while another table accepts (${motion})`, async ({ page }) => {
     const cellCues = await watchMigrationCellMotion(page);
@@ -340,6 +361,8 @@ for (const motion of ['full', 'reduced', 'off'] as const) {
     const mounted = await Promise.all([projects, table, row, map, marker, ...slots].map(target => target.elementHandle()));
     const before = await geometry();
     expect(before.slice(4).map(box => box?.width)).toEqual([14, 14, 14, 14]);
+    const markerBox = (await marker.boundingBox())!;
+    const idleMarker = await page.screenshot({ clip: markerBox });
 
     await publish('users', 2);
     await expect(artifact.getByText('2 of 6 assignments reviewed', { exact: true })).toBeVisible();
@@ -358,6 +381,9 @@ for (const motion of ['full', 'reduced', 'off'] as const) {
     expect(spinnerBox.y).toBeGreaterThanOrEqual(projectsBox.y);
     expect(spinnerBox.y + spinnerBox.height).toBeLessThanOrEqual(projectsBox.y + projectsBox.height);
     expect(await spinner.evaluate(node => node.getAnimations().some(animation => animation.playState === 'running'))).toBe(motion === 'full');
+    expect(await marker.boundingBox()).toEqual(markerBox);
+    const runningMarker = await page.screenshot({ clip: markerBox });
+    expect(await changedMarkerPixels(page, idleMarker, runningMarker), 'The live icon visibly paints in the same tab-line region').toBeGreaterThanOrEqual(12);
     expect(await cellCues()).toEqual([]);
     expect(await tabCues()).toEqual([]);
 
@@ -411,5 +437,59 @@ test('desktop migration retains the authored status header for custom running co
   await expect(projects).toBeFocused();
   await expect(projects).toHaveAttribute('aria-selected', 'true');
   await expect(panel('projects').getByRole('cell', { name: 'NULL', exact: true }).first()).toBeVisible();
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
+test('desktop migration keeps the painted progress icon on its pinned tab row', async ({ page }) => {
+  const { artifact, tab, publish, host } = await openStockMigration(page, 'off');
+  const firstMessage = host.snapshot.messages[0]!;
+  const created = Date.parse(firstMessage.createdAt);
+  for (let index = 1; index <= 14; index++) {
+    host.snapshot.messages.push({ ...firstMessage, id: `migration-context-${index}`, role: 'assistant',
+      content: `Migration review context ${index}. Keep the supplied workspace records available for inspection.`,
+      createdAt: new Date(created + index * 1000).toISOString() });
+  }
+  await host.publish();
+  await expect(page.locator('[data-message-id="migration-context-14"]')).toBeAttached();
+
+  const row = artifact.locator('.migration-record-tabs');
+  const header = artifact.locator(':scope > .artifact-header');
+  const marker = row.locator('.migration-running-status[role=status]');
+  const scroll = page.locator('.conversation-scroll').filter({ has: artifact });
+  await expect(row).toBeAttached();
+  const pinnedTop = await scroll.evaluate(node => {
+    node.scrollTo({ top: 0, behavior: 'instant' });
+    const row = node.querySelector('.migration-record-tabs')!;
+    const header = row.closest('.artifact')!.querySelector(':scope > .artifact-header')!;
+    const start = row.getBoundingClientRect().top - node.getBoundingClientRect().top
+      - header.getBoundingClientRect().height;
+    node.scrollTo({ top: start + 32, behavior: 'instant' });
+    return node.scrollTop;
+  });
+  expect(pinnedTop).toBeGreaterThan(0);
+  const align = async () => {
+    const sticky = (await row.boundingBox())!;
+    const title = (await header.boundingBox())!;
+    return Math.abs(sticky.y - title.y - title.height);
+  };
+  await expect.poll(align).toBeLessThanOrEqual(2);
+  const pinned = (await row.boundingBox())!;
+  await scroll.evaluate(node => node.scrollTo({ top: node.scrollTop + 20, behavior: 'instant' }));
+  await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(pinnedTop + 10);
+  await expect.poll(async () => (await row.boundingBox())!.y).toBeCloseTo(pinned.y, 0);
+
+  await tab('projects').evaluate(node => (node as HTMLButtonElement).focus({ preventScroll: true }));
+  const markerBox = (await marker.boundingBox())!;
+  const idleMarker = await page.screenshot({ clip: markerBox });
+  await publish('users', 2);
+  await expect(marker).toHaveText('Review in progress');
+  await expect(tab('projects')).toBeFocused();
+  expect(await row.boundingBox()).toEqual(pinned);
+  expect(await marker.boundingBox()).toEqual(markerBox);
+  const spinner = (await marker.locator('svg').boundingBox())!;
+  expect(spinner.y).toBeGreaterThanOrEqual(pinned.y);
+  expect(spinner.y + spinner.height).toBeLessThanOrEqual(pinned.y + pinned.height);
+  const runningMarker = await page.screenshot({ clip: markerBox });
+  expect(await changedMarkerPixels(page, idleMarker, runningMarker)).toBeGreaterThanOrEqual(12);
   expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
 });
