@@ -31,12 +31,30 @@ test('options open a shared menu without selecting or detaching its thread', asy
   await expect(menu(page)).toBeVisible();
   await expect(options(page)).toHaveAttribute('aria-haspopup', 'menu');
   const items=menu(page).getByRole('menuitem');
-  const names=['Place in workspace','Detach thread','Rename thread','Pin thread','Mark as unread','Settle thread','Archive thread'];
+  const names=['Place in workspace','Detach thread','Rename thread','Move up','Move down','Pin thread','Mark as unread','Settle thread','Archive thread'];
   await expect(items).toHaveCount(names.length);
   for(const [index,name] of names.entries())await expect(items.nth(index)).toHaveAccessibleName(name);
+  for(const name of names){
+    const icon=menu(page).getByRole('menuitem', {name, exact: true}).locator(':scope > svg');
+    await expect(icon).toHaveCount(1); await expect(icon).toHaveAttribute('aria-hidden','true');
+  }
+  for(const name of names)await expect(menu(page).getByRole('menuitem', {name, exact: true}).locator(':scope > svg')).toHaveAttribute('width','13');
   await expect(menu(page).getByRole('menuitem', {name: 'Place in workspace'}).locator('kbd')).toHaveText('Alt+↩');
+  for(const [name,chord] of [['Move up','Alt+↑'],['Move down','Alt+↓']] as const){
+    const shortcut=menu(page).getByRole('menuitem', {name, exact: true}).locator('kbd');
+    await expect(shortcut).toHaveText(chord);
+    await expect(shortcut).toHaveCSS('font-size','10px');
+  }
   expect(await calls(page)).toEqual([]);
   await expect(page.locator('.thread-item[aria-current="page"]')).toHaveAttribute('aria-label', 'Selected conversation Ready');
+});
+
+test('narrow mobile drawer menu includes the reorder actions', async ({page}) => {
+  await page.setViewportSize({width: 480, height: 800});
+  await page.goto('/sidebar-shared-menu-check?mobile');
+  await openOptions(page);
+  await expect(menu(page).getByRole('menuitem', {name: 'Move up', exact: true})).toBeVisible();
+  await expect(menu(page).getByRole('menuitem', {name: 'Move down', exact: true})).toBeVisible();
 });
 
 test('keyboard navigation reaches disabled archive, supports typeahead and ignores IME', async ({page}) => {
@@ -208,7 +226,7 @@ test('paused reorder explains search and filter locks while leaving row selectio
  await expect(row).toBeEnabled();
  await expect(row).toHaveAttribute('draggable','false');
  await expect(row).toHaveAttribute('aria-keyshortcuts','Alt+Enter');
- await expect(row).toHaveAccessibleDescription(paused);
+ await expect(row).toHaveAccessibleDescription(new RegExp(paused));
  await expect(sidebar.locator('[data-thread-id="thread-1"]')).toHaveAttribute('title',paused);
  expect(await row.evaluate(node=>getComputedStyle(node).cursor)).toBe('default');
  await expect(status).not.toHaveText(paused);
@@ -226,7 +244,8 @@ test('paused reorder explains search and filter locks while leaving row selectio
  await expect(sidebar.locator('[data-thread-id="thread-1"]')).not.toHaveAttribute('title',paused);
  expect(await row.evaluate(node=>getComputedStyle(node).cursor)).toBe('grab');
  await sidebar.getByRole('button',{name:/^(Filter threads|Thread filter: all)$/}).click();
- await expect(row).toHaveAccessibleDescription(paused);
+ await page.getByRole('menuitemradio',{name:'Working',exact:true}).click();
+ await expect(row).toHaveAccessibleDescription(new RegExp(paused));
  await expect(status).toHaveText('Showing working threads');
  await row.press('Alt+ArrowUp');
  await expect(status).toHaveText(paused);

@@ -5,7 +5,7 @@
  --ui-type-label-size:13px;--ui-type-label-leading:18px;--ui-type-label-weight:500;
  --ui-type-toolbar-title-size:14px;--ui-type-toolbar-title-leading:20px;--ui-type-emphasis-weight:600;--ui-type-body-weight:400;
  --ui-type-caption-size:12px;--ui-type-caption-leading:16px;--ui-color-text:var(--text);--ui-color-text-muted:var(--muted);--ui-color-fill-current:var(--selection-bg);
- display:grid;grid-template-columns:minmax(300px,35%) minmax(0,1fr);height:100%;min-height:220px;min-width:0;position:relative;background:var(--surface);color:var(--text);container-type:inline-size;
+ display:grid;grid-template-columns:minmax(300px,35%) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;min-height:0;min-width:0;overflow:hidden;position:relative;background:var(--surface);color:var(--text);container:agent-inbox / size;
 }
 .agent-inbox[data-columns=list],.agent-inbox[data-columns=item]{grid-template-columns:minmax(0,1fr)}
 .agent-inbox [hidden]{display:none!important}
@@ -16,6 +16,7 @@
 .agent-inbox .inbox-unread-count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .agent-inbox .inbox-view-controls{display:flex;align-items:center;gap:8px;margin-inline-start:auto;min-width:0}
 .agent-inbox .inbox-view-controls>.icon-button{width:32px;min-height:32px;padding:6px;flex-shrink:0}
+.ui-control-popup[aria-label="Inbox filter"]{width:max-content!important;min-width:96px;max-width:200px}
 .agent-inbox .inbox-search{display:block;padding:0 16px 8px}
 .agent-inbox .inbox-search-field{display:flex;align-items:center;gap:8px;position:relative;min-height:32px;padding:0 9px;border:1px solid var(--control-border);border-radius:7px;color:var(--muted)}
 .agent-inbox .inbox-search input{background:transparent;border:0;outline:0;width:100%;font-size:12px;padding:7px 0}
@@ -68,7 +69,8 @@
 .agent-inbox .agent-inbox-empty{display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;gap:12px;min-height:180px;flex:1;color:var(--muted);padding:24px}
 .agent-inbox .agent-inbox-empty h3{font-size:14px;font-weight:500;color:var(--text)}
 .agent-inbox .agent-inbox-empty p{font-size:12px;max-width:240px;line-height:1.6}
-.agent-inbox .agent-inbox-error{position:absolute;bottom:8px;left:8px;right:8px;padding:8px 12px;border:1px solid var(--danger);border-radius:7px;background:var(--surface);color:var(--danger);font-size:11px}
+.agent-inbox .agent-inbox-error{grid-column:1/-1;grid-row:2;margin:0 8px 8px;padding:8px 12px;border:1px solid var(--danger);border-radius:7px;background:var(--surface);color:var(--danger);font-size:11px;overflow-wrap:anywhere}
+.agent-inbox .agent-inbox-error[data-tone=info]{color:var(--muted);background:var(--subtle);border-color:var(--border)}
 .agent-inbox button:focus-visible{outline-offset:-2px}
 .agent-inbox .inbox-view-items:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 .agent-inbox :is(.inbox-tasks-scroll,.inbox-view-items,.desktop-inbox){scrollbar-width:thin;scrollbar-color:var(--border) transparent;scrollbar-gutter:auto}
@@ -95,3 +97,10 @@
 .agent-inbox .inbox-row-read-toggle:focus-visible{opacity:1;outline:2px solid var(--ui-focus-ring);outline-offset:-2px}
 @media(hover:none){.agent-inbox .inbox-row-read-toggle{opacity:1}}
 @media(prefers-reduced-motion:reduce){.agent-inbox .inbox-row-read-toggle{transition:none}}
+
+@container agent-inbox (height < 220px){
+ .agent-inbox :is(.inbox-tasks,.inbox-view-items){overflow-y:auto}
+ .agent-inbox :is(.inbox-tasks-scroll,.desktop-inbox){flex:0 0 auto;overflow:visible}
+ .agent-inbox .inbox-view-items{scroll-padding-block-end:76px}
+ .agent-inbox .inbox-board{padding-block-end:76px}
+}

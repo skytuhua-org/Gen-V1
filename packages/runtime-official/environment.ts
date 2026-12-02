@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isOfficialRuntimeProviderId, type OfficialRuntimeProviderId } from '../contracts/connections.ts';
 import { networkProxyChildEnv } from '../core/network-proxy-transport.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from '../core/trusted-module-resolution.ts';
 
 export type OfficialProvider = OfficialRuntimeProviderId;
 const require = createRequire(import.meta.url);
@@ -11,7 +12,7 @@ const require = createRequire(import.meta.url);
 /** Resolve the pinned, published distribution. Never discover a command through PATH. */
 export function officialRuntimeCommand(provider: OfficialProvider): { file: string; args: string[] } {
   if (provider === 'gemini-cli') return { file: process.execPath, args: [join(dirname(require.resolve('@google/gemini-cli/package.json')), 'bundle', 'gemini.js')] };
-  if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
+  if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, ...TRUSTED_MODULE_PRELOAD_ARGUMENTS, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
   if (provider === 'local-openai') return { file: process.execPath, args: [] };
   if (provider === 'claude-code') {
     const sdkRequire = createRequire(require.resolve('@anthropic-ai/claude-agent-sdk'));

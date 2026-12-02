@@ -1,20 +1,34 @@
 import {createHermesTaskPool} from '../packages/runtime-hermes/task-pool.ts';
 import {expect,it,vi} from 'vitest';
-import {mkdtemp,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
-import type {RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun} from '../packages/contracts/index.ts';
+import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
-import {createHermesRuntime,type HermesEngine,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
+import {createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {encodeInput} from '../packages/runtime-pi/input-envelope.ts';
 import {createHash} from 'node:crypto';
 import {projectContextGrantDigest} from '../packages/core/approved-project-context.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
+import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
+
+it('passes host-selected bounded program tools to Hermes while keeping its native transport model-only',async()=>{
+ const f=await fixture();try{await f.runtime.start(run({programTools:[...PROGRAM_TOOLS]}));
+ expect((f.start().hostTools as {name:string}[]).map(tool=>tool.name)).toEqual(['host_task',...PROGRAM_TOOLS.map(tool=>tool.name)]);
+ f.event('model_request',{sequence:1,inputIds:['input']});
+ const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Program aggregation transcript'})});
+ await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());const n=f.natives[0];expect(n.input.programTools).toBeUndefined();n.callbacks.onEvent({...n.input,type:'assistant.message',content:'text'});n.callbacks.onEvent({...n.input,type:'settled'});expect((await response).status).toBe(200);await f.settle();
+}finally{await f.runtime.dispose();}
+});
 import {hermesRequestScheduler} from '../packages/runtime/request-scheduler.ts';
+import {hermesSourceCutDigest} from '../packages/runtime-hermes/source-cut.ts';
+import {Service} from '../packages/core/service.ts';
+import {Store} from '../packages/storage/store.ts';
+import {loadDomainTools} from '../packages/runtime-pi/tool-definitions.ts';
 
 it('passes owned project instruction bytes only through the native system prefix and rejects changed active-turn instructions',async()=>{
  const f=await fixture({systemPrompt:'Host policy'}),input=run(),text='\nApproved project instructions: preserve the API.';
@@ -380,6 +394,27 @@ it('requires explicit canonical transcript migration for a legacy native session
 it('deduplicates the original interim callback when foreground completion repeats its text',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('assistant',{args:['The same final response']});await f.settle({text:'The same final response'});expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);}finally{await f.runtime.dispose();}
 });
+it('projects parser-approved deltas into one stable assistant message before settlement only when the host flag is on',async()=>{
+ __setCapabilityFlagForTests('models.publicStreamingV1',true);
+ const f=await fixture();try{
+  await f.runtime.start(run());
+  f.event('assistant_delta',{args:['Hel']});f.event('assistant_delta',{args:['lo']});
+  const deltas=f.events.filter(event=>event.type==='assistant.delta');
+  expect(deltas).toHaveLength(2);expect(deltas[0].messageId).toBe(deltas[1].messageId);
+  await f.settle({text:'Hello'});
+  const final=f.events.filter(event=>event.type==='assistant.message');
+  expect(final).toHaveLength(1);expect(final[0]).toMatchObject({messageId:deltas[0].messageId,content:'Hello'});
+ }finally{__setCapabilityFlagForTests('models.publicStreamingV1',undefined);await f.runtime.dispose();}
+});
+it('withholds public delta projection while models.publicStreamingV1 is off without losing final output',async()=>{
+ const f=await fixture();try{
+  await f.runtime.start(run());
+  f.event('assistant_delta',{args:['Hel']});
+  expect(f.events.filter(event=>event.type==='assistant.delta')).toHaveLength(0);
+  await f.settle({text:'Hello'});
+  expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);
+ }finally{await f.runtime.dispose();}
+});
 it('keeps all durable IDs attached to one original steering ticket and expands withdrawn batches',async()=>{
  const f=await fixture();try{await f.runtime.start(run());await f.runtime.followUp(run({inputId:'batch-a',inputIds:['batch-a','batch-b'],prompt:'batched message'}));await f.runtime.followUp(run({inputId:'unused-a',inputIds:['unused-a','unused-b'],prompt:'not drained'}));f.event('model_request',{sequence:1,inputIds:['input','batch-a']});
  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Transcript with the drained steering batch'} )});await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());const n=f.natives[0];n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});n.callbacks.onEvent({...n.input,type:'settled'});await response;
@@ -602,6 +637,99 @@ it('admits the real repository-map schema only at the next frozen native request
  }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
 });
 
+it('defers rare candidate schemas without changing the default or native approval boundary',async()=>{
+ const hostTools=['pdf_prepare','operation_execute','task_finish','ui_request_input','ui_present','repository_status'].map(name=>({name,description:name,parameters:{ type:'object' }}));
+ const control=await fixture({hostTools}), candidate=await fixture({hostTools,progressiveSchemaCandidate:true});
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  await control.runtime.start(run());await candidate.runtime.start(run());
+  const call=(f:typeof control,name:string,args:Record<string,unknown>={})=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  const snapshot=(f:typeof control,sequence:number)=>call(f,'$context.tools.snapshot',{sequence}) as Promise<{names:string[];digest:string}>;
+  expect((await snapshot(control,1)).names).toContain('pdf_prepare');
+  const first=await snapshot(candidate,1);
+  expect(first.names).toEqual(expect.arrayContaining(['operation_execute','task_finish','ui_request_input','ui_present','context_result_read','context_discover_tools']));
+  expect(first.names).not.toContain('pdf_prepare');expect(first.names).not.toContain('repository_status');
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  expect(await call(candidate,'context_discover_tools',{query:'absent'})).toEqual([]);
+  expect(await call(candidate,'context_describe_tool',{name:'pdf_prepare'})).toMatchObject({name:'pdf_prepare',schema:{type:'object'}});
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  const second=await snapshot(candidate,2);
+  expect(second.names).toContain('pdf_prepare');expect(second.digest).not.toBe(first.digest);
+  const denied=vi.fn(async()=>{throw new Error('Fixture grant revoked by the host');});
+  candidate.runtime.configure({onEvent:event=>candidate.events.push(event),onTool:denied});
+  await expect(call(candidate,'pdf_prepare')).rejects.toThrow('Fixture grant revoked by the host');
+  expect(denied).toHaveBeenCalledWith({name:'pdf_prepare',args:{}},expect.objectContaining({threadId:'thread',runId:'run',epoch:1}));
+  __setCapabilityFlagForTests('tools.deferredV1',false);
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  await expect(snapshot(candidate,3)).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  await control.settle();await candidate.settle();
+ }finally{
+  __setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);
+  await Promise.all([control.runtime.dispose(),candidate.runtime.dispose()]);
+ }
+});
+
+it.each([false,true])('keeps cold disabled and typed child tool admission on the original path (flags=%s)',async enabled=>{
+ const hostTools=[...(enabled?['agent_result']:[]),'pdf_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({hostTools,progressiveSchemaCandidate:true});
+ __setCapabilityFlagForTests('context.compilerV1',enabled);__setCapabilityFlagForTests('tools.deferredV1',enabled);
+ try{
+  await f.runtime.start(run());
+  const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  if(enabled){
+   expect(await call('$context.tools.snapshot',{sequence:1})).toMatchObject({names:expect.arrayContaining(['agent_result','pdf_prepare'])});
+   await expect(call('context_describe_tool',{name:'database_prepare'})).resolves.toBeNull();
+  }else{
+   expect(f.start()).not.toHaveProperty('progressiveTools');
+   await expect(call('$context.tools.snapshot',{sequence:1})).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  }
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
+});
+
+it('rejects a malformed progressive catalog before acquiring an inference owner and admits a clean retry',async()=>{
+ let parameters=[] as unknown as Record<string,unknown>;
+ const f=await fixture({progressiveSchemaCandidate:true,settings:()=>({hostTools:[{name:'catalog_fixture',description:'Fixture',parameters}]})});
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  await expect(f.runtime.start(run())).rejects.toThrow(/object schema/i);
+  expect(f.source().calls.filter(call=>call.method==='agent.start')).toEqual([]);
+  expect(f.accounts.claimUse).not.toHaveBeenCalled();
+  parameters={type:'object'};
+  await f.runtime.start(run());
+  expect(f.accounts.claimUse).toHaveBeenCalledOnce();
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
+});
+
+it('preserves actual Service grant revocation for a described and visible PDF prepare tool',async()=>{
+ const pdf=(await loadDomainTools()).find(tool=>tool.name==='pdf_prepare')!;
+ const f=await fixture({hostTools:[pdf],progressiveSchemaCandidate:true});
+ const store=new Store(join(f.dataDir,'state')), service=new Service(store,f.runtime);
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
+  const command=(type:string,payload:Record<string,unknown>)=>service.command({id:crypto.randomUUID(),type,threadId:thread.id,payload});
+  const file=join(f.dataDir,'source.pdf'), output=join(f.dataDir,'export');
+  await writeFile(file,'Synthetic source never reached after revocation.');await mkdir(output);
+  const grant=(await command('resource.grant',{path:file,kind:'file'})).result as ResourceGrant;
+  const exportGrant=(await command('resource.grant',{path:output,kind:'export',writable:true})).result as ResourceGrant;
+  const input=run({threadId:thread.id,resources:[grant,exportGrant]});
+  store.internal('fixture.owner',thread.id,()=>store.put('thread',thread.id,thread.id,{...thread,status:'working',runId:input.runId,epoch:input.epoch,modelId:input.modelId}));
+  await f.runtime.start(input);
+  const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  const args={resourceId:grant.id,exportResourceId:exportGrant.id,outputPath:'output.pdf'};
+  expect((await call('$context.tools.snapshot',{sequence:1}) as {names:string[]}).names).not.toContain(pdf.name);
+  await expect(call('context_describe_tool',{name:pdf.name})).resolves.toMatchObject({name:pdf.name,schema:pdf.parameters});
+  await expect(call(pdf.name,args)).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  expect((await call('$context.tools.snapshot',{sequence:2}) as {names:string[]}).names).toContain(pdf.name);
+  expect((await command('resource.revoke',{resourceId:grant.id})).result).toEqual({removed:grant.id});
+  await expect(call(pdf.name,args)).rejects.toMatchObject({code:'CAPABILITY_DENIED',message:'Resource is not granted to this thread'});
+  expect(store.all('operation',thread.id)).toEqual([]);expect(await readdir(output)).toEqual([]);
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);try{await service.dispose();}finally{store.close();}}
+});
+
 const protectedMaintenance={threadId:'thread',runId:'protected-maintenance',epoch:2};
 function protectedEnvelope(owner:Partial<NativeCompactionOwnerV1>={}):NativeCompactionEnvelopeV1 {
  const plan:NativeCompactionPlanV1={version:1,candidateId:'protected-candidate',owner:{...protectedMaintenance,workspaceId:'workspace',modelId:'openai/model',accountId:null,generation:1,instructionDigest:'b'.repeat(64),toolRegistryDigest:'c'.repeat(64),...owner},
@@ -810,3 +938,66 @@ it('retries real engine source cleanup without reopening the task pool or releas
   await expect(f.runtime.start(run({runId:'after-close'}))).rejects.toMatchObject({code:'HERMES_DISPOSED'});
  }finally{confirm();await f.runtime.dispose().catch(()=>{});}
 });
+
+
+it('review forks enforce immutable source identity, read-only tools, ownership and confirmed teardown',async()=>{
+ const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),sessionPath=join(process.cwd(),'unused','hermes','sessions','session.json');
+ const starts:StartRun[]=[],engineOptions:HermesEngineOptions[]=[];
+ const makeEngine=()=>({configure:vi.fn(),models:vi.fn(),start:vi.fn(async(input:StartRun)=>{starts.push(input);}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine);
+ const canonical=makeEngine(),forkEngine=makeEngine();
+ const create=vi.fn((options:HermesEngineOptions)=>{engineOptions.push(options);return engineOptions.length===1?canonical:forkEngine;});
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
+ const request={sourceCutDigest:digest,sourceCut:{sessionPath,messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ const fork=pool.fork(request);
+ expect(engineOptions[1]).toMatchObject({readOnly:true,toolAllowlist:['repository_files']});
+ expect(engineOptions[1]?.requestBudget?.spent.calls).toBe(0);
+ await expect(fork.runtime.start({threadId:'thread-parent',runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]})).rejects.toMatchObject({code:'HERMES_FORK_OWNER'});
+ await expect(fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath:'C:/other/session.json',prompt:'x',resources:[]})).rejects.toMatchObject({code:'HERMES_SOURCE_DRIFT'});
+ expect(starts).toEqual([]);
+ await fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]});
+ expect(starts).toHaveLength(1);
+ expect(fork.teardownConfirmed).toBe(false);
+ await fork.dispose();
+ expect(fork.teardownConfirmed).toBe(true);
+ await pool.dispose();
+ expect(hermesSourceCutDigest(messages)).toBe(digest);
+ expect(()=>pool.fork({...request,sourceCutDigest:'0'.repeat(64)})).toThrowError(expect.objectContaining({code:'HERMES_DISPOSED'}));
+});
+
+it('review forks reject mutable tools, digest drift and unbounded budgets before allocating an engine',()=>{
+ const messages=[{role:'user',content:'source'}],digest=hermesSourceCutDigest(messages);
+ const create=vi.fn(()=>makeBareHermesEngine());
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
+ const base={sourceCutDigest:digest,sourceCut:{sessionPath:join(process.cwd(),'unused','hermes','sessions','session.json'),messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ for(const invalid of [
+  {...base,sourceCutDigest:'0'.repeat(64)},
+  {...base,sourceCut:{sessionPath:'C:/outside/session.json',messages}},
+  {...base,toolList:['ui_present']},
+  {...base,toolList:['repository_files','repository_files']},
+  {...base,auxiliaryBudget:{maxCalls:5,maxTokens:1000}},
+  {...base,auxiliaryBudget:{maxCalls:1,maxTokens:0}},
+ ])expect(()=>pool.fork(invalid)).toThrowError(expect.objectContaining({code:expect.any(String)}));
+ expect(create).toHaveBeenCalledTimes(1);
+ return pool.dispose();
+});
+
+
+it('materializes an exact internal source cut into a real read-only fork migration',async()=>{
+ const f=await fixture();
+ try{
+  const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  expect(digest).toBe('bb0554bf81f4d8124458190ebacd62908f2f799ecef47719b4b61a717444229d');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:2,maxTokens:1000},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:()=>{},onTool:async()=>{throw Error('unexpected tool');}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.sessionPath).not.toBe(parentPath);
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
+function makeBareHermesEngine():HermesEngine{
+ return {configure:vi.fn(),models:vi.fn(),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine;
+}

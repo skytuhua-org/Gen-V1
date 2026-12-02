@@ -22,7 +22,7 @@ export function parseDesktopSignInTarget(value:unknown):{provider:ConnectionProv
 export function desktopSignInArguments(hostRoot:string,dataDir:string,provider:ConnectionProviderId='openai',accountId?:string):string[] {
  if(!isConnectionProviderId(provider))throw Error('Unsupported subscription provider');
  if(accountId!==undefined&&!isAccountId(accountId))throw Error('Choose a saved subscription account.');
- return ['--import',pathToFileURL(join(hostRoot,'node_modules/tsx/dist/loader.mjs')).href,join(hostRoot,'packages/runtime-login/index.ts'),'--data-dir',dataDir,'--provider',provider,...(accountId?['--account-id',accountId]:[])];
+ return ['--import',pathToFileURL(join(hostRoot,'node_modules/tsx/dist/loader.mjs')).href,'--import',pathToFileURL(join(hostRoot,'packages/core/trusted-module-resolution-preload.ts')).href,join(hostRoot,'packages/runtime-login/index.ts'),'--data-dir',dataDir,'--provider',provider,...(accountId?['--account-id',accountId]:[])];
 }
 
 // Only this fixed helper is executed. Paths/arguments arrive as JSON data on

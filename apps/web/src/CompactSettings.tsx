@@ -32,7 +32,7 @@ function ScopedSettings({headingRef, ...actions}: Omit<CompactSettingsProps, 'sc
     const controller = new AbortController(); read.current = controller;
     setLoading(true); setError('');
     try {
-      const next = await withTimeout(loadCompactSettings(controller.signal), 8_000).catch(cause => {if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort(); throw new Error(SETTINGS_LOAD_ERROR);});
+      const next = await withTimeout(loadCompactSettings(controller.signal), 8_000).catch(cause => {if (cause instanceof Error && cause.message === 'settings-load-timeout') { controller.abort(); throw new Error(SETTINGS_LOAD_ERROR); } throw cause;});
       controller.signal.throwIfAborted();
       if (generation.current === request) setData(next);
     } catch (cause) {

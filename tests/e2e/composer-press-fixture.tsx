@@ -16,7 +16,7 @@ function Fixture() {
     <section className="composer" style={{ width: 'min(100%,760px)', margin: 'auto', padding: 12 }}>
       <textarea aria-label="Draft" defaultValue="Keep this draft" />
       {separate && <ComposerTaskActions {...actions} />}
-      <ComposerToolbar {...actions} models={[{ id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['low', 'high'] }]}
+      <ComposerToolbar threadProjectId="project" {...actions} models={[{ id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['low', 'high'] }]}
         modelId="test/model" thinkingLevel="high" onModelChange={() => {}} onThinkingChange={() => {}}
         onProject={() => { calls.push('project'); }} onTranscript={() => {}} separateActions={separate}
         leading={<button type="button" className="composer-tool attach-button" aria-label="Attach files" disabled={disabled} onClick={() => calls.push('attach')}>+</button>}

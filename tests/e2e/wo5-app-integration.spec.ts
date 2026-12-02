@@ -43,7 +43,8 @@ async function host(page:Page,legacyTitle?:string){
   const workbenchMatch=path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
   if(workbenchMatch)return route.fulfill({json:workbenchMatch[2]?{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},inputs:[]}:{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},enabled:false,sources:[],sourceCapabilities:[]}});
   const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
-  if(allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
+  const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
+  if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
   unexpected.push(path);return route.abort('blockedbyclient');
  });
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
@@ -198,9 +199,9 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await host(page,'  Legacy conversation\nwith a\t multiline   title  ');
  const row=page.getByRole('button',{name:new RegExp('^'+title)});
  await expect(row).toHaveAttribute('aria-label',new RegExp('^'+title));
- const header=page.locator('.breadcrumb strong').first();
- await expect(header).toHaveText(title);
- expect(await header.textContent()).toBe(title);
+ const header=page.locator('.chat-view-header:visible').first();
+ await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
+ await expect(header.locator('.breadcrumb strong')).toHaveCount(0);
  await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
  const options=page.getByRole('button',{name:'Options for '+title,exact:true});
  await page.locator('.sidebar-thread-row',{has:options}).hover();

@@ -24,6 +24,10 @@ const available = (option: Option, bindings: readonly SkillBinding[]) => 'builti
 const availabilityLabel = {disabled: 'Disabled', disconnected: 'Disconnected', unsupported: 'Unavailable', denied: 'No access', changed: 'Changed', limit: 'Limit reached', invalid: 'Unavailable', missing: 'Not installed'};
 const reason = (item: SkillCatalogEntry, bindings: readonly SkillBinding[]) => bindings.some(binding => binding.ref.skillId === item.id) ? 'Selected' : item.availability.status === 'unavailable' ? availabilityLabel[item.availability.reason] : item.ref === null || item.ref.scope.kind !== 'personal' ? 'Unavailable' : bindings.length >= 8 ? 'Limit reached' : '';
 
+export function displayPage(captured: {page: SkillCatalogPage} | null): SkillCatalogPage | null {
+  return captured?.page ?? null;
+}
+
 /** Personal available catalog entries can be bound to the outgoing message. */
 export function ComposerCommands({ref, input, draft, threadId, projectId, disabled = false, mode, onDraft, onModel, onMode, skills, onSkill}: Props) {
   const id = useId(), content = useRef<HTMLDivElement>(null), request = useRef(0), loadingMore = useRef(false);
@@ -44,7 +48,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
   useEffect(() => {setClosedAt(previous => previous && previous !== editKey ? '' : previous);}, [editKey]);
 
   const catalogOwner = JSON.stringify([threadId, projectId]);
-  const page = open && captured?.owner === catalogOwner ? captured.page : null;
+  const page = displayPage(open && captured?.owner === catalogOwner ? captured : null);
   const stale = Boolean(page && captured?.query !== query);
   const canLoadMore = Boolean(page?.nextCursor && !stale && !loading);
   const unavailableSources = page?.sources.filter(source => source.availability.status === 'unavailable') ?? [];

@@ -5,12 +5,13 @@ import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning'
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
 const fixtureModule='/@fs/'+encodeURI(resolve(import.meta.dirname,'workspace-app-fixture.tsx').replaceAll('\\','/'));
-async function fixture(page:Page){
+async function fixture(page:Page,stablePlugins=false){
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Authored cleanup fixture'}}}});
  snapshot.artifacts=[];snapshot.userStates=[];snapshot.settings.theme='dark';snapshot.threads[0]={...snapshot.threads[0],title:'Original conversation',projectId:'project',projectName:'Original project'};
  snapshot.messages=[{id:'owner-message',threadId:'task-thread',role:'user',content:'Keep this original conversation readable while project details and live usage are expanded. '.repeat(3),runId:null,createdAt:'2026-11-04'}];
  snapshot.usage['task-thread']={inputTokens:1200,outputTokens:80,contextTokens:3000,contextWindow:100000,cost:0.002,activity:'idle',sessionPercent:null,weeklyPercent:null};
  const host=await serveTaskFixture(page,snapshot);
+ if(stablePlugins)await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[],extensions:[]}}));
  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[{id:'project',name:'Original project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00.000Z'}],state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}}}}));
  await page.route('**/api/projects/project/context?*',route=>route.fulfill({json:{project:{id:'project',name:'Original project',authority:{kind:'local'},createdAt:'2026-11-04'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:null,removed:null,files:null},lineage:[{id:'previous',title:'Previous agent',status:'ready'}],scripts:[],capabilities:{git:false,terminal:false,pullRequests:false}}}));
  await page.route('**/compact-tools-check',route=>route.fulfill({contentType:'text/html',body:`<html><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureModule}');</script></html>`}));
@@ -34,7 +35,7 @@ test('expanded protected tools stay compact and clear the original conversation 
 test('only the sidebar owns collapse while the header preserves reopen and mobile access',async({page})=>{
  await fixture(page);const sidebar=page.getByRole('complementary',{name:'Thread navigation',exact:true}),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep this original draft');
  await expect(sidebar.getByRole('button',{name:'Collapse sidebar',exact:true})).toBeVisible();await expect(page.locator('.workspace-header .desktop-sidebar-toggle')).toHaveCount(0);
- await sidebar.getByRole('button',{name:'Collapse sidebar',exact:true}).click();await page.getByRole('button',{name:'Open sidebar',exact:true}).click();await expect(sidebar.getByRole('button',{name:'Collapse sidebar',exact:true})).toBeVisible();
+ await sidebar.getByRole('button',{name:'Collapse sidebar',exact:true}).click();await page.getByRole('button',{name:'Expand sidebar',exact:true}).click();await expect(sidebar.getByRole('button',{name:'Collapse sidebar',exact:true})).toBeVisible();
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Open navigation',exact:true}).click();await expect(sidebar).toBeVisible();await sidebar.getByRole('button',{name:'Close navigation',exact:true}).click();await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toBeVisible();
  await expect(draft).toHaveValue('Keep this original draft');
 });
@@ -66,4 +67,31 @@ test('minimized tools leave the first message and composer clear without reservi
   expect(await page.locator('main.workspace').evaluate(node=>getComputedStyle(node).paddingRight)).toBe('0px');
  }
  await page.screenshot({path:'.harness-ui-cleanup-20261104/compact-ui/minimized-desktop.png'});
+});
+
+
+test('compact workspace chrome keeps one 36px row with keyboard-safe icon actions',async({page})=>{
+ await page.setViewportSize({width:390,height:760});
+ await fixture(page,true);
+ const row=page.locator('.workspace-switcher'),navigation=page.getByRole('button',{name:'Open navigation',exact:true}),workspace=page.getByRole('button',{name:'Workspace',exact:true}),allAgents=page.getByRole('button',{name:'All Agents',exact:true}),overview=page.getByRole('button',{name:'Expand Project overview',exact:true}),layouts=page.getByRole('button',{name:'Layouts',exact:true}),panel=page.getByRole('button',{name:'Open workspace panel',exact:true});
+ for(const control of [navigation,workspace,allAgents,overview,layouts,panel])await expect(control).toBeVisible();
+ const rowBox=(await row.boundingBox())!;
+ expect(rowBox.height).toBe(36);
+ const geometry=[] as {name:string;x:number;y:number;width:number;height:number}[];
+ for(const [name,control] of [['navigation',navigation],['workspace',workspace],['allAgents',allAgents],['overview',overview],['layouts',layouts],['panel',panel]] as const){
+  const box=(await control.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(rowBox.y);expect(box.y+box.height).toBeLessThanOrEqual(rowBox.y+rowBox.height+0.5);expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);
+  geometry.push({name,...box});
+ }
+ for(const control of [navigation,overview,layouts,panel]){const box=(await control.boundingBox())!;expect(box.width).toBe(28);expect(box.height).toBe(28);}
+ expect((await navigation.boundingBox())!.x).toBe(8);
+ expect(await workspace.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);expect(await allAgents.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+ for(let index=1;index<geometry.length;index+=1)expect(geometry[index].x).toBeGreaterThanOrEqual(geometry[index-1].x+geometry[index-1].width);
+ await navigation.focus();
+ for(const control of [workspace,allAgents,overview,layouts,panel]){await page.keyboard.press('Tab');await expect(control).toBeFocused();}
+ await overview.press('Enter');await expect(page.getByRole('region',{name:'Project overview window',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(overview).toBeFocused();
+ await layouts.press('Enter');await expect(page.getByRole('dialog',{name:'Saved layouts',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(layouts).toBeFocused();
+ const panelToggle=row.locator('.workspace-panel-toggle');await panel.press('Enter');await expect(panelToggle).toHaveAttribute('aria-pressed','true');await panelToggle.press('Enter');await expect(panelToggle).toHaveAttribute('aria-pressed','false');
+ expect(await row.boundingBox().then(box=>box!.height)).toBe(36);expect(await page.locator('.canvas-filter').count()).toBe(0);
+ await page.screenshot({path:'.harness-ui-cleanup-20261104/compact-ui/workspace-chrome-390.png'});
 });

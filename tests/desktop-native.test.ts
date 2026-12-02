@@ -75,7 +75,7 @@ describe('bounded backend readiness',()=>{
 
 describe('native desktop surface authority',()=>{
  it('retains the original personal sidecar and immutable native document URL',()=>{
-  expect(nodeSidecarArguments(resolve('.'))[2]).toBe(resolve('apps/server/main.ts'));
+  expect(nodeSidecarArguments(resolve('.'))[4]).toBe(resolve('apps/server/main.ts'));
   expect(trustedDesktopUrl('http://127.0.0.1:4317','main:1')).toBe('http://127.0.0.1:4317/?desktopWindow=main%3A1');
  });
  it('restricts plug-in native IPC to its window lifecycle',()=>{
@@ -96,7 +96,7 @@ describe('native desktop surface authority',()=>{
   for(const provider of ['claude','--eval','openai --eval code',{},null])expect(()=>desktopSignInArguments(resolve('.'),resolve('isolated-data'),provider as never)).toThrow('subscription provider');
  });
  it('launches the real Node sidecar loader through a file URL, including Windows paths with spaces',()=>{
-  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe(resolve('apps/server/main.ts'));
+  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe('--import');expect(fileURLToPath(args[3])).toBe(resolve('packages/core/trusted-module-resolution-preload.ts'));expect(args[4]).toBe(resolve('apps/server/main.ts'));
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   expect(execFileSync(process.execPath,[...args.slice(0,2),'--eval','process.stdout.write("SIDECAR_LOADER_READY")'],{encoding:'utf8',windowsHide:true,env})).toBe('SIDECAR_LOADER_READY');
  });

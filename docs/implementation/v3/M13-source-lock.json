@@ -1,55 +1,237 @@
 {
   "schemaVersion": 3,
-  "auditAncestorSha": "4805af4680094d2af48ecf666688e750797e9dda",
-  "executionBaseSha": "c77d4716d94f72008be04562cbb596f1bb445512",
+  "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
+  "executionBaseSha": "f11e31d2259f19cfedb139cf5a5d967dd75c778c",
   "inspectedPaths": [
-    { "path": "package.json", "blobSha": "f781878a516cde818abe86e263bfc7df9fa51873" },
-    { "path": "pnpm-lock.yaml", "blobSha": "e6b064fc166611e518f4cf1297d9b00493d9eaaf" },
-    { "path": "docs/architecture.md", "blobSha": "b1317bfadb1c6b3b2e7f3c6324890e55ff2f5b7c" },
-    { "path": "packages/contracts/implementation-evidence.ts", "blobSha": "6851e571feeaf0fdade155011a4604f499383564" },
-    { "path": "packages/contracts/tool-effects.ts", "blobSha": "1fef4b7309033ba0c637b3f60f587dc2658dfbe0" },
-    { "path": "packages/contracts/request-context.ts", "blobSha": "90485ab315299e97f96b7b2dc370f0851f7f620f" },
-    { "path": "packages/core/capability-flags.ts", "blobSha": "d44ec3919c28099f57cbc5b1b2fe8ffa1f397240" },
-    { "path": "packages/core/execution-policy.ts", "blobSha": "aff18633d4f341fb8ac0cb4dd5a98adfff89594a" },
-    { "path": "packages/contracts/execution-profile.ts", "blobSha": "031a20ee2c4d0fa88e707441644225505e0358e4" },
-    { "path": "packages/plugins/host.ts", "blobSha": "75d1645e4131741f7c355fdfbba3358d47736185" },
-    { "path": "packages/plugins/contracts.ts", "blobSha": "ecfce223f2f20b71310de6dd8b6c38dc14596c23" },
-    { "path": "packages/plugins/installation.ts", "blobSha": "76994947eeb2c508dacd6021359c459c129d5123" },
-    { "path": "packages/plugins/frame-protocol.ts", "blobSha": "3837d30f6fbe8100a9307a37b06eadd2f6ae5dd0" },
-    { "path": "apps/server/plugin-routes.ts", "blobSha": "37379a67074aa5329b6702cfd2e85854a5376716" },
-    { "path": "apps/server/host.ts", "blobSha": "a0943b48974e220184eee9a7efad081b1fc3ab25" },
-    { "path": "apps/server/server.ts", "blobSha": "cc4378a202862e508820d3abd92081b0390db72f" },
-    { "path": "packages/runtime-hermes/worker.py", "blobSha": "142ca4301644276eeecd2f51ec655c69980a0f17" },
-    { "path": "apps/web/src/PluginFrame.tsx", "blobSha": "cf44b28c91a32390e6effb961e06eebea1e4aa22" },
-    { "path": "apps/web/src/WorkspaceControls.tsx", "blobSha": "d39f09bc295dbf51f91e8172920543bc5814e0f0" }
+    {
+      "path": "package.json",
+      "blobSha": "f39b706a0c7d7366654d35b1a524d39f79a9306a"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "blobSha": "6eb03da62ef4576ba9f6a8b79560ea4960730052"
+    },
+    {
+      "path": "docs/architecture.md",
+      "blobSha": "ee3afd4ceb16499595e33d1cc3e54789c1908ed6"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/contracts/plugin-worker.ts",
+      "blobSha": "0ede771cddd844c2476d799b04153d968bbb9104"
+    },
+    {
+      "path": "packages/contracts/tool-effects.ts",
+      "blobSha": "8b5fd86a7cd512342650c360f4299b43033b2eac"
+    },
+    {
+      "path": "packages/contracts/request-context.ts",
+      "blobSha": "5d389385b816c92247da98c26e89b067bca413ea"
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "blobSha": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8"
+    },
+    {
+      "path": "packages/core/execution-policy.ts",
+      "blobSha": "569ebc3fefce16c987fda59e32fb7c269456dfd6"
+    },
+    {
+      "path": "packages/contracts/execution-profile.ts",
+      "blobSha": "a656682e50456915138bb91a1cccc452fb1045a5"
+    },
+    {
+      "path": "packages/core/windows-container-backend.ts",
+      "blobSha": "2d4c96a02de76a99e9325cf6a8610577f37f7325"
+    },
+    {
+      "path": "packages/core/security.ts",
+      "blobSha": "54e09855f2a5f40ceb52cf9ecd29e58c744662d6"
+    },
+    {
+      "path": "packages/plugins/host.ts",
+      "blobSha": "45494cce1951288612115cc194d67139279f3bbb"
+    },
+    {
+      "path": "packages/plugins/contracts.ts",
+      "blobSha": "866d962e93b678a9f57a4095e932d1e59cab77af"
+    },
+    {
+      "path": "packages/plugins/installation.ts",
+      "blobSha": "9d9e9af9bb991fcc54488dfa5b2e4d102ead0c42"
+    },
+    {
+      "path": "packages/plugins/lifecycle.ts",
+      "blobSha": "cd4c272dcde990b55d256bb6d6e62dee021c5cf7"
+    },
+    {
+      "path": "packages/plugins/isolated-host.ts",
+      "blobSha": "77ac567e7cdeb677e7164387effe1197ca017995"
+    },
+    {
+      "path": "packages/plugins/worker-entry.ts",
+      "blobSha": "cfa845bbf81ad44ad6d3b8713ece6d702c6ddeee"
+    },
+    {
+      "path": "packages/plugins/frame-protocol.ts",
+      "blobSha": "f78337b1846b2be1e2c7477cfa2597a35ec04601"
+    },
+    {
+      "path": "packages/workspace/managed-child.ts",
+      "blobSha": "c816fc85984ecf51aaa25882ef0fd1dc32286aa0"
+    },
+    {
+      "path": "apps/server/plugin-routes.ts",
+      "blobSha": "e5c07bce261210ea1ad724c834552b4bc8a791bd"
+    },
+    {
+      "path": "apps/server/host.ts",
+      "blobSha": "38ca797751e29dd0769ab4f269cbb44f75f8acf5"
+    },
+    {
+      "path": "apps/server/server.ts",
+      "blobSha": "1cb77a170f1e5a56055f045ca2510aa3a06f37f9"
+    },
+    {
+      "path": "apps/web/src/PluginFrame.tsx",
+      "blobSha": "0fb8d72bd875491995458fe4611f20f528dcd908"
+    },
+    {
+      "path": "apps/web/src/WorkspaceControls.tsx",
+      "blobSha": "aaa3b4fc82c642f2c4a65e797d5b7a5f1b7e1a19"
+    },
+    {
+      "path": "scripts/build-plugin-worker.mjs",
+      "blobSha": "ac5cb14be3e50be0ee25664eda3977f5ee83d922"
+    },
+    {
+      "path": "scripts/build.mjs",
+      "blobSha": "40866f438a231c0243206007c5298dc3390f38ef"
+    },
+    {
+      "path": "scripts/dev.mjs",
+      "blobSha": "7785637d24d1970774bb6eab3c4d6c1f57f10c43"
+    },
+    {
+      "path": "scripts/package-desktop.ts",
+      "blobSha": "50200bd835f9f8988cb32b3648b967244d5cfa74"
+    },
+    {
+      "path": "scripts/prove-isolated-container-worker.ts",
+      "blobSha": "1fed1e15c8d1e586dfad61390eaf275e7c1070fe"
+    },
+    {
+      "path": "scripts/prove-windows-container-backend.ts",
+      "blobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe"
+    },
+    {
+      "path": "tests/plugin-worker-v3.test.ts",
+      "blobSha": "162d944e957d89b4d15ec9b08076d682944f6c58"
+    },
+    {
+      "path": "tests/plugin-lifecycle-v3.test.ts",
+      "blobSha": "cf4604418e897e3edc063eece91ccb6db9099bce"
+    },
+    {
+      "path": "tests/plugin-backend-worker-launcher-v3.test.ts",
+      "blobSha": "baccde91b93dd2fc9b5d989ab0160df4ee146c87"
+    },
+    {
+      "path": "tests/windows-container-backend.test.ts",
+      "blobSha": "56d6caba71337b53f280fa1743f134b2d4f4efad"
+    },
+    {
+      "path": "tests/build-runner.test.ts",
+      "blobSha": "77ae7e25f4c1295e7eb19170d0fd163bf8d582ea"
+    },
+    {
+      "path": "tests/dev-plugin-runtime.test.ts",
+      "blobSha": "133ec8ff5f2044485e6e69493eaef4165e9443b2"
+    },
+    {
+      "path": "docs/implementation/v3/m03-windows-container-proof.json",
+      "blobSha": "ee8cc4cd07f0fa41687c3f2a1bc438153cdbd69a"
+    },
+    {
+      "path": "docs/implementation/v3/m13-isolated-container-worker-proof.json",
+      "blobSha": "1d5341d59fe1b5f554032324792b8dd2e11ec73d"
+    },
+    {
+      "path": "docs/implementation/v3/m13-isolated-container-worker-proof-attempt1.json",
+      "blobSha": "03234c96502151637b786810825fc56c0017bf3e"
+    }
   ],
   "publicContracts": [
     {
-      "name": "packages/core/execution-policy.ts",
-      "version": "aff18633d4f341fb8ac0cb4dd5a98adfff89594a",
-      "testIds": ["tests/plugin-lifecycle-v3.test.ts", "tests/plugin-protocol-decisions-v6.test.ts"]
+      "name": "packages/contracts/plugin-worker.ts",
+      "version": "0ede771cddd844c2476d799b04153d968bbb9104",
+      "testIds": [
+        "tests/plugin-worker-v3.test.ts",
+        "tests/plugin-backend-worker-launcher-v3.test.ts"
+      ]
+    },
+    {
+      "name": "packages/plugins/isolated-host.ts",
+      "version": "77ac567e7cdeb677e7164387effe1197ca017995",
+      "testIds": [
+        "tests/plugin-worker-v3.test.ts",
+        "tests/plugin-lifecycle-v3.test.ts",
+        "tests/plugin-backend-worker-launcher-v3.test.ts"
+      ]
     },
     {
       "name": "packages/plugins/installation.ts",
-      "version": "76994947eeb2c508dacd6021359c459c129d5123",
-      "testIds": ["tests/plugin-lifecycle-v3.test.ts"]
+      "version": "9d9e9af9bb991fcc54488dfa5b2e4d102ead0c42",
+      "testIds": [
+        "tests/plugin-lifecycle-v3.test.ts"
+      ]
     },
     {
-      "name": "packages/plugins/contracts.ts",
-      "version": "ecfce223f2f20b71310de6dd8b6c38dc14596c23",
-      "testIds": ["tests/plugin-worker-v3.test.ts", "tests/plugin-lifecycle-v3.test.ts"]
+      "name": "packages/plugins/lifecycle.ts",
+      "version": "cd4c272dcde990b55d256bb6d6e62dee021c5cf7",
+      "testIds": [
+        "tests/plugin-lifecycle-v3.test.ts",
+        "tests/plugin-backend-worker-launcher-v3.test.ts"
+      ]
+    },
+    {
+      "name": "packages/core/execution-policy.ts",
+      "version": "569ebc3fefce16c987fda59e32fb7c269456dfd6",
+      "testIds": [
+        "tests/plugin-lifecycle-v3.test.ts",
+        "tests/plugin-backend-worker-launcher-v3.test.ts"
+      ]
+    },
+    {
+      "name": "packages/core/windows-container-backend.ts",
+      "version": "2d4c96a02de76a99e9325cf6a8610577f37f7325",
+      "testIds": [
+        "tests/windows-container-backend.test.ts",
+        "tests/windows-container-backend-runner.test.ts",
+        "tests/plugin-backend-worker-launcher-v3.test.ts"
+      ]
     },
     {
       "name": "packages/core/capability-flags.ts",
-      "version": "d44ec3919c28099f57cbc5b1b2fe8ffa1f397240",
-      "testIds": ["tests/plugin-lifecycle-v3.test.ts"]
+      "version": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8",
+      "testIds": [
+        "tests/plugin-lifecycle-v3.test.ts"
+      ]
     },
     {
       "name": "packages/contracts/implementation-evidence.ts",
-      "version": "6851e571feeaf0fdade155011a4604f499383564",
-      "testIds": ["tests/plugin-protocol-decisions-v6.test.ts"]
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "testIds": [
+        "tests/m01-m02-compatibility.test.ts",
+        "tests/research-baseline.test.ts"
+      ]
     }
   ],
-  "acceptedDependencyCommits": ["c77d4716d94f72008be04562cbb596f1bb445512"],
+  "acceptedDependencyCommits": [
+    "f11e31d2259f19cfedb139cf5a5d967dd75c778c"
+  ],
   "approvedDrift": []
 }

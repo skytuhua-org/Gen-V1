@@ -617,12 +617,13 @@ test('review: restored archived conversation becomes available in monitor naviga
 test('review: restored native thread owner keeps the monitor composer inert', async ({page})=>{
  const originalInit=page.addInitScript.bind(page);
  page.addInitScript=async (fn: Parameters<typeof originalInit>[0], arg: unknown)=>{
-  await originalInit(fn,arg as never);
+  const disposable=await originalInit(fn,arg as never);
   if((arg as {native?:boolean}|undefined)?.native)await originalInit(()=>{
    const bridge=window.harnessDesktop!, original=bridge.getContext;
    bridge.focus=async(id:string)=>{window.focusedOwner=id;};
    bridge.getContext=async()=>({...await original(),windows:[{id:'existing-child',surface:{kind:'thread',threadId:'parent-a'},title:'Restored thread'} as unknown as DesktopWindowInfo]});
   });
+  return disposable;
  };
  const {commands} = await fixture(page,{native:true,working:true});
  const input=page.getByRole('textbox',{name:'Message to Project investigation',exact:true});
@@ -637,7 +638,7 @@ test('review: restored native thread owner keeps the monitor composer inert', as
 test('desktop ownership updates hold monitor send and Stop then preserve the draft on return', async ({page}) => {
  const originalInit = page.addInitScript.bind(page);
  page.addInitScript = async (fn: Parameters<typeof originalInit>[0], arg: unknown) => {
-  await originalInit(fn, arg as never);
+  const disposable = await originalInit(fn, arg as never);
   if ((arg as {native?:boolean}|undefined)?.native) await originalInit(() => {
    const bridge = window.harnessDesktop!;
    bridge.onState = (notify) => {
@@ -646,6 +647,7 @@ test('desktop ownership updates hold monitor send and Stop then preserve the dra
    };
    bridge.focus = async () => {};
   });
+  return disposable;
  };
  const h = await fixture(page, {native:true, working:true});
  const composer = page.getByRole('textbox', {name:'Message to Project investigation',exact:true});
@@ -669,13 +671,14 @@ test('desktop ownership updates hold monitor send and Stop then preserve the dra
 test('desktop ownership change prevents a slash mode retry after authentication renewal', async ({page}) => {
  const originalInit=page.addInitScript.bind(page);
  page.addInitScript=async(fn: Parameters<typeof originalInit>[0], arg: unknown)=>{
-  await originalInit(fn,arg as never);
+  const disposable=await originalInit(fn,arg as never);
   if((arg as {native?:boolean}|undefined)?.native)await originalInit(()=>{
    window.harnessDesktop!.onState=(notify)=>{
     window.publishOwner=()=>notify({windows:[{id:'existing-child',surface:{kind:'thread',threadId:'parent-a'},title:'Restored thread'} as unknown as DesktopWindowInfo]} as unknown as DesktopState);
     return()=>{};
    };
   });
+  return disposable;
  };
  await fixture(page,{native:true,working:false});
  const input=page.getByRole('textbox',{name:'Message to Project investigation',exact:true});
@@ -701,13 +704,14 @@ test('desktop ownership change prevents a slash mode retry after authentication 
 async function installOwnerPublisher(page: Page) {
  const originalInit=page.addInitScript.bind(page);
  page.addInitScript=async(fn: Parameters<typeof originalInit>[0], arg: unknown)=>{
-  await originalInit(fn,arg as never);
+  const disposable=await originalInit(fn,arg as never);
   if((arg as {native?:boolean}|undefined)?.native)await originalInit(()=>{
    window.harnessDesktop!.onState=(notify)=>{
     window.publishOwner=(away?:boolean,threadId='parent-a')=>notify({windows:away?[{id:'existing-child',surface:{kind:'thread',threadId},ready:true,minimized:false}]:[]} as DesktopState);
     return()=>{};
    };
   });
+  return disposable;
  };
 }
 
@@ -1014,7 +1018,7 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
   await input.click();
   await page.keyboard.press('F5');
   await expect(input).toHaveValue(original);
-  await expect(page.getByText('Chrome keeps that shortcut — pick another.', {exact: true})).toBeVisible();
+  await expect(page.getByText('Chrome keeps that shortcut. Pick another.', {exact: true})).toBeVisible();
   expect(writes()).toHaveLength(0);
   await page.keyboard.press('Alt+K');
   await expect(input).toHaveValue('Alt+K');

@@ -326,6 +326,8 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     /** Call from the row's onDragStart after the workspace payload has been written. */
     begin(item: Thread) { dragged.current = item; setDragging(item); },
     end: clear,
+    /** Reorder inside the row's own section through the same path as Alt+ArrowUp/Down. */
+    move,
     /** Alt+ArrowUp/Down reorder inside the row's own section. Returns true when handled. */
     key(item: Thread, event: ReactKeyboardEvent<HTMLButtonElement>) {
       const direction = matchesShortcut(event, chordFor('thread-reorder-up')) ? -1

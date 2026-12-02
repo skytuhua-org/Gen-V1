@@ -9,6 +9,7 @@ import {collectIntegrationPayload,stageIntegrationPayload,verifyIntegrationPaylo
 import {collectGitTools,stageGitTools} from './git-assets.ts';
 import {buildWindowsCredentialLease} from './build-windows-credential-lease.ts';
 import {buildWindowsControlBridge} from './build-windows-control-bridge.ts';
+import {stageWindowsAppContainerPayload,verifyWindowsAppContainerPayload} from './appcontainer-assets.ts';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('This package target requires Windows x64');
 const root=resolve('.'),dist=readDesktopOutputRoot(process.argv.slice(2)),pkg=JSON.parse(await readFile('package.json','utf8'));
@@ -29,6 +30,13 @@ const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core')
 const controlAddonSha256=createHash('sha256').update(await readFile(controlAddon)).digest('hex');
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
 await copyTree(resolve('dist/plugin-runtime'),resolve(host,'dist/plugin-runtime'));
+await copyTree(resolve('dist/plugin-worker'),resolve(host,'dist/plugin-worker'));
+await mkdir(resolve(host,'docs/implementation/v3'),{recursive:true});
+await copyFile(resolve('docs/implementation/v3/m03-windows-container-proof.json'),resolve(host,'docs/implementation/v3/m03-windows-container-proof.json'));
+await mkdir(resolve(host,'scripts'),{recursive:true});
+await copyFile(resolve('scripts/prove-windows-container-backend.ts'),resolve(host,'scripts/prove-windows-container-backend.ts'));
+// Stages windows-appcontainer-v1 inputs only; nothing here configures or approves that backend.
+const appContainer=await stageWindowsAppContainerPayload(root,host);
 await copyTree(resolve('dist/web'),resolve(host,'dist/web'));await copyTree(resolve('dist/widget-runtime'),resolve(host,'dist/widget-runtime'));
 await copyTree(resolve('dist/desktop-app'),resolve(stage,'desktop-app'));
 await copyTree(resolve('third-party/t3code'),resolve(host,'third-party/t3code'));
@@ -50,7 +58,7 @@ const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),
  const resources=resolve(context.appOutDir,'resources');
  await writeControlDriverPackageTrust(resources,controlAddonSha256);
  for(const file of REQUIRED_RUNTIME_FILES){if(!(await lstat(resolve(resources,file))).isFile())throw Error('Packaged runtime is incomplete: '+file);}
- const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
+ const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyWindowsAppContainerPayload(packagedHost,appContainer);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
 }} as Configuration};
 const result=await build(options);
 const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};

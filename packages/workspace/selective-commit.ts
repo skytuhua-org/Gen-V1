@@ -53,6 +53,7 @@ export interface SelectiveCommitResult {
 
 const SELECTIVE_COMMIT_KIND = "workspaceSelectiveCommit" as const;
 const SELECTIVE_PREVIEW_KIND = "workspaceSelectivePreview" as const;
+const SELECTIVE_APPROVAL_KIND = "workspaceSelectiveApproval" as const;
 
 // The preview a commit is approved against. Stored at preview time so a
 // commit refuses to run when the reviewed branch has since been abandoned —
@@ -65,6 +66,27 @@ interface SelectivePreviewBinding {
   indexDigest: string;
   createdAt: string;
 }
+
+interface SelectiveApprovalBinding {
+  version: 1;
+  approvalId: string;
+  threadId: string;
+  managedWorktreeId: string;
+  branch: string;
+  expectedHead: string;
+  indexDigest: string;
+  selectedHunks: SelectiveCommitHunk[];
+  message: string;
+  createdAt: string;
+}
+
+const sortedHunks = (hunks: readonly SelectiveCommitHunk[]) =>
+  [...hunks].sort((a, b) => (a.path === b.path ? a.index - b.index || a.digest.localeCompare(b.digest) : a.path.localeCompare(b.path)));
+
+const sameHunks = (left: readonly SelectiveCommitHunk[], right: readonly SelectiveCommitHunk[]) => {
+  const a = sortedHunks(left), b = sortedHunks(right);
+  return a.length === b.length && a.every((hunk, index) => hunk.path === b[index]!.path && hunk.index === b[index]!.index && hunk.digest === b[index]!.digest);
+};
 
 interface FileSection {
   path: string;
@@ -194,8 +216,28 @@ export class SelectiveCommitService {
         sections.push({ ...newFilePatch(path, text), postBytes: bytes });
         continue;
       }
-      const patch = await git(["diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path], readOnlyGit);
-      if (!patch) continue;
+      const nullFile = process.platform === "win32" ? "NUL" : "/dev/null";
+      const patchOutput = await execFileAsync(gitExecutable(), [
+        "--no-pager", "--no-replace-objects",
+        "-c", "core.hooksPath=" + nullFile, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
+        "-c", "submodule.recurse=false", "-c", "diff.external=", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "credential.helper=",
+        "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path,
+      ], {
+        cwd: worktree,
+        encoding: "buffer",
+        maxBuffer: 9 * 1024 * 1024,
+        env: {
+          ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+          GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1",
+        },
+      }).then((result) => result.stdout as Buffer);
+      if (!patchOutput.length) continue;
+      let patch: string;
+      try {
+        patch = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(patchOutput);
+      } catch {
+        continue;
+      }
       const post = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
       // The hunk preimage is HEAD's image of the file; per-hunk coverage maps
       // each removed line back through the foreign delta into each receipt's
@@ -205,6 +247,23 @@ export class SelectiveCommitService {
       const head = await execFileAsync(gitExecutable(), ["cat-file", "blob", "HEAD:" + path], { cwd: worktree, encoding: "buffer", maxBuffer: 9 * 1024 * 1024 })
         .then((result) => result.stdout as Buffer)
         .catch(() => null);
+      const exactUtf8 = (bytes: Buffer | null) => {
+        if (!bytes) return true;
+        try {
+          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const attribute = (await git(["check-attr", "-z", "working-tree-encoding", "--", path], readOnlyGit)).split(" ");
+      const transcoded = !!attribute[2] && attribute[2] !== "unspecified" && attribute[2] !== "unset";
+      // Git emits tracked text patches as raw bytes. If either image is not
+      // exact UTF-8, the decoded patch has already replaced bytes and cannot
+      // be approved or applied safely. A declared working-tree-encoding is
+      // different: Git transcodes that file before diffing, so the patch is
+      // exact UTF-8 even though the working-copy bytes are not.
+      if (!exactUtf8(head) || (!transcoded && !exactUtf8(post))) continue;
       sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;
@@ -275,6 +334,57 @@ export class SelectiveCommitService {
     });
   }
 
+  /** Record the exact user-approved selection after re-validating the live
+   * branch, head, caller index and hunk bodies. The approval itself is a
+   * durable host record; a random client-supplied identifier is never proof. */
+  async approve(
+    projectId: string,
+    threadId: string,
+    input: { expectedHead: string; branch: string; selectedHunks: SelectiveCommitHunk[]; message: string; scope?: CheckpointScope },
+  ): Promise<{ approvalId: string }> {
+    const selected = selectiveCommitV1Schema.shape.selectedHunks.parse(input.selectedHunks);
+    if (!selected.length) throw new HarnessError("INVALID_INPUT", "Select at least one hunk.");
+    const message = input.message?.trim();
+    if (!message || message.length > 4000) throw new HarnessError("INVALID_INPUT", "A commit message is required.");
+    return this.projects.managedWorktree(projectId, threadId, async ({ git, binding }) => {
+      const head = (await git(["rev-parse", "HEAD"])).trim();
+      const branch = (await git(["branch", "--show-current"])).trim();
+      if (head !== input.expectedHead || !branch || branch !== input.branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head or branch changed. Refresh the selection before approving it.");
+      const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
+      if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
+        throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current branch. Refresh the preview before approving it.");
+      const indexDigest = sha256hex((await callerIndex(join(binding.gitDirectory, "index"))).bytes);
+      if (previewed.indexDigest !== indexDigest)
+        throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current index. Refresh the preview before approving it.");
+
+      // Validate against freshly rebuilt candidates before recording approval.
+      const sections = await this.candidates(git, binding.path, input.scope);
+      const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
+      for (const hunk of sortedHunks(selected)) {
+        const section = sectionsByPath.get(hunk.path);
+        if (!section || section.hunks[hunk.index] === undefined) throw new HarnessError("REVISION_CHANGED", `The change at ${hunk.path} is no longer available. Refresh before approving it.`);
+        if (sha256hex(section.header + section.hunks[hunk.index]) !== hunk.digest) throw new HarnessError("REVISION_CHANGED", `The hunk at ${hunk.path} changed. Refresh before approving it.`);
+      }
+
+      const approval: SelectiveApprovalBinding = {
+        version: 1,
+        approvalId: randomUUID(),
+        threadId,
+        managedWorktreeId: binding.id,
+        branch,
+        expectedHead: input.expectedHead,
+        indexDigest,
+        selectedHunks: sortedHunks(selected),
+        message,
+        createdAt: new Date().toISOString(),
+      };
+      this.projects.store.internal("workspace.selective.approved", threadId, () => {
+        this.projects.store.put(SELECTIVE_APPROVAL_KIND, approval.approvalId, threadId, approval);
+      });
+      return { approvalId: approval.approvalId };
+    });
+  }
+
   async commit(
     projectId: string,
     threadId: string,
@@ -299,6 +409,9 @@ export class SelectiveCommitService {
       const indexDigest = sha256hex(snapshot.bytes);
       if (previewed.indexDigest !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The approved selection is not bound to the current index. Refresh the preview before committing.");
+      const approval = this.projects.store.get<SelectiveApprovalBinding>(SELECTIVE_APPROVAL_KIND, input.approvalId);
+      if (!approval || approval.threadId !== threadId || approval.managedWorktreeId !== binding.id || approval.branch !== branch || approval.expectedHead !== input.expectedHead || approval.indexDigest !== indexDigest || approval.message !== message || !sameHunks(approval.selectedHunks, selected))
+        throw new HarnessError("APPROVAL_REQUIRED", "Approve the exact current hunk selection, branch, head, index and commit message before committing.");
 
       // Rebuild the candidate set from live proven images and match the approved selection exactly.
       const sections = await this.candidates(git, binding.path, input.scope);

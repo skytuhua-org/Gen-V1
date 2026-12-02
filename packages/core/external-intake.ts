@@ -310,11 +310,9 @@ export class ExternalIntakeCoordinator {
   async approve(command: HostCommand, input: { intakeId: string; modelId: string; projectId?: string | null }): Promise<IntakeRecord> {
     const record = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
     if (!record) throw new HarnessError("NOT_FOUND", "Intake record unavailable.");
-    if (record.disposition === "APPROVED") {
-      const duplicate = this.store.receipt(command);
-      if (duplicate) return duplicate.result as IntakeRecord;
-      throw new HarnessError("STALE_REVISION", "This proposal was already approved.");
-    }
+    const duplicate = this.store.receipt(command);
+    if (duplicate) return duplicate.result as IntakeRecord;
+    if (record.disposition === "APPROVED") throw new HarnessError("STALE_REVISION", "This proposal was already approved.");
     if (record.disposition !== "PROPOSED") throw new HarnessError("INVALID_INPUT", "Only a proposed task can be approved.");
     if (!this.createTask) throw new HarnessError("INTAKE_EXECUTION_UNAVAILABLE", "This host cannot admit the approved task.");
     // Task creation is side-effecting and cannot run inside the store

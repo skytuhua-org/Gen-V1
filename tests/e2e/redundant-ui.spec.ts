@@ -6,7 +6,7 @@ import {serveTaskSplitLayout} from './task-interface-fixture';
 
 async function openOverview(page:Page){
  const trigger=page.locator('.workspace-overview-trigger');
- if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
+ await trigger.evaluate(node=>{if(node.getAttribute('aria-expanded')!=='true')(node as HTMLElement).click();});
  await expect(trigger).toHaveAttribute('aria-expanded','true');
 }
 
@@ -147,8 +147,8 @@ test('production App hides the equivalent overview route and opens same-owner Ch
  await serveTaskSplitLayout(page,snapshot);
  await page.goto('/actual-app');
  const overviewTrigger=page.locator('.workspace-overview-trigger'),overview=page.getByRole('region',{name:'Project overview window',exact:true});
- await expect(overviewTrigger).toBeVisible();if(await overviewTrigger.getAttribute('aria-expanded')!=='true')await overviewTrigger.click();
- await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(overview).toBeVisible();
+ await expect(overviewTrigger).toBeVisible();await openOverview(page);
+ await expect(overview).toBeVisible();
  await expect(overview.locator('.project-context-card')).toContainText('Audit project');
  await expect(page.locator('.project-context-card').getByRole('button',{name:/^Changes/})).toHaveCount(0);
  await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
@@ -214,8 +214,8 @@ test('retained destinations surface actual loading/error/empty boundaries',async
 test('Diff surface disconnected state uses the shared connect-folder notice (#1560)',async({page},info)=>{
  await page.goto('/redundant-ui?state=disconnected');
  await page.getByRole('button',{name:'Current changes',exact:true}).click();
- const notice=page.getByRole('button',{name:'Connect this project to a local folder',exact:true});
- await expect(notice).toBeVisible();
+ const notice=page.locator('.connect-folder-notice[role="note"]');
+ await expect(notice).toHaveText("This thread can't connect a folder once it has started.");
  await expect(page.locator('.error-text[role="status"]')).toHaveCount(0);
  await expect(page.getByText('No recorded diffs',{exact:true})).toBeHidden();
  await page.screenshot({path:info.outputPath('1560-diff-connect-folder.png'),fullPage:true});

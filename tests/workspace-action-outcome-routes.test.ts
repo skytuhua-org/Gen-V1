@@ -12,6 +12,10 @@ import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import {WorkspaceActionOutcomes} from '../packages/workspace/action-outcomes.ts';
 import type {WorkspaceActionEnvelope,WorkspaceActionOperation} from '../packages/contracts/workspace-action-outcomes.ts';
 
+// Windows native-guard custody and real-git fixture setup can exceed one minute under full-suite load; keep other platforms strict.
+const routeTestTimeoutMs = process.platform === 'win32' ? 180000 : 60000;
+vi.setConfig({ testTimeout: routeTestTimeoutMs });
+
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{vi.restoreAllMocks();for(const close of cleanup.splice(0).reverse())await close();});
 async function fixture(){
@@ -63,7 +67,7 @@ it('admits one create-PR effect when the original command is repeated before ack
  const first=app.inject({method:'POST',url,payload:input});let second:typeof first|undefined;
  try{await started;const count=bindings.mock.calls.length;second=app.inject({method:'POST',url,payload:input});await expect.poll(()=>bindings.mock.calls.length).toBeGreaterThan(count);release();const responses=await Promise.all([first,second]);expect(responses[0].statusCode).toBe(200);expect([200,409]).toContain(responses[1].statusCode);expect(writes).toBe(1);const replay=await app.inject({method:'POST',url,payload:input});expect(replay.json()).toEqual(responses[0].json());expect(replay.json().result).toEqual(result);expect(writes).toBe(1);}
  finally{release();await Promise.allSettled(second?[first,second]:[first]);}
-});
+},routeTestTimeoutMs);
 it('routes supported writes through durable identity and keeps inspection read-only',async()=>{
  const f=await fixture(),{input,operation}=await f.operation('review-pr'),app=Fastify(),service={store:f.store} as Service;let writes=0;
  remote(f,async()=>{writes++;return{id:77,body:'private remote response'};});
@@ -77,7 +81,7 @@ it('routes supported writes through durable identity and keeps inspection read-o
  expect(inspect.statusCode).toBe(200);expect(inspect.headers['cache-control']).toBe('no-store');expect(inspect.json()).toEqual({state:'confirmed'});expect(f.store.sequence).toBe(seq);expect(writes).toBe(1);
  const changed=await app.inject({method:'POST',url,payload:{...input,payload:{...input.payload,body:'changed'}}});expect(changed.statusCode).toBeGreaterThanOrEqual(400);expect(writes).toBe(1);
  expect(JSON.stringify([first.json(),inspect.json()])).not.toContain('private');
-},60000);
+},routeTestTimeoutMs);
 
 
 it.each(['head','worktree'])('an exact local stale-%s preflight is not-applied before entering a mutation',async(change)=>{
@@ -92,7 +96,7 @@ it.each(['head','worktree'])('an exact local stale-%s preflight is not-applied b
  const mutation=vi.spyOn(f.projects,'gitAction');
  expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'not-applied'});
  expect(mutation).not.toHaveBeenCalled();expect(await f.outcomes.inspect(operation)).toEqual({state:'not-applied'});
-},60000);
+},routeTestTimeoutMs);
 
 it('valid Unicode review text fits submission and exact read-only inspection',async()=>{
  const f=await fixture(),{input,operation}=await f.operation('review-pr'),app=Fastify(),service={store:f.store} as Service;
@@ -100,7 +104,7 @@ it('valid Unicode review text fits submission and exact read-only inspection',as
  remote(f,async()=>{writes++;return{id:77};});registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
  const response=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:input});expect(response.statusCode).toBe(200);
  const inspect=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/action-outcomes/inspect',payload:operation});expect(inspect.statusCode).toBe(200);expect(inspect.json()).toEqual({state:'confirmed'});expect(writes).toBe(1);
-},60000);
+},routeTestTimeoutMs);
 
 it('routes an undo write through durable identity and confirms the restored message',async()=>{
  const f=await fixture(),managedGit=(...args:string[])=>execFileSync('git',['-C',f.binding.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
@@ -116,7 +120,7 @@ it('routes an undo write through durable identity and confirms the restored mess
  expect(managedGit('rev-parse','HEAD')).toBe(parent);
  // A replayed command must not undo another commit.
  const replay=await app.inject({method:'POST',url,payload:input});expect(replay.json()).toEqual(response.json());expect(managedGit('rev-parse','HEAD')).toBe(parent);
-},60000);
+},routeTestTimeoutMs);
 it('rejects an over-limit undo message before mutation as not-applied',async()=>{
  const f=await fixture(),managedGit=(...args:string[])=>execFileSync('git',['-C',f.binding.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
  managedGit('config','user.name','Fixture');managedGit('config','user.email','fixture@example.invalid');
@@ -130,14 +134,14 @@ it('rejects an over-limit undo message before mutation as not-applied',async()=>
  expect(f.store.get<{status:string}>('workspaceActionOutcome',input.id)?.status).toBe('not-applied');
  expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'not-applied'});
  expect(managedGit('rev-parse','HEAD')).toBe(tip);
-},60000);
+},routeTestTimeoutMs);
 it('returns an unsuccessful response for an unconfirmed action so existing controls retain their draft',async()=>{
  const f=await fixture(),{input}=await f.operation(),app=Fastify(),service={store:f.store} as Service;
  await writeFile(join(f.binding.path,'one.txt'),'changed after the reviewed revision\n');
  registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
  const mutation=vi.spyOn(f.projects,'gitAction'),response=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:input});
  expect(response.statusCode).toBe(409);expect(response.json()).toMatchObject({state:'not-applied',error:{code:'REVISION_CHANGED'}});expect(mutation).not.toHaveBeenCalled();
-},60000);
+},routeTestTimeoutMs);
 
 
 it.each(['before write','after write'] as const)('keeps credential-bearing %s failures outside HTTP results and durable events',async(phase)=>{
@@ -169,7 +173,7 @@ it.each(['before write','after write'] as const)('keeps credential-bearing %s fa
  const publicAndDurable=JSON.stringify([response.json(),f.store.eventsAfter(sequence),f.store.all('workspaceActionOutcome')]);
  expect(publicAndDurable).not.toContain(token);
  expect(publicAndDurable).not.toContain(encoded);
-},60000);
+},routeTestTimeoutMs);
 
 it('serves the local-only sync read at /git/sync with no-store, 4xx on unknown project, READ_ONLY on legacy',async()=>{
  const f=await fixture(),app=Fastify(),service={store:f.store} as Service;
@@ -185,5 +189,5 @@ it('serves the local-only sync read at /git/sync with no-store, 4xx on unknown p
  const connected=await f.projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Legacy',path:legacyPath}}),legacyId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
  const legacy=await app.inject({method:'GET',url:'/api/projects/'+legacyId+'/git/sync'});
  expect(legacy.statusCode).toBe(200);expect(blockersOf(legacy.json())).toContain('READ_ONLY');
-},60000);
+},routeTestTimeoutMs);
 const blockersOf=(body:unknown)=>(body as {blockers:string[]}).blockers;

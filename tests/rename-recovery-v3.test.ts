@@ -9,6 +9,17 @@ import {CodeIntelligence,type LanguageServerAdapter,type LspWorkspaceEdit} from 
 import {renamePlanV1Schema} from '../packages/contracts/code-intelligence.ts';
 
 const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
+const renameWhenAvailable=async(from:string,to:string)=>{
+ for(let attempt=0;;attempt++){
+  try{renameSync(from,to);return;}
+  catch(error){
+   const code=(error as NodeJS.ErrnoException).code;
+   // Windows full-suite parallelism and virus/indexer scans can keep a temporary directory handle busy longer than two seconds; keep other platforms strict.
+   if(!['EBUSY','EPERM','EACCES'].includes(code??'')||attempt>=(process.platform==='win32'?240:40))throw error;
+   await new Promise(resolve=>setTimeout(resolve,50));
+  }
+ }
+};
 const race=vi.hoisted(()=>({beforeReplace:undefined as undefined|((destination:string)=>void),beforeNative:undefined as undefined|((destination:string)=>void),failReplace:undefined as undefined|((destination:string)=>boolean)}));
 vi.mock('../packages/core/file-access.ts',async importActual=>{
  const actual=await importActual<typeof import('../packages/core/file-access.ts')>();
@@ -259,11 +270,11 @@ it('a resolved recovery journal remains readable after workspace removal',async(
  const plan=await ci.planRename(planInput(root,target,text));
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
  const moved=root+'.moved';
- renameSync(root,moved);
+ await renameWhenAvailable(root,moved);
  try{
   const result=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
   expect(result.state).toBe('APPLIED');
- }finally{renameSync(moved,root);}
+ }finally{await renameWhenAvailable(moved,root);}
 });
 
 it('a deleted target keeps the stale-plan precondition',async()=>{

@@ -41,7 +41,7 @@
 .ui-control-shortcut { flex-shrink: 0; margin-inline-start: auto; color: var(--muted, #a0a0a0); font-size: 11px; white-space: nowrap; }
 .ui-control-popup .ui-control-option:is([aria-selected="true"], [aria-checked="true"]) { background: var(--selection-bg, #1f1f1f); }
 .ui-control-popup .ui-control-option:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover, #262626); }
-.ui-control-popup .ui-control-option:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset: -2px; }
+.ui-control-popup .ui-control-option:focus-visible { outline:none; background: var(--hover, #262626); }
 .ui-menu > *, .ui-control-popup[role="menu"] > .ui-control-option {
   animation: ui-menu-item-in var(--ui-motion-popup-enter) var(--ui-ease-enter) both;
 }
@@ -76,7 +76,8 @@
   transition: background-color var(--ui-motion-hover) var(--ui-ease-move), border-color var(--ui-motion-hover) var(--ui-ease-move), transform var(--ui-motion-press) var(--ui-ease-move);
 }
 .ui-select .ui-select-trigger:hover:not(:disabled), .ui-action-trigger:hover:not(:disabled) { background: var(--hover, #262626); }
-.ui-select-trigger > span { min-width: 0; overflow-wrap: anywhere; }
+.ui-select .ui-select-trigger { min-width: 0; max-width: 100%; }
+.ui-select-trigger > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-select-trigger > svg { flex-shrink: 0; margin-inline-start: auto; }
 .ui-select .ui-select-native { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .ui-control-popup .ui-control-option, .ui-select .ui-select-trigger, .ui-action-trigger {
@@ -131,5 +132,5 @@ html[data-native-titlebar="true"] .ui-modal { top: 42px; max-height: calc(100% -
   @starting-style { .ui-modal[open] { transform: none; } }
 }
 @media (forced-colors: active) {
-  .ui-control-popup .ui-control-option:is([aria-selected="true"], [aria-checked="true"]) { outline: 1px solid Highlight; outline-offset: -1px; }
+  .ui-control-popup .ui-control-option:is([aria-selected="true"], [aria-checked="true"], :focus-visible) { outline: 1px solid Highlight; outline-offset: -1px; }
 }

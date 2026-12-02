@@ -2,7 +2,7 @@ import * as fsPromises from 'node:fs/promises';
 import {afterEach,expect,it,vi} from 'vitest';
 import {mkdtemp,mkdir,writeFile,rm,copyFile,readFile,readdir,truncate,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {delimiter,join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {ChildProcess,execFile} from 'node:child_process';
@@ -178,8 +178,13 @@ it('rejects installed flags-off registry byte drift even when the keys and defau
  try{await expect(flagsOff(install,out)).rejects.toThrow('Flags-off');expect(JSON.parse(await readFile(join(out,'flags-off.json'),'utf8'))).toMatchObject({passed:false,keySetMatches:true,registryBytesMatch:false});}finally{quiet.mockRestore();}
 },60000);
 it('runs Windows corepack without shell interpolation and handles stdin/empty/error exits',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'rc-corepack-shim-'));roots.push(root);
+ const shim=join(root,process.platform==='win32'?'corepack.cmd':'corepack');
+ await writeFile(shim,process.platform==='win32'?'@echo off\r\necho 1.2.3\r\n':'#!/bin/sh\necho 1.2.3\n',{mode:0o755});
+ const pathKey=Object.keys(process.env).find(key=>key.toLowerCase()==='path')??'PATH';
+ vi.stubEnv(pathKey,root+delimiter+(process.env[pathKey]??''));
  vi.stubEnv('COMSPEC',join(tmpdir(),'missing-comspec-cmd.exe'));
- try{expect(await pnpm(['--version'],true)).toMatch(/^\d+\.\d+\.\d+$/);}finally{vi.unstubAllEnvs();}
+ try{expect(await pnpm(['--version'],true)).toBe('1.2.3');}finally{vi.unstubAllEnvs();}
  expect(await run(process.execPath,[],{capture:true,input:"console.log('stdin probe')"})).toBe('stdin probe');
  expect(await run(process.execPath,['-e',''],{capture:true})).toBe('');
  await expect(run(process.execPath,['-e','process.exit(2)'],{capture:true})).rejects.toThrow('exited 2');

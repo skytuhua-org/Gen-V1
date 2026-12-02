@@ -16,7 +16,7 @@ beforeAll(async()=>{
   const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
-   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
+   {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{pinned:true}},
   ];
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
@@ -31,26 +31,40 @@ beforeAll(async()=>{
 });
 afterAll(async()=>{await browser?.close();if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));});
 
-it('exposes the tri-state filter as a labeled cycle and announces changes',async()=>{
+it('exposes the filter as a labeled radio menu and announces changes',async()=>{
  const page=await browser.newPage();try{
   await page.goto(`${origin}/`);
   const filter=page.locator('button.sidebar-filter');
   await expect.poll(()=>filter.getAttribute('aria-pressed')).toBeNull();
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
+  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Filter threads');
   await filter.click();
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: working');
+  await page.getByRole('menuitemradio',{name:'Working',exact:true}).click();
   const status=page.locator('.sr-only[role="status"]');
   await expect.poll(()=>status.count()).toBe(1); // persistent region, mounted before any change
   expect(await status.getAttribute('aria-atomic')).toBe('true');
-  expect(await status.innerText()).toBe('Showing working threads');
+  await expect.poll(()=>status.innerText()).toBe('Showing working threads');
   await expect.poll(()=>page.locator('.sidebar-filter-chip').count()).toBe(1);
   await filter.click();
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: waiting');
-  expect(await status.innerText()).toBe('No threads waiting for your input.');
+  await page.getByRole('menuitemradio',{name:'Waiting for input',exact:true}).click();
+  await expect.poll(()=>status.innerText()).toBe('No threads waiting for your input.');
   await expect.poll(()=>page.locator('.sidebar-empty').count()).toBe(1);
-  await filter.click(); // clear back to 'all': the return is announced too
-  await expect.poll(()=>filter.getAttribute('aria-label')).toBe('Thread filter: all');
-  expect(await status.innerText()).toBe('Showing all threads');
+  await filter.click();
+  await page.getByRole('menuitemradio',{name:'All threads',exact:true}).click();
+  await expect.poll(()=>status.innerText()).toBe('Showing all threads');
+ }finally{await page.close();}
+});
+
+
+it('renders the decorative pin badge only on pinned rows',async()=>{
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  const pinned=page.locator('[data-thread-id="t2"]'),unpinned=page.locator('[data-thread-id="t1"]');
+  await expect.poll(()=>pinned.locator('.thread-pin-badge').count()).toBe(1);
+  expect(await unpinned.locator('.thread-pin-badge').count()).toBe(0);
+  const badge=pinned.locator('.thread-pin-badge');
+  expect(await badge.locator('svg').getAttribute('aria-hidden')).toBe('true');
+  expect(await badge.locator('svg').getAttribute('width')).toBe('11');
+  expect(await pinned.locator('.thread-item-title').evaluate(node=>Array.from(node.children).map(child=>child.className))).toEqual(['thread-item-title-text','thread-pin-badge']);
  }finally{await page.close();}
 });
 
@@ -300,3 +314,35 @@ it('keeps pinned settled rows in Settled and restores focus after menu migration
   await expect.poll(()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Options for Failure row');
  }finally{await page.close();}
 });
+
+
+it('highlights folded multi-token title matches and clears them with the query',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const css=readFileSync('apps/web/src/sidebar-context.css','utf8');
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
+  import {ShellSidebar} from './apps/web/src/ShellSidebar';
+  import {DesktopProvider} from './apps/web/src/desktop-context';
+  import {WorkspaceProvider} from './apps/web/src/workspace-context';
+  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
+  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+  const threads=[{id:'cafe-thread',title:'Find a quiet café',projectId:'p',projectName:'UR UI review recordings',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'}];
+  function Fixture(){
+   const elementRef=useRef(null),searchRef=useRef(null),[search,setSearch]=useState('café quiet');
+   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
+  }
+  createRoot(document.getElementById('root')).render(<Fixture/>);
+ `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ const page=await browser.newPage();try{
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.goto(`${origin}/`);
+  await page.addStyleTag({content:css});
+  const row=page.locator('[data-thread-id="cafe-thread"]'),marks=row.locator('mark.thread-search-hit');
+  await expect.poll(()=>marks.allTextContents()).toEqual(['quiet','café']);
+  expect(await marks.first().evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await page.locator('input[aria-label="Search threads"]').fill('');
+  await expect.poll(()=>marks.count()).toBe(0);
+ }finally{await page.close();}
+},60000);

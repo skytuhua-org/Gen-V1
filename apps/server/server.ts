@@ -35,6 +35,7 @@ import {registerAgentWorkRoutes} from './agent-work-routes.ts';
 import {registerShellReadRoutes} from './shell-read-routes.ts';
 import {registerConversationReadRoutes} from './conversation-read-routes.ts';
 import {registerToolEffectReadRoutes} from './tool-effect-read-routes.ts';
+import {registerToolProgramRoutes} from './tool-program-routes.ts';
 import {DevicePairingHost, registerDevicePairingRoutes} from './device-pairing.ts';
 import {ReadSyncHost} from '../../packages/core/read-sync.ts';
 import {RequestRateLimit, type DesktopRequestBudget} from './request-rate-limit.ts';
@@ -178,6 +179,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     let preferences:UiPreferences;try{preferences=shellPreferencesSchema.parse(getPreferences(settings));}catch{preferences=shellPreferencesSchema.parse(getPreferences({}));}
     return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences,flags:registeredCapabilityFlags()};
   });
+  registerToolProgramRoutes(app, service);
   app.get("/api/snapshot", async (_request, reply) => {
     const seq = service.store.sequence;
     let json = snapshotCache?.seq === seq ? snapshotCache.json : undefined;
@@ -217,6 +219,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
       operations: service.store.all('operation', id),
       resources: service.store.all('resource', id),
       memory: service.store.all('taskMemory', id),
+      turnTimings: service.store.all('turnTiming', id),
       usage: usage === undefined ? {} : { [id]: usage },
       modelRequests: { [id]: service.store.all<{ value: unknown }>('modelRequest', id).map(item => item.value) },
       settings: { theme: 'dark', modelId: null },

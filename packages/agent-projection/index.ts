@@ -121,7 +121,7 @@ export class AgentProjection implements PersonalAgentInventory {
     // Creation and canonical IDs are stable; progress, unread, title and updatedAt never move a column.
     const prefix = JSON.stringify([base.projectId ?? '', parent.createdAt, parent.id]);
     const root: AgentSummary = { ...base, agentId: rootId(id), parentId: null, jobId: null, threadId: id,
-      title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), currentAction: this.action(id),
+      title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), mode: parent.mode === 'plan' ? 'plan' : 'build', currentAction: this.action(id),
       reportedPercent: null, createdAt: parent.createdAt, updatedAt: parent.updatedAt, orderKey: prefix + ':0', revision: this.sequence, readOnly: false, metadata: 'thread' };
     return [root, ...jobs.map(job => {
       const child = job.childThreadId ? this.store.get<Thread>('thread', job.childThreadId) : null;
@@ -170,11 +170,12 @@ export class AgentProjection implements PersonalAgentInventory {
       const created = event.type === 'thread.create' ? (event.payload as { result?: { id?: unknown } } | null)?.result?.id : undefined;
       const threadId = typeof created === 'string' && created ? created : event.threadId;
       const global = (event.type === 'thread.create' && !threadId) || event.type === 'workspace.recovered' || event.type.startsWith('workspace.project.');
+      const affectsInventory = event.type !== 'ui_present';
       if (global) {
         // Project mutations may carry a thread address but still affect every member of that project.
         if (event.type === 'workspace.recovered') { this.generation++; this.actions.clear(); }
         before.push(...this.items.values()); this.rebuild(); after.push(...this.items.values());
-      } else if (threadId) {
+      } else if (threadId && affectsInventory) {
         if (transcriptType === 'activity' || transcriptType === 'error') this.actions.delete(threadId);
         const current = this.store.get<Thread>('thread', threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
         for (const id of owners) if (id) { const change = this.replaceGroup(id); before.push(...change.before); after.push(...change.after); }

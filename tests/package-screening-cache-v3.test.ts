@@ -67,6 +67,25 @@ describe('M03 cached package screening authority', () => {
     }
   });
 
+  it('sends only the exact declared package identity to the advisory provider', async () => {
+    const received: unknown[] = [];
+    const advisory: AdvisoryDatabase = {
+      database: 'current-db',
+      query: async value => {
+        received.push(value);
+        return { status: 'NO_MATCH', asOf: checkedAt };
+      },
+    };
+    const withPrivateFields = {
+      ...identity,
+      privateSource: 'must-not-leak',
+      nested: { secret: 'must-not-leak' },
+    };
+    await screenPackage(withPrivateFields, advisory, { now });
+    expect(received).toEqual([identity]);
+    expect(Object.keys(received[0] as object).sort()).toEqual(['digest', 'name', 'version']);
+  });
+
   it('does not reuse an earlier operator exception without a current exception', async () => {
     const stored = cache();
     const first = await screenPackage(identity, unavailable, { cache: stored, now, exception });

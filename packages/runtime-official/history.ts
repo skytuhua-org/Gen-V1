@@ -7,10 +7,11 @@ import { bounded, type HistoryReceipt } from './internal.ts';
 import type { ManifestState } from './manifest.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from '../core/trusted-module-resolution.ts';
 
 /** SDK transcript helpers run in a separate isolated home, never with host process auth state. */
 export async function claudeHistory(dataDir: string, manifest: ManifestState, spawnProcess: typeof spawn = spawn): Promise<HistoryReceipt[]> {
-  const child = spawnProcess(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, fileURLToPath(new URL('./history-command.ts', import.meta.url)), manifest.value.sessionId!, dirname(manifest.path), manifest.value.threadId], {
+  const child = spawnProcess(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, ...TRUSTED_MODULE_PRELOAD_ARGUMENTS, fileURLToPath(new URL('./history-command.ts', import.meta.url)), manifest.value.sessionId!, dirname(manifest.path), manifest.value.threadId], {
     cwd: dirname(manifest.path), env: officialRuntimeEnvironment(dataDir, 'claude-code'), stdio: ['ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true,
   });
   const maximum = 4 * 1024 * 1024;

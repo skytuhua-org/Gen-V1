@@ -66,7 +66,7 @@ for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry m
   await page.getByRole('textbox',{name:'Note key',exact:true}).fill('created');
   await text.fill('Draft retained');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
-  const error=form.getByRole('status').filter({hasText:'Synthetic note could not be saved.'});
+  const error=form.locator('.error-text').filter({hasText:'Synthetic note could not be saved.'});
   await expect(error).toHaveCSS('animation-name',mode==='normal'?'memory-fade':'none');
   if(mode==='normal'){
     await expect(error).toHaveCSS('animation-duration','0.16s');
@@ -78,6 +78,8 @@ for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry m
   const resume=page.getByRole('button',{name:'Resume unsaved note',exact:true});
   await expect(resume).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
   await resume.click();
+  await expect(form.locator('.error-text')).toHaveCount(0);
+  await expect(form.locator('.memory-field-error')).toHaveCount(0);
   await text.fill('Updated note');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   await expect.poll(()=>attempts).toBe(2);
@@ -107,6 +109,41 @@ test('the UTF-8 byte cap gates submit and an exactly-full note still saves', asy
   await add.click();
   await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toMatchObject({ type: 'memory.save', payload: { key: 'bytecap', content: 'x'.repeat(768), baseRevision: 0 } });
+});
+
+test('duplicate create key explains the conflict and focuses the existing note', async ({ page }) => {
+  const commands = await mount(page, {}, async (route, command) => {
+    if (command.type === 'memory.save' && command.payload.key === 'decision') {
+      await route.fulfill({ status: 400, json: { error: { code: 'STALE_MEMORY', message: 'This note changed. Inspect it before saving again.' } } });
+      return;
+    }
+    await route.fulfill({ json: { commandId: command.id, seq: 2, result: { ...note(String(command.payload.key), 1), content: String(command.payload.content) } } });
+  });
+  await page.getByRole('button', { name: 'Add memory note' }).click();
+  const key = page.getByRole('textbox', { name: 'Note key', exact: true });
+  await key.fill('decision');
+  await page.getByRole('textbox', { name: 'New thread note', exact: true }).fill('A duplicate draft.');
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect.poll(() => commands.length).toBe(1);
+  const taken = page.locator('.memory-key-taken'), alert = taken.getByRole('alert');
+  await expect(alert).toHaveText('A note named “decision” already exists.');
+  await expect(taken.getByRole('button', { name: 'Edit existing note', exact: true })).toBeVisible();
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  expect((await key.getAttribute('aria-describedby'))?.split(/\s+/)).toContain(await alert.getAttribute('id'));
+  await expect(page.locator('.memory-note p').filter({ hasText: 'This note changed. Inspect it before saving again.' })).toHaveCount(0);
+
+  await key.fill('replacement');
+  await expect(taken).toHaveCount(0);
+  await expect(key).not.toHaveAttribute('aria-invalid', 'true');
+  await key.fill('decision');
+  await expect(taken).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await expect.poll(() => commands.length).toBe(2);
+  await expect(alert).toHaveText('A note named “decision” already exists.');
+
+  await taken.getByRole('button', { name: 'Edit existing note', exact: true }).click();
+  await expect(key).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
 });
 
 test('Delete keeps the existing editor lock until its exact-revision acknowledgment', async ({ page }) => {
@@ -189,7 +226,7 @@ test('an acknowledged Save does not authorize overwriting a later external revis
   saved = { ...saved, content: 'Later external edit.', revision: 5 }; await page.evaluate(saved => window.memoryFixture.publish([saved]), saved);
   await page.getByRole('button', { name: 'Save note', exact: true }).click(); await expect.poll(() => commands.length).toBe(2);
   expect(commands[1]).toMatchObject({ type: 'memory.save', payload: { content: 'Retained local edit.', baseRevision: 4 } });
-  await expect(page.getByRole('status').filter({ hasText: 'This note changed. Inspect it before saving again.' })).toBeVisible();
+  await expect(page.locator('.error-text').filter({ hasText: 'This note changed. Inspect it before saving again.' })).toBeVisible();
   await expect(editor(page)).toHaveValue('Retained local edit.'); expect(saved.content).toBe('Later external edit.');
   expect(await page.evaluate(key => window.memoryFixture.read(key), savedKey)).toEqual({ key: 'decision', content: 'Retained local edit.', baseRevision: 4 });
 });
@@ -260,7 +297,7 @@ for (const fail of [false, true]) test(`obsolete read ${fail ? 'error' : 'succes
 test('capacity is quiet below ten notes and visible near the twelve-note limit', async ({ page }) => {
   await mount(page); await expect(page.getByText('1/12', { exact: true })).toHaveCount(0);
   await page.evaluate(notes => window.memoryFixture.publish(notes), Array.from({ length: 10 }, (_, index) => note(`note-${index}`)));
-  await expect(page.getByText('10/12', { exact: true })).toBeVisible();
+  await expect(page.locator('.task-memory header span').filter({ hasText: '10/12' })).toBeVisible();
   await page.evaluate(notes => window.memoryFixture.publish(notes), Array.from({ length: 12 }, (_, index) => note(`note-${index}`)));
   await expect(page.getByRole('button', { name: 'Add memory note' })).toBeDisabled();
 });
@@ -272,7 +309,7 @@ test('saved-note recovery failure blocks Delete until Retry and keeps stale revi
   await forget.dispatchEvent('click'); await page.locator('form').dispatchEvent('submit'); expect(commands).toEqual([]);
   await page.getByRole('button', { name: 'Retry', exact: true }).click(); await expect(editor(page)).toHaveValue(draft.content);
   await expect(page.getByText('A newer saved note is available', { exact: true })).toBeVisible();
-  await forget.click(); await expect.poll(() => commands.length).toBe(1);
+  await forget.click(); await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toMatchObject({ type: 'memory.delete', threadId: 'thread-a', payload: { key: 'decision', baseRevision: 2 } });
   await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
 });
@@ -280,7 +317,8 @@ test('saved-note recovery failure blocks Delete until Retry and keeps stale revi
 test('Use saved note clears only its captured draft and a subsequent edit uses the saved revision', async ({ page }) => {
   const commands = await mount(page, { drafts: { [savedKey]: draft } }); await expect(editor(page)).toHaveValue(draft.content);
   await page.getByText('A newer saved note is available', { exact: true }).click();
-  await page.getByRole('button', { name: 'Use saved note', exact: true }).click(); await expect(editor(page)).toHaveValue('Saved decision.');
+  await page.getByRole('button', { name: 'Use saved note', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard my edits and use saved note', exact: true }).click(); await expect(editor(page)).toHaveValue('Saved decision.');
   await editor(page).fill('Edit after adopting the saved note.');
   await page.getByRole('button', { name: 'Save note', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toMatchObject({ type: 'memory.save', threadId: 'thread-a', payload: { key: 'decision', content: 'Edit after adopting the saved note.', baseRevision: 3 } });
@@ -334,6 +372,65 @@ for (const view of [
   if (view.failed) { const retry = page.getByRole('button', { name: 'Retry', exact: true }); await retry.scrollIntoViewIfNeeded(); await retry.focus(); await retry.press('Enter'); await expect(editor(page)).toHaveValue(draft.content); }
 });
 
+test('the newer-saved-note conflict is announced and needs a second confirmation', async ({ page }) => {
+  const keyed = (key: string, revision = 3): Note => ({ id: `thread-a:${key}`, threadId: 'thread-a', key, content: `Saved ${key} r${revision}.`, revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
+  await mount(page, { notes: [keyed('alpha', 3)] });
+  const editor = page.getByRole('textbox', { name: 'Note alpha', exact: true });
+  // A clean note never renders the conflict region.
+  await expect(page.locator('.memory-conflict')).toHaveCount(0);
+  await editor.fill('My unsaved edit.');
+  // The saved revision advancing elsewhere opens the conflict disclosure, announced politely.
+  await page.evaluate(note => window.memoryFixture.publish([note]), keyed('alpha', 5));
+  const region = page.locator('.memory-conflict[role="status"][aria-live="polite"]');
+  await expect(region).toHaveCount(1);
+  const disclosure = region.locator('details');
+  await expect(disclosure).not.toHaveAttribute('open', '');
+  await disclosure.locator('summary').click();
+  const useSaved = page.getByRole('button', { name: 'Use saved note' });
+  await expect(useSaved).toBeVisible();
+  // First click only arms; the draft is retained.
+  await useSaved.click();
+  const armed = page.getByRole('button', { name: 'Discard my edits and use saved note' });
+  await expect(armed).toBeVisible();
+  await expect(editor).toHaveValue('My unsaved edit.');
+  // The arming expires after four seconds.
+  await page.waitForTimeout(4300);
+  await expect(armed).toBeHidden(); await expect(useSaved).toBeVisible();
+  // A changed revision resets an armed confirmation before it can complete.
+  await useSaved.click(); await expect(armed).toBeVisible();
+  await page.evaluate(note => window.memoryFixture.publish([note]), keyed('alpha', 6));
+  await expect(armed).toBeHidden(); await expect(useSaved).toBeVisible(); await expect(editor).toHaveValue('My unsaved edit.');
+  // Keyboard confirmation adopts the saved note and focuses the editor.
+  await useSaved.focus(); await useSaved.press('Enter');
+  await expect(armed).toBeVisible(); await armed.press('Enter');
+  await expect(editor).toHaveValue('Saved alpha r6.');
+  await expect(region).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+});
+
+test('Discard restores the saved note, clears its draft generation and focuses the editor', async ({ page }) => {
+  const keyed = (key: string, revision = 3): Note => ({ id: `thread-a:${key}`, threadId: 'thread-a', key, content: `Saved ${key}.`, revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
+  await mount(page, { notes: [keyed('alpha')] });
+  const noteEditor = page.getByRole('textbox', { name: 'Note alpha', exact: true });
+  await expect(page.getByRole('button', { name: 'Discard unsaved changes to alpha' })).toBeHidden();
+  await noteEditor.fill('Edited body.');
+  const discard = page.getByRole('button', { name: 'Discard unsaved changes to alpha' });
+  await expect(discard).toBeVisible();
+  await discard.focus(); await discard.press('Enter');
+  await expect(noteEditor).toHaveValue('Saved alpha.');
+  await expect(discard).toBeHidden();
+  await expect(noteEditor).toBeFocused();
+  await page.evaluate(() => window.memoryFixture.flush());
+  await page.evaluate(() => window.memoryFixture.show(false)); await page.evaluate(() => window.memoryFixture.show(true));
+  await expect(noteEditor).toHaveValue('Saved alpha.');
+  await expect(page.getByRole('button', { name: 'Discard unsaved changes to alpha' })).toBeHidden();
+  await noteEditor.fill('Edited again.');
+  await page.evaluate(() => window.memoryFixture.flush());
+  await page.evaluate(() => window.memoryFixture.show(false)); await page.evaluate(() => window.memoryFixture.show(true));
+  await expect(noteEditor).toHaveValue('Edited again.');
+  await expect(page.getByRole('button', { name: 'Discard unsaved changes to alpha' })).toBeVisible();
+});
+
 test('a successful Add note collapses the form and reopens blank', async ({ page }) => {
   const commands = await mount(page);
   const add = page.getByRole('button', { name: 'Add memory note' });
@@ -365,6 +462,7 @@ test('busy copy names the in-flight action for save, delete and add', async ({ p
 
   // Delete reads "Deleting…" and Forget reports the busy state; nothing else starts a command.
   await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Deleting…', exact: true })).toBeVisible();
   const forgetting = page.getByRole('button', { name: 'Deleting decision', exact: true });
   await expect(forgetting).toHaveAttribute('aria-busy', 'true'); await expect(forgetting).toBeDisabled();
@@ -383,7 +481,7 @@ test('busy copy names the in-flight action for save, delete and add', async ({ p
   await expect.poll(() => pending.length).toBe(1);
   await pending.shift()!.fulfill({ status: 503, json: { error: { code: 'SYNTHETIC_FAILURE', message: 'Synthetic save failed.' } } });
   await expect(page.getByRole('button', { name: 'Add note', exact: true })).toBeEnabled();
-  await expect(page.locator('.task-memory [role=status].error-text')).toContainText('Synthetic save failed.');
+  await expect(page.locator('.task-memory .error-text')).toContainText('Synthetic save failed.');
 });
 
 test('editing either field clears a failed save and a later failure is still announced', async ({page}) => {
@@ -394,7 +492,7 @@ test('editing either field clears a failed save and a later failure is still ann
   const key = page.getByRole('textbox',{name:'Note key',exact:true});
   const content = page.getByRole('textbox',{name:'New thread note',exact:true});
   const save = page.getByRole('button',{name:'Add note',exact:true});
-  const error = page.getByRole('status').filter({hasText:'Synthetic note save failed.'});
+  const error = page.locator('.error-text').filter({hasText:'Synthetic note save failed.'});
   await key.fill('initial');
   await content.fill('Initial note.');
   await save.click();
@@ -421,7 +519,7 @@ test('a successful edit clears the preceding note draft journal error', async ({
       return transaction.call(this,store,mode,options);
     };
   });
-  const error = page.getByRole('status').filter({hasText:'Draft recovery could not be saved.'});
+  const error = page.locator('.error-text').filter({hasText:'Draft recovery could not be saved.'});
   await editor(page).fill('Unpersisted edit.');
   await expect(error).toBeVisible();
   await editor(page).fill('Persisted edit.');
@@ -435,7 +533,7 @@ test('only the expanded create form shows recovery and its footer stays in place
  await held(page);await held(page,createKey);
  const saved=page.locator('.memory-note').filter({has:editor(page)});
  await expect(editor(page)).toBeDisabled();
- await expect(saved.getByRole('status')).toHaveCount(0);
+ await expect(saved.locator('.memory-recovery, .error-text')).toHaveCount(0);
  await expect(page.getByText(/Checking for/)).toHaveCount(0);
  await page.getByRole('button',{name:'Add memory note',exact:true}).click();
  const create=page.locator('.memory-note').filter({has:page.getByRole('textbox',{name:'New thread note',exact:true})});
@@ -447,5 +545,114 @@ test('only the expanded create form shows recovery and its footer stays in place
  expect((await create.locator('footer').boundingBox())!.y).toBeCloseTo(prior!.y,0);
  await release(page);
  await expect(editor(page)).toBeEnabled();
- await expect(saved.getByRole('status')).toHaveCount(0);
+ await expect(saved.locator('.memory-recovery, .error-text')).toHaveCount(0);
+});
+
+test('a deleted note hands keyboard focus to the next, previous or add control', async ({ page }) => {
+  const keyed = (key: string, revision = 3): Note => ({ id: `thread-a:${key}`, threadId: 'thread-a', key, content: `Saved ${key}.`, revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
+  let failNext = false;
+  const commands = await mount(page, { notes: [keyed('alpha'), keyed('beta'), keyed('gamma')] }, async (route, command) => {
+    if (command.type === 'memory.delete' && failNext) { failNext = false; await route.fulfill({ status: 503, json: { error: { code: 'SYNTHETIC_FAILURE', message: 'Synthetic delete failed.' } } }); return; }
+    await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  const publish = (keys: string[]) => page.evaluate(list => window.memoryFixture.publish(list), keys.map(keyed));
+  const active = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  const remove = async (key: string, count: number, keyboard = false) => {
+    const forget = page.getByRole('button', { name: `Forget ${key}`, exact: true });
+    if (keyboard) { await forget.focus(); await forget.press('Enter'); }
+    else await forget.click();
+    const confirm = page.getByRole('button', { name: `Confirm forget ${key}`, exact: true });
+    if (keyboard) await confirm.press('Enter');
+    else await confirm.click();
+    await expect.poll(() => commands.filter(item => item.type === 'memory.delete').length).toBe(count);
+  };
+  failNext = true;
+  await remove('alpha', 1);
+  await expect(page.getByRole('button', { name: 'Forget alpha', exact: true })).toBeVisible();
+  await expect.poll(active).toBe('Forget alpha');
+  await remove('beta', 2, true);
+  await expect.poll(active).toBe('BODY');
+  await publish(['alpha', 'beta', 'gamma']);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect.poll(active).toBe('BODY');
+  await publish(['alpha', 'gamma']);
+  await expect.poll(active).toBe('Forget gamma');
+  await remove('gamma', 3);
+  await publish(['alpha']);
+  await expect.poll(active).toBe('Forget alpha');
+  await remove('alpha', 4);
+  await publish([]);
+  await expect.poll(active).toBe('Add memory note');
+});
+
+test('a delete focus frame is cancelled during replacement thread layout', async ({ page }) => {
+  const other = note('other', 1, 'thread-b');
+  const commands = await mount(page, { notes: [note(), other] });
+  await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  await page.evaluate(other => {
+    const callbacks = new Map<number, FrameRequestCallback>();
+    const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+    let next = 0;
+    window.requestAnimationFrame = callback => { const id = ++next; callbacks.set(id, callback); return id; };
+    window.cancelAnimationFrame = id => { callbacks.delete(id); };
+    Object.assign(window, { deleteLayoutFrames: {
+      count: () => callbacks.size,
+      release: () => { window.requestAnimationFrame = request; window.cancelAnimationFrame = cancel; for (const callback of callbacks.values()) callback(performance.now()); callbacks.clear(); },
+    } });
+    window.memoryFixture.publish([other]);
+  }, other);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { deleteLayoutFrames: { count(): number } }).deleteLayoutFrames.count())).toBe(1);
+  await page.evaluate(() => {
+    [...document.querySelectorAll('button')].find(button => button.textContent === 'Switch synthetic thread')!.focus();
+    window.memoryFixture.onNextLayout(() => (window as unknown as { deleteLayoutFrames: { release(): void } }).deleteLayoutFrames.release());
+    window.memoryFixture.change('thread-b');
+  });
+  await expect(page.getByRole('textbox', { name: 'Note other', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch synthetic thread', exact: true })).toBeFocused();
+});
+
+test('a disposed delete command cannot move focus after returning to its thread', async ({ page }) => {
+  const gate = deferred(), other = note('other', 1, 'thread-b');
+  const commands = await mount(page, { notes: [note(), other] }, async (route, command) => {
+    await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft submitted before leaving this thread.');
+  await page.evaluate(() => window.memoryFixture.flush());
+  await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  const switcher = page.getByRole('button', { name: 'Switch synthetic thread', exact: true });
+  await switcher.click();
+  await expect(page.getByRole('textbox', { name: 'Note other', exact: true })).toBeEnabled();
+  await switcher.click();
+  await expect(editor(page)).toBeEnabled();
+  await switcher.focus();
+  gate.resolve();
+  await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
+  await page.evaluate(other => window.memoryFixture.publish([other]), other);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(switcher).toBeFocused();
+});
+
+test('a current delete still hands off focus when its removal snapshot precedes the receipt', async ({ page }) => {
+  const gate = deferred();
+  const commands = await mount(page, {}, async (route, command) => {
+    await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } });
+  });
+  await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft submitted before the removal snapshot.');
+  await page.evaluate(() => window.memoryFixture.flush());
+  await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  const switcher = page.getByRole('button', { name: 'Switch synthetic thread', exact: true });
+  await switcher.focus();
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(editor(page)).toHaveCount(0);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(switcher).toBeFocused();
+  gate.resolve();
+  await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
+  await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeFocused();
 });

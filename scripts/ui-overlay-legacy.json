@@ -170,6 +170,17 @@
     },
     {
       "file": "apps/web/src/shell.css",
+      "line": 289,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "00b5597b22cbd3a9eb242cc12916494ce0071e7ce4f60f476c03d4c3183fc6be",
+      "reason": "Retained geometry: collapsed-sidebar recovery is a small overlaid control, not a popup or modal; positive local stacking is required so the reserved workspace-switcher hit surface cannot make it unclickable. Covered by sidebar-collapse.spec.ts.",
+      "evidence": ".sidebar-recovery { position:absolute; top:6px; left:8px; z-index:1; width:28px; height:28px; -webkit-app-region:no-drag; }",
+      "disposition": "retained-geometry"
+    },
+    {
+      "file": "apps/web/src/shell.css",
       "line": 208,
       "column": 1,
       "rule": "ad-hoc-overlay",
@@ -203,13 +214,13 @@
     },
     {
       "file": "apps/web/src/styles.css",
-      "line": 255,
+      "line": 288,
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "c7689ef6ef754181a502d2b9dd2f4a20d2f0052f23aa5fe7b593e24691dcdcb9",
-      "reason": "Retained geometry: conversation jump-to-latest action, not a popup.",
-      "evidence": ".jump-latest { position:absolute; bottom:165px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
+      "fingerprint": "0baeb5858a39931044145ee43330144af287abbfcd53f7958f951c2a5b5230dc",
+      "reason": "Retained geometry: conversation jump-to-latest action, not a popup. Anchored to the scrollport frame 12px above the composer per #2937 so the gap no longer drifts with composer height.",
+      "evidence": ".jump-latest { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
       "disposition": "retained-geometry"
     },
     {

@@ -93,7 +93,7 @@ it('awaits protected Service construction before opening listeners or recovering
  vi.mocked(m.factories.createService).mockImplementationOnce(async()=>{await new Promise<void>(done=>{release=done;});return m.service as unknown as Awaited<ReturnType<HostFactories['createService']>>;});
  const pending=launchHost({...options,toolEffectFlags:flags},m.factories);
  try{
-  await vi.waitFor(()=>expect(m.factories.createService).toHaveBeenCalledWith(m.store,m.runtime,{toolEffectFlags:flags}));
+  await vi.waitFor(()=>expect(m.factories.createService).toHaveBeenCalledWith(m.store,m.runtime,{toolEffectFlags:flags,approvedBackendId:null,backends:[]}));
   expect(m.factories.acquireProfile).toHaveBeenCalledOnce();expect(m.factories.buildServer).not.toHaveBeenCalled();expect(m.service.recover).not.toHaveBeenCalled();expect(m.profile.close).not.toHaveBeenCalled();
   release();const host=await pending;cleanup.push(()=>host.close());expect(m.service.recover).toHaveBeenCalledOnce();
  }finally{release?.();await pending.then(host=>host.close(),()=>{});}

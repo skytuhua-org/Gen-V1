@@ -31,7 +31,11 @@ describe("thread and UI integrity",()=>{
   const explicit=(await x.send('thread.create',{title:'  Workspace\r\n  & settings  '})).result as Thread;
   expect(explicit.title).toBe('Workspace & settings');
   const renamed=(await x.send('thread.rename',{title:' Review\t  notes '},explicit.id)).result as Thread;
+  await new Promise(resolve=>setTimeout(resolve,5));
+  const beforeRename=explicit.updatedAt;
   expect(renamed.title).toBe('Review notes');
+  expect(renamed.updatedAt).toBe(beforeRename);
+  expect(x.store.get<Thread>('thread',explicit.id)?.updatedAt).toBe(beforeRename);
  });
  it('never silently discards selected skill references before send admission is connected',async()=>{
   const x=await setup(),before=x.store.all('message',x.threadId);

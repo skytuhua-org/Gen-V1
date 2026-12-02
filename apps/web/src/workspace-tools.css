@@ -42,4 +42,21 @@
 .message-ci-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:2px 8px;margin-top:6px;border:1px solid var(--control-border);border-radius:999px;background:transparent;color:var(--text);font-size:12px;line-height:1;cursor:pointer;transition:border-color var(--ui-motion-hover) var(--ui-ease-move)}
 .message-ci-chip:hover{border-color:var(--text)}
 .message-ci-chip-dot{width:7px;height:7px;border-radius:50%;background:var(--danger-fg,var(--danger,#e05d5d))}
+.live-review .file-access-guidance{max-width:64ch;margin:6px 0 0;padding:0 12px;line-height:1.5}
 @media (prefers-reduced-motion:reduce){.pr-check-log-toggle svg{transition:none}.pr-check-log-anim{transition:opacity var(--ui-motion-remove) var(--ui-ease-move)}.pr-check-log-anim[data-expanded]{transition:opacity var(--ui-motion-insert) var(--ui-ease-enter)}.pr-checks-head .pr-fix-launcher .primary:active{transform:none}}
+.code-intelligence-panel{margin-top:16px;border-top:1px solid var(--border,#d8dee4);padding-top:12px;display:grid;gap:12px}
+.code-intelligence-panel>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.code-intelligence-panel h3,.code-intelligence-panel h4{margin:0}
+.code-intelligence-panel ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.code-intelligence-panel li{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--border,#d8dee4);border-radius:6px;padding:6px 8px}
+.code-intelligence-panel li button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit}
+.code-intelligence-panel small{display:block;color:var(--muted,#57606a)}
+.code-intelligence-group{display:grid;gap:4px;margin-top:8px}
+.debug-command-groups{display:flex;gap:16px;flex-wrap:wrap}
+.debug-command-groups>div{display:flex;gap:6px;align-items:center}
+.code-intelligence-recovery{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.rename-form{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:6px}
+.rename-form label{display:grid;gap:3px;font-size:12px}
+.rename-form input{max-width:180px}
+.rename-review{display:grid;gap:8px;margin-top:8px}
+.rename-review pre{white-space:pre-wrap;border:1px solid var(--border,#d8dee4);border-radius:6px;padding:6px;margin:4px 0}

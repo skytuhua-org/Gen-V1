@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Snapshot, Thread } from '../../../packages/contracts';
-import {DecodeText} from './DecodeText';
+import { formatTurnDuration } from './time-format';
+import { useTurnElapsed } from './TurnDuration';
 
 export const RUN_ACTIVITY_LABELS: Record<string, string> = {
   queued: 'Queued for account…',
@@ -68,6 +69,8 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
     return () => clearInterval(timer);
   }, [working, runKey]);
 
+  const timingStartedAt = thread?.runId ? snapshot.turnTimings?.find(item => item.runId === thread.runId && !item.endedAt)?.startedAt : undefined;
+  const storedElapsed = useTurnElapsed(timingStartedAt);
   const startedAt = runKey ? firstSeen.get(runKey) ?? now : now;
   const eventAt = Math.max(lastEvent.current, lastMessageAt, startedAt);
   const quietFor = Math.max(0, now - eventAt);
@@ -76,8 +79,8 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
   return {
     working,
     statusText: (fallback: string) =>
-      stalled ? `Still working — no update for ${formatElapsed(quietFor)}` : label ?? fallback,
-    elapsed: working ? Math.max(0, now - startedAt) : 0,
+      stalled ? `Still working, no update for ${formatElapsed(quietFor)}` : label ?? fallback,
+    elapsed: working ? Math.max(0, storedElapsed ?? now - startedAt) : 0,
   };
 }
 
@@ -92,7 +95,7 @@ export function RunProgressCard({ thread, snapshot, onStop }: { thread: Thread |
       <RunSpinner size={28} />
       <h1 className="run-progress-title">Working on it…</h1>
       <p className="run-progress-status" aria-live="polite">{progress.statusText('Thinking')}</p>
-      <p className="run-progress-elapsed">{formatElapsed(progress.elapsed)}</p>
+      <p className="run-progress-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</p>
       <button type="button" className="secondary run-progress-stop" onClick={onStop}>Stop agent</button>
     </div>
   );
@@ -103,9 +106,9 @@ export function RunStrip({ thread, snapshot, onStop }: { thread: Thread | undefi
   return (
     <div className="working-status run-strip" role="status">
       <RunSpinner size={12} />
-      <span className="run-strip-label"><DecodeText text={`Agent is working — ${progress.statusText('Working…')}`}/></span>
+      <span className="run-strip-label">{`Agent is working · ${progress.statusText('Working…')}`}</span>
       <span className="run-strip-right">
-        <span className="run-strip-elapsed">{formatElapsed(progress.elapsed)}</span>
+        <span className="run-strip-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</span>
         <button type="button" className="quiet run-strip-stop" onClick={onStop}>Stop</button>
       </span>
     </div>
