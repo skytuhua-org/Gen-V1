@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 const steps = [
   [process.execPath, ['scripts/build-widgets.mjs']],
   [process.execPath, ['scripts/build-plugin-runtime.mjs']],
+  [process.execPath, ['scripts/build-plugin-worker.mjs']],
   ['pnpm', ['exec', 'vite', 'build']],
 ];
 const results = await Promise.all(steps.map(([file, args]) => new Promise(resolve => {

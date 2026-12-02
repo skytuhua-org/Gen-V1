@@ -16,6 +16,20 @@ import {canonical,inside} from './security.ts';
 
 export interface BackendCommandResult{exitCode:number;stdout:Buffer;stderr:Buffer;truncated:boolean;terminationConfirmed?:boolean}
 export type BackendCommandRunner=(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>Promise<BackendCommandResult>;
+/** Interactive confined process channel exposed by backends that can bind a
+ * long-lived worker to private host-created byte pipes. Exit reporting is
+ * separate from cleanup: terminate resolves true only when backend-owned
+ * teardown was confirmed. */
+export interface InteractiveBackendProcess{
+ stdin:NodeJS.WritableStream;
+ stdout:NodeJS.ReadableStream;
+ stderr:NodeJS.ReadableStream;
+ onExit(handler:(exit:{code:number|null;signal:string|null})=>void):void;
+ terminate():Promise<boolean>;
+}
+export interface InteractiveExecutionBackend extends ExecutionBackend{
+ launchInteractive(request:ApprovedLaunch&{environment:Readonly<Record<string,string>>}):Promise<InteractiveBackendProcess>;
+}
 export interface WindowsContainerApprovedBackendConfiguration{
   backendId:'windows-docker-container-v1';
   dockerPath:string;
@@ -271,6 +285,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     timeoutMs:number;
     signal:AbortSignal;
     assertCurrent:()=>void;
+    interactive?:boolean;
   }):Promise<PreparedLaunch>{
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows container backend only runs on win32.');
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows container proof covers only networkPolicy=none; allowlist filtering is not certified.');
@@ -353,7 +368,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         return `${name}=${value}`;
       });
       await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',mode:0o600});
-      const args=['create','--name',name,'--isolation',isolation,'--network','none','--workdir',cwd,'--env-file',envFile];
+      const args=['create','--name',name,'--isolation',isolation,...(request.interactive?['--interactive']:[]),'--network','none','--workdir',cwd,'--env-file',envFile];
       for(const mount of mounts)args.push('--volume',`${mount.hostPath}:${mount.containerPath}:${mount.writable?'rw':'ro'}`);
       args.push(imageReference,executableContainer,...argv);
       request.assertCurrent();
@@ -470,7 +485,43 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     };
   }
 
-  const backend:ObservedVerificationBackend={
+  async function launchInteractive(request:ApprovedLaunch&{
+    environment:Readonly<Record<string,string>>;
+  }):Promise<InteractiveBackendProcess>{
+    const prepared=await launchContainer({...request,interactive:true,timeoutMs:600_000,signal:new AbortController().signal,assertCurrent:()=>{}});
+    // Docker attach is the confined container's byte-pipe endpoint. It is not
+    // a shell and receives no host working directory, environment or account
+    // handle. The CLI endpoint itself is re-pinned immediately before use.
+    await assertObservedConfiguration();
+    const attach=spawn(dockerPath,['-H',dockerHost,'attach',prepared.containerId],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+    const stdin=attach.stdin!,stdout=attach.stdout!,stderr=attach.stderr!;
+    stderr.on('data',()=>{});
+    const exitHandlers:((exit:{code:number|null;signal:string|null})=>void)[]=[];
+    let exit:{code:number|null;signal:string|null}|null=null;
+    let cleanupPromise:Promise<boolean>|undefined;
+    const cleanup=()=>cleanupPromise??=prepared.cleanup().then(()=>true).catch(()=>false);
+    const finish=(attachCode:number|null,attachSignal:string|null)=>{
+      if(exit)return;
+      exit={code:attachSignal?null:attachCode,signal:attachSignal};
+      void cleanup();
+      for(const handler of exitHandlers.splice(0))handler(exit);
+    };
+    attach.once('error',()=>finish(null,null));
+    attach.once('exit',(code,signal)=>finish(code,signal));
+    return{
+      stdin,stdout,stderr,
+      onExit(handler){
+        if(exit)queueMicrotask(()=>handler(exit!));
+        else exitHandlers.push(handler);
+      },
+      terminate:async()=>{
+        if(!exit){try{attach.kill();}catch{/* Docker removal below is authoritative. */}}
+        return cleanup();
+      },
+    };
+  }
+
+  const backend:ObservedVerificationBackend&InteractiveExecutionBackend={
     backendId:options.backendId,
     platform:'win32',
     installed:options.installed===true,
@@ -483,6 +534,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
       return{id:`windows-container-${process.pid}`,terminate:process.terminate};
     },
     launchObserved,
+    launchInteractive,
   };
   return Object.freeze(backend);
 }

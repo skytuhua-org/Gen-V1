@@ -1,7 +1,9 @@
 import {randomBytes} from 'node:crypto';
 import {spawn,spawnSync,type ChildProcess} from 'node:child_process';
+import {dirname} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
-import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
+import {digestFileSha256,hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
+import type {InteractiveBackendProcess,InteractiveExecutionBackend} from '../core/windows-container-backend.ts';
 import {processEnvironment} from '../capabilities/process.ts';
 import {
  WORKER_DRAIN_SETTLE_MS,WORKER_FRAME_MAX_BYTES,WORKER_HANDSHAKE_DEADLINE_MS,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,WORKER_SHUTDOWN_GRACE_MS,
@@ -165,6 +167,71 @@ export function createSpawnWorkerLauncher(options:SpawnWorkerOptions):WorkerLaun
   const args=[...(options.importLoader?['--import',options.importLoader]:[]),options.entryPath,spec.packageDir,spec.dataDir,options.genVersion];
   const child=spawn(options.execPath??process.execPath,args,{cwd:spec.dataDir,env:spec.env,stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true});
   return new PipeWorkerTransport(child);
+ }};
+}
+
+/** WorkerFrameV1 transport over backend-owned interactive pipes. The byte
+ * streams have the same privacy and schema boundary as direct child pipes;
+ * process cleanup remains the backend's responsibility. */
+class BackendPipeWorkerTransport implements WorkerTransport{
+ private frameHandler:((frame:WorkerFrameV1)=>void)|undefined;
+ private exitHandler:((exit:WorkerExit)=>void)|undefined;
+ private exitInfo:WorkerExit|undefined;
+ constructor(private readonly process:InteractiveBackendProcess){
+  const decoder=new WorkerFrameDecoder();
+  process.onExit(exit=>{this.exitInfo=exit;this.exitHandler?.(exit);});
+  process.stdout.on('data',(chunk:Buffer)=>{
+   let frames:WorkerFrameV1[];
+   try{frames=decoder.push(chunk);}catch{void this.terminate();return;}
+   for(const frame of frames)this.frameHandler?.(frame);
+  });
+  process.stdin.on('error',()=>{});
+ }
+ send(frame:WorkerFrameV1):void{
+  if(this.exitInfo)throw new HarnessError('WORKER_EXITED','The isolated extension exited.');
+  this.process.stdin.write(encodeWorkerFrame(frame));
+ }
+ onFrame(handler:(frame:WorkerFrameV1)=>void):void{this.frameHandler=handler;}
+ onExit(handler:(exit:WorkerExit)=>void):void{this.exitHandler=handler;if(this.exitInfo)handler(this.exitInfo);}
+ terminate():Promise<boolean>{return this.process.terminate();}
+}
+
+/** Production confined-launcher configuration. `entryPath` must be the plain
+ * JavaScript worker bundle staged with the host runtime, not the TypeScript
+ * source file. */
+export interface BackendWorkerOptions{
+ backend:ExecutionBackend;
+ entryPath:string;
+ genVersion:string;
+ executable?:string;
+}
+const containerWorkerEnvironment=():Record<string,string>=>({
+ SystemRoot:'C:\\Windows',WINDIR:'C:\\Windows',PATH:'C:\\Windows\\System32;C:\\Windows',
+ TEMP:'C:\\m03\\write0',TMP:'C:\\m03\\write0',
+ GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'NUL',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
+});
+/** Production launcher bound to the approved M03 Windows container backend.
+ * Returns undefined for a backend that does not expose an interactive pipe
+ * launch, so activation remains fail-closed instead of silently falling back
+ * to direct spawn. The confined worker receives the exact package as a
+ * read-only root, only its private data directory as a writable root and a
+ * fixed nonsecret container environment — never process.env or host user
+ * profile paths. */
+export function createBackendWorkerLauncher(options:BackendWorkerOptions):WorkerLauncher|undefined{
+ const backend=options.backend as ExecutionBackend&Partial<InteractiveExecutionBackend>;
+ if(backend.backendId!=='windows-docker-container-v1'||typeof backend.launchInteractive!=='function')return undefined;
+ return{async launch(spec){
+  const executable=options.executable??process.execPath;
+  const runtimeRoot=dirname(options.entryPath);
+  const launched=await backend.launchInteractive!({
+   profileId:'ISOLATED_EXTENSION_NO_NETWORK',profileVersion:1,
+   executable,executableSha256:await digestFileSha256(executable),
+   argv:[options.entryPath,spec.packageDir,spec.dataDir,options.genVersion],cwd:spec.dataDir,
+   readRoots:[spec.packageDir,runtimeRoot],writeRoots:[spec.dataDir],
+   networkPolicy:{mode:'none'},secretRefs:[],
+   environment:containerWorkerEnvironment(),
+  });
+  return new BackendPipeWorkerTransport(launched);
  }};
 }
 

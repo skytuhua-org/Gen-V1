@@ -16,7 +16,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
-import {IsolatedExtensionHost,createSpawnWorkerLauncher} from '../../packages/plugins/isolated-host.ts';
+import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher} from '../../packages/plugins/isolated-host.ts';
 import {admitIsolatedPackage} from '../../packages/plugins/lifecycle.ts';
 import {readPluginIndex} from '../../packages/plugins/installation.ts';
 import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
@@ -138,11 +138,10 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    approvedBackendId:()=>options.approvedBackendId,
    backends:()=>options.isolationBackends??[],
    launcher:createSpawnWorkerLauncher({entryPath:fileURLToPath(new URL('../../packages/plugins/worker-entry.ts',import.meta.url)),genVersion:version}),
-   // DEP-M13-BACKEND-01: no approved backend-bound worker launcher exists on
-   // this host, so production wiring holds activation closed
-   // (HOLD_BACKEND_LAUNCH_BINDING) before anything starts — the
-   // development/test direct-spawn transport above is never reachable here.
-   productionLauncher:()=>undefined,
+   // Production activation uses only the backend-bound confined transport.
+   // The direct-spawn launcher above remains the explicit development/test
+   // seam and is unreachable whenever this callback is wired.
+   productionLauncher:backend=>createBackendWorkerLauncher({backend,entryPath:fileURLToPath(new URL('../../dist/plugin-worker/worker-entry.mjs',import.meta.url)),genVersion:version}),
   });
   if(capabilityEnabled('plugins.isolatedV1')){
    for(const record of await readPluginIndex(pluginRoot).catch(()=>[])){
