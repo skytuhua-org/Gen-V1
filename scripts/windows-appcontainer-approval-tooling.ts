@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {z} from 'zod';
 import {Sha256Hex} from '../packages/contracts/hashing.ts';
 import {APPROVAL_MAX_VALIDITY_MS, APPROVAL_ROLES, DEFAULT_APPROVAL_ROLE_KEY_IDS, approvalConfigurationSha256, approvalKeyId, approvalKeyIdLabel, approvalRecordSchema, approvalSignedBytes, approvalStatementSchema, canonicalJson, hostBindingSha256, parseCanonicalJson, verifyWindowsAppContainerApproval, type ApprovalAnchorKey, type ApprovalRecord, type ApprovalRole, type ApprovalStatement, type ApprovalTrustAnchor, type ApprovalVerification, type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
-import {APPROVAL_POLICY_PATHS, DESCRIBE_SECURED_OBJECT_PS, WINDOWS_DIR, readWindowsTrustAnchor, runPowerShellJson, systemToolEnv, windowsHostBinding, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
+import {APPROVAL_POLICY_PATHS, DESCRIBE_SECURED_OBJECT_PS, WINDOWS_DIR, readWindowsTrustAnchor, systemToolEnv, windowsHostBinding, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
 import {REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha, windowsAppContainerHostConfigSchema} from '../packages/core/windows-appcontainer-host-config.ts';
 import {WINDOWS_APPCONTAINER_BACKEND_ID, windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 
@@ -77,11 +77,12 @@ function currentWindowsUserSid(): string {
   return sid;
 }
 
-/** Returns a problem, or null when only `ownerSid` (and nobody else) has access. */
+/** Returns a problem, or null when the custodian owns the file and nobody else has access. */
 export function privateKeyAclProblem(object: SecuredObject, userSid: string): string | null {
   if (!object.exists) return 'The private key file does not exist.';
   if (object.reparsePoint) return 'The private key file is a reparse point.';
   if (object.protected !== true) return 'The private key file inherits permissions.';
+  if (object.ownerSid !== userSid) return `The private key file is owned by ${object.ownerSid ?? 'nobody'}, not the custodian.`;
   const entries = object.entries ?? [];
   if (!entries.some(entry => entry.allow && entry.sid === userSid)) return 'The custodian has no access entry.';
   const other = entries.find(entry => entry.allow && entry.sid !== userSid);
@@ -90,28 +91,52 @@ export function privateKeyAclProblem(object: SecuredObject, userSid: string): st
 
 export interface KeyFileOptions {platform?: NodeJS.Platform}
 
-/** Creates an empty file exclusively, restricts it to the current user (protected
- * DACL replaced by one ACE on Windows, mode 0600 elsewhere), verifies the restriction
- * and only then writes the secret bytes. Any failure deletes the file. */
+/** PowerShell that creates `path` exclusively WITH a custodian-only descriptor
+ * (owner = custodian, protected DACL, one FullControl ACE), so the file is never
+ * reachable under a default or inherited DACL. It re-checks the descriptor
+ * through the open, unshared handle, only then writes the secret read from
+ * stdin, and deletes the file on any failure after creating it. */
+function createSecretFilePs(path: string, userSid: string): string {
+  const p = psQuote(path);
+  return `${DESCRIBE_SECURED_OBJECT_PS}
+$secret=[Console]::In.ReadToEnd()
+$sid=New-Object Security.Principal.SecurityIdentifier(${psQuote(userSid)})
+$s=New-Object Security.AccessControl.FileSecurity
+$s.SetOwner($sid); $s.SetAccessRuleProtection($true,$false)
+$s.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','Allow')))
+$f=New-Object IO.FileStream(${p},[IO.FileMode]::CreateNew,[Security.AccessControl.FileSystemRights]::FullControl,[IO.FileShare]::None,4096,[IO.FileOptions]::WriteThrough,$s)
+try {
+  $a=$f.GetAccessControl(); $r=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+  if($a.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $a.AreAccessRulesProtected -or $r.Count -ne 1 -or $r[0].IdentityReference.Value -ne $sid.Value){ throw 'The new private key file did not get the custodian-only descriptor.' }
+  $b=[Text.Encoding]::ASCII.GetBytes($secret); $f.Write($b,0,$b.Length); $f.Flush($true); $f.Dispose()
+} catch { $f.Dispose(); Remove-Item -LiteralPath ${p} -Force; throw }
+ConvertTo-Json -Depth 6 -Compress (Describe ${p})`;
+}
+
+/** Writes a secret file the current user alone can access, never overwriting.
+ * Windows: created atomically with a custodian-owned, protected, single-ACE
+ * descriptor (no window under the folder's or token's default DACL), then
+ * re-read and checked. Elsewhere: exclusive create with mode 0600, checked
+ * before the secret is written. Any failure deletes the file it created. */
 export function writeRestrictedSecretFile(path: string, contents: string, options: KeyFileOptions = {}): void {
   const platform = options.platform ?? process.platform;
   if (!isAbsolute(path)) throw new Error('The private key path must be absolute.');
   assertOutsideGitWorkTree(path);
+  if (!/^[\x20-\x7e\r\n]*$/.test(contents)) throw new Error('The secret must be ASCII PEM text.');
+  if (platform === 'win32') {
+    if (existsSync(path)) throw new Error('The private key file already exists; refusing to overwrite.');
+    const userSid = currentWindowsUserSid();
+    const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${createSecretFilePs(path, userSid)}`;
+    const result = spawnSync(systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      {input: contents, encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 30_000});
+    if (result.status !== 0 || !result.stdout.trim()) throw new Error(`The private key file could not be created with a custodian-only descriptor: ${(result.stderr ?? '').replace(/<[^>]*>/g, ' ').trim().slice(-300)}`);
+    const problem = privateKeyAclProblem(JSON.parse(result.stdout) as SecuredObject, userSid);
+    if (problem) { try { unlinkSync(path); } catch { /* best effort */ } throw new Error(problem); }
+    return;
+  }
   writeFileSync(path, '', {flag: 'wx', mode: 0o600});
   try {
-    if (platform === 'win32') {
-      const userSid = currentWindowsUserSid();
-      // Replace the whole DACL: a file created where nothing is inheritable gets the
-      // token's default DACL as explicit ACEs (e.g. SYSTEM), which a grant keeps.
-      const described = runPowerShellJson(`${DESCRIBE_SECURED_OBJECT_PS}
-$acl = New-Object System.Security.AccessControl.FileSecurity
-$acl.SetAccessRuleProtection($true, $false)
-$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier(${psQuote(userSid)})), 'FullControl', 'Allow')))
-Set-Acl -LiteralPath ${psQuote(path)} -AclObject $acl
-ConvertTo-Json -Depth 6 -Compress (Describe ${psQuote(path)})`) as SecuredObject;
-      const problem = privateKeyAclProblem(described, userSid);
-      if (problem) throw new Error(problem);
-    } else if ((statSync(path).mode & 0o077) !== 0) throw new Error('The private key file is accessible to group or others.');
+    if ((statSync(path).mode & 0o077) !== 0) throw new Error('The private key file is accessible to group or others.');
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 0) throw new Error('The private key file is not a fresh single-link regular file.');
     writeFileSync(path, contents, {flag: 'r+'});
@@ -128,17 +153,23 @@ export interface GenerateRoleKeyOptions extends KeyFileOptions {
   publicKeyPath: string;
   /** Encrypts the PKCS#8 PEM (aes-256-cbc). Supply through an environment variable, never argv. */
   passphrase?: string;
+  /** Explicit acknowledgement that the PEM is stored unencrypted (for example on an encrypted, custodian-only volume). */
+  unencrypted?: boolean;
 }
+export const MIN_PASSPHRASE_LENGTH = 12;
 
 /** Generates ONE role key. Each role's custodian runs this separately on their
  * own machine; the tool never generates both roles' keys in one call. */
 export function generateRoleKey(options: GenerateRoleKeyOptions): RolePublicKey {
   const role = roleSchema.parse(options.role);
   const keyId = approvalKeyIdLabel.parse(options.keyId ?? DEFAULT_APPROVAL_ROLE_KEY_IDS[role]);
+  if (options.passphrase === undefined && options.unencrypted !== true) throw new Error('Supply a passphrase or explicitly acknowledge an unencrypted private key.');
+  if (options.passphrase !== undefined && options.unencrypted === true) throw new Error('Choose either a passphrase or an unencrypted private key, not both.');
+  if (options.passphrase !== undefined && options.passphrase.length < MIN_PASSPHRASE_LENGTH) throw new Error(`The passphrase must have at least ${MIN_PASSPHRASE_LENGTH} characters.`);
   if (!isAbsolute(options.publicKeyPath)) throw new Error('The public key path must be absolute.');
   if (existsSync(options.publicKeyPath)) throw new Error('The public key file already exists; refusing to overwrite.');
   const {publicKey, privateKey} = generateKeyPairSync('ed25519');
-  const pem = options.passphrase
+  const pem = options.passphrase !== undefined
     ? privateKey.export({type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: options.passphrase})
     : privateKey.export({type: 'pkcs8', format: 'pem'});
   const publicKeyHex = rawPublicKeyHex(publicKey);
@@ -270,15 +301,25 @@ foreach($n in @('StatementIds','KeyIds')){ if($k.GetValueNames() -notcontains $n
 if($k.GetValueNames() -notcontains 'MinimumEpoch' -or $k.GetValueKind('MinimumEpoch').ToString() -ne 'DWord'){ throw 'MinimumEpoch must be an existing REG_DWORD value.' }
 $current=[int64]$k.GetValue('MinimumEpoch')
 ${epoch === null ? '' : `if(${epoch} -le $current){ throw "MinimumEpoch ${epoch} must be greater than the current $current; the floor is never lowered." }`}
+function Current([string]$name){ @((Get-Item -LiteralPath $r).GetValue($name) | Where-Object { $_ }) }
 function Append([string]$name,[string[]]$add){
-  $values=@($k.GetValue($name) | Where-Object { $_ })
+  $before=Current $name; $values=@($before)
   foreach($x in $add){ if($values -notcontains $x){ $values+=$x; Write-Output "revoked $name $x" } else { Write-Output "already revoked $name $x" } }
+  if((@(Current $name) -join "\`n") -ne ($before -join "\`n")){ throw "$name changed while this script ran; nothing written for it. Re-run the script." }
   Set-ItemProperty -LiteralPath $r -Name $name -Type MultiString -Value ([string[]]$values)
+  $after=Current $name
+  foreach($x in $values){ if($after -notcontains $x){ throw "Read-back of $name is missing $x; re-run the script and check-anchor." } }
 }
+$mutex=New-Object Threading.Mutex($false,'Global\\GenM03AppContainerApprovalRevocation')
+if(-not $mutex.WaitOne(60000)){ throw 'Another revocation script is running; try again.' }
+try {
 ${statementIds.length ? `Append 'StatementIds' ${list(statementIds)}` : ''}
 ${keyIds.length ? `Append 'KeyIds' ${list(keyIds)}` : ''}
-${epoch === null ? '' : `Set-ItemProperty -LiteralPath $r -Name MinimumEpoch -Type DWord -Value ${epoch}
+${epoch === null ? '' : `if([int64](Get-Item -LiteralPath $r).GetValue('MinimumEpoch') -ne $current){ throw 'MinimumEpoch changed while this script ran; re-run it.' }
+Set-ItemProperty -LiteralPath $r -Name MinimumEpoch -Type DWord -Value ${epoch}
+if([int64](Get-Item -LiteralPath $r).GetValue('MinimumEpoch') -ne ${epoch}){ throw 'Read-back of MinimumEpoch failed.' }
 Write-Output "MinimumEpoch raised from $current to ${epoch}"`}
+} finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
 Write-Output 'Done. Running hosts re-check currentness on their next poll; verify with check-anchor.'
 `;
 }
@@ -308,6 +349,22 @@ const evidenceSchema = z.object({
   cases: z.array(z.object({caseId: z.string(), status: z.literal('PASS')})),
 });
 const configWithoutApproval = windowsAppContainerHostConfigSchema.omit({approvalRecord: true});
+export const approvalRoleKeyIdsSchema = z.strictObject({securityReview: approvalKeyIdLabel, operatorSourceLock: approvalKeyIdLabel})
+  .refine(ids => ids.securityReview !== ids.operatorSourceLock, 'The two role key ids must differ.');
+
+/** Parses the raw operator config as the host does. approvalRecord is ignored
+ * and approvalRoleKeyIds (added by the host wiring) is validated separately, so
+ * configs for either host schema revision are accepted. */
+function parseOperatorConfig(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The operator config is not a JSON object.');
+  const {approvalRecord: _ignored, approvalRoleKeyIds, ...rest} = raw as Record<string, unknown>;
+  return {config: configWithoutApproval.parse(rest), roleKeyIds: approvalRoleKeyIds === undefined ? undefined : approvalRoleKeyIdsSchema.parse(approvalRoleKeyIds)};
+}
+
+/** The role key ids the host will require for this config (its approvalRoleKeyIds, else the defaults). */
+export function operatorConfigRoleKeyIds(configPath: string): Readonly<Record<ApprovalRole, string>> {
+  return parseOperatorConfig(JSON.parse(readFileSync(configPath, 'utf8'))).roleKeyIds ?? DEFAULT_APPROVAL_ROLE_KEY_IDS;
+}
 /** Repository-relative sources whose git blob ids are bound (host: WINDOWS_APPCONTAINER_SOURCE_FILES). */
 export const APPROVAL_SOURCE_FILES = {
   launcherSourceBlobSha: 'packages/core/windows-appcontainer-launcher.cs',
@@ -316,15 +373,13 @@ export const APPROVAL_SOURCE_FILES = {
 } as const;
 
 /** Recomputes every bound value from the actual bytes: the operator config
- * (validated exactly, approvalRecord ignored), the launcher, the evidence
+ * (validated exactly, approvalRecord ignored, approvalRoleKeyIds checked), the launcher, the evidence
  * artifact named by the config, the source files under `sourceRoot` (the exact
  * tree the host runs) and the worker files. Declared digests are only
  * cross-checked, never copied, and any disagreement throws. */
 export function recomputeApprovalVerifierInput(options: {configPath: string; sourceRoot: string}): ApprovalVerifierInput {
   const raw: unknown = JSON.parse(readFileSync(options.configPath, 'utf8'));
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The operator config is not a JSON object.');
-  const {approvalRecord: _ignored, ...rest} = raw as Record<string, unknown>;
-  const config = configWithoutApproval.parse(rest);
+  const {config} = parseOperatorConfig(raw);
   const approved = config.approvedConfiguration, proof = config.proof;
   const mismatch = (what: string) => new Error(`Binding mismatch: ${what}.`);
   const launcherSha256 = sha256(readFileSync(approved.launcherPath));
@@ -437,17 +492,19 @@ export function checkApprovalRecordOffline(options: {record: unknown; input: App
 }
 
 const USAGE = `windows-appcontainer-approval-tooling <command> [options]
-  generate-key  --role R --private-key ABS --public-key ABS [--key-id ID] [--passphrase-env VAR]
-  anchor-script --public-key F --public-key F --out F.ps1 [--minimum-epoch N]
+  generate-key  --role R --private-key ABS --public-key ABS [--key-id ID] (--passphrase-env VAR | --unencrypted)
+  anchor-script --public-key F --public-key F --out F.ps1 [--minimum-epoch N] [ROLE KEY IDS]
   revoke-script --out F.ps1 [--statement-id UUID]... [--key-id ID|FINGERPRINT]... [--minimum-epoch N]
   check-anchor                              (read-only HKLM read through the host reader)
   host-binding                              (run on the target host as the host user)
   statement     --config F --source-root DIR --machine-sid S --user-sid S --security-review-ref REF
                 --operator-source-lock-ref REF --supersession-epoch N --valid-days 1..30 --out F [--not-before ISO]
   sign          --statement F --role R --private-key F --out F [--key-id ID] [--passphrase-env VAR]
-  assemble      --statement F --signature F --signature F --public-key F --public-key F --out F
+  assemble      --statement F --signature F --signature F --public-key F --public-key F --out F [ROLE KEY IDS]
   check-record  --record F --config F --source-root DIR --machine-sid S --user-sid S
-                (--public-key F --public-key F [--minimum-epoch N] | --hklm-anchor)
+                (--public-key F --public-key F [--minimum-epoch N] | --hklm-anchor) [ROLE KEY IDS]
+ROLE KEY IDS: [--security-review-key-id ID] [--operator-source-lock-key-id ID] (defaults ${DEFAULT_APPROVAL_ROLE_KEY_IDS.securityReview} /
+  ${DEFAULT_APPROVAL_ROLE_KEY_IDS.operatorSourceLock}; check-record takes the config's approvalRoleKeyIds and refuses differing flags).
 Roles: ${APPROVAL_ROLES.join(', ')}. Outputs are never overwritten. ${TOOLING_NOTICE}`;
 
 const writeNew = (path: string, text: string) => writeFileSync(path, text, {flag: 'wx'});
@@ -470,20 +527,32 @@ export function runApprovalToolingCli(argv: readonly string[], io: {log(line: st
     config: {type: 'string'}, 'source-root': {type: 'string'}, 'machine-sid': {type: 'string'}, 'user-sid': {type: 'string'},
     'security-review-ref': {type: 'string'}, 'operator-source-lock-ref': {type: 'string'}, 'supersession-epoch': {type: 'string'},
     'valid-days': {type: 'string'}, 'not-before': {type: 'string'}, statement: {type: 'string'}, signature: {type: 'string', multiple: true},
-    record: {type: 'string'}, 'hklm-anchor': {type: 'boolean'},
+    record: {type: 'string'}, 'hklm-anchor': {type: 'boolean'}, unencrypted: {type: 'boolean'},
+    'security-review-key-id': {type: 'string'}, 'operator-source-lock-key-id': {type: 'string'},
   }});
   const need = <K extends keyof typeof values>(name: K): NonNullable<(typeof values)[K]> => { const value = values[name]; if (value === undefined) throw new Error(`--${String(name)} is required.\n${USAGE}`); return value as NonNullable<(typeof values)[K]>; };
   const singleKeyId = () => { const ids = values['key-id'] ?? []; if (ids.length > 1) throw new Error('--key-id may be given once.'); return ids[0]; };
   const publicKeys = () => need('public-key').map(readRolePublicKey);
   const epoch = () => values['minimum-epoch'] === undefined ? undefined : intOption(values['minimum-epoch'], 'minimum-epoch');
+  const roleKeyIds = (fromConfig?: Readonly<Record<ApprovalRole, string>>): Record<ApprovalRole, string> => {
+    const flags: Record<ApprovalRole, string | undefined> = {securityReview: values['security-review-key-id'], operatorSourceLock: values['operator-source-lock-key-id']};
+    const ids = {...(fromConfig ?? DEFAULT_APPROVAL_ROLE_KEY_IDS)};
+    for (const role of APPROVAL_ROLES) {
+      const flag = flags[role];
+      if (flag === undefined) continue;
+      if (fromConfig && flag !== fromConfig[role]) throw new Error(`The ${role} key id ${flag} differs from the id ${fromConfig[role]} the config requires.`);
+      ids[role] = approvalKeyIdLabel.parse(flag);
+    }
+    return approvalRoleKeyIdsSchema.parse(ids);
+  };
   const recompute = () => ({input: recomputeApprovalVerifierInput({configPath: need('config'), sourceRoot: need('source-root')}), hostBinding: hostBindingFromSids(need('machine-sid'), need('user-sid'))});
   switch (command) {
     case 'generate-key': {
-      const key = generateRoleKey({role: need('role') as ApprovalRole, keyId: singleKeyId(), privateKeyPath: need('private-key'), publicKeyPath: need('public-key')[0]!, passphrase: passphraseFrom(values['passphrase-env'], io.env)});
-      io.log(JSON.stringify({generated: key, privateKey: 'written with an owner-only ACL; keep it under the role custodian, never commit or share it', notice: TOOLING_NOTICE}, null, 2));
+      const key = generateRoleKey({role: need('role') as ApprovalRole, keyId: singleKeyId(), privateKeyPath: need('private-key'), publicKeyPath: need('public-key')[0]!, passphrase: passphraseFrom(values['passphrase-env'], io.env), unencrypted: values.unencrypted});
+      io.log(JSON.stringify({generated: key, privateKey: 'written custodian-only (owner and sole ACE); keep it under the role custodian, never commit or share it', notice: TOOLING_NOTICE}, null, 2));
       return 0;
     }
-    case 'anchor-script': writeNew(need('out'), buildTrustAnchorProvisioningScript({keys: publicKeys(), minimumEpoch: epoch()})); io.log(`Wrote ${values.out}. Review it, then run it in an elevated administrator PowerShell.`); return 0;
+    case 'anchor-script': writeNew(need('out'), buildTrustAnchorProvisioningScript({keys: publicKeys(), minimumEpoch: epoch(), roleKeyIds: roleKeyIds()})); io.log(`Wrote ${values.out}. Review it, then run it in an elevated administrator PowerShell.`); return 0;
     case 'revoke-script': writeNew(need('out'), buildRevocationScript({statementIds: values['statement-id'], keyIds: values['key-id'], minimumEpoch: epoch()})); io.log(`Wrote ${values.out}. Review it, then run it in an elevated administrator PowerShell.`); return 0;
     case 'check-anchor': { const anchor = readWindowsTrustAnchor(); io.log(JSON.stringify(anchor, null, 2)); return anchor.status === 'AVAILABLE' ? 0 : 2; }
     case 'host-binding': {
@@ -508,15 +577,16 @@ export function runApprovalToolingCli(argv: readonly string[], io: {log(line: st
       return 0;
     }
     case 'assemble': {
-      const record = assembleApprovalRecord({statementText: readFileSync(need('statement'), 'utf8'), signatures: need('signature').map(path => roleSignatureSchema.parse(JSON.parse(readFileSync(path, 'utf8')))), trustedKeys: publicKeys()});
+      const record = assembleApprovalRecord({statementText: readFileSync(need('statement'), 'utf8'), signatures: need('signature').map(path => roleSignatureSchema.parse(JSON.parse(readFileSync(path, 'utf8')))), trustedKeys: publicKeys(), roleKeyIds: roleKeyIds()});
       writeNew(need('out'), `${JSON.stringify(record, null, 2)}\n`);
       io.log(`Wrote ${values.out}. ${TOOLING_NOTICE}`);
       return 0;
     }
     case 'check-record': {
       const {input, hostBinding} = recompute();
+      const ids = roleKeyIds(operatorConfigRoleKeyIds(need('config')));
       const anchor = values['hklm-anchor'] ? readWindowsTrustAnchor() : anchorFromPublicKeys(publicKeys(), {minimumEpoch: epoch()});
-      const result = checkApprovalRecordOffline({record: JSON.parse(readFileSync(need('record'), 'utf8')), input, hostBinding, anchor});
+      const result = checkApprovalRecordOffline({record: JSON.parse(readFileSync(need('record'), 'utf8')), input, hostBinding, anchor, roleKeyIds: ids});
       io.log(JSON.stringify({offlineCheck: result.ok ? 'PASS' : 'FAIL', result: result.ok ? {statementId: result.statementId} : result, notice: 'Offline check: the host token is not inspected and nothing is recorded. A pass is not host verification and not approval.'}, null, 2));
       return result.ok ? 0 : 2;
     }

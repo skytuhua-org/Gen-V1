@@ -5,13 +5,13 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {afterAll, describe, expect, it} from 'vitest';
 import {approvalConfigurationSha256, hostBindingSha256, parseCanonicalJson, type ApprovalRole} from '../packages/core/windows-appcontainer-approval-verifier.ts';
-import {evaluateTrustAnchorSnapshot, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
+import {WINDOWS_DIR, evaluateTrustAnchorSnapshot, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
 import {REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha} from '../packages/core/windows-appcontainer-host-config.ts';
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 import {
   APPROVAL_SOURCE_FILES, anchorFromPublicKeys, approvalPolicyPathsUnder, assembleApprovalRecord, buildApprovalStatement, buildRevocationScript,
   buildTrustAnchorProvisioningScript, checkApprovalRecordOffline, checkRoleKeySet, generateRoleKey, hostBindingFromSids, loadRolePrivateKey,
-  parseApprovalStatementText, privateKeyAclProblem, readRolePublicKey, recomputeApprovalVerifierInput, runApprovalToolingCli, signApprovalStatement,
+  operatorConfigRoleKeyIds, parseApprovalStatementText, privateKeyAclProblem, readRolePublicKey, recomputeApprovalVerifierInput, runApprovalToolingCli, signApprovalStatement,
   writeRestrictedSecretFile, type RolePublicKey,
 } from '../scripts/windows-appcontainer-approval-tooling.ts';
 
@@ -19,6 +19,7 @@ import {
 // temporary directory and deleted afterwards. None of it is an organisational
 // approval, a real signer or a real trust anchor. No registry key is written.
 const REPO = resolve(import.meta.dirname, '..');
+const SYSTEM32 = (...parts: string[]) => join(WINDOWS_DIR, 'System32', ...parts);
 const TMP = mkdtempSync(join(tmpdir(), 'gen-approval-tooling-'));
 afterAll(() => rmSync(TMP, {recursive: true, force: true}));
 let n = 0;
@@ -29,7 +30,7 @@ const NOW = new Date('2026-12-02T12:00:00Z');
 
 function synthKey(role: ApprovalRole, keyId?: string) {
   const privateKeyPath = fresh(`${role}.pem`), publicKeyPath = fresh(`${role}.pub.json`);
-  const key = generateRoleKey({role, keyId, privateKeyPath, publicKeyPath});
+  const key = generateRoleKey({role, keyId, privateKeyPath, publicKeyPath, unencrypted: true});
   return {key, publicKeyPath, privateKeyPath, privateKey: loadRolePrivateKey(readFileSync(privateKeyPath, 'utf8'))};
 }
 const review = synthKey('securityReview'), lock = synthKey('operatorSourceLock');
@@ -73,11 +74,17 @@ describe('role key generation (synthetic keys in a temp dir)', () => {
     expect(() => loadRolePrivateKey(readFileSync(privateKeyPath, 'utf8'))).toThrow();
     expect(loadRolePrivateKey(readFileSync(privateKeyPath, 'utf8'), 'synthetic-passphrase').asymmetricKeyType).toBe('ed25519');
   });
+  it('requires a passphrase of at least 12 characters or an explicit unencrypted acknowledgement', () => {
+    const paths = () => ({privateKeyPath: fresh('p.pem'), publicKeyPath: fresh('p.pub.json')});
+    expect(() => generateRoleKey({role: 'securityReview', ...paths()})).toThrow(/passphrase or explicitly acknowledge/);
+    expect(() => generateRoleKey({role: 'securityReview', ...paths(), passphrase: 'short'})).toThrow(/at least 12/);
+    expect(() => generateRoleKey({role: 'securityReview', ...paths(), passphrase: 'synthetic-passphrase', unencrypted: true})).toThrow(/not both/);
+  });
   it('refuses relative paths, overwrites, unknown roles and any path inside a git work tree', () => {
-    expect(() => generateRoleKey({role: 'securityReview', privateKeyPath: 'key.pem', publicKeyPath: fresh('a.json')})).toThrow(/absolute/);
-    expect(() => generateRoleKey({role: 'securityReview', privateKeyPath: review.privateKeyPath, publicKeyPath: fresh('b.json')})).toThrow();
-    expect(() => generateRoleKey({role: 'securityReview', privateKeyPath: fresh('c.pem'), publicKeyPath: review.publicKeyPath})).toThrow(/already exists/);
-    expect(() => generateRoleKey({role: 'admin' as ApprovalRole, privateKeyPath: fresh('d.pem'), publicKeyPath: fresh('d.json')})).toThrow();
+    expect(() => generateRoleKey({role: 'securityReview', privateKeyPath: 'key.pem', publicKeyPath: fresh('a.json'), unencrypted: true})).toThrow(/absolute/);
+    expect(() => generateRoleKey({role: 'securityReview', privateKeyPath: review.privateKeyPath, publicKeyPath: fresh('b.json'), unencrypted: true})).toThrow();
+    expect(() => generateRoleKey({role: 'securityReview', privateKeyPath: fresh('c.pem'), publicKeyPath: review.publicKeyPath, unencrypted: true})).toThrow(/already exists/);
+    expect(() => generateRoleKey({role: 'admin' as ApprovalRole, privateKeyPath: fresh('d.pem'), publicKeyPath: fresh('d.json'), unencrypted: true})).toThrow();
     const inRepo = join(REPO, 'tmp-synthetic-never-written.pem');
     expect(() => writeRestrictedSecretFile(inRepo, 'x')).toThrow(/git work tree/);
     expect(existsSync(inRepo)).toBe(false);
@@ -89,6 +96,7 @@ describe('role key generation (synthetic keys in a temp dir)', () => {
     expect(privateKeyAclProblem({...base, reparsePoint: true}, USER)).toMatch(/reparse/);
     expect(privateKeyAclProblem({...base, entries: [...base.entries!, {sid: 'S-1-5-32-544', allow: true, rights: 0x1f01ff, inheritOnly: false, objectInherit: false}]}, USER)).toMatch(/S-1-5-32-544/);
     expect(privateKeyAclProblem({...base, entries: []}, USER)).toMatch(/no access/);
+    expect(privateKeyAclProblem({...base, ownerSid: 'S-1-5-32-544'}, USER)).toMatch(/owned by S-1-5-32-544/);
   });
   it('requires exactly one key per role with the configured ids and distinct material', () => {
     expect(checkRoleKeySet(KEYS).securityReview.keyId).toBe('security-review-v1');
@@ -141,6 +149,10 @@ describe('trust anchor and revocation scripts (generated text only; never execut
     expect(script).toContain('if(3 -le $current)');
     expect(script).toContain('-Name MinimumEpoch -Type DWord -Value 3');
     expect(script).not.toMatch(/Remove-Item|Remove-ItemProperty/);
+    expect(script).toContain('Threading.Mutex');
+    expect(script).toContain('changed while this script ran');
+    expect(script).toContain('Read-back of $name');
+    expect(script).toContain('Read-back of MinimumEpoch');
     expect(buildRevocationScript({statementIds: [id]})).not.toContain('MinimumEpoch -Type DWord');
     expect(() => buildRevocationScript({})).toThrow(/Nothing to revoke/);
     expect(() => buildRevocationScript({statementIds: ['not-a-uuid']})).toThrow(/UUID/);
@@ -169,6 +181,20 @@ describe('binding recomputation from the actual bytes', () => {
     expect(recompute({artifact: {hostTokenContext: {integrityLevel: 'High', elevated: true, administratorsGroupMember: true}}})).toThrow();
     expect(recompute({artifact: {host: {platform: 'win32', osRelease: '10.0.1'}}})).toThrow(/osRelease/);
     expect(() => recomputeApprovalVerifierInput({configPath: fixture().configPath, sourceRoot: TMP})).toThrow();
+  });
+  it('accepts host-wiring configs with approvalRoleKeyIds and binds them into configurationSha256', () => {
+    const {configPath, config} = fixture();
+    const rotated = fresh('rotated-config.json'), ids = {securityReview: 'security-review-v2', operatorSourceLock: 'operator-source-lock-v1'};
+    writeFileSync(rotated, JSON.stringify({...config, approvalRoleKeyIds: ids}));
+    expect(recomputeApprovalVerifierInput({configPath: rotated, sourceRoot: REPO}).configurationSha256).toBe(approvalConfigurationSha256({...config, approvalRoleKeyIds: ids}));
+    expect(recomputeApprovalVerifierInput({configPath: rotated, sourceRoot: REPO}).configurationSha256).not.toBe(recomputeApprovalVerifierInput({configPath, sourceRoot: REPO}).configurationSha256);
+    expect(operatorConfigRoleKeyIds(rotated)).toEqual(ids);
+    expect(operatorConfigRoleKeyIds(configPath)).toEqual({securityReview: 'security-review-v1', operatorSourceLock: 'operator-source-lock-v1'});
+    const bad = fresh('bad-ids.json');
+    writeFileSync(bad, JSON.stringify({...config, approvalRoleKeyIds: {securityReview: 'same-v1', operatorSourceLock: 'same-v1'}}));
+    expect(() => recomputeApprovalVerifierInput({configPath: bad, sourceRoot: REPO})).toThrow(/must differ/);
+    writeFileSync(bad + '2', JSON.stringify({...config, approvalRoleKeyIds: {securityReview: 'a-v1', operatorSourceLock: 'b-v1', extra: 'x'}}));
+    expect(() => recomputeApprovalVerifierInput({configPath: bad + '2', sourceRoot: REPO})).toThrow();
   });
   it('derives the host binding from SIDs exactly as the host does', () => {
     expect(hostBindingFromSids(MACHINE, USER)).toBe(hostBindingSha256(MACHINE, USER));
@@ -250,8 +276,41 @@ describe('CLI end to end (synthetic temp keys)', () => {
     expect(run('revoke-script', '--minimum-epoch', '2', '--out', revokePath)).toBe(0);
     expect(() => run('sign', '--statement', statementPath, '--role', 'securityReview', '--private-key', review.privateKeyPath, '--out', fresh('x'), '--passphrase-env', 'MISSING')).toThrow(/empty/);
     expect(() => run('statement', '--bogus')).toThrow();
+    expect(() => run('generate-key', '--role', 'securityReview', '--private-key', fresh('n.pem'), '--public-key', fresh('n.pub.json'))).toThrow(/passphrase or explicitly acknowledge/);
     expect(run('help')).toBe(0);
     expect(run('nope')).toBe(1);
+  });
+});
+
+describe('key rotation with custom role key ids (synthetic)', () => {
+  it('provisions, assembles and checks a record signed by a rotated security-review key named in the config', () => {
+    const lines: string[] = [];
+    const run = (...argv: string[]) => runApprovalToolingCli(argv, {log: line => lines.push(line), env: {}});
+    const v2 = {privateKeyPath: fresh('sr-v2.pem'), publicKeyPath: fresh('sr-v2.pub.json')};
+    expect(run('generate-key', '--role', 'securityReview', '--key-id', 'security-review-v2', '--private-key', v2.privateKeyPath, '--public-key', v2.publicKeyPath, '--unencrypted')).toBe(0);
+    const ids = ['--security-review-key-id', 'security-review-v2'];
+    expect(() => run('anchor-script', '--public-key', v2.publicKeyPath, '--public-key', lock.publicKeyPath, '--out', fresh('a.ps1'))).toThrow(/configured id security-review-v1/);
+    const anchorPath = fresh('a2.ps1');
+    expect(run('anchor-script', '--public-key', v2.publicKeyPath, '--public-key', lock.publicKeyPath, '--out', anchorPath, ...ids)).toBe(0);
+    expect(readFileSync(anchorPath, 'utf8')).toContain('security-review-v2');
+    const {config} = fixture();
+    const configPath = fresh('rot-config.json');
+    writeFileSync(configPath, JSON.stringify({...config, approvalRoleKeyIds: {securityReview: 'security-review-v2', operatorSourceLock: 'operator-source-lock-v1'}}));
+    const bind = ['--config', configPath, '--source-root', REPO, '--machine-sid', MACHINE, '--user-sid', USER];
+    const statementPath = fresh('rot-statement.json'), secSig = fresh('rot-sec.json'), opsSig = fresh('rot-ops.json'), recordPath = fresh('rot-record.json');
+    expect(run('statement', ...bind, '--security-review-ref', 'synthetic-review', '--operator-source-lock-ref', 'synthetic-lock', '--supersession-epoch', '1', '--valid-days', '7', '--out', statementPath)).toBe(0);
+    expect(run('sign', '--statement', statementPath, '--role', 'securityReview', '--key-id', 'security-review-v2', '--private-key', v2.privateKeyPath, '--out', secSig)).toBe(0);
+    expect(run('sign', '--statement', statementPath, '--role', 'operatorSourceLock', '--private-key', lock.privateKeyPath, '--out', opsSig)).toBe(0);
+    const assemble = ['assemble', '--statement', statementPath, '--signature', secSig, '--signature', opsSig, '--public-key', v2.publicKeyPath, '--public-key', lock.publicKeyPath];
+    expect(() => run(...assemble, '--out', fresh('r.json'))).toThrow(/configured id/);
+    expect(run(...assemble, '--out', recordPath, ...ids)).toBe(0);
+    const keys = ['--public-key', v2.publicKeyPath, '--public-key', lock.publicKeyPath];
+    expect(run('check-record', '--record', recordPath, ...bind, ...keys)).toBe(0);
+    expect(lines.at(-1)).toContain('"offlineCheck": "PASS"');
+    expect(() => run('check-record', '--record', recordPath, ...bind, ...keys, '--security-review-key-id', 'security-review-v3')).toThrow(/the config requires/);
+    const oldConfig = fresh('old-config.json');
+    writeFileSync(oldConfig, JSON.stringify(config));
+    expect(run('check-record', '--record', recordPath, '--config', oldConfig, '--source-root', REPO, '--machine-sid', MACHINE, '--user-sid', USER, ...keys)).toBe(2);
   });
 });
 
@@ -259,14 +318,18 @@ describe('private key DACL on Windows', () => {
   it.runIf(process.platform === 'win32')('replaces explicit default-DACL entries such as SYSTEM with a custodian-only DACL', () => {
     const dir = fresh('no-inherit');
     mkdirSync(dir);
-    const whoami = spawnSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {encoding: 'utf8'});
+    const whoami = spawnSync(SYSTEM32('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], {encoding: 'utf8'});
     const sid = /"(S-1-[0-9-]+)"/.exec(whoami.stdout)![1];
     // Nothing inheritable: new files get the token default DACL as explicit ACEs.
-    expect(spawnSync('icacls.exe', [dir, '/inheritance:r', '/grant:r', `*${sid}:F`]).status).toBe(0);
+    expect(spawnSync(SYSTEM32('icacls.exe'), [dir, '/inheritance:r', '/grant:r', `*${sid}:F`]).status).toBe(0);
     const keyPath = join(dir, 'secret.pem');
     writeRestrictedSecretFile(keyPath, 'synthetic secret');
-    const acl = spawnSync('icacls.exe', [keyPath], {encoding: 'utf8'}).stdout;
+    const acl = spawnSync(SYSTEM32('icacls.exe'), [keyPath], {encoding: 'utf8'}).stdout;
     expect(acl).not.toMatch(/NT AUTHORITY\\SYSTEM|BUILTIN\\Administrators|\(I\)/);
+    expect(readFileSync(keyPath, 'utf8')).toBe('synthetic secret');
+    const owner = spawnSync(SYSTEM32('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${keyPath}').GetOwner([Security.Principal.SecurityIdentifier]).Value`], {encoding: 'utf8'}).stdout.trim();
+    expect(owner).toBe(sid);
+    expect(() => writeRestrictedSecretFile(keyPath, 'other')).toThrow(/already exists/);
     expect(readFileSync(keyPath, 'utf8')).toBe('synthetic secret');
   });
 });
