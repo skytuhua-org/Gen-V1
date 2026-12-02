@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M11",
   "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
-  "sourceLockDigest": "97b0e52d9cca06fd203d7dc3bda06990d817b3040b9ea3142c3e970d25cf0ad2",
+  "sourceLockDigest": "a7b3e2e57f5e45b60e8367a32e533119a8c89ed3dfb88c21ce96319f38e63ef1",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
