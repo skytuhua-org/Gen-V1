@@ -3,6 +3,7 @@ import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 import {openApp} from './app-ready';
 import {taskDesignScenes} from '../../scripts/task-design-scenes';
 import {MAP_DATA} from '../../scripts/review-fixtures';
+import type {ScheduleData} from '../../packages/ui-catalog/exploration';
 declare global { interface Window { __taskAnimationCalls: number } }
 
 // Synthetic renderer input; no calendar, terminal, model or external effect.
@@ -37,7 +38,8 @@ test('availability tracks expose all supplied days and proportionate intervals w
   expect((await longBar.boundingBox())!.width/shortWidth).toBeCloseTo(2,1);
   expect((await alternateBar.boundingBox())!.width/shortWidth).toBeCloseTo(1.5,1);
   await short.click();await expect(page.locator('.schedule-selection')).toHaveCount(0);
-  await expect(page.getByText('Opening review',{exact:true})).toHaveCount(1);
+  await expect(short).toHaveCount(1);
+  await expect(page.locator('.schedule-proposal')).not.toContainText('Opening review');
   await expect(short).toContainText('30 min');await expect(long).toContainText('1 hr');
   await expect(page.getByText('America/New_York',{exact:true})).toBeVisible();
 });
@@ -149,6 +151,237 @@ test('a visit proposal follows the map selection and retains only its acknowledg
  await expect(page.getByRole('option',{name:'Implementation review',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Propose visit',exact:true})).toBeDisabled();
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
+});
+
+type OfferMotion='full'|'reduced'|'off';
+type OfferCue={target:'slot'|'action'|'detached';duration:number;frames:Keyframe[]};
+
+async function offeredFixture(page:Page,motion:OfferMotion,action?:Parameters<typeof serveTaskFixture>[2]){
+ const scene=taskDesignScenes().find(item=>item.id==='time-offered')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.artifacts[0].actions.propose={kind:'agent'};
+ snapshot.messages[0].content=scene.request;
+ snapshot.messages[0].role='user';
+ snapshot.threads[0].title=scene.threadTitle??scene.title;
+ snapshot.threads[0].projectName='Task-specific interface review';
+ snapshot.settings.theme='dark';
+ if(motion==='off')snapshot.settings.preferences={motion:'off'};
+ const host=await serveTaskFixture(page,snapshot,action);
+ await page.setViewportSize({width:1920,height:1080});
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ return {host,scene};
+}
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop saved offered window anchors its exact proposal (${motion})`,async({page})=>{
+ let release!:()=>void;
+ const hold=new Promise<void>(resolve=>{release=resolve;});
+ const {host,scene}=await offeredFixture(page,motion,async()=>{await hold;return {accepted:true};});
+ await page.addInitScript(()=>{
+  const cues:OfferCue[]=[];
+  Object.assign(window,{offerCues:cues});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(!this.closest('.schedule-picker')||!Array.isArray(frames))return animation;
+   const target=this.matches('.schedule-interval-band')?'slot':this.textContent?.trim()==='Time proposed'?(this.closest('button')?'action':'detached'):undefined;
+   if(target)cues.push({target,duration:Number(animation.effect?.getTiming().duration),frames});
+   return animation;
+  };
+ });
+ const cues=()=>page.evaluate(()=>(window as unknown as {offerCues:OfferCue[]}).offerCues);
+ try{
+  await openApp(page);
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const schedule=page.locator('.schedule-picker');
+  const first=schedule.getByRole('option',{name:'Design review',exact:true});
+  const blocked=schedule.getByRole('option',{name:'Team review',exact:true});
+  const working=schedule.getByRole('option',{name:'Working session',exact:true});
+  const tentative=schedule.getByRole('option',{name:'Afternoon review',exact:true});
+  const proposal=schedule.locator('.schedule-proposal');
+  const summary=proposal.locator('.schedule-proposal-selection');
+  const send=proposal.getByRole('button',{name:'Propose time',exact:true});
+  const status=proposal.getByRole('status');
+  await expect(send).toBeDisabled();
+  expect.soft(await schedule.getAttribute('data-offer-proposal')).toBe('true');
+  expect.soft(await summary.getByText('Select a time above',{exact:true}).count(),'The primary interval controls supply the idle guidance').toBe(0);
+  await expect(blocked).toBeDisabled();
+  await expect(blocked).toHaveAccessibleDescription(/Unavailable/i);
+  await expect(tentative).toHaveAccessibleDescription(/Tentative/i);
+  await expect(working).toHaveAccessibleDescription(/11:30 AM – 1:00 PM.*1 hr 30 min.*Available/i);
+  expect.soft(await blocked.locator('.schedule-slot-label').getByText('Unavailable',{exact:true}).count()).toBe(1);
+  expect.soft(await tentative.locator('.schedule-slot-label').getByText('Tentative',{exact:true}).count()).toBe(1);
+  expect.soft(await working.getByText('Available',{exact:true}).evaluateAll(nodes=>nodes.filter(node=>!node.closest('.sr-only')&&node.getBoundingClientRect().width>1).length)).toBe(0);
+  expect.soft(await working.evaluate(option=>option.getBoundingClientRect().right-option.querySelector('.schedule-interval-ruler')!.getBoundingClientRect().right),'The ruler uses the released availability column').toBeLessThanOrEqual(20);
+  const shortWidth=(await first.locator('.schedule-interval-band').boundingBox())!.width;
+  expect((await working.locator('.schedule-interval-band').boundingBox())!.width/shortWidth).toBeCloseTo(3,1);
+  await first.press('ArrowDown');
+  await expect(working).toBeFocused();
+  await expect(working).toHaveAttribute('aria-selected','true');
+  await expect(working).toHaveAccessibleDescription(/1 hr 30 min.*Available/i);
+  await expect.poll(()=>host.snapshot.userStates[0].values.chosenTime).toMatchObject({selectedId:'long',visibleDate:'2026-11-03'});
+  const duration=motion==='reduced'?80:160;
+  await expect.poll(cues).toEqual(motion==='off'?[]:[{target:'slot',duration,frames:[{opacity:.56},{opacity:1}]}]);
+  await page.reload();
+  await expect(working).toHaveAttribute('aria-selected','true');
+  await page.evaluate(()=>document.fonts.ready);
+  expect(await cues()).toEqual([]);
+  const exactTime='Tue, Nov 3 · 11:30 AM – 1:00 PM · 1 hr 30 min';
+  await expect(summary).toHaveText(exactTime);
+  const original=await send.elementHandle(),ready=await send.boundingBox();
+  const live=await status.count()?await status.elementHandle():null;
+  expect.soft(Boolean(live),'One clipped status is mounted before acknowledgment').toBe(true);
+  await send.press('Enter');
+  const pending=proposal.getByRole('button',{name:'Sending…',exact:true});
+  await expect(pending).toBeDisabled();
+  expect.soft(await pending.getAttribute('aria-disabled')).toBe('true');
+  expect.soft(await pending.evaluate((node,prior)=>node===prior&&node===document.activeElement,original),'The submitted action keeps its mounted node and focus').toBe(true);
+  expect.soft(await pending.boundingBox(),'The proposal has one rectangle through native sending').toEqual(ready);
+  await expect(summary).toHaveText(exactTime);
+  await page.keyboard.press('Enter');
+  release();
+  const visibleReceipt=()=>proposal.getByText('Time proposed',{exact:true}).filter({visible:true})
+   .evaluateAll(nodes=>nodes.filter(node=>getComputedStyle(node).clip==='auto'&&node.getBoundingClientRect().width>1).length);
+  await expect.poll(visibleReceipt).toBe(1);
+  const accepted=proposal.getByRole('button',{name:'Time proposed',exact:true});
+  expect.soft(await accepted.count(),'The visible acknowledgment belongs to the primary action').toBe(1);
+  if(await accepted.count()){
+   await expect(accepted).toBeFocused();
+   await expect(accepted).toBeDisabled();
+   expect(await accepted.boundingBox()).toEqual(ready);
+   expect(await accepted.evaluate((node,prior)=>node===prior,original)).toBe(true);
+  }
+  expect.soft(await summary.innerText()).toBe(exactTime);
+  if(live){
+   await expect(status).toHaveText('Time proposed');
+   expect(await status.evaluate((node,prior)=>node===prior&&node.classList.contains('sr-only'),live)).toBe(true);
+  }
+  await page.keyboard.press('Enter');
+  const same=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/snapshot');
+  host.setInput('windows',structuredClone(scene.inputs.windows));
+  await host.publish();
+  await same;
+  expect(await visibleReceipt()).toBe(1);
+  expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}))).toEqual([
+   {actionId:'propose',payload:{slotId:'long',start:'2026-11-03T11:30:00-08:00',end:'2026-11-03T13:00:00-08:00',timeZone:'America/Los_Angeles'}},
+  ]);
+  expect.soft(await cues()).toEqual(motion==='off'?[]:[{target:'action',duration,frames:[{opacity:.45},{opacity:1}]}]);
+ }finally{release();}
+});
+
+for(const transition of ['source','selection'] as const)test(`desktop offered window rejects an old acknowledgment after ${transition} moves away and returns`,async({page})=>{
+ let release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ let attempts=0;
+ const {host,scene}=await offeredFixture(page,'full',async()=>{
+  attempts+=1;
+  if(attempts===1)await held;
+  if(transition==='source'&&attempts===2)throw new Error('The review proposal could not be submitted.');
+  return {accepted:true};
+ });
+ const source='Supplied review windows from the local planning fixture.';
+ const input={...(scene.inputs.windows as ScheduleData),...(transition==='source'?{source}:{})};
+ if(transition==='source')host.snapshot.data.find(row=>row.id==='input-windows')!.value=input;
+ try{
+  await openApp(page);
+  const schedule=page.locator('.schedule-picker');
+  const proposal=schedule.locator('.schedule-proposal');
+  const summary=proposal.locator('.schedule-proposal-selection');
+  const pending=proposal.getByRole('button',{name:'Sending…',exact:true});
+  const ready=proposal.getByRole('button',{name:'Propose time',exact:true});
+  const accepted=proposal.getByRole('button',{name:'Time proposed',exact:true});
+  const afternoon=schedule.getByRole('option',{name:'Afternoon review',exact:true});
+  const another=schedule.getByRole('option',{name:'Working session',exact:true});
+  const exactInitial='Wed, Nov 4 · 2:00 PM – 2:45 PM · 45 min';
+  await afternoon.click();
+  if(transition==='source'){
+   await schedule.getByText('Source',{exact:true}).press('Enter');
+   await expect(schedule.getByText(source,{exact:true})).toBeVisible();
+   await schedule.getByText('Source',{exact:true}).press('Enter');
+  }
+  await expect(afternoon).toHaveAttribute('aria-selected','true');
+  await expect(schedule.getByText('Confirm with the reviewer.',{exact:true})).toBeVisible();
+  await expect(summary).toHaveText(exactInitial);
+  const originalAction=await ready.elementHandle();
+  await ready.press('Enter');
+  await expect(pending).toBeDisabled();
+  await expect.poll(()=>attempts).toBe(1);
+  if(transition==='source'){
+   host.setInput('windows',{...input,slots:input.slots.map(slot=>slot.id==='next'?{...slot,availability:'unavailable'}:slot)});
+   await host.publish();
+   await expect(afternoon).toBeDisabled();
+   await expect(schedule.getByText('This window is no longer available. Choose another.',{exact:true})).toBeVisible();
+   await expect(summary).toHaveText(exactInitial);
+   host.setInput('windows',{...input,slots:input.slots.filter(slot=>slot.id!=='next')});
+   await host.publish();
+   await expect(afternoon).toHaveCount(0);
+   await expect(schedule.getByText('The selected window is no longer supplied. Choose another.',{exact:true})).toBeVisible();
+  }else{
+   await another.click();
+   await expect(another).toHaveAttribute('aria-selected','true');
+   await expect(summary).toHaveText(exactInitial);
+   await afternoon.click();
+   await expect(afternoon).toHaveAttribute('aria-selected','true');
+  }
+  await expect(summary).toHaveText(exactInitial);
+  expect(await pending.evaluate((node,prior)=>node===prior,originalAction)).toBe(true);
+  const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/commands'&&res.request().postDataJSON().type==='action.submit');
+  release();
+  await response;
+  await expect(ready).toBeVisible();
+  if(transition==='source'){
+   await expect(ready).toBeDisabled();
+   host.setInput('windows',input);
+   await host.publish();
+   await expect(afternoon).toHaveAttribute('aria-selected','true');
+  }
+  await expect(ready).toBeEnabled();
+  await expect(accepted).toHaveCount(0);
+  await expect(proposal.getByText('Time proposed',{exact:true}).filter({visible:true})).toHaveCount(0);
+  if(transition==='source'){
+   host.setInput('windows',{...input,slots:input.slots.map(slot=>slot.id==='next'?{...slot,start:'2026-11-04T14:15:00-08:00'}:slot)});
+   await host.publish();
+   await expect(summary).toHaveText('Wed, Nov 4 · 2:15 PM – 2:45 PM · 30 min');
+   await ready.press('Enter');
+   await expect(schedule.getByText('The review proposal could not be submitted.',{exact:true})).toBeVisible();
+   await expect(ready).toBeEnabled();
+   await expect(ready).toBeFocused();
+  }
+  await ready.press('Enter');
+  await expect(accepted).toBeFocused();
+  await expect(accepted).toBeDisabled();
+  await expect(schedule.getByText('The review proposal could not be submitted.',{exact:true})).toHaveCount(0);
+  const slot={slotId:'next',start:'2026-11-04T14:00:00-08:00',end:'2026-11-04T14:45:00-08:00',timeZone:'America/Los_Angeles'};
+  const first={actionId:'propose',payload:slot,dataRevisions:{'input-windows':1}};
+  const retimed={actionId:'propose',payload:{...slot,start:'2026-11-04T14:15:00-08:00'},dataRevisions:{'input-windows':5}};
+  expect(host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload,dataRevisions:payload.dataRevisions})))
+   .toEqual(transition==='source'?[first,retimed,retimed]:[first,first]);
+ }finally{release();}
+});
+
+for(const fallback of ['native operation','passive'] as const)test(`desktop offered window retains ${fallback} schedule controls`,async({page})=>{
+ const {host,scene}=await offeredFixture(page,'full');
+ const artifact=host.snapshot.artifacts[0];
+ if(fallback==='native operation')artifact.actions.propose={kind:'operation',operationId:'synthetic-review-operation'};
+ else delete artifact.spec!.elements.times.props.actionId;
+ const source='Supplied review timeline with exact local window dates.';
+ host.snapshot.data.find(row=>row.id==='input-windows')!.value={...(scene.inputs.windows as ScheduleData),source};
+ await openApp(page);
+ const schedule=page.locator('.schedule-picker');
+ await expect(schedule.getByRole('listbox',{name:'Time windows',exact:true})).toBeVisible();
+ expect(await schedule.getAttribute('data-offer-proposal')).toBeNull();
+ await expect(schedule.getByRole('option',{name:'Working session',exact:true}).getByText('Available',{exact:true})).toBeVisible();
+ await schedule.getByText('Source',{exact:true}).press('Enter');
+ await expect(schedule.getByText(source,{exact:true})).toBeVisible();
+ const send=schedule.getByRole('button',{name:'Propose time',exact:true});
+ if(fallback==='native operation'){
+  await expect(send).toBeDisabled();
+  await expect(schedule.getByText('Select a time above',{exact:true})).toBeVisible();
+  await schedule.getByRole('option',{name:'Working session',exact:true}).click();
+  await expect(send).toBeEnabled();
+ }else await expect(send).toHaveCount(0);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
 });
 
 function savedVisit(values?: Record<string, unknown>) {

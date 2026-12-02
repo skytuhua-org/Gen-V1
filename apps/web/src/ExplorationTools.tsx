@@ -103,8 +103,14 @@ function visitPlace(raw:unknown,selectedId:unknown) {
  return parsed.success?parsed.data.points.find(point=>point.id===selectedId):undefined;
 }
 export function SchedulePicker({element:{props}}:ComponentRenderProps){
- const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),action=useTaskAction(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
+ const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
+ const artifact=useSecureArtifact();
  const linkedVisit=useContext(LinkedVisit)&&Boolean(p.visit);
+ const offeredProposal=!p.visit&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
+ const anchoredProposal=linkedVisit||offeredProposal;
+ const offerScope=offeredProposal?(artifact?.active===false||artifact?.editable===false?null:
+  JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.actionId,p.dataBinding,p.stateKey])):undefined;
+ const action=useTaskAction(offerScope);
  const parsed=useMemo(()=>boundedExplorationData('SchedulePicker',raw)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
  const places=p.visit?store.get(inputPath(p.visit.placesBinding)):undefined,placeId=p.visit?store.get(statePath(p.visit.placeStateKey)):undefined;
@@ -114,12 +120,22 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const selected=slots.find(slot=>slot.id===saved.selectedId);
  const filteredSelection=Boolean(p.visit&&!selected&&data?.slots.some(slot=>slot.id===saved.selectedId));
  const [acceptedWindow,setAcceptedWindow]=useState<string>();
- const [sendingSummary,setSendingSummary]=useState<{placeLabel?:string;details:string}>();
+ const [sendingSummary,setSendingSummary]=useState<{placeLabel?:string;details:string;owner?:string | null}>();
  const receipt=useRef<HTMLSpanElement>(null),slotCue=useRef<Animation|undefined>(undefined),animatedWindow=useRef<string|undefined>(undefined);
  const eligible=selected&&selected.availability!=='unavailable'&&(!p.visit||Boolean(place));
  const selectionKey=data&&selected&&eligible?proposedWindow(selected,data.timeZone,place):undefined;
- const proposed=Boolean(selectionKey&&selectionKey===acceptedWindow);
- const showReceipt=proposed&&(!linkedVisit||!action.busy);
+ const offerIdentity=offerScope&&selectionKey?JSON.stringify([offerScope,selectionKey]):undefined;
+ const activeOffer=useRef(offerIdentity),offerVersion=useRef(0);
+ // An earlier request cannot acknowledge a selection that was withdrawn and restored.
+ useLayoutEffect(()=>{
+  if(activeOffer.current===offerIdentity)return;
+  activeOffer.current=offerIdentity;
+  offerVersion.current++;
+  if(offeredProposal)setAcceptedWindow(undefined);
+ },[offerIdentity,offeredProposal]);
+ const proposalIdentity=offeredProposal?offerIdentity:selectionKey;
+ const proposed=Boolean(proposalIdentity&&proposalIdentity===acceptedWindow);
+ const showReceipt=proposed&&(!anchoredProposal||!action.busy);
  useEffect(()=>{
   if(!showReceipt||linkedVisit&&animatedWindow.current===selectionKey)return;
   if(linkedVisit)animatedWindow.current=selectionKey;
@@ -138,7 +154,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const slotKeyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(isComposing(event)||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const available=slots.filter(slot=>slot.availability!=='unavailable');if(!available.length)return;const current=available.findIndex(slot=>slot.id===slots[index].id),next=event.key==='Home'?0:event.key==='End'?available.length-1:(current+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+available.length)%available.length;const target=event.currentTarget.closest('.schedule-slots')?.querySelector<HTMLButtonElement>(`[data-slot-index="${slots.indexOf(available[next])}"]`);choose(available[next],target);target?.focus();};
  const {date:dateFormat,time:timeFormat,range:rangeDateFormat}=formatsFor(data.timeZone);
  const submit=async()=>{
-  if(!p.actionId||action.busy||(linkedVisit&&(!eligible||proposed)))return;
+  if(!p.actionId||action.busy||(anchoredProposal&&(!eligible||proposed))||offerScope===null)return;
   const currentData=store.get(inputPath(p.dataBinding));
   const latest=boundedExplorationData('SchedulePicker',currentData)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(currentData):null;
   const current=latest?.success?latest.data.slots.find(slot=>slot.id===object(store.get(statePath(p.stateKey))).selectedId):null;
@@ -151,18 +167,22 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   const currentFormats=formatsFor(latest.data.timeZone);
   const details=`${currentFormats.date.format(new Date(current.start))} · ${slotTime(current,currentFormats.time,currentFormats.range)} · ${slotDuration(current)}`;
   setSelectionError('');
-  setSendingSummary({placeLabel:currentPlace?.label,details});
+  const request={placeLabel:currentPlace?.label,details,owner:offerScope},submittedVersion=offerVersion.current;
+  setSendingSummary(request);
   const accepted=await action.run(p.actionId,{slotId:current.id,start:current.start,end:current.end,timeZone:latest.data.timeZone,...(currentPlace?{pointId:currentPlace.id}:{})});
-  if(accepted)setAcceptedWindow(submitted);
-  setSendingSummary(undefined);
+  if(accepted&&(!offeredProposal||submittedVersion===offerVersion.current&&offerIdentity===activeOffer.current)){
+   setAcceptedWindow(offeredProposal?offerIdentity:submitted);
+  }
+  setSendingSummary(previous=>previous===request?undefined:previous);
  };
  const selectedLabel=selected&&eligible?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)} · ${slotDuration(selected)}`:undefined;
- const placeLabel=sendingSummary?sendingSummary.placeLabel:place?.label;
- const itinerary=sendingSummary?sendingSummary.details:selectedLabel;
+ const pendingSummary=!offeredProposal||action.busy&&sendingSummary?.owner===offerScope?sendingSummary:undefined;
+ const placeLabel=pendingSummary?pendingSummary.placeLabel:place?.label;
+ const itinerary=pendingSummary?pendingSummary.details:selectedLabel;
  const phase=action.busy?'sending':showReceipt?'sent':'ready';
- const proposalLabels={ready:p.actionLabel??'Propose this time',sending:'Sending…',sent:'Visit proposed'};
- const proposalDisabled=action.busy||!eligible||proposed;
- return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} data-visit-proposal={linkedVisit||undefined} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
+ const proposalLabels={ready:p.actionLabel??'Propose this time',sending:'Sending…',sent:p.visit?'Visit proposed':'Time proposed'};
+ const proposalDisabled=action.busy||!eligible||proposed||offerScope===null;
+ return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} data-visit-proposal={linkedVisit||undefined} data-offer-proposal={offeredProposal||undefined} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
   {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
    const first=group[0],end=start+span;
    return <section key={date} className="schedule-day" role="group" aria-labelledby={`${id}-day-${dayIndex}`}>
@@ -170,14 +190,23 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
      <h4 id={`${id}-day-${dayIndex}`}><CalendarDays size={14} aria-hidden="true"/>{dateFormat.format(new Date(first.start))}</h4>
      <div className="schedule-time-axis" aria-hidden="true"><span>{timeFormat.format(new Date(start))}</span><span>{timeFormat.format(new Date(start+span/2))}</span><span>{timeFormat.format(new Date(end))}</span></div>
     </div>
-    {group.map(slot=>{const index=slots.indexOf(slot),chosen=selected?.id===slot.id,disabled=slot.availability==='unavailable',firstAvailable=slots.findIndex(item=>item.availability!=='unavailable');return <div key={slot.id} className="schedule-window" data-selected={chosen}>
+    {group.map(slot=>{
+     const index=slots.indexOf(slot),chosen=selected?.id===slot.id,disabled=slot.availability==='unavailable',firstAvailable=slots.findIndex(item=>item.availability!=='unavailable');
+     const regular=slot.availability==='available',selectedTentative=chosen&&slot.availability==='tentative';
+     const availability=<span id={`${id}-availability-${index}`} className={`schedule-availability is-${slot.availability}${offeredProposal&&regular?' sr-only':''}`}>
+      {selectedTentative&&offeredProposal?<><span className="sr-only">Selected · </span>Tentative</>:
+       disabled?'Unavailable':selectedTentative?'Selected · Tentative':regular?chosen&&!offeredProposal?'Selected':'Available':'Tentative'}
+     </span>;
+     return <div key={slot.id} className="schedule-window" data-selected={chosen}>
      <button type="button" role="option" className={`schedule-interval is-${slot.availability}`} aria-label={slot.label??slotTime(slot,timeFormat,rangeDateFormat)} aria-describedby={`${id}-slot-${index} ${id}-availability-${index}`} aria-selected={chosen} aria-disabled={disabled} disabled={disabled} data-slot-index={index} tabIndex={chosen&&!disabled||(!selected||selected.availability==='unavailable')&&firstAvailable===index?0:-1} onClick={event=>choose(slot,event.currentTarget)} onKeyDown={event=>slotKeyboard(event,index)}>
       <span className="schedule-slot-description">
-       <span className="schedule-slot-label"><span className="schedule-choice" aria-hidden="true">{chosen&&<Check size={12}/>}</span>{slot.label??'Time window'}</span>
+       <span className="schedule-slot-label"><span className="schedule-choice" aria-hidden="true">{chosen&&<Check size={12}/>}</span>
+        {offeredProposal?<span className="schedule-offer-label">{slot.label??'Time window'}{availability}</span>:slot.label??'Time window'}
+       </span>
        <span className="schedule-slot-time" id={`${id}-slot-${index}`}><strong>{slotTime(slot,timeFormat,rangeDateFormat)}</strong><small>{slotDuration(slot)}</small></span>
       </span>
       <span className="schedule-interval-ruler" aria-hidden="true"><span className="schedule-interval-band" style={{left:`${(Date.parse(slot.start)-start)/span*100}%`,width:`${(Date.parse(slot.end)-Date.parse(slot.start))/span*100}%`}}>{chosen&&<Check size={15}/>}</span></span>
-      <span id={`${id}-availability-${index}`} className={`schedule-availability is-${slot.availability}`}>{disabled?'Unavailable':chosen?slot.availability==='tentative'?'Selected · Tentative':'Selected':slot.availability==='tentative'?'Tentative':'Available'}</span>
+      {!offeredProposal&&availability}
      </button>
      {chosen&&slot.detail&&<p className="schedule-slot-detail">{slot.detail}</p>}
     </div>;})}
@@ -186,10 +215,10 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   {Boolean(saved.selectedId)&&!selected&&<p role="status" className="schedule-change-notice">{filteredSelection?'Choose a window for the selected place.':'The selected window is no longer supplied. Choose another.'}</p>}
   {selected?.availability==='unavailable'&&<p role="status" className="schedule-change-notice">This window is no longer available. Choose another.</p>}
   {p.actionId&&<footer className="exploration-footer schedule-proposal">
-   <span className="schedule-proposal-selection" aria-live={linkedVisit?undefined:'polite'}>
-    {linkedVisit?<>
+   <span className="schedule-proposal-selection" aria-live={anchoredProposal?undefined:'polite'}>
+    {anchoredProposal?<>
      {placeLabel&&<strong>{placeLabel}</strong>}
-     {itinerary?<span>{itinerary}</span>:!place&&slots.length>0?<span>Select a place on the map</span>:null}
+     {itinerary?<span>{itinerary}</span>:linkedVisit&&!place&&slots.length>0?<span>Select a place on the map</span>:null}
     </>:<>
      {showReceipt&&<span className="schedule-proposal-receipt" ref={receipt}><Check size={13} aria-hidden="true"/>{p.visit?'Visit proposed':'Time proposed'}</span>}
      {sendingSummary?<span>{sendingSummary.placeLabel?`${sendingSummary.placeLabel} · ${sendingSummary.details}`:sendingSummary.details}</span>:<>
@@ -198,15 +227,16 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
      </>}
     </>}
    </span>
-   {linkedVisit?<>
-    <button type="button" className="primary schedule-visit-action" aria-disabled={proposalDisabled||undefined}
+   {offeredProposal&&<Source text={data.source}/>}
+   {anchoredProposal?<>
+    <button type="button" className="primary schedule-proposal-action" aria-disabled={proposalDisabled||undefined}
      aria-busy={action.busy||undefined} aria-label={proposalLabels[phase]} data-phase={phase} onClick={()=>void submit()}>
      {Object.entries(proposalLabels).map(([key,label])=><span key={key} ref={key==='sent'?receipt:undefined}
       data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
     </button>
-    <span className="sr-only" role="status">{showReceipt?'Visit proposed':''}</span>
+    <span className="sr-only" role="status">{showReceipt?proposalLabels.sent:''}</span>
    </>:<button type="button" className="primary" disabled={proposalDisabled} onClick={()=>void submit()}>{action.busy?'Sending…':proposalLabels.ready}</button>}
-  </footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  </footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}{!offeredProposal&&<Source text={data.source}/>}
  </section>;
 }
 

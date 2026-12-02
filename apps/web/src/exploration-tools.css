@@ -135,13 +135,51 @@
 .schedule-picker[data-visit-proposal] .schedule-interval {min-height:48px;padding-block:5px;}
 .schedule-picker[data-visit-proposal] .schedule-proposal {grid-template-columns:minmax(0,1fr) fit-content(50%);}
 .schedule-picker[data-visit-proposal] .schedule-proposal-selection {overflow-wrap:anywhere;}
-.schedule-visit-action {display:inline-grid;place-items:center;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
-.schedule-visit-action>span {grid-area:1 / 1;visibility:hidden;min-width:0;}
-.schedule-visit-action>span[data-active] {visibility:visible;}
-.schedule-proposal .schedule-visit-action[aria-disabled=true] {opacity:.55;cursor:default;background:var(--accent-solid);}
-.schedule-proposal button.primary.schedule-visit-action[data-phase=sent] {opacity:1;color:var(--success);background:transparent;}
+.schedule-proposal-action {display:inline-grid;place-items:center;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.schedule-proposal-action>span {grid-area:1 / 1;visibility:hidden;min-width:0;}
+.schedule-proposal-action>span[data-active] {visibility:visible;}
+.schedule-proposal .schedule-proposal-action[aria-disabled=true] {opacity:.55;cursor:default;background:var(--accent-solid);}
+.schedule-proposal button.primary.schedule-proposal-action[data-phase=sent] {opacity:1;color:var(--success);background:transparent;}
 @container exploration (max-width:270px) {
  .schedule-picker .schedule-proposal,.schedule-picker[data-visit-proposal] .schedule-proposal {grid-template-columns:minmax(0,1fr);}
+}
+
+.schedule-picker[data-offer-proposal] .schedule-day {margin-top:8px;}
+.schedule-picker[data-offer-proposal] .schedule-day:first-child {margin-top:0;}
+.schedule-picker[data-offer-proposal] :is(.schedule-day-heading,.schedule-interval) {
+ grid-template-columns:minmax(165px,204px) minmax(0,1fr);
+}
+.schedule-picker[data-offer-proposal] .schedule-day-heading {padding-block:6px;}
+.schedule-picker[data-offer-proposal] .schedule-interval {min-height:48px;padding-block:5px;}
+.schedule-picker[data-offer-proposal] .schedule-slot-label {align-items:flex-start;}
+.schedule-picker[data-offer-proposal] .schedule-choice {margin-top:1px;}
+.schedule-offer-label {min-width:0;overflow-wrap:anywhere;}
+.schedule-offer-label .schedule-availability:not(.sr-only) {margin-inline-start:6px;white-space:nowrap;font-weight:400;}
+.schedule-picker[data-offer-proposal] .schedule-slot-detail {padding:0 12px 6px 35px;}
+.schedule-picker[data-offer-proposal] .schedule-proposal {
+ grid-template-columns:minmax(0,1fr) fit-content(50%);grid-template-areas:'selection action';
+ align-items:start;padding-top:8px;margin-top:8px;
+}
+.schedule-picker[data-offer-proposal] .schedule-proposal:has(>.exploration-source) {
+ grid-template-columns:minmax(min(100px,18%),1fr) fit-content(32%) fit-content(46%);
+ grid-template-areas:'selection source action';
+}
+.schedule-picker[data-offer-proposal] .schedule-proposal-selection {grid-area:selection;min-height:36px;}
+.schedule-picker[data-offer-proposal] .schedule-proposal-action {grid-area:action;}
+.schedule-picker[data-offer-proposal] .schedule-proposal > .exploration-source {
+ grid-area:source;min-width:0;margin:0;overflow-wrap:anywhere;
+}
+.schedule-picker[data-offer-proposal] .schedule-proposal > .exploration-source > summary {min-height:36px;margin-inline-start:auto;padding-block:8px;}
+.schedule-picker[data-offer-proposal] .schedule-proposal > .exploration-source > :is(p,a) {display:block;margin:2px 0 0;overflow-wrap:anywhere;}
+@container exploration (max-width:420px) {
+ .schedule-picker[data-offer-proposal] :is(.schedule-day-heading,.schedule-interval) {grid-template-columns:minmax(0,1fr);}
+ .schedule-picker[data-offer-proposal] .schedule-proposal:has(>.exploration-source) {
+  grid-template-columns:minmax(0,1fr) fit-content(50%);grid-template-areas:'selection action' 'source source';
+ }
+}
+@container exploration (max-width:270px) {
+ .schedule-picker[data-offer-proposal] .schedule-proposal {grid-template-columns:minmax(0,1fr);grid-template-areas:'selection' 'action';}
+ .schedule-picker[data-offer-proposal] .schedule-proposal:has(>.exploration-source) {grid-template-columns:minmax(0,1fr);grid-template-areas:'selection' 'action' 'source';}
 }
 
 .log-explorer[data-presentation=incident] .log-search {padding:4px 9px;}

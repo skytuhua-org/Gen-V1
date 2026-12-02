@@ -80,12 +80,17 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
  const actionIds=new Set(Object.values(scene.spec.elements).flatMap(node=>['actionId','onOpenActionId','feedbackActionId'].flatMap(key=>typeof node.props[key]==='string'?[String(node.props[key])]:[])));
  for(const id of [...actionIds,'resolve','merge','answer','ask'])snapshot.artifacts[0].actions[id]={kind:'agent'};
  let host!:FixtureHost;
+ let acknowledgeTimeProposal:(()=>void)|undefined;
  const publish=async()=>{snapshot.artifacts[0].updatedAt=new Date().toISOString();await host.publish();};
  const phase=async(value:PRPhase,completed=0)=>{host.setInput('graph',graphData(value,completed));snapshot.artifacts[0].spec=graphSpec('vertical',value);snapshot.artifacts[0].revision++;await publish();};
  host=await serveTaskFixture(page,snapshot,async command=>{
   const actionId=command.payload.actionId;
   if(scene.id.startsWith('pr-')&&actionId==='resolve'){await phase('resolving');await delay(1100);await phase('resolving',8);await delay(900);await phase('resolving',42);await delay(600);await phase('ready');}
   else if(scene.id.startsWith('pr-')&&actionId==='merge'){await phase('merging');await delay(1600);await phase('merged');}
+  else if(scene.id==='time-offered'&&actionId==='propose'){
+   expect(acknowledgeTimeProposal).toBeUndefined();
+   await new Promise<void>(resolve=>{acknowledgeTimeProposal=resolve;});
+  }
   else if((scene.id==='records'&&actionId==='submitRecords')||
    (scene.id==='review-patch'&&actionId==='sendReview')||
    (scene.id==='time-visits'&&actionId==='propose')||
@@ -128,7 +133,12 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
  });
  const initialArtifact=snapshot.artifacts[0];
  if(!stills)snapshot.artifacts=[];
- return {...host,credentialWrites,acknowledgeCredential:()=>{
+ return {...host,credentialWrites,acknowledgeTimeProposal:()=>{
+  const acknowledge=acknowledgeTimeProposal;
+  if(!acknowledge)throw new Error('The synthetic time proposal has not arrived');
+  acknowledgeTimeProposal=undefined;
+  acknowledge();
+ },acknowledgeCredential:()=>{
   const acknowledge=acknowledgeCredential;
   if(!acknowledge)throw new Error('The synthetic credential write has not arrived');
   acknowledgeCredential=undefined;
@@ -213,7 +223,34 @@ async function record(){
 async function actions(c:Context){
  const {page,host,scene,chapter,hold,click,mark,check}=c;const button=(name:string)=>page.getByRole('button',{name,exact:true}),tab=(name:string)=>page.getByRole('tab',{name,exact:true});
  const recordedAction=async(locator:Locator,label?:string)=>{const count=host.commands.filter(command=>command.type==='action.submit').length;await click(locator,label);await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(count+1);};
- if(scene.id.startsWith('time-')){
+ if(scene.id==='time-offered'){
+  const schedule=page.getByRole('region',{name:'Design review',exact:true});
+  const option=(name:string)=>schedule.getByRole('option',{name,exact:true});
+  const initial=option('Design review'),tentative=option('Afternoon review'),working=option('Working session');
+  const action=schedule.getByRole('button',{name:'Propose time',exact:true});
+  await expect(option('Team review')).toBeDisabled();
+  await mark('Inspect the tentative window with the keyboard',initial,()=>initial.press('End'));
+  await expect(tentative).toBeFocused();
+  await expect(schedule.getByText('Confirm with the reviewer.',{exact:true})).toBeVisible();
+  await chapter('Tentative window and its supplied note');
+  await mark('Choose the 90-minute working session',tentative,()=>tentative.press('ArrowUp'));
+  await expect(working).toBeFocused();
+  await expect(working).toHaveAttribute('aria-selected','true');
+  await expect.poll(()=>host.snapshot.userStates[0].values.chosenTime).toMatchObject({selectedId:'long',visibleDate:'2026-11-03'});
+  check('SchedulePicker','The supplied time zone, exact range and duration stay attached to the chosen window.');
+  await chapter('Selected working session');
+  await mark('Propose the selected interval with the keyboard',action,async()=>{
+   await action.press('Enter');
+   await expect(schedule.getByRole('button',{name:'Sending…',exact:true})).toBeVisible();
+   await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
+   await chapter('Waiting for the proposal acknowledgment');
+   host.acknowledgeTimeProposal();
+   await expect(schedule.getByText('Time proposed',{exact:true}).first()).toBeVisible();
+  });
+  const submissions=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+  expect(submissions).toEqual([{actionId:'propose',payload:{slotId:'long',start:'2026-11-03T11:30:00-08:00',end:'2026-11-03T13:00:00-08:00',timeZone:'America/Los_Angeles'}}]);
+  await chapter('The source acknowledges the time proposal');
+ }else if(scene.id.startsWith('time-')){
   const visit=scene.id==='time-visits';
   if(visit){
    const venue=button('Select Fern & Fig');
