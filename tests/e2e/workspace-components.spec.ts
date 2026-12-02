@@ -73,14 +73,14 @@ test('package.json suggestions load lazily and Add keeps the panel open with foc
  await expect(page.locator('.pkg-suggestion-row')).toHaveCount(3);
  await expect(page.locator('.pkg-runner')).toHaveText('pnpm');
  await expect(page.getByText('2 scripts skipped.',{exact:true})).toBeVisible();
- await page.locator('.pkg-suggestion').filter({hasText:'build'}).getByRole('button',{name:'Add'}).click();
+ await page.locator('.pkg-suggestion').filter({hasText:'build'}).getByRole('button',{name:/^Add script /}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__workspaceCalls)).toContainEqual(['project.add-script',{name:'build',command:'pnpm run build'}]);
  await expect(page.getByRole('status')).toHaveText('Added build');
  await expect(page.locator('.pkg-suggestion-row')).toHaveCount(2);
  await expect(page.locator('.pkg-add').first()).toBeFocused();
  await expect(toggle).toHaveAttribute('aria-expanded','true');
- await page.locator('.pkg-suggestion').filter({hasText:'test'}).getByRole('button',{name:'Add'}).click();
- await page.locator('.pkg-suggestion').filter({hasText:'lint'}).getByRole('button',{name:'Add'}).click();
+ await page.locator('.pkg-suggestion').filter({hasText:'test'}).getByRole('button',{name:/^Add script /}).click();
+ await page.locator('.pkg-suggestion').filter({hasText:'lint'}).getByRole('button',{name:/^Add script /}).click();
  await expect(page.locator('.pkg-suggestion-row')).toHaveCount(0);
  await expect(toggle).toBeFocused();
 });

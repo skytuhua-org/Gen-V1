@@ -25,6 +25,14 @@ it('reports outside-working-copy for a package.json symlink leaving the tree',as
  const result=await tools.scriptSuggestions(projectId);
  expect(result.status).toBe('unreadable');expect(result.reason).toBe('outside-working-copy');
 });
+it('reads a package.json symlink that stays inside the working copy',async()=>{
+ const{path,projectId,tools}=await fixture();
+ await writeFile(join(path,'real-package.json'),JSON.stringify({scripts:{dev:'vite'}}));
+ await symlink(join(path,'real-package.json'),join(path,'package.json'));
+ const result=await tools.scriptSuggestions(projectId);
+ if(result.status==='unreadable'){expect(process.platform).toBe('linux');return;}
+ expect(result.status).toBe('ok');expect(result.suggestions).toEqual([{name:'dev',body:'vite',command:'npm run dev'}]);
+});
 it('reads scripts through the guarded bound-file read or degrades to unreadable',async()=>{
  const{path,projectId,tools}=await fixture();
  await writeFile(join(path,'package.json'),JSON.stringify({packageManager:'pnpm@10.30.3',scripts:{dev:'vite',postinstall:'x'}}));

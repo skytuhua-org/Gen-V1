@@ -370,10 +370,11 @@ export class ProjectTools{
   const missing:ProjectScriptSuggestions={status:'missing',runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0},unreadable=(reason?:ProjectScriptSuggestions['reason']):ProjectScriptSuggestions=>({status:'unreadable',...(reason?{reason}:{}) ,runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0});
   let data:Buffer;
   try{
-   const info=await lstat(target);
-   if(info.isSymbolicLink()){try{const resolved=await realpath(target);return unreadable(inside(path,resolved)?'not-a-file':'outside-working-copy');}catch{return unreadable('not-a-file');}}
+   const resolved=await realpath(target);
+   if(!inside(path,resolved))return unreadable('outside-working-copy');
+   const info=await lstat(resolved);
    if(!info.isFile())return unreadable('not-a-file');
-   data=await withPathGuard([{path:target,leaf:true,readOnly:true}],signal,()=>readBoundFile(target,256*1024));
+   data=await withPathGuard([{path:resolved,leaf:true,readOnly:true}],signal,()=>readBoundFile(resolved,256*1024));
   }catch(error){
    if((error as NodeJS.ErrnoException).code==='ENOENT')return missing;
    return unreadable(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'?'too-large':undefined);
