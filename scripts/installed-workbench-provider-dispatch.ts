@@ -5,6 +5,8 @@ import {isAbsolute, join, resolve} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
 import {registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import type {Message, Thread} from '../packages/contracts/index.ts';
+import type {ConnectionAccount} from '../packages/contracts/accounts.ts';
+import {accountProfileRoot} from '../packages/runtime/account-profile.ts';
 import type {OwnedProviderFixture} from './owned-opencode-fixture.ts';
 
 export const INSTALLED_WORKBENCH_CASE = Object.freeze({
@@ -59,6 +61,7 @@ export async function seedInstalledWorkbenchProfile(directory: string): Promise<
   const evidenceRoot = await directoryIdentity(directory), profilePath = join(directory, 'host');
   await requireAbsent(profilePath); await mkdir(profilePath);
   const profile = await directoryIdentity(profilePath), stamp = new Date().toISOString(), accountId = '4f99f0ee-5e04-4f1e-a6ca-d7f577dd65ee';
+  const account: ConnectionAccount = {id: accountId, providerId: 'opencode-go', label: 'Owned provider verification fixture', enabled: true, createdAt: stamp, updatedAt: stamp};
   const fixture = INSTALLED_WORKBENCH_CASE;
   const store = new Store(profile.path);
   try {
@@ -69,13 +72,13 @@ export async function seedInstalledWorkbenchProfile(directory: string): Promise<
         store.put('thread', thread.id, thread.id, thread);
         store.put('message', owner.messageId, thread.id, {id: owner.messageId, threadId: thread.id, role: 'assistant', content: owner.text, createdAt: stamp, runId: null} satisfies Message);
       }
-      store.put('account', accountId, null, {id: accountId, providerId: 'opencode-go', label: 'Owned provider verification fixture', enabled: true, createdAt: stamp, updatedAt: stamp});
+      store.put('account', accountId, null, account);
       store.put('settings', 'global', null, {theme: 'dark', modelId: 'opencode-go/minimax-m3.1-flash-free', selectedAccounts: {'opencode-go': accountId}});
       return {fixture: 'installed-workbench-provider-dispatch', threads: 2, assistantMessages: 2};
     });
   } finally {store.close();}
-  const authPath = join(profile.path, 'pi', 'auth.json');
-  await mkdir(join(profile.path, 'pi'), {recursive: true});
+  const authPath = join(accountProfileRoot(profile.path, account), 'pi', 'auth.json');
+  await mkdir(join(accountProfileRoot(profile.path, account), 'pi'), {recursive: true});
   await writeFile(authPath, JSON.stringify({'opencode-go': {type: 'api_key', key: 'owned-verification-key', env: {HARNESS_CONNECTION_KIND: 'opencode-go-v1'}}}, null, 2), {mode: 0o600});
   return {evidenceRoot, profile, accountId, authPath, owner: {threadId: fixture.owner.threadId, messageId: fixture.owner.messageId}, unrelated: {threadId: fixture.unrelated.threadId, messageId: fixture.unrelated.messageId}};
 }
