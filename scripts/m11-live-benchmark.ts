@@ -7,6 +7,7 @@ import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
 import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import {benchmarkRecordSchema, type BenchmarkMeasurement, type BenchmarkRun} from '../packages/contracts/implementation-evidence.ts';
 import {EMPTY_USAGE, type RuntimeAdapter, type RuntimeCallbacks, type StartRun} from '../packages/contracts/index.ts';
+import {benchmarkReportHtml} from './research-baseline.ts';
 
 interface Args {server:string;model:string;out:string;port:number}
 function args(argv:string[]):Args{
@@ -112,12 +113,15 @@ async function main(){
     'Baseline elapsed includes measured server/model cold startup; candidate repeats the byte-identical admitted context on the same warm server slot.',
     'Cost fields are byte budgets, not dollars. Provider dollar cost is unknown and remains null; there were no auxiliary model calls, so background cost bytes are measured zero.',
     'Cache byte input/output are unmeasured and remain null. Separately, the repeated run payload carries the provider-reported cached token count; token counts are never relabelled as bytes.',
+    'This is an exploratory small-sample comparison with one execution per arm; percentile columns in the generated report are single-observation point estimates, not stable distribution measurements.',
    ],
   });
   if(cold.measurement.completionQuality!==1||repeated.measurement.completionQuality!==1)throw new Error('benchmark quality sentinel failed');
   const output={schemaVersion:1,status:'PASS',generatedAt:new Date().toISOString(),toolchain:{llamaCppRelease:'unversioned-server-binary',serverSha256:serverSha,modelSha256:modelSha,serverLogTail:server.log.slice(-4000)},record,cold,repeated};
   writeFileSync(options.out,JSON.stringify(output,null,2)+'\n');
-  console.log(JSON.stringify({status:'PASS',out:options.out,cold:cold.measurement,repeated:repeated.measurement},null,2));
+  const report=options.out.replace(/\.json$/,'-comparison.html');
+  writeFileSync(report,benchmarkReportHtml([record]));
+  console.log(JSON.stringify({status:'PASS',out:options.out,report,cold:cold.measurement,repeated:repeated.measurement},null,2));
  }finally{await stop(server.child);}
 }
 main().catch(error=>{console.error(error instanceof Error?error.message:error);process.exitCode=1;});

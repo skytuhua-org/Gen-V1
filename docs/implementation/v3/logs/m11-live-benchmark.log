@@ -1,10 +1,11 @@
 {
   "status": "PASS",
   "out": "C:\\Users\\Administrator\\repos\\Gen-V1-m11-completion\\docs\\implementation\\v3\\logs\\m11-live-benchmark.json",
+  "report": "C:\\Users\\Administrator\\repos\\Gen-V1-m11-completion\\docs\\implementation\\v3\\logs\\m11-live-benchmark-comparison.html",
   "cold": {
-    "elapsedMs": 1149.1646999999998,
-    "coldStartMs": 326.6254,
-    "firstPublicResponseMs": 815.328,
+    "elapsedMs": 856.6429999999999,
+    "coldStartMs": 339.9511,
+    "firstPublicResponseMs": 506.909,
     "requests": 1,
     "inputBytes": 1467,
     "outputBytes": 16,
@@ -15,9 +16,9 @@
     "completionQuality": 1
   },
   "repeated": {
-    "elapsedMs": 58.87149999999997,
+    "elapsedMs": 41.94140000000016,
     "coldStartMs": null,
-    "firstPublicResponseMs": 55.00019999999995,
+    "firstPublicResponseMs": 39.34979999999996,
     "requests": 1,
     "inputBytes": 1467,
     "outputBytes": 16,

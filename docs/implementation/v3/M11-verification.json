@@ -341,7 +341,7 @@
         {
           "id": "usage-dialog-requests-tab",
           "status": "PASS",
-          "evidence": "Requests tab renders per-request cards (model, provider, outcome badge, phase), a stage-timing chip strip with '\u00e2\u20ac\u201d' for unmeasured stages, metrics strip and recorded errors, newest request first; Queued shows the admission clock time; tab placed after Limits so existing keyboard navigation is preserved (regression found and fixed)"
+          "evidence": "Requests tab renders per-request cards (model, provider, outcome badge, phase), a stage-timing chip strip with 'â€”' for unmeasured stages, metrics strip and recorded errors, newest request first; Queued shows the admission clock time; tab placed after Limits so existing keyboard navigation is preserved (regression found and fixed)"
         },
         {
           "id": "tokens-tab-cache-rows",
@@ -366,7 +366,7 @@
         {
           "id": "root-baseline-parity",
           "status": "PASS",
-          "evidence": "root browser suite run on the worktree (79 suites, 57 failed) and on pristine base fcaa52f (79 suites, the same 56 failed): identical failure sets (environmental/baseline); the single extra failure (code-review-workspace) passed 57/57 on isolated re-run \u00e2\u20ac\u201d verified flake, no browser regression attributable to M11"
+          "evidence": "root browser suite run on the worktree (79 suites, 57 failed) and on pristine base fcaa52f (79 suites, the same 56 failed): identical failure sets (environmental/baseline); the single extra failure (code-review-workspace) passed 57/57 on isolated re-run â€” verified flake, no browser regression attributable to M11"
         }
       ],
       "commands": [
@@ -464,7 +464,7 @@
         {
           "id": "cold-vs-repeated-identical-context",
           "status": "PASS",
-          "evidence": "PASS real local live inference through the M11 Hermes broker after merging origin/main 1fca7217 and hardening benchmark provenance: cold request elapsed 1149.165 ms including measured 326.625 ms server/model startup; repeated byte-identical admitted context elapsed 58.871 ms on the warm slot. Both requests returned the exact quality sentinel, input 1467 bytes/output 16 bytes, and there were no auxiliary model calls. Repeated provider usage reported 871 cached input tokens; token counts are not relabelled as bytes. Dollar cost and cache bytes remain unknown/null."
+          "evidence": "PASS real local live inference through the M11 Hermes broker after hardening benchmark provenance and comparison reporting: cold request elapsed 856.643 ms including measured 339.951 ms server/model startup; repeated byte-identical admitted context elapsed 41.941 ms on the warm slot. Both requests returned the exact quality sentinel, input 1467 bytes/output 16 bytes, and there were no auxiliary model calls. Repeated provider usage reported 871 cached input tokens; token counts are not relabelled as bytes. Dollar cost and cache bytes remain unknown/null. The generated comparison view uses the same fixture/model/config for both arms, shows quality beside p50/p95 latency and total byte spend, and explicitly labels the one-sample comparison exploratory."
         }
       ],
       "commands": [
@@ -483,20 +483,21 @@
             "--port",
             "18094"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 855b22f8af828bab02dfeff9a887173952964b7b (origin/main 1fca721737a92577f2ed1fe91608de957fbb2a40 merged)",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 628bdc1830acccec35dd48a6ff3ff1417ee4a011 plus benchmark comparison-report hardening working tree",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies; llama.cpp server sha256 e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3; model sha256 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
-          "startedAt": "2026-12-02T06:26:47.543964Z",
-          "endedAt": "2026-12-02T06:26:49.252Z",
+          "startedAt": "2026-12-02T10:09:20.364977Z",
+          "endedAt": "2026-12-02T10:09:27.166528Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-live-benchmark.log",
-          "logDigest": "ba6264dadefcf5e50e750de1e9951376b293ceb4ca8c6b080e7004818b897dba"
+          "logDigest": "127862bfa8acce781b94298d673f70c96ab2ef362b49c1079e2eae8421f01923"
         }
       ],
       "artifactRefs": [
         "docs/implementation/v3/logs/m11-live-benchmark.json",
         "docs/implementation/v3/logs/m11-live-benchmark.log",
+        "docs/implementation/v3/logs/m11-live-benchmark-comparison.html",
         "docs/implementation/v3/logs/m11-live-evidence-validation.log"
       ]
     },
@@ -527,7 +528,7 @@
         {
           "id": "inline-reasoning-never-public",
           "status": "PASS",
-          "evidence": "Parser-approved public text passes through the upstream incremental StreamingThinkScrubber before provider deltas are emitted, including after tool calls; split inline reasoning tags are withheld, Turkish uppercase \u0130 is preserved, and public answer parity is maintained."
+          "evidence": "Parser-approved public text passes through the upstream incremental StreamingThinkScrubber before provider deltas are emitted, including after tool calls; split inline reasoning tags are withheld, Turkish uppercase İ is preserved, and public answer parity is maintained."
         }
       ],
       "commands": [
@@ -795,6 +796,11 @@
           "id": "typecheck-lint-build",
           "status": "PASS",
           "evidence": "TypeScript no-emit, lint and production build pass after merging origin/main 1fca7217 and after benchmark self-review hardening; CI Windows checks passed on the previously published head before the merge update."
+        },
+        {
+          "id": "benchmark-comparison-report",
+          "status": "PASS",
+          "evidence": "Paired benchmark report tests pass 50/50 (with 3 pre-existing skipped fixtures) and verify explicit p50/p95 latency columns, quality, total byte spend, identical fixture/model/config framing, unavailable values, and exploratory small-sample labeling."
         }
       ],
       "commands": [
@@ -998,6 +1004,26 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-main-integration-build.log",
           "logDigest": "6e03c9b1b7c4e36659ab12a21d59cbce21f8bdf75db38b2511a60856e7f8a949"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/benchmark-report-availability-v3.test.ts",
+            "tests/research-baseline.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 628bdc1830acccec35dd48a6ff3ff1417ee4a011 plus benchmark comparison-report hardening working tree",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-02T10:09:53.445331Z",
+          "endedAt": "2026-12-02T10:10:04.240723Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-benchmark-report-vitest.log",
+          "logDigest": "4a2874a9f99962dea994b2393ed6fd27561bba5304fa7d56f8296325f6616181"
         }
       ],
       "artifactRefs": [
@@ -1012,7 +1038,9 @@
         "docs/implementation/v3/logs/m11-main-integration-lint.log",
         "docs/implementation/v3/logs/m11-main-integration-source-worker.log",
         "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
-        "docs/implementation/v3/logs/m11-main-integration-build.log"
+        "docs/implementation/v3/logs/m11-main-integration-build.log",
+        "docs/implementation/v3/logs/m11-benchmark-report-vitest.log",
+        "docs/implementation/v3/logs/m11-live-benchmark-comparison.html"
       ]
     }
   ],
@@ -1051,7 +1079,11 @@
     "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
     "docs/implementation/v3/logs/m11-main-integration-build.log",
     "docs/implementation/v3/logs/m11-merge-queue.log",
-    "docs/implementation/v3/logs/m11-current-main-focused-vitest.log"
+    "docs/implementation/v3/logs/m11-current-main-focused-vitest.log",
+    "scripts/research-baseline.ts",
+    "tests/benchmark-report-availability-v3.test.ts",
+    "docs/implementation/v3/logs/m11-benchmark-report-vitest.log",
+    "docs/implementation/v3/logs/m11-live-benchmark-comparison.html"
   ],
   "dependencyContracts": [
     {
