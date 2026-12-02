@@ -52,7 +52,7 @@ test('native settings contain no idle browser caption or Pi-only runtime claims'
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
   await expect(dialog.locator('[data-setting-id="harness-runtime-summary"]')).toContainText('Windows app');
   await expect(dialog.locator('[data-setting-id="harness-runtime-summary"]')).not.toContainText('Pi runtime');
-  await page.getByRole('button', { name: 'About & Licenses', exact: true }).click();
+  await page.getByRole('tab', { name: 'About & Licenses', exact: true }).click();
   await expect(dialog.locator('[data-setting-id="app-version"]')).toContainText('Windows desktop');
   await expect(dialog.locator('[data-setting-id="app-version"]')).not.toContainText('Local Pi runtime');
 });
