@@ -244,6 +244,7 @@ test('paused reorder explains search and filter locks while leaving row selectio
  await expect(sidebar.locator('[data-thread-id="thread-1"]')).not.toHaveAttribute('title',paused);
  expect(await row.evaluate(node=>getComputedStyle(node).cursor)).toBe('grab');
  await sidebar.getByRole('button',{name:/^(Filter threads|Thread filter: all)$/}).click();
+ await page.getByRole('menuitemradio',{name:'Working',exact:true}).click();
  await expect(row).toHaveAccessibleDescription(new RegExp(paused));
  await expect(status).toHaveText('Showing working threads');
  await row.press('Alt+ArrowUp');

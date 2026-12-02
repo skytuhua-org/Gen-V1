@@ -21,8 +21,14 @@ The [geometry regression tests](../tests/desktop-display-layout.test.ts) exercis
 
 Historical runs of v0.3, v0.4.1 and v0.5.1 reported 15 checks each on one physical display at 150% scaling. See the [acceptance summary](archive/acceptance.md) for release context. Those runs covered native menu placement, independent minimization, cold restart, reattachment and cleanup. Their raw receipts are not included in this checkout. They are not evidence for the current package or for live-provider authentication.
 
-The [physical-display verification script](../scripts/verify-physical-displays.ts) records the package version and executable hash, attached displays, and the scope of each new run. It does not exercise hotplug.
+The [physical-display verification script](../scripts/verify-physical-displays.ts) records the package version and executable hash, attached displays, and the scope of each new run. Run it against a built package from the repository root:
 
-Multiple physical displays, negative-coordinate transitions, mixed-DPI transitions and hotplug remain unverified. Simulated geometry and one physical display do not establish those hardware behaviors. Native bounds can be further adjusted by Windows window-management policies.
+```powershell
+node --import tsx scripts/verify-physical-displays.ts <packaged-exe> <evidence-root> [--no-hotplug]
+```
+
+The runner now seeds only deterministic local fixture data, launches the real packaged Electron host, attempts every detachable surface the fixture can authorize, moves each surface with the native display menu and Ctrl+Alt shortcuts, captures per-scale screenshots, triggers one real attention popup, verifies cold-restart placement, and emits matrix rows R1-R6 in `verification.json`. On multi-display hardware it pauses twice for up to five minutes: disconnect one non-primary display, press Enter, reconnect it, then press Enter. `--no-hotplug` skips that operator sequence and must leave row R5 unverified. The script never emulates displays or changes OS display settings.
+
+Multiple physical displays, negative-coordinate transitions, mixed-DPI transitions and hotplug remain unverified until a new physical receipt says otherwise. Simulated geometry and one physical display do not establish those hardware behaviors. Native bounds can be further adjusted by Windows window-management policies.
 
 Subscription sign-in accepts an optional supported provider ID through the same narrow native bridge. The provider is validated against the application's connection manifest before passing a fixed `--provider` argument to the bundled login helper; arbitrary executable arguments and generic API-key billing are not exposed. Current v0.5.1 source includes nine connection IDs through Pi OAuth, dedicated plan keys or the published official Claude/Gemini/Cursor runtimes. The [provider-expansion milestone](archive/provider-expansion-milestone.md) distinguishes source integration from pending package and live-account acceptance. The delivered v0.3 package retains the earlier four OAuth paths.

@@ -400,10 +400,12 @@ test('sidebar presentation, ordering and keyboard resize leave runtime status un
   await expect(page.locator('[data-thread-list="settled"] [data-thread-id="two"]')).toBeVisible();
   await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toHaveCount(0);
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
+  const initialWidth = Number(await resize.getAttribute('aria-valuenow'));
   await resize.focus(); await resize.press('ArrowRight');
-  await expect(resize).toHaveAttribute('aria-valuenow', '268');
+  const expectedWidth = String(initialWidth + 20);
+  await expect(resize).toHaveAttribute('aria-valuenow', expectedWidth);
   await page.reload();
-  await expect(resize).toHaveAttribute('aria-valuenow', '268');
+  await expect(resize).toHaveAttribute('aria-valuenow', expectedWidth);
 });
 
 test('reported context categories and accepted compaction remain anchored and keyboard accessible', async ({ page }) => {
