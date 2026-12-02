@@ -112,6 +112,44 @@ describe('protected effect service construction', () => {
     expect(createService.mock.calls[0]![2]).toMatchObject({ toolEffectAuthenticator: expect.objectContaining({ keyId }) });
   });
 
+  it('degrades without an authenticator when reopened custody belongs to another key', async () => {
+    const f = await fixture();
+    const markerKeyId = randomUUID();
+    const wrongKeyId = randomUUID();
+    f.store.internal('test.seed-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId: markerKeyId, state: 'ready' });
+    });
+    const close = vi.fn(async () => {});
+    const openKey = vi.fn((async () => custody(wrongKeyId, close)) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, openKey });
+
+    expect(service).toBe(f.service);
+    expect(close).toHaveBeenCalledOnce();
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(marker(f.store)).toMatchObject({ keyId: markerKeyId, state: 'ready' });
+  });
+
+  it('degrades without overwriting a corrupt authority marker', async () => {
+    const f = await fixture();
+    const corrupt = { version: 1, keyId: 'not-a-uuid', state: 'ready' };
+    f.store.internal('test.seed-corrupt-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, corrupt);
+    });
+    const initializeKey = vi.fn((async () => { throw new Error('corrupt marker must not initialize'); }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('corrupt marker must not open'); }) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+
+    expect(service).toBe(f.service);
+    expect(initializeKey).not.toHaveBeenCalled();
+    expect(openKey).not.toHaveBeenCalled();
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(marker(f.store)).toEqual(corrupt);
+  });
+
   it('keeps the service available without an authenticator when key initialization fails', async () => {
     const f = await fixture();
     const initializeKey = vi.fn((async () => { throw new Error('key unavailable'); }) as InitializeKey);
