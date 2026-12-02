@@ -80,14 +80,16 @@ export async function loadProvenWindowsContainerBackend(options:ProvenWindowsCon
  let artifact:ProofArtifact;
  try{artifact=JSON.parse(await readFile(proofPath,'utf8'));}catch{return null;}
  if(artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
- if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
- const configuration=proofBackendConfiguration(artifact.backend);
- if(windowsContainerConfigurationSha256(configuration)!==artifact.backend.configurationSha256)return null;
- const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
- if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
- const proof:PlatformProof={platformProofRef:configuration.platformProofRef,platform:'win32',status:'PASS',recordedAt:artifact.endedAt,evidenceRef:proofPath,backendId:configuration.backendId,backendConfigurationSha256:artifact.backend.configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha};
- const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:options.stagingRoot??join(tmpdir(),'gen-m03-managed-child'),installed:true,approved:true,proof,approvedConfiguration:configuration});
- return{backend,configuration,backendProofRef:configuration.platformProofRef,proofPath,backendConfigurationSha256:artifact.backend.configurationSha256};
+ try{
+  if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
+  const configuration=proofBackendConfiguration(artifact.backend);
+  if(windowsContainerConfigurationSha256(configuration)!==artifact.backend.configurationSha256)return null;
+  const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
+  if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
+  const proof:PlatformProof={platformProofRef:configuration.platformProofRef,platform:'win32',status:'PASS',recordedAt:artifact.endedAt,evidenceRef:proofPath,backendId:configuration.backendId,backendConfigurationSha256:artifact.backend.configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha};
+  const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:options.stagingRoot??join(tmpdir(),'gen-m03-managed-child'),installed:true,approved:true,proof,approvedConfiguration:configuration});
+  return{backend,configuration,backendProofRef:configuration.platformProofRef,proofPath,backendConfigurationSha256:artifact.backend.configurationSha256};
+ }catch{return null;}
 }
 async function loadProvenBackend(options:ManagedChildWorkspaceHooksOptions){
  const proven=await loadProvenWindowsContainerBackend(options);
