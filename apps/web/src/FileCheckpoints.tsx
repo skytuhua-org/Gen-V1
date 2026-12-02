@@ -2,6 +2,7 @@ import {useEffect,useId,useRef,useState,type KeyboardEvent,type ReactNode} from 
 import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Clock3,History,Info,RotateCw} from 'lucide-react';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {displayFilePath} from './files/FilesView';
 import {ApiError} from './api';
 import {checkpointOwnerKey,checkpointReviewPaths,disabledCheckpointAdapter,readCheckpointDetail,readCheckpointList,readCheckpointReview,readRestorePlan,readRestoreResult,type CheckpointOwner,type CheckpointRestorePlan,type CheckpointReview,type FileCheckpoint,type FileCheckpointAdapter} from './file-checkpoint-api';
@@ -44,7 +45,7 @@ export function FileCheckpoints({owner,preferences,current,recorded,adapter=disa
     </div>)}
   </div>;
 }
-export const errorMessage=(cause:unknown)=>cause instanceof Error?cause.message:'Checkpoints could not load. Try again.';
+export const checkpointErrorFallback='Checkpoints could not load. Try again.';
 export const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 export const escapeAction=(action:()=>void)=>(event:KeyboardEvent)=>{if(isComposing(event)||event.key!=='Escape')return;event.preventDefault();event.stopPropagation();action();};
 export const formatTime=(value:string,preferences:UiPreferences)=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short',hour12:preferences.timeFormat==='system'?undefined:preferences.timeFormat==='12h'});
@@ -61,7 +62,7 @@ export function CheckpointDiff({diff}:{diff:string}){
 }
 function CheckpointHistory({owner,adapter,preferences}:{owner:CheckpointOwner;preferences:UiPreferences}&{adapter:FileCheckpointAdapter}){
   const [items,setItems]=useState<FileCheckpoint[]>([]),[nextCursor,setNextCursor]=useState<string>(),[error,setError]=useState(''),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>(),[checkpoint,setCheckpoint]=useState<FileCheckpoint>(),[saving,setSaving]=useState(false);
-  const save=async()=>{if(!adapter.available||saving)return;setSaving(true);setError('');try{await adapter.save(owner,{});setCursor(undefined);setAttempt(value=>value+1);}catch(cause){setError(errorMessage(cause));}finally{setSaving(false);}};
+  const save=async()=>{if(!adapter.available||saving)return;setSaving(true);setError('');try{await adapter.save(owner,{});setCursor(undefined);setAttempt(value=>value+1);}catch(cause){setError(errorMessage(cause,checkpointErrorFallback));}finally{setSaving(false);}};
   const opener=useRef<HTMLButtonElement|null>(null);
   useEffect(()=>{
     const controller=new AbortController();setLoading(true);setError('');if(!cursor)setItems([]);
@@ -74,7 +75,7 @@ function CheckpointHistory({owner,adapter,preferences}:{owner:CheckpointOwner;pr
       // The list cursor is bound to the exact snapshot head; once it is
       // rejected the only safe continuation is a fresh first page.
       if(cursor&&cause instanceof ApiError&&cause.code==='REVISION_CHANGED'){setCursor(undefined);return;}
-      setError(errorMessage(cause));
+      setError(errorMessage(cause,checkpointErrorFallback));
     }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[owner,adapter,attempt,cursor]);
@@ -136,10 +137,10 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
           const review=readCheckpointReview(result,owner,checkpoint,paths);
           if(results.some(value=>value.reviewId===review.reviewId))throw Error('Duplicate review identity for different file subsets.');
           results.push(review);
-        }catch(cause){throw Error(`Review part ${index+1} of ${batches.length} is incomplete. ${errorMessage(cause)}`);}
+        }catch(cause){throw Error(`Review part ${index+1} of ${batches.length} is incomplete. ${errorMessage(cause,checkpointErrorFallback)}`);}
       }
       if(!controller.signal.aborted)setReviews(results);
-    })().catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause));});
+    })().catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause,checkpointErrorFallback));});
     return()=>controller.abort();
   },[owner,adapter,checkpoint,attempt]);
   const selectable=(file:CheckpointReview['files'][number])=>file.status==='ready'||(file.status==='missing'&&file.targetHash!==null);
@@ -155,7 +156,7 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
       const payload=await adapter.restore.plan!(owner,checkpoint,[...selected],approval);
       const staged=readRestorePlan(payload);
       setApprovalId(approval);setPlan(staged);setConfirming(true);
-    }catch(cause){setRestoreError(errorMessage(cause));}finally{setApplying(false);}
+    }catch(cause){setRestoreError(errorMessage(cause,checkpointErrorFallback));}finally{setApplying(false);}
   };
   const apply=async()=>{
     if(!restorable||!plan||!approvalId)return;
@@ -163,7 +164,7 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
     try{
       const payload=await adapter.restore.apply!(owner,checkpoint,plan.planId,approvalId),result=readRestoreResult(payload);
       setDone({state:result.state,restored:result.restored,conflicts:result.conflicts});setConfirming(false);
-    }catch(cause){setRestoreError(errorMessage(cause));setConfirming(false);}finally{setApplying(false);}
+    }catch(cause){setRestoreError(errorMessage(cause,checkpointErrorFallback));setConfirming(false);}finally{setApplying(false);}
   };
   if(done)return <RestoreResult done={done} onBack={onBack} onReviewAgain={()=>{setDone(undefined);cancel();setAttempt(value=>value+1);}}/>;
   const count=selected.size,locked=applying||confirming;
