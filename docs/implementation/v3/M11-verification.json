@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M11",
   "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
-  "sourceLockDigest": "4538dca7c9a3169f8591d6489dcb39710caa620350a1c84210455c31ea56469b",
+  "sourceLockDigest": "33722dc86f896df2a5b1ac9d27090176bfdbd8bbfb14586b8a012469252b800b",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -49,15 +49,15 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
-          "endedAt": "2026-12-02T04:14:42.253Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
-          "logDigest": "8c4533e4867a44580732392dd01eb03780b8d699385bfe80c5563877ea14c9d1"
+          "logDigest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
         }
       ],
       "artifactRefs": [
@@ -92,15 +92,15 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
-          "endedAt": "2026-12-02T04:14:42.253Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
-          "logDigest": "8c4533e4867a44580732392dd01eb03780b8d699385bfe80c5563877ea14c9d1"
+          "logDigest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
         }
       ],
       "artifactRefs": [
@@ -144,15 +144,15 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
-          "endedAt": "2026-12-02T04:14:42.253Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
-          "logDigest": "8c4533e4867a44580732392dd01eb03780b8d699385bfe80c5563877ea14c9d1"
+          "logDigest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
         }
       ],
       "artifactRefs": [
@@ -216,15 +216,15 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
-          "endedAt": "2026-12-02T04:15:01.720Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-focused-vitest.log",
-          "logDigest": "46ae4d310f338d0c07368b2d0e6dc74d87176e90255920b4bca920e08f09fd20"
+          "logDigest": "332273bfc6ce8c1539eabbc7cd8069ecfa01ca5c0c1c16b81430160e3e3a47b4"
         }
       ],
       "artifactRefs": [
@@ -267,10 +267,10 @@
             "--pretty",
             "false"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:15:01.721Z",
-          "endedAt": "2026-12-02T04:15:38.451Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -319,15 +319,15 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
-          "endedAt": "2026-12-02T04:14:42.253Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
-          "logDigest": "8c4533e4867a44580732392dd01eb03780b8d699385bfe80c5563877ea14c9d1"
+          "logDigest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
         }
       ],
       "artifactRefs": [
@@ -407,15 +407,15 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:16:06.409Z",
-          "endedAt": "2026-12-02T04:16:17.637Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-build.log",
-          "logDigest": "490b79f129efbcba1b43e18c395862729292c8d0c61b4a756b5d9664dc1b9732"
+          "logDigest": "15161846231c66fa7eff8497a4fff57b8533c2b76b90332b6e599952f051496a"
         }
       ],
       "artifactRefs": [
@@ -495,7 +495,7 @@
         {
           "id": "inline-reasoning-never-public",
           "status": "PASS",
-          "evidence": "Parser-approved public text passes through the upstream incremental StreamingThinkScrubber before provider deltas are emitted, including after tool calls; split inline reasoning tags are withheld and public answer parity is preserved."
+          "evidence": "Parser-approved public text passes through the upstream incremental StreamingThinkScrubber before provider deltas are emitted, including after tool calls; split inline reasoning tags are withheld, Turkish uppercase \u0130 is preserved, and public answer parity is maintained."
         }
       ],
       "commands": [
@@ -510,15 +510,15 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
-          "endedAt": "2026-12-02T04:14:42.253Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
-          "logDigest": "8c4533e4867a44580732392dd01eb03780b8d699385bfe80c5563877ea14c9d1"
+          "logDigest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
         },
         {
           "argv": [
@@ -535,15 +535,15 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
-          "endedAt": "2026-12-02T04:15:01.720Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-focused-vitest.log",
-          "logDigest": "46ae4d310f338d0c07368b2d0e6dc74d87176e90255920b4bca920e08f09fd20"
+          "logDigest": "332273bfc6ce8c1539eabbc7cd8069ecfa01ca5c0c1c16b81430160e3e3a47b4"
         },
         {
           "argv": [
@@ -551,15 +551,15 @@
             "-3.14",
             "tests/hermes_source_worker.py"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Python 3.14; pinned vendored Hermes source",
           "startedAt": "2026-12-02T04:11:38.592Z",
-          "endedAt": "2026-12-02T04:14:36.489Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-source-worker.log",
-          "logDigest": "36dc18fb772f22cd578686dae9d02077475dc8e2114d8c74f82efdc3e9329feb"
+          "logDigest": "62138a1d426165b07f7e0eb04fe84803748dc83814c0803ed308833182b00231"
         },
         {
           "argv": [
@@ -567,15 +567,15 @@
             "-3.14",
             "tests/hermes_source_contract.py"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Python 3.14; pinned vendored Hermes source",
           "startedAt": "2026-12-02T04:14:36.489Z",
-          "endedAt": "2026-12-02T04:14:39.536Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-source-contract.log",
-          "logDigest": "a6fce3735d93ff095cd0ede6a72241599c6eecbf1dcff21fca25bbd0f08903ad"
+          "logDigest": "f96d34ec135b91c8f1dc036e255821335cc225b4ec1ba0742613655db7c62981"
         }
       ],
       "artifactRefs": [
@@ -692,15 +692,15 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
-          "endedAt": "2026-12-02T04:15:01.720Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-focused-vitest.log",
-          "logDigest": "46ae4d310f338d0c07368b2d0e6dc74d87176e90255920b4bca920e08f09fd20"
+          "logDigest": "332273bfc6ce8c1539eabbc7cd8069ecfa01ca5c0c1c16b81430160e3e3a47b4"
         }
       ],
       "artifactRefs": [
@@ -719,7 +719,7 @@
         {
           "id": "focused-integration-vitest",
           "status": "PASS",
-          "evidence": "Transport, scheduling, usage, profile, runtime, ACP and agent-work focused tests pass together (218/218), including the review-fix regressions."
+          "evidence": "Transport, scheduling, usage, profile, runtime, ACP and agent-work focused tests pass together (218/218), including resume, parser, protocol and reasoning-scrubber regressions."
         },
         {
           "id": "typecheck-lint-build",
@@ -739,15 +739,15 @@
             "tests/usage-accounting-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:39.536Z",
-          "endedAt": "2026-12-02T04:14:42.253Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
-          "logDigest": "8c4533e4867a44580732392dd01eb03780b8d699385bfe80c5563877ea14c9d1"
+          "logDigest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
         },
         {
           "argv": [
@@ -764,15 +764,15 @@
             "tests/agent-work-v3.test.ts",
             "--maxWorkers=1"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:14:42.253Z",
-          "endedAt": "2026-12-02T04:15:01.720Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-focused-vitest.log",
-          "logDigest": "46ae4d310f338d0c07368b2d0e6dc74d87176e90255920b4bca920e08f09fd20"
+          "logDigest": "332273bfc6ce8c1539eabbc7cd8069ecfa01ca5c0c1c16b81430160e3e3a47b4"
         },
         {
           "argv": [
@@ -783,10 +783,10 @@
             "--pretty",
             "false"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:15:01.721Z",
-          "endedAt": "2026-12-02T04:15:38.451Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -798,10 +798,10 @@
             "pnpm",
             "lint"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:15:38.451Z",
-          "endedAt": "2026-12-02T04:16:06.409Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
@@ -813,15 +813,15 @@
             "pnpm",
             "build"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dcb5a1c4b6e0",
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at 6c707f9932be",
           "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
           "startedAt": "2026-12-02T04:16:06.409Z",
-          "endedAt": "2026-12-02T04:16:17.637Z",
+          "endedAt": "2026-12-02T04:27:49.809Z",
           "exitCode": 0,
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/logs/m11-measured-build.log",
-          "logDigest": "490b79f129efbcba1b43e18c395862729292c8d0c61b4a756b5d9664dc1b9732"
+          "logDigest": "15161846231c66fa7eff8497a4fff57b8533c2b76b90332b6e599952f051496a"
         }
       ],
       "artifactRefs": [
