@@ -241,7 +241,9 @@ async function main() {
       'Proven on this single Windows Server 2022 host build; other Windows builds need their own proof.',
     ],
   };
-  await writeFile(OUT, JSON.stringify(artifact, null, 2) + '\n');
+  // Account names in host paths are replaced so the published evidence carries no profile identity.
+  const redacted = JSON.stringify(artifact, null, 2).replace(/C:(?:\\\\|\/)Users(?:\\\\|\/)[^\\/"']+/gi, '<user-profile>');
+  await writeFile(OUT, redacted + '\n');
   console.log(JSON.stringify({status: artifact.status, cases: cases.map(entry => `${entry.caseId}:${entry.status}`)}, null, 2));
   if (!passed) process.exitCode = 1;
 }
