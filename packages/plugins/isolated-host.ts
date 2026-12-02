@@ -284,7 +284,11 @@ export class IsolatedWorkerSession{
    transport.onExit(()=>finish(()=>reject(sessionError('WORKER_EXITED','The isolated extension exited before its handshake completed.'))));
    transport.onFrame(frame=>{
     if(frame.generation!==hello.generation){session.staleCount++;return;}
-    if(frame.kind==='ERROR'){finish(()=>reject(sessionError('HANDSHAKE_FAILED','The isolated extension refused the handshake.')));return;}
+    if(frame.kind==='ERROR'){
+     const detail=workerErrorPayloadSchema.safeParse(frame.payload);
+     finish(()=>reject(sessionError('HANDSHAKE_FAILED',`The isolated extension refused the handshake.${detail.success?` ${detail.data.code}: ${detail.data.message}`:''}`)));
+     return;
+    }
     if(frame.kind!=='READY'){finish(()=>reject(sessionError('PROTOCOL_VIOLATION','The isolated extension sent an unexpected frame during the handshake.')));return;}
     const parsed=workerReadyPayloadSchema.safeParse(frame.payload);
     if(!parsed.success||parsed.data.nonce!==nonce||parsed.data.pluginId!==hello.pluginId||parsed.data.packageDigest!==hello.packageDigest){finish(()=>reject(sessionError('PROTOCOL_VIOLATION','The isolated extension handshake identity did not match.')));return;}

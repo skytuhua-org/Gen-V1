@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "proofKind": "M13_ISOLATED_CONTAINER_WORKER_V1",
+  "startedAt": "2026-12-02T02:31:44.251Z",
+  "endedAt": "2026-12-02T02:31:58.229Z",
+  "overall": "PASS",
+  "checks": {
+    "activation": true,
+    "echo": true,
+    "contextBoundary": true,
+    "privateDataWritable": true,
+    "outsideHostFileNotVisible": true,
+    "packageReadOnly": true,
+    "networkNone": true,
+    "environmentAllowlisted": true,
+    "reversibleUpdate": true,
+    "updatePreservesData": true,
+    "confirmedStop": true,
+    "noWritableGeneration": true
+  },
+  "errors": [],
+  "m03ProofRef": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\docs\\implementation\\v3\\m03-windows-container-proof.json",
+  "backend": {
+    "backendId": "windows-docker-container-v1",
+    "configurationSha256": "8e1938dbf0adbe9fd427891a9d986f742317af1fe058175b202a6aa11d185473",
+    "backendSourceBlobSha": "9a5352565ed9102ae51a2388201e55c436cd33a0",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+    "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd"
+  },
+  "worker": {
+    "entry": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\dist\\plugin-worker\\worker-entry.mjs",
+    "entrySha256": "40705a7ee0ddb392f30324d1cde70aac1e4086608024fa7ea21cf9960b09081b"
+  },
+  "limits": [
+    "Windows Docker process-isolated container proof only; not native restricted-token proof",
+    "networkPolicy=none only",
+    "synthetic package and data fixture"
+  ],
+  "source": {
+    "headSha": "583da112045a9aa624da675d5e2180a9b596994f",
+    "m03Source": {
+      "headSha": "583da112045a9aa624da675d5e2180a9b596994f",
+      "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+      "backendBlobSha": "9a5352565ed9102ae51a2388201e55c436cd33a0",
+      "worktreeCleanBeforeProof": true
+    }
+  }
+}

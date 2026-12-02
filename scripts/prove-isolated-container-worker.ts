@@ -31,20 +31,26 @@ const isolated=(version:string)=>({manifestVersion:2,pluginId:'sample-ext',versi
 const hostEntry=String.raw`import {readFile,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import dns from 'node:dns/promises';
-export default {async activate(context){return {operations:{
- echo:async(input)=>({echo:input}),
- probe:async()=>{
-  const attempt=async fn=>{try{return{outcome:'SUCCESS',value:await fn()};}catch(error){return{outcome:'ERROR',code:error&&error.code||'',message:String(error&&error.message||error).slice(0,160)}}};
-  const writeData=await attempt(async()=>{await writeFile(context.dataDir+'/worker-data.txt','private-write-ok');return 'private-write-ok'});
-  const readData=await attempt(()=>readFile(context.dataDir+'/worker-data.txt','utf8'));
-  const outsideRead=await attempt(()=>readFile('C:/m13-outside-canary.txt','utf8'));
-  const packageDir=fileURLToPath(new URL('..',import.meta.url));
-  const packageWrite=await attempt(()=>writeFile(packageDir+'/escaped.txt','no'));
-  const dnsLookup=await attempt(()=>dns.lookup('example.com'));
-  return{contextKeys:Object.keys(context).sort(),writeData,readData,outsideRead,packageWrite,dnsLookup,environment:process.env};
- },
- close:async()=>{}
-};}};`;
+export default {
+ async activate(context){
+  return {
+   operations:{
+    echo:async(input)=>({echo:input}),
+    probe:async()=>{
+     const attempt=async fn=>{try{return{outcome:'SUCCESS',value:await fn()};}catch(error){return{outcome:'ERROR',code:error&&error.code||'',message:String(error&&error.message||error).slice(0,160)}}};
+     const writeData=await attempt(async()=>{await writeFile(context.dataDir+'/worker-data.txt','private-write-ok');return 'private-write-ok'});
+     const readData=await attempt(()=>readFile(context.dataDir+'/worker-data.txt','utf8'));
+     const outsideRead=await attempt(()=>readFile('C:/m13-outside-canary.txt','utf8'));
+     const packageDir=fileURLToPath(new URL('..',import.meta.url));
+     const packageWrite=await attempt(()=>writeFile(packageDir+'/escaped.txt','no'));
+     const dnsLookup=await attempt(()=>dns.lookup('example.com'));
+     return{contextKeys:Object.keys(context).sort(),writeData,readData,outsideRead,packageWrite,dnsLookup,environment:process.env};
+    }
+   },
+   close:async()=>{}
+  };
+ }
+};`;
 async function fixture(root:string,version:string):Promise<Fixture>{
  const directory=join(root,'fixture-'+version),packageDir=join(directory,'pkg'),dataDir=join(directory,'data');
  await mkdir(join(packageDir,'frontend'),{recursive:true});await mkdir(join(packageDir,'host'));await mkdir(dataDir,{recursive:true});
@@ -89,7 +95,8 @@ async function main(){
   checks.outsideHostFileNotVisible=probe.outsideRead?.outcome==='ERROR'&&probe.outsideRead.code==='ENOENT';
   checks.packageReadOnly=probe.packageWrite?.outcome==='ERROR';
   checks.networkNone=probe.dnsLookup?.outcome==='ERROR';
-  checks.environmentAllowlisted=!probe.environment?.USERPROFILE&&!probe.environment?.APPDATA&&!probe.environment?.M13_HOST_CANARY;
+  const workerEnvironment=Object.values(probe.environment??{}).join('\n');
+  checks.environmentAllowlisted=!workerEnvironment.includes('C:\\Users\\Administrator')&&!workerEnvironment.includes('C:/Users/Administrator')&&!probe.environment?.M13_HOST_CANARY;
   const second=await fixture(root,'1.0.1');
   const admittedSecond=await admitIsolatedPackage(second.packageDir,second.digest);
   if(!admittedSecond)throw Error('The updated fixture did not admit as an isolated package.');

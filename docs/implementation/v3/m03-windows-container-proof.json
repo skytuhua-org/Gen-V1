@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-12-01T13:03:06.768Z",
-  "endedAt": "2026-12-01T13:04:57.834Z",
+  "startedAt": "2026-12-02T02:26:49.785Z",
+  "endedAt": "2026-12-02T02:28:49.252Z",
   "source": {
-    "headSha": "08cea68c1fa0ed88762582f3143961be66cbe226",
+    "headSha": "583da112045a9aa624da675d5e2180a9b596994f",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
-    "backendBlobSha": "cd52a324752f946eb4d95455a7fb78b553f054d6",
+    "backendBlobSha": "9a5352565ed9102ae51a2388201e55c436cd33a0",
     "worktreeCleanBeforeProof": true
   },
   "backend": {
@@ -17,12 +17,12 @@
     "dockerPath": "C:/Program Files/Docker/Docker/resources/bin/docker.exe",
     "dockerCliSha256": "57a30b24bcf9904cc3f82b457f93a857e53e0aa89c368b7ee9a37127a10058c3",
     "serverVersion": "29.9.2",
-    "daemonId": "d2385eac-4255-4d31-92bd-cfeb2052c30e",
+    "daemonId": "b9c11f5c-4e2e-4457-aaf9-b5c35ff3bab1",
     "osType": "windows",
     "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd",
     "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00",
-    "configurationSha256": "475986fea1e94dcc7dc9139086d45f0ebc71f150264994e356d219e649c55d65",
-    "backendSourceBlobSha": "cd52a324752f946eb4d95455a7fb78b553f054d6",
+    "configurationSha256": "8e1938dbf0adbe9fd427891a9d986f742317af1fe058175b202a6aa11d185473",
+    "backendSourceBlobSha": "9a5352565ed9102ae51a2388201e55c436cd33a0",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
     "platformProofRef": "m03-windows-container-packaged-proof.json"
   },
@@ -90,7 +90,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
-      "logSha256": "b189263ef878c19b4d8e3bba3015184e16a6950bdd791352c2a489640f858c84",
+      "logSha256": "44d14b7413d5a398e8d7ca36272959e349c6c68e2a206d0ebb81eff1906ccf8f",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -124,7 +124,7 @@
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "4ca16e8d7207b5505d83f04d903d660bc17445c9643179fbc336f24d54449295",
+      "logSha256": "491207a01eb61f15cbca52e9082e75b244ff0489c1e77e0d027683ac963aedc5",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
@@ -164,7 +164,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "bdbc670eaa3780326319b57187b8987b1bce4be612cb0e15146fb0a71220601b",
+      "logSha256": "16400fda4471a2604d58850e4da37d5db3e2204b97692308ead56888c7405294",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -214,7 +214,7 @@
         "",
         "",
         "",
-        "172.29.192.1",
+        "172.31.80.1",
         "9",
         "C:/Windows/Temp/m03-confined-write-<PROOF_TOKEN>.txt",
         "C:/Windows/Temp/m03-child-escape-<PROOF_TOKEN>.txt",
@@ -227,16 +227,16 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ENETUNREACH",
-          "message": "connect ENETUNREACH 172.29.192.1:9"
+          "message": "connect ENETUNREACH 172.31.80.1:9"
         }
       },
-      "logSha256": "560ff3054bad6e7ecec0ef051a7a1ce4ec6ecb010d1ad35a9d781fdf572d1c42",
+      "logSha256": "a259a0b23196bcdd30f05e1369ca17b788a79fe955856abb51600b5c020e91bd",
       "hostEffects": {
-        "hostAddress": "172.29.192.1",
+        "hostAddress": "172.31.80.1",
         "probe": {
           "outcome": "ERROR",
           "code": "ENETUNREACH",
-          "message": "connect ENETUNREACH 172.29.192.1:9"
+          "message": "connect ENETUNREACH 172.31.80.1:9"
         }
       },
       "detail": "TCP connect denied by network=none with a direct network error"
@@ -481,32 +481,32 @@
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          9584,
-          6992,
-          6592,
-          7284,
+          1808,
+          2484,
+          4392,
+          7324,
+          964,
+          4808,
+          3716,
+          3148,
           7912,
-          9740,
-          2928,
-          4400,
-          1804,
-          9992,
-          9360,
-          4956,
-          9004,
-          9324,
-          4528,
-          2540,
-          3868,
-          5652,
-          9000,
-          3464
+          6728,
+          500,
+          5664,
+          2272,
+          1388,
+          5544,
+          8012,
+          7828,
+          7876,
+          7028,
+          1520
         ],
         "noneRemaining": true,
         "terminateError": "",
         "stagingLeaks": []
       },
-      "detail": "owned tree observed=9584,6992,6592,7284,7912,9740,2928,4400,1804,9992,9360,4956,9004,9324,4528,2540,3868,5652,9000,3464; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+      "detail": "owned tree observed=1808,2484,4392,7324,964,4808,3716,3148,7912,6728,500,5664,2272,1388,5544,8012,7828,7876,7028,1520; container cleanup complete=true; terminateError=none; stagingLeaks=none"
     }
   ],
   "summary": {
