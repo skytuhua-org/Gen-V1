@@ -85,6 +85,12 @@ export const disabledCheckpointAdapter:FileCheckpointAdapter={available:false,sa
   restore:{enabled:false,reason:'Restoring files isn’t set up for this workspace.'},
 };
 
+const checkpointCapabilitySchema=z.object({available:z.boolean(),restore:z.boolean()});
+export async function readCheckpointCapability(projectId:string,threadId:string,signal?:AbortSignal):Promise<{available:boolean;restore:boolean}>{
+  const response=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/checkpoints/capability?threadId=${encodeURIComponent(threadId)}`,{credentials:'same-origin',cache:'no-store',signal}));
+  return checkpointCapabilitySchema.parse(await read<unknown>(response));
+}
+
 /** Plan payload the restore confirmation screen shows back to the user. */
 export interface CheckpointRestorePlan{planId:string;state:string;selectedPaths:string[];preRestoreCheckpointId:string|null}
 export function readRestorePlan(value:unknown):CheckpointRestorePlan{

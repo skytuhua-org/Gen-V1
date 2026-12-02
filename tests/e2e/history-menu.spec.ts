@@ -29,6 +29,32 @@ test('the History menu shows an enabled Fork when the engine supports it',async(
  await expect(fork).toBeEnabled();
 });
 
+test('the History menu connects Restore files separately only when checkpoint restore is available',async({page})=>{
+ const snapshot=taskFixture(spec);
+ snapshot.threads[0]!.projectId='project-1';
+ await serveTaskFixture(page,snapshot);
+ await page.route('**/api/session-branches/*',route=>route.fulfill({json:overview('UNSUPPORTED')}));
+ await page.route(/\/api\/projects\/project-1\/checkpoints\/capability/,route=>route.fulfill({json:{available:true,restore:true,owner:{projectId:'project-1',threadId:'task-thread',workingCopyId:null,binding:'a'.repeat(64)}}}));
+ await page.goto('/');
+ await page.getByRole('button',{name:'History',exact:true}).click();
+ const restore=page.getByRole('menu').getByRole('menuitem',{name:'Restore files separately…',exact:true});
+ await expect(restore).toBeVisible();
+ await expect(restore.locator('.ui-control-description')).toHaveText('Open checkpoint review. Restoring files is a separate approval and never rewinds this conversation.');
+ await restore.click();
+ await expect(page.getByRole('tab',{name:'History',exact:true})).toBeVisible({timeout:15000});
+});
+
+test('the History menu omits Restore files when checkpoint restore is unavailable',async({page})=>{
+ const snapshot=taskFixture(spec);
+ snapshot.threads[0]!.projectId='project-1';
+ await serveTaskFixture(page,snapshot);
+ await page.route('**/api/session-branches/*',route=>route.fulfill({json:overview('UNSUPPORTED')}));
+ await page.route(/\/api\/projects\/project-1\/checkpoints\/capability/,route=>route.fulfill({json:{available:true,restore:false}}));
+ await page.goto('/');
+ await page.getByRole('button',{name:'History',exact:true}).click();
+ await expect(page.getByRole('menu').getByRole('menuitem',{name:/Restore files/})).toHaveCount(0);
+});
+
 test('the History menu keeps full entries legible and restores trigger focus',async({page})=>{
  await page.setViewportSize({width:1280,height:800});
  const snapshot=taskFixture(spec);

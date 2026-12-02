@@ -166,6 +166,25 @@ describe('host import commands', () => {
     expect(second.staged).not.toBeNull();
     expect(f.store.all('importedConversation', other.id)).toEqual([]);
   });
+  it('scopes deterministic digest dedup to the exact destination thread within one project', async () => {
+    __setCapabilityFlagForTests('sessions.inertImportV1', true);
+    const f = await fixture(), other = await f.create();
+    f.store.internal('fixture.project', null, () => {
+      for (const threadId of [f.thread.id, other.id]) {
+        const current = f.store.get<Thread>('thread', threadId)!;
+        f.store.put('thread', threadId, threadId, { ...current, projectId: 'project-1', projectName: 'Project' });
+      }
+    });
+    const first = (await stage(f)).result as { staged: { importId: string } };
+    await f.send('historyImport.commit', { importId: first.staged.importId }, f.thread.id);
+    const second = (await stage(f, archive(), other.id)).result as { staged: { importId: string } | null; deduplicated: ImportReceiptV1 | null };
+    expect(second.deduplicated).toBeNull();
+    expect(second.staged).not.toBeNull();
+    const committedSecond = (await f.send('historyImport.commit', { importId: second.staged!.importId }, other.id)).result as { receipt: ImportReceiptV1 };
+    expect(committedSecond.receipt.threadId).toBe(other.id);
+    expect(f.store.all('importedConversation', other.id)).toHaveLength(1);
+    expect(f.store.all('importedConversation', f.thread.id)).toHaveLength(1);
+  });
   it('keeps cancellation deterministic before and after commit', async () => {
     __setCapabilityFlagForTests('sessions.inertImportV1', true);
     const f = await fixture();

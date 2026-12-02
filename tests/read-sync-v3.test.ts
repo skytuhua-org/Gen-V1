@@ -14,7 +14,7 @@ import {
   type DeviceGrantV1,
   type SyncCursorV1,
 } from '../packages/contracts/paired-device.ts';
-import { HarnessError } from '../packages/contracts/index.ts';
+import { HarnessError, type HostCommand } from '../packages/contracts/index.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const ISO = new Date(1_700_000_000_000).toISOString();
@@ -227,6 +227,50 @@ it('M17-S08/D05 submit-input and operation-approve reject before durable input a
   expect(codeOf(() => { __setCapabilityFlagForTests('remote.submitInputV1', true); sync.submitInput(grant, {}); })).toBe('REMOTE_INPUT_DISABLED');
 });
 
+it('M17-S08/T04 admitted remote input forwards exact durable commands only inside grant scope', async () => {
+  const { store, now, pairing } = fixture();
+  const commands: HostCommand[] = [];
+  const executor = {
+    command: vi.fn(async (command: HostCommand) => {
+      commands.push(command);
+      return { commandId: command.id, eventSeq: 100 + commands.length, result: { inputId: command.id } };
+    }),
+    durableInputAvailable: () => true,
+    exactOperationApprovalAvailable: () => true,
+  };
+  const inputSync = new ReadSyncHost(store, { now: () => now.value }, executor);
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'] });
+  seedThread(store, 't1', 'p1');
+  seedThread(store, 'foreign', 'p2');
+  store.internal('fixture.operation', 't1', () => store.put('operation', 'op-1', 't1', {
+    id: 'op-1', threadId: 't1', revision: 3, kind: 'test.noop', description: 'Synthetic operation', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: false, createdAt: ISO,
+  }));
+  __setCapabilityFlagForTests('remote.submitInputV1', true);
+
+  const inputId = '11111111-2222-4333-8444-555555555555';
+  const receipt = await inputSync.submitInput(grant, { inputId, threadId: 't1', content: 'continue the task', modelId: 'test/model', sendMode: 'NOW' });
+  expect(receipt.commandId).toBe(inputId);
+  expect(commands[0]).toEqual({ id: inputId, type: 'message.send', threadId: 't1', payload: { content: 'continue the task', modelId: 'test/model', sendMode: 'NOW' } });
+
+  const approvalId = '11111111-2222-4333-8444-666666666666';
+  await inputSync.approveOperation(grant, { inputId: approvalId, threadId: 't1', operationId: 'op-1', revision: 3 });
+  expect(commands[1]).toEqual({ id: approvalId, type: 'operation.approve', threadId: 't1', payload: { operationId: 'op-1', revision: 3 } });
+
+  const withoutAuthority = new ReadSyncHost(store, { now: () => now.value }, { ...executor, exactOperationApprovalAvailable: () => false });
+  expect(codeOf(() => withoutAuthority.submitInput(grant, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('REMOTE_INPUT_DISABLED');
+  expect(codeOf(() => withoutAuthority.approveOperation(grant, { inputId, threadId: 't1', operationId: 'op-1', revision: 3 }))).toBe('REMOTE_INPUT_DISABLED');
+
+  const readOnly = seedGrant(store, { scopes: ['VIEW_TASKS'] });
+  expect(codeOf(() => inputSync.submitInput(readOnly, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('CAPABILITY_DENIED');
+  expect(codeOf(() => inputSync.submitInput(grant, { inputId, threadId: 'foreign', content: 'x', modelId: 'test/model' }))).toBe('CAPABILITY_DENIED');
+  expect(codeOf(() => inputSync.submitInput(grant, { inputId: 'not-a-uuid', threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('INVALID_INPUT');
+  expect(commands).toHaveLength(2);
+
+  pairing.revokeGrant(grant.grantId);
+  expect(codeOf(() => inputSync.submitInput(grant, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('DEVICE_GRANT_REVOKED');
+  expect(commands).toHaveLength(2);
+});
+
 it('M17-S05/D05 advance is explicit: incomplete cursors reject, completed cuts move to new history', () => {
   const { store, sync } = fixture();
   const grant = seedGrant(store);
@@ -335,7 +379,7 @@ it('M17-T03/T04 duplicate and out-of-order pages stay consistent; drafts never e
   expect(client.acceptPage(gen, { deltas: 'nope' })).toBe('invalid');
   // S07/T04: offline drafts stay editable and are never delivered instructions.
   client.saveDraft('t1', 'remember the milk');
-  expect(client.submitDraft('t1')).toEqual({ submitted: false, reason: 'REMOTE_INPUT_DISABLED' });
+  expect(await client.submitDraft('t1', { modelId: 'test/model' })).toEqual({ submitted: false, reason: 'REMOTE_INPUT_DISABLED' });
   await client.sync(transport);
   expect(client.drafts.get('t1')).toBe('remember the milk');
   expect(client.tasks.has('t1')).toBe(true);
@@ -343,6 +387,44 @@ it('M17-T03/T04 duplicate and out-of-order pages stay consistent; drafts never e
   expect(client.tasks.size).toBe(0);
   expect(client.status).toBe('OFFLINE');
   expect(client.drafts.get('t1')).toBe('remember the milk');       // local drafts retained on cache clear
+});
+
+
+it('M17-S08/T04 client draft submission uses one exact immutable input ID across uncertain retries', async () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'] });
+  seedThread(store, 't1', 'p1');
+  const calls: unknown[] = [];
+  const transport: ReadSyncTransport = {
+    snapshot: async () => sync.snapshot(grant),
+    page: async cursor => sync.page(grant, cursor),
+    advance: async cursor => sync.advance(grant, cursor),
+    submitInput: async body => {
+      calls.push(body);
+      if (calls.length === 1) throw new Error('network uncertain');
+      return { commandId: (body as { inputId: string }).inputId, eventSeq: 42, result: { inputId: (body as { inputId: string }).inputId } };
+    },
+    approveOperation: async body => ({ commandId: body.inputId, eventSeq: 43, result: { operationId: body.operationId } }),
+  };
+  const client = new ReadSyncClient();
+  client.saveDraft('t1', 'ship it now');
+  const unavailable = await client.submitDraft('t1', { modelId: 'test/model' });
+  expect(unavailable).toEqual({ submitted: false, reason: 'REMOTE_INPUT_DISABLED' });
+  expect(await client.sync(transport)).toBe('SYNCED');
+
+  const uncertain = await client.submitDraft('t1', { modelId: 'test/model' });
+  expect(uncertain).toEqual({ submitted: false, reason: 'OFFLINE' });
+  expect(client.drafts.get('t1')).toBe('ship it now');
+  const replayed = await client.submitDraft('t1', { modelId: 'test/model' });
+  expect(replayed.submitted).toBe(true);
+  expect(client.drafts.has('t1')).toBe(false);
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
+  expect(calls[0]).toMatchObject({ threadId: 't1', content: 'ship it now', modelId: 'test/model' });
+  expect((calls[0] as { inputId: string }).inputId).toMatch(/^[0-9a-f-]{36}$/);
+
+  const approval = await client.approveOperation({ inputId: '11111111-2222-4333-8444-bbbbbbbbbbbb', threadId: 't1', operationId: 'op-1', revision: 1 });
+  expect(approval).toMatchObject({ submitted: true, receipt: { commandId: '11111111-2222-4333-8444-bbbbbbbbbbbb' } });
 });
 
 it('M17-S06/U03 a verified gap on refresh marks RESYNCING then repairs from a fresh snapshot', async () => {

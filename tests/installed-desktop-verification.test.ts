@@ -283,18 +283,26 @@ describe('installed project memory retention fixture',()=>{
   expect(()=>installedVerification.readInstalledVerificationArguments(['setup','unpacked','--single-install-acceptance'])).toThrow(/usage/i);
   for(const args of [[],['setup'],['setup','unpacked','--enable-memory'],['setup','unpacked','--project-memory-enabled'],['setup','unpacked','--project-memory-retention','--project-memory-retention'],['setup','unpacked','--project-memory-retention','--project-memory-enabled','--project-memory-enabled']])expect(()=>installedVerification.readInstalledVerificationArguments(args)).toThrow(/usage|pass|option/i);
  });
- it('activates only project memory for explicit enabled launches and never inherits ambient feature flags',()=>{
-  vi.stubEnv('HARNESS_FLAG_MEMORY_PROJECT_V1','true');vi.stubEnv('HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTEXT_COMPILER_V1','true');vi.stubEnv('GEN_LOCAL_OPENAI_BASE_URL','http://127.0.0.1:8080/v1');vi.stubEnv('GEN_LOCAL_OPENAI_DISABLE_THINKING','1');
+ it('activates only explicitly approved feature flags for enabled launches and never inherits ambient feature flags',()=>{
+  vi.stubEnv('HARNESS_FLAG_MEMORY_PROJECT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1','true');vi.stubEnv('HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTEXT_COMPILER_V1','true');vi.stubEnv('GEN_LOCAL_OPENAI_BASE_URL','http://127.0.0.1:8080/v1');vi.stubEnv('GEN_LOCAL_OPENAI_DISABLE_THINKING','1');
   try{
    const enabled=installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'enabled');
-   expect(enabled.HARNESS_FLAG_MEMORY_PROJECT_V1).toBe('true');expect(enabled.GEN_LOCAL_OPENAI_BASE_URL).toBe('http://127.0.0.1:8080/v1');expect(enabled.GEN_LOCAL_OPENAI_DISABLE_THINKING).toBe('1');
-   for(const env of [enabled,installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off'),installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319])]){
+   const control=installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],undefined,true);
+   expect(enabled.HARNESS_FLAG_MEMORY_PROJECT_V1).toBe('true');expect(enabled.HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1).toBe('true');expect(enabled.GEN_LOCAL_OPENAI_BASE_URL).toBe('http://127.0.0.1:8080/v1');expect(enabled.GEN_LOCAL_OPENAI_DISABLE_THINKING).toBe('1');
+   expect(control.HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1).toBe('true');
+   for(const env of [enabled,control,installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off'),installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319])]){
     expect(env.HARNESS_DESKTOP_TEST_DATA_DIR).toBe('disposable');expect(env.HARNESS_DESKTOP_PORT).toBe('4317');expect(env.HARNESS_DESKTOP_WIDGET_PORT).toBe('4318');
     expect(env.HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1).toBeUndefined();expect(env.HARNESS_FLAG_CONTEXT_COMPILER_V1).toBeUndefined();
     if(env!==enabled)expect(env.GEN_LOCAL_OPENAI_BASE_URL).toBeUndefined();
    }
    expect(installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off').HARNESS_FLAG_MEMORY_PROJECT_V1).toBeUndefined();
    expect(installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319]).HARNESS_FLAG_MEMORY_PROJECT_V1).toBeUndefined();
+   expect(installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off').HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1).toBeUndefined();
+   expect(installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319]).HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1).toBeUndefined();
+   expect(installedVerification.installedControlBrowserLaunch(true,1)).toBe(false);
+   expect(installedVerification.installedControlBrowserLaunch(true,2)).toBe(true);
+   expect(installedVerification.installedControlBrowserLaunch(false,2)).toBe(false);
+   expect(installedVerification.installedControlBrowserLaunch(undefined,2)).toBe(false);
   }finally{vi.unstubAllEnvs();}
  });
  it('audits an enabled profile after exit with deterministic consolidation while rejecting model auxiliary work',async()=>{

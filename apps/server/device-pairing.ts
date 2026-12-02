@@ -46,12 +46,13 @@ import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
 const iso = (ms: number) => new Date(ms).toISOString();
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join('') === [...b].sort().join('');
 
-interface RateDeps { now?: () => number }
+interface RateDeps { now?: () => number; submitInputAvailable?: () => boolean }
 
 export class DevicePairingHost {
   private readonly failures = new Map<string, number[]>();
   constructor(private readonly store: Store, private readonly deps: RateDeps = {}) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
+  private inputAvailable(): boolean { return capabilityEnabled('remote.submitInputV1') && this.deps.submitInputAvailable?.() === true; }
   private write<T>(type: string, apply: () => T): T {
     return this.store.inTransaction ? apply() : this.store.internal(type, null, apply) as T;
   }
@@ -166,7 +167,7 @@ export class DevicePairingHost {
       this.fail(binding);
       throw new HarnessError(PAIRING_SCOPE_CHANGED, 'Approval must match the requested projects and capabilities. Deny or let the device request again.');
     }
-    if (approval.scopes.includes('SUBMIT_INPUT')) throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote input submission is not available in this release.');
+    if (approval.scopes.includes('SUBMIT_INPUT') && !this.inputAvailable()) throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote input submission is disabled on this host.');
     if (approval.scopes.includes('VIEW_EVIDENCE') && approval.evidenceConsent !== true) throw new HarnessError('CAPABILITY_DENIED', 'Evidence read access requires a separate explicit approval.');
     this.projectsExist(approval.projects);
     const token = randomBytes(DEVICE_TOKEN_BYTES).toString('hex');
@@ -280,7 +281,7 @@ export class DevicePairingHost {
         requestedProjects: item.requestedProjects, claimedAt: item.claimedAt, expiresAt: item.expiresAt,
       })),
       readOnly: true,
-      submitInputAvailable: false,
+      submitInputAvailable: this.inputAvailable(),
     };
   }
 }
@@ -329,8 +330,8 @@ export function remoteTransportDecision(config: unknown): { state: 'ENABLED' | '
 /** Builds — but does not listen — the device-facing remote surface. Requires
  * the configured TLS identity and client authentication; the certificate and
  * key are read from the supplied deployment paths and no other origin is
- * trusted. Submission/approval routes fail closed with REMOTE_INPUT_DISABLED
- * until their M09/M02 bindings are proven (S08). */
+ * trusted. Submission/approval routes fail closed unless the explicitly granted
+ * durable-input/M02 authority adapter is present (S08). */
 export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync: ReadSyncHost, config: unknown): Promise<FastifyInstance> {
   const decision = remoteTransportDecision(config);
   if (decision.state !== 'ENABLED') throw new HarnessError(REMOTE_TRANSPORT_DISABLED, 'A remote listener requires the configured TLS identity and client authentication; it is not available.');
@@ -402,11 +403,9 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
     const advance = request.query.advance === '1';
     return advance ? sync.advance(grantOf(request), cursor) : sync.page(grantOf(request), cursor);
   });
-  app.post('/remote/input/submit', { bodyLimit: 2048 }, async () => {
-    throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote input submission is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
-  });
-  app.post('/remote/operations/approve', { bodyLimit: 2048 }, async () => {
-    throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote operation approval is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
-  });
+  app.post('/remote/input/submit', { bodyLimit: 66 * 1024 }, async request =>
+    sync.submitInput(grantOf(request), request.body ?? {}));
+  app.post('/remote/operations/approve', { bodyLimit: 2048 }, async request =>
+    sync.approveOperation(grantOf(request), request.body ?? {}));
   return app;
 }

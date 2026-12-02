@@ -21,7 +21,8 @@
 .right-panel-overlay .shell-workarea .workspace-right {right:0;}
 .shell-workarea .artifact.artifact-in-workspace {right:13px;max-width:calc(100vw - 26px);}
 .shell-workarea .composer-dock {padding-bottom:max(12px,calc(env(safe-area-inset-bottom) + 10px));}
-.composer-caption:empty{display:none;}
+.composer-caption:not(.composer-caption-reserved):empty{display:none;}
+.composer-caption-reserved{min-height:1.3em;}
 .composer:focus-within{border-color:var(--ui-focus-ring,#808080);box-shadow:none;}
 .mode-toggle{min-height:30px;padding:4px 8px;border-radius:7px;color:var(--muted);font-size:13px;font-weight:550;}
 .mode-toggle[aria-pressed=true],.mode-toggle:hover:not(:disabled){background:var(--selection-bg);color:var(--text);}

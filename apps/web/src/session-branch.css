@@ -87,6 +87,18 @@
   margin: 4px 0 0;
   font-size: 12px;
 }
+.session-branch-lineage p {
+  margin: 0;
+}
+.session-branch-quoted-context {
+  margin-top: 4px;
+}
+.session-branch-quoted-context summary {
+  cursor: pointer;
+}
+.session-branch-lineage-quotes {
+  max-height: 180px;
+}
 .session-branch-quote {
   display: flex;
   gap: 8px;
