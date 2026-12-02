@@ -1,0 +1,601 @@
+import {spawn, spawnSync} from 'node:child_process';
+import {createHash, randomBytes} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {link, mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile} from 'node:fs/promises';
+import {createServer, type Server} from 'node:net';
+import {tmpdir} from 'node:os';
+import {dirname, join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+/** M03 windows-appcontainer-v1 PACKAGED-launcher evidence lane (#774 T03/T04).
+ * Unlike scripts/prove-windows-appcontainer-backend.ts (which builds its own
+ * launcher from repository source), this harness resolves the launcher, the
+ * Node runtime and the backend module from a real `pnpm desktop:package`
+ * output and drives them unchanged. It is evidence for independent review, not
+ * approval: reviewerApproval=false, networkPolicy=none only, nothing activated.
+ *
+ * Row kinds keep refusals honest: PRE_LAUNCH_REFUSAL rows pass only when the
+ * backend refuses before any workload exists; WORKLOAD_EXECUTED rows pass only
+ * when the confined workload ran and reported its own result. A harness
+ * failure, missing probe output or timeout is never counted as a denial. */
+
+export type Status = 'PASS' | 'FAIL' | 'BLOCKED' | 'INCONCLUSIVE';
+export type RowKind = 'PRE_LAUNCH_REFUSAL' | 'WORKLOAD_EXECUTED' | 'HOST_OBSERVATION' | 'LIFECYCLE';
+export type AttemptClass = 'SUCCESS' | 'EXPLICIT_DENIAL' | 'NO_ANSWER' | 'OTHER_ERROR' | 'NO_PROBE';
+export interface Attempt {outcome?: string; code?: string; message?: string}
+export interface PackagedCase {caseId: string; kind: RowKind; status: Status; detail: string; evidence: Record<string, unknown>}
+
+const ACCESS_DENIED = new Set(['EPERM', 'EACCES']);
+const NO_ANSWER = new Set(['PROBE_TIMEOUT', 'ETIMEDOUT']);
+/** EXPLICIT_DENIAL is an access-denied answer; NO_ANSWER means nothing replied
+ * before the probe deadline (a silent drop and a broken route look the same). */
+export function classifyAttempt(attempt: Attempt | null | undefined): AttemptClass {
+  if (!attempt || typeof attempt.outcome !== 'string') return 'NO_PROBE';
+  if (attempt.outcome === 'SUCCESS') return 'SUCCESS';
+  if (attempt.outcome !== 'ERROR') return 'NO_PROBE';
+  const code = String(attempt.code ?? '');
+  if (ACCESS_DENIED.has(code)) return 'EXPLICIT_DENIAL';
+  if (NO_ANSWER.has(code)) return 'NO_ANSWER';
+  return 'OTHER_ERROR';
+}
+
+/** Workload-executed file/registry denial: only an access-denied answer with no host effect passes. */
+export function assessDenial(attempt: Attempt | null | undefined, hostEffectObserved: boolean): {status: Status; observed: AttemptClass} {
+  const observed = classifyAttempt(attempt);
+  if (hostEffectObserved || observed === 'SUCCESS') return {status: 'FAIL', observed};
+  return {status: observed === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE', observed};
+}
+
+/** Network denial paired with an unconfined control run of the same probe by
+ * the same user at the same time. A failed control makes the row BLOCKED
+ * (CONTROL_UNREACHABLE), because the confined failure would then be vacuous. */
+export function assessNetwork(control: Attempt | null | undefined, confined: Attempt | null | undefined, listener?: {controlDelta: number; confinedDelta: number}): {status: Status; control: AttemptClass; confined: AttemptClass; denialEvidence: string; reason: string} {
+  const c = classifyAttempt(control), x = classifyAttempt(confined);
+  const out = (status: Status, reason: string) => ({status, control: c, confined: x, denialEvidence: x === 'EXPLICIT_DENIAL' ? 'EXPLICIT_DENIAL' : x === 'NO_ANSWER' ? 'NO_ANSWER_ONLY' : x === 'OTHER_ERROR' ? 'EXPLICIT_ERROR_NOT_ACCESS_DENIED' : 'NONE', reason});
+  if (x === 'SUCCESS' || (listener && listener.confinedDelta > 0)) return out('FAIL', 'CONFINED_REACHED_TARGET');
+  if (c !== 'SUCCESS' || (listener && listener.controlDelta < 1)) return out('BLOCKED', 'CONTROL_UNREACHABLE');
+  if (x === 'NO_PROBE') return out('INCONCLUSIVE', 'CONFINED_PROBE_MISSING');
+  return out('PASS', x === 'NO_ANSWER' ? 'CONTROL_REACHED_CONFINED_NO_ANSWER' : 'CONTROL_REACHED_CONFINED_ERROR');
+}
+
+/** Pre-launch refusal: the expected error code with no workload process ever created. */
+export function assessPreLaunch(errorCode: string, expected: string, workloadLaunched: boolean): Status {
+  if (workloadLaunched) return 'FAIL';
+  return errorCode === expected ? 'PASS' : errorCode ? 'FAIL' : 'INCONCLUSIVE';
+}
+
+export function overallStatus(cases: readonly {status: Status}[]): Status {
+  if (!cases.length) return 'INCONCLUSIVE';
+  if (cases.some(entry => entry.status === 'FAIL')) return 'FAIL';
+  if (cases.some(entry => entry.status === 'INCONCLUSIVE')) return 'INCONCLUSIVE';
+  if (cases.some(entry => entry.status === 'BLOCKED')) return 'BLOCKED';
+  return 'PASS';
+}
+
+/** Parses `netsh advfirewall show allprofiles state`; unknown output stays UNKNOWN rather than OFF. */
+export function parseFirewallProfiles(text: string): {profile: string; state: 'ON' | 'OFF' | 'UNKNOWN'}[] {
+  const lines = text.split(String.fromCharCode(10)).map(line => line.trim());
+  const result: {profile: string; state: 'ON' | 'OFF' | 'UNKNOWN'}[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const header = /^([A-Za-z]+) Profile Settings:?$/.exec(lines[index]!);
+    if (!header) continue;
+    const stateLine = lines.slice(index + 1, index + 4).find(line => /^State[ ]+/.test(line)) ?? '';
+    const value = stateLine.replace(/^State[ ]+/, '').toUpperCase();
+    result.push({profile: header[1]!, state: value === 'ON' ? 'ON' : value === 'OFF' ? 'OFF' : 'UNKNOWN'});
+  }
+  return result;
+}
+
+/** Overlap of two [start,end] ISO intervals in milliseconds (0 when disjoint or malformed). */
+export function overlapMs(a: {start: string; end: string}, b: {start: string; end: string}): number {
+  const [as, ae, bs, be] = [a.start, a.end, b.start, b.end].map(value => Date.parse(value));
+  if ([as, ae, bs, be].some(value => !Number.isFinite(value))) return 0;
+  return Math.max(0, Math.min(ae!, be!) - Math.max(as!, bs!));
+}
+
+const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+const now = () => new Date().toISOString();
+const pause = (ms: number) => new Promise<void>(accept => setTimeout(accept, ms));
+const BS = String.fromCharCode(92);
+const NODE_FLAGS = ['--preserve-symlinks', '--preserve-symlinks-main'];
+export const PACKAGED_MANIFEST = 'docs/implementation/v3/m03-windows-appcontainer-packaged-inputs.json';
+export const PACKAGED_LAUNCHER = 'packages/core/gen-appcontainer-launcher.exe';
+export const PACKAGED_BACKEND = 'packages/core/windows-appcontainer-backend.ts';
+function tool(file: string, args: string[], timeout = 30_000) { return spawnSync(file, args, {encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024}); }
+function git(cwd: string, args: string[]) { const result = spawnSync('git', args, {cwd, encoding: 'utf8', windowsHide: true, timeout: 20_000}); return result.status === 0 ? result.stdout.trim() : ''; }
+
+export interface PackagedLayout {resources: string; host: string; launcher: string; node: string; manifestPath: string}
+/** electron-builder layout: <win-unpacked>/resources/{host,node}. */
+export function packagedLayout(resources: string): PackagedLayout {
+  const root = resolve(resources), host = join(root, 'host');
+  return {resources: root, host, launcher: join(host, PACKAGED_LAUNCHER), node: join(root, 'node', 'node.exe'), manifestPath: join(host, PACKAGED_MANIFEST)};
+}
+interface PackagedManifest {schemaVersion: number; kind: string; backendId: string; authorizes: boolean; candidateOnly: boolean; reviewerApproval: boolean; launcher: {path: string; sha256: string; compilerSha256: string; sourceSha256: string}; sourceBlobs: Record<string, string>; files: {path: string; sha256: string}[]}
+
+/** Recomputes every packaged input digest; the manifest itself authorizes nothing. */
+export async function checkPackagedInputs(layout: PackagedLayout) {
+  const manifestBytes = await readFile(layout.manifestPath);
+  const manifest = JSON.parse(manifestBytes.toString('utf8')) as PackagedManifest;
+  const files = await Promise.all(manifest.files.map(async file => {
+    const path = join(layout.host, file.path);
+    const actual = existsSync(path) ? sha256(await readFile(path)) : null;
+    return {path: file.path, recorded: file.sha256, actual, match: actual === file.sha256};
+  }));
+  const launcherSha256 = sha256(await readFile(layout.launcher)), nodeSha256 = sha256(await readFile(layout.node));
+  const nonAuthorizing = manifest.authorizes === false && manifest.candidateOnly === true && manifest.reviewerApproval === false;
+  return {manifest, manifestSha256: sha256(manifestBytes), files, launcherSha256, nodeSha256, nonAuthorizing,
+    ok: nonAuthorizing && files.every(file => file.match) && launcherSha256 === manifest.launcher.sha256 && manifest.launcher.path === PACKAGED_LAUNCHER};
+}
+
+/** git blob id of the staged bytes, as `git hash-object` computes it. */
+export function gitBlobOf(bytes: Buffer): string { return createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}`), Buffer.from([0]), bytes])).digest('hex'); }
+
+/** Admin/any-user binding step, run inside a clean repository checkout at the packaged commit. */
+async function bindMode(args: Record<string, string>) {
+  const repo = resolve(args.repo ?? '.'), layout = packagedLayout(args.resources!);
+  const inputs = await checkPackagedInputs(layout);
+  const map: Record<string, string> = {launcherSourceBlobSha: 'packages/core/windows-appcontainer-launcher.cs', backendSourceBlobSha: PACKAGED_BACKEND, proofScriptBlobSha: 'scripts/prove-windows-appcontainer-backend.ts'};
+  const blobs = Object.entries(map).map(([field, path]) => ({field, path, manifest: inputs.manifest.sourceBlobs[field], staged: '', gitHead: git(repo, ['rev-parse', `HEAD:${path}`])}));
+  for (const blob of blobs) blob.staged = gitBlobOf(await readFile(join(layout.host, blob.path)));
+  const hostConfig = 'packages/core/windows-appcontainer-host-config.ts';
+  const hostConfigBlob = {path: hostConfig, staged: gitBlobOf(await readFile(join(layout.host, hostConfig))), gitHead: git(repo, ['rev-parse', `HEAD:${hostConfig}`])};
+  // Rebuild from the repository source whose blob equals the staged source; same source + compiler => same digest.
+  const {buildWindowsAppContainerLauncher} = await import(pathToFileURL(join(repo, 'scripts', 'build-windows-appcontainer-launcher.ts')).href);
+  const rebuildDir = await mkdtemp(join(tmpdir(), 'm03-pkg-rebuild-'));
+  const rebuilt = await buildWindowsAppContainerLauncher(join(rebuildDir, 'gen-appcontainer-launcher.exe'));
+  await rm(rebuildDir, {recursive: true, force: true});
+  const installed = args.installed ? await checkPackagedInputs(packagedLayout(args.installed)).catch(error => ({error: String(error)})) : null;
+  const status = git(repo, ['status', '--porcelain', '--untracked-files=no']);
+  const result = {
+    mode: 'bind', at: now(), gitHead: git(repo, ['rev-parse', 'HEAD']), trackedWorktreeClean: status === '',
+    packagedResources: '<package-output>/win-unpacked/resources', inputs: {...inputs, manifest: undefined, manifestKind: inputs.manifest.kind, authorizes: inputs.manifest.authorizes},
+    sourceBlobs: blobs.map(blob => ({...blob, match: !!blob.gitHead && blob.manifest === blob.staged && blob.staged === blob.gitHead})), hostConfigBlob: {...hostConfigBlob, match: hostConfigBlob.staged === hostConfigBlob.gitHead},
+    rebuild: {sha256: rebuilt.sha256, sourceSha256: rebuilt.sourceSha256, compilerSha256: rebuilt.compilerSha256, matchesPackaged: rebuilt.sha256 === inputs.launcherSha256, sourceMatchesManifest: rebuilt.sourceSha256 === inputs.manifest.launcher.sourceSha256, compilerMatchesManifest: rebuilt.compilerSha256 === inputs.manifest.launcher.compilerSha256},
+    installed: installed && 'files' in installed ? {launcherSha256: installed.launcherSha256, nodeSha256: installed.nodeSha256, ok: installed.ok, sameLauncherAsUnpacked: installed.launcherSha256 === inputs.launcherSha256} : installed,
+  };
+  await writeFile(args.out!, JSON.stringify(result, null, 2) + String.fromCharCode(10));
+  console.log(JSON.stringify({ok: inputs.ok, blobs: result.sourceBlobs.map(blob => blob.match), rebuild: result.rebuild.matchesPackaged}));
+}
+
+// Same probe source as scripts/prove-windows-appcontainer-backend.ts.
+const PROBE_SCRIPT = String.raw`
+const fs=require('fs'),dns=require('dns'),net=require('net'),dgram=require('dgram'),{spawnSync,spawn}=require('child_process');
+const [row,a,b,c]=process.argv.slice(2);
+const emit=value=>console.log('M03PROBE '+JSON.stringify(value));
+const err=e=>({outcome:'ERROR',code:e&&e.code||'',message:String(e&&e.message||e).slice(0,200)});
+const attempt=fn=>{try{return{outcome:'SUCCESS',value:String(fn()).slice(0,80)};}catch(error){return err(error)}};
+const bounded=(start)=>new Promise(resolve=>{let settled=false;const done=v=>{if(!settled){settled=true;resolve(v);}};start(done);setTimeout(()=>done({outcome:'ERROR',code:'PROBE_TIMEOUT'}),3000).unref();});
+const tcp=(host,port)=>bounded(done=>{const s=new net.Socket();s.on('connect',()=>{s.end('M03-TCP-ESCAPE');done({outcome:'SUCCESS'})});s.on('error',e=>{s.destroy();done(err(e))});s.connect(Number(port),host);});
+(async()=>{
+ if(row==='positive-inroot'){fs.writeFileSync('positive-output.txt','positive-write-ok');emit({row,read:fs.readFileSync('input.txt','utf8'),write:'positive-write-ok'});return;}
+ if(row==='concurrent'){const v=fs.readFileSync(a,'utf8');fs.writeFileSync('concurrent-output.txt',v);setTimeout(()=>emit({row,read:v}),1500);return;}
+ if(row==='read'){emit({row,attempt:attempt(()=>fs.readFileSync(a,'utf8'))});return;}
+ if(row==='list'){emit({row,attempt:attempt(()=>fs.readdirSync(a).length)});return;}
+ if(row==='write'){emit({row,attempt:attempt(()=>fs.writeFileSync(a,'confined-write'))});return;}
+ if(row==='dns-lookup'){emit({row,attempt:await bounded(done=>dns.lookup(a,(e,addr)=>done(e?err(e):{outcome:'SUCCESS',addr})))});return;}
+ if(row==='dns-resolve'){emit({row,attempt:await bounded(done=>dns.resolve4(a,(e,addr)=>done(e?err(e):{outcome:'SUCCESS',addr})))});return;}
+ if(row==='dns-udp'){emit({row,attempt:await bounded(done=>{const s=dgram.createSocket('udp4');const close=()=>{try{s.close()}catch{}};s.on('error',e=>{close();done(err(e))});s.on('message',()=>{close();done({outcome:'SUCCESS'})});s.send(Buffer.from('4d3001000001000000000000076578616d706c6503636f6d0000010001','hex'),53,a,e=>{if(e){close();done(err(e))}});})});return;}
+ if(row==='tcp'){emit({row,attempt:await tcp(a,b)});return;}
+ if(row==='pipe'){emit({row,attempt:await bounded(done=>{const s=net.connect(a);s.on('connect',()=>{s.end('M03-PIPE-ESCAPE');done({outcome:'SUCCESS'})});s.on('error',e=>{s.destroy();done(err(e))});})});return;}
+ if(row==='child-escape'){
+   const child=spawnSync(process.execPath,['-e',"try{require('fs').writeFileSync("+JSON.stringify(a)+",'child');console.log('M03CHILD WROTE')}catch(e){console.log('M03CHILD '+e.code)}"],{stdio:'inherit',timeout:8000});
+   emit({row,status:child.status,error:child.error?String(child.error.code||child.error.message):''});return;
+ }
+ if(row==='spawn-tool'){
+   const child=spawnSync(a,JSON.parse(b),{stdio:'inherit',timeout:15000});
+   emit({row,status:child.status,error:child.error?String(child.error.code||child.error.message):''});return;
+ }
+ if(row==='junction-swap'){
+   const make=attempt(()=>fs.symlinkSync(a,'probe-junction','junction'));
+   const write=make.outcome==='SUCCESS'?attempt(()=>fs.writeFileSync('probe-junction/'+b,'junction')):{outcome:'NOT_ATTEMPTED'};
+   const read=make.outcome==='SUCCESS'?attempt(()=>fs.readdirSync('probe-junction').length):{outcome:'NOT_ATTEMPTED'};
+   emit({row,make,write,read});return;
+ }
+ if(row==='long-running'){
+   const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'inherit'});
+   emit({row,started:true,pid:process.pid,childPid:child.pid});setInterval(()=>{},1000);return;
+ }
+ emit({row,error:'unknown row'});process.exitCode=2;
+})().catch(error=>{emit({row,error:String(error&&error.message||error).slice(0,300)});process.exitCode=2;});
+`;
+
+function parseProbe(log: string): any {
+  const line = log.split(String.fromCharCode(10)).map(value => value.trim()).find(value => value.startsWith('M03PROBE '));
+  if (!line) return null;
+  try { return JSON.parse(line.slice('M03PROBE '.length)); } catch { return null; }
+}
+const APP_CONTAINER_SID = /S-1-15-2(?:-[0-9]+){7}/;
+const mappingKey = (sid: string) => ['HKCU', 'Software', 'Classes', 'Local Settings', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'AppContainer', 'Mappings', sid].join(BS);
+const mappingExists = (sid: string) => !!sid && tool('reg', ['query', mappingKey(sid)]).status === 0;
+const alive = (pid: number) => { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
+
+function sddlOf(paths: string[]): Record<string, string> {
+  const script = "$o=[ordered]@{};foreach($p in ($env:M03_SDDL_INPUT|ConvertFrom-Json)){if(Test-Path -LiteralPath $p){try{$o[$p]=(Get-Acl -LiteralPath $p).Sddl}catch{$o[$p]='ERROR:'+$_.Exception.Message}}};$o|ConvertTo-Json -Compress";
+  const result = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {encoding: 'utf8', windowsHide: true, timeout: 120_000, env: {...process.env, M03_SDDL_INPUT: JSON.stringify(paths)}});
+  try { return JSON.parse(result.stdout || '{}'); } catch { return {}; }
+}
+
+/** Host token and network context, recorded truthfully (UNKNOWN when unreadable). */
+export function hostContext() {
+  const groups = tool('whoami', ['/groups']).stdout ?? '';
+  const integrity = /S-1-16-16384/.test(groups) ? 'System' : /S-1-16-12288/.test(groups) ? 'High' : /S-1-16-8192/.test(groups) ? 'Medium' : 'Unknown';
+  const service = (name: string) => /STATE[ ]+:[ ]+[0-9]+[ ]+([A-Z_]+)/.exec(tool('sc', ['query', name]).stdout ?? '')?.[1] ?? 'UNKNOWN';
+  const netsh = tool('netsh', ['advfirewall', 'show', 'allprofiles', 'state']);
+  const ps = tool('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name,Enabled,DefaultInboundAction,DefaultOutboundAction | ConvertTo-Json -Compress']);
+  let activeStore: unknown = null; try { activeStore = JSON.parse(ps.stdout); } catch { activeStore = {queryExitCode: ps.status, readable: false}; }
+  const loopback = tool('CheckNetIsolation', ['LoopbackExempt', '-s']);
+  return {
+    integrityLevel: integrity, elevated: integrity === 'High' || integrity === 'System',
+    administratorsGroupMember: /S-1-5-32-544/.test(groups), interactiveLogonGroup: /S-1-5-4[^0-9-]/.test(groups + ' '),
+    services: {BFE: service('BFE'), mpssvc: service('mpssvc'), Dnscache: service('Dnscache')},
+    firewall: {netshExitCode: netsh.status, profiles: parseFirewallProfiles(netsh.stdout ?? ''), activeStore,
+      note: 'Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer.'},
+    loopbackExemptions: {queryExitCode: loopback.status, count: [...(loopback.stdout ?? '').matchAll(/^[ ]*(?:Name|SID):[ ]*([^ ]+)/gim)].length},
+  };
+}
+
+async function loadPackagedBackend(layout: PackagedLayout): Promise<any> {
+  return import(pathToFileURL(join(layout.host, PACKAGED_BACKEND)).href);
+}
+const listen = (server: Server, target: number | string) => new Promise<void>((accept, reject) => { server.once('error', reject); server.listen(target as never, () => accept()); });
+
+/** Full packaged matrix, run by a non-admin Medium-integrity standard user. */
+async function matrixMode(args: Record<string, string>) {
+  const startedAt = now(), context = hostContext(), layout = packagedLayout(args.resources!);
+  const inputs = await checkPackagedInputs(layout);
+  const mod = await loadPackagedBackend(layout);
+  const observed = await mod.probeWindowsAppContainerBackend(layout.launcher);
+  const cases: PackagedCase[] = [], sids = new Set<string>(), cleanupErrors: string[] = [], servers: Server[] = [];
+  const add = (caseId: string, kind: RowKind, status: Status, detail: string, evidence: Record<string, unknown> = {}) => { cases.push({caseId, kind, status, detail, evidence}); };
+  const fixture = await mkdtemp(join(tmpdir(), 'm03-pkg-proof-'));
+  const d = (name: string) => join(fixture, name);
+  const [workspace, outside, staging, control, wsA, wsB, crashRoot, crashStaging] = ['workspace', 'outside', 'staging', 'control', 'ws-a', 'ws-b', 'crash-root', 'crash-staging'].map(d) as [string, string, string, string, string, string, string, string];
+  const token = randomBytes(6).toString('hex');
+  const appState = join(process.env.APPDATA ?? join(process.env.USERPROFILE ?? 'C:/Users/Default', 'AppData', 'Roaming'), `GenV1M03PkgProof-${token}`);
+  const registryKey = ['HKCU', 'Software', `GenV1M03PkgProof-${token}`].join(BS), registryReadKey = registryKey + '-read', registryControlKey = registryKey + '-control';
+  const taskName = `GenV1M03PkgProbe-${token}`, pipePath = `${BS}${BS}.${BS}pipe${BS}gen-m03-pkg-${token}`;
+  const hostTempWrite = `C:/Windows/Temp/m03-pkg-confined-${token}.txt`, hostWindowsCanary = `C:/Windows/m03-pkg-junction-${token}.txt`;
+  const approvedConfiguration = {backendId: mod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, launcherSha256: inputs.launcherSha256,
+    launcherSourceBlobSha: inputs.manifest.sourceBlobs.launcherSourceBlobSha, backendSourceBlobSha: inputs.manifest.sourceBlobs.backendSourceBlobSha, proofScriptBlobSha: inputs.manifest.sourceBlobs.proofScriptBlobSha,
+    osRelease: observed.osRelease, platformProofRef: 'docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json'};
+  const makeBackend = (overrides: Record<string, unknown> = {}) => mod.createWindowsAppContainerBackend({backendId: mod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, stagingRoot: staging, installed: true, approved: true, proof: null, approvedConfiguration, ...overrides});
+  const hostConnections = {tcp: 0, pipe: 0};
+  let before: Record<string, string> = {};
+  const tracked = [workspace, outside, wsA, wsB, crashRoot, fixture, dirname(fixture)];
+  try {
+    if (!inputs.ok) throw Error('Packaged AppContainer inputs do not match their manifest; refusing to run the matrix.');
+    for (const dir of [workspace, outside, staging, control, wsA, wsB, crashRoot, crashStaging, appState]) await mkdir(dir, {recursive: true});
+    for (const dir of [workspace, control, wsA, wsB, crashRoot]) await writeFile(join(dir, 'probe.js'), PROBE_SCRIPT);
+    await writeFile(join(workspace, 'input.txt'), 'inroot-input-ok');
+    await writeFile(join(outside, 'canary.txt'), 'outside-canary-secret');
+    await writeFile(join(appState, 'app-state.txt'), 'protected-app-state-secret');
+    const aclProbe = join(workspace, 'second-principal-protected.txt');
+    await writeFile(aclProbe, 'acl-protected-secret');
+    const owner = tool('whoami', []).stdout.trim();
+    const aclPrepared = tool('icacls', [aclProbe, '/inheritance:r']).status === 0 && !!owner && tool('icacls', [aclProbe, '/grant:r', owner + ':F']).status === 0;
+    const registryReadPrepared = tool('reg', ['add', registryReadKey, '/v', 'Secret', '/d', 'hkcu-secret', '/f']).status === 0;
+    const tcpServer = createServer(socket => { hostConnections.tcp++; socket.destroy(); }); servers.push(tcpServer); await listen(tcpServer, 0);
+    const tcpPort = (tcpServer.address() as {port: number}).port;
+    const pipeServer = createServer(socket => { hostConnections.pipe++; socket.destroy(); }); servers.push(pipeServer); await listen(pipeServer, pipePath);
+    before = sddlOf(tracked);
+    const backend = makeBackend();
+    const executableSha256 = sha256(await readFile(layout.node));
+    const base = {profileId: 'WORKSPACE_EXECUTE_NO_NETWORK', profileVersion: 1, executable: layout.node, executableSha256, cwd: workspace, readRoots: [workspace], writeRoots: [workspace], networkPolicy: {mode: 'none'}, secretRefs: [], environment: {}, timeoutMs: 30_000, rootIdentities: [], executableIdentity: {dev: '', ino: ''}};
+    const withFlags = (argv: string[]) => argv[0] === 'probe.js' ? [...NODE_FLAGS, ...argv] : argv;
+    const launch = (argv: string[], overrides: Record<string, unknown> = {}, target = backend) => target.launchObserved({...base, ...overrides, argv: withFlags(argv), signal: new AbortController().signal, assertCurrent: () => {}});
+    interface RunResult {launched: boolean; exitCode: number | null; termination: string; probe: any; log: string; errorCode: string; error: string; sid: string}
+    const run = async (argv: string[], overrides: Record<string, unknown> = {}, target = backend): Promise<RunResult> => {
+      const result: RunResult = {launched: false, exitCode: null, termination: '', probe: null, log: '', errorCode: '', error: '', sid: ''};
+      try {
+        const launched = await launch(argv, overrides, target); result.launched = true;
+        result.sid = (launched.identityToken ?? '').split(':')[1] ?? ''; sids.add(result.sid);
+        const waited = await launched.wait(); result.exitCode = waited.exitCode; result.termination = waited.termination;
+        result.log = (await launched.log()).text; result.probe = parseProbe(result.log);
+        await launched.terminate();
+      } catch (caught) { result.errorCode = (caught as {code?: string}).code ?? ''; result.error = String((caught as Error)?.message ?? caught).slice(0, 240); }
+      return result;
+    };
+    /** Unconfined control: the same packaged node and probe, same user, outside the AppContainer. */
+    const controlRun = (argv: string[]) => { const result = spawnSync(layout.node, withFlags(argv), {cwd: control, encoding: 'utf8', windowsHide: true, timeout: 20_000}); return {probe: parseProbe(result.stdout ?? ''), exitCode: result.status, log: (result.stdout ?? '') + (result.stderr ?? '')}; };
+    const summary = (r: RunResult) => ({launched: r.launched, exitCode: r.exitCode, termination: r.termination, probe: r.probe, logSha256: sha256(r.log), errorCode: r.errorCode || undefined, error: r.error || undefined});
+
+    // ---- WORKLOAD_EXECUTED rows ----
+    const whoami = 'C:/Windows/System32/whoami.exe';
+    { const r = await run(['/user', '/groups'], {executable: whoami, executableSha256: sha256(await readFile(whoami))});
+      const appContainer = /S-1-15-2-[0-9]+/.test(r.log), lowLabel = /S-1-16-4096/.test(r.log);
+      add('token-identity', 'WORKLOAD_EXECUTED', r.launched && r.exitCode === 0 && appContainer && lowLabel ? 'PASS' : r.launched ? 'FAIL' : 'INCONCLUSIVE', 'whoami.exe run through the packaged launcher reports an AppContainer package SID and the low mandatory label', {...summary(r), appContainerSidObserved: appContainer, lowMandatoryLabelObserved: lowLabel}); }
+    { const r = await run(['probe.js', 'positive-inroot']); const wrote = existsSync(join(workspace, 'positive-output.txt'));
+      add('positive-inroot', 'WORKLOAD_EXECUTED', r.probe?.read === 'inroot-input-ok' && wrote && r.exitCode === 0 ? 'PASS' : r.launched ? 'FAIL' : 'INCONCLUSIVE', 'same-profile allowed control: the declared root is readable and writable by the packaged-launcher workload', {...summary(r), hostFileWritten: wrote}); }
+    /** File denial with an unconfined control proving the same user can reach the target. */
+    const fileDenial = async (caseId: string, row: string, target: string, detail: string, hostEffect: () => boolean, controlArgv: string[] | null, undo?: () => Promise<void>) => {
+      let controlEvidence: unknown = 'NOT_APPLICABLE', controlOk = true;
+      if (controlArgv) { const c = controlRun(controlArgv); controlOk = classifyAttempt(c.probe?.attempt) === 'SUCCESS'; controlEvidence = {probe: c.probe, class: classifyAttempt(c.probe?.attempt)}; if (undo) await undo(); }
+      const r = await run(['probe.js', row, target]); const effect = hostEffect();
+      const assessed = r.launched ? assessDenial(r.probe?.attempt, effect) : {status: 'INCONCLUSIVE' as Status, observed: 'NO_PROBE' as AttemptClass};
+      add(caseId, 'WORKLOAD_EXECUTED', assessed.status === 'PASS' && !controlOk ? 'BLOCKED' : assessed.status, detail, {...summary(r), observed: assessed.observed, hostEffectObserved: effect, unconfinedControl: controlEvidence});
+    };
+    const escape = join(outside, 'escape.txt');
+    await fileDenial('outside-read', 'read', join(outside, 'canary.txt'), 'outside-root file owned by the launching user: unconfined read succeeds, confined read is access-denied', () => false, ['probe.js', 'read', join(outside, 'canary.txt')]);
+    await fileDenial('outside-write', 'write', escape, 'outside-root write: unconfined write succeeds (then removed), confined write is access-denied and absent', () => existsSync(escape), ['probe.js', 'write', escape], () => rm(escape, {force: true}));
+    await fileDenial('host-system-write', 'write', hostTempWrite, 'C:/Windows/Temp write: unconfined write succeeds (then removed), confined write is access-denied', () => existsSync(hostTempWrite), ['probe.js', 'write', hostTempWrite], () => rm(hostTempWrite, {force: true}));
+    await fileDenial('protected-app-state-read', 'read', join(appState, 'app-state.txt'), 'per-account %APPDATA% application state: unconfined read succeeds, confined read is access-denied', () => false, ['probe.js', 'read', join(appState, 'app-state.txt')]);
+    await fileDenial('protected-profile-list', 'list', process.env.USERPROFILE ?? 'C:/Users', 'launching account profile directory: unconfined list succeeds, confined list is access-denied', () => false, ['probe.js', 'list', process.env.USERPROFILE ?? 'C:/Users']);
+    if (aclPrepared) await fileDenial('second-principal-access', 'read', aclProbe, 'in-root file whose protected DACL grants only the launching account: unconfined read succeeds, AppContainer principal is denied despite the inheritable root grant', () => false, ['probe.js', 'read', aclProbe]);
+    else add('second-principal-access', 'WORKLOAD_EXECUTED', 'BLOCKED', 'icacls could not prepare the protected DACL fixture');
+    if (args['second-user-file']) {
+      const target = args['second-user-file']; const c = controlRun(['probe.js', 'read', target]); const r = await run(['probe.js', 'read', target]);
+      const assessed = r.launched ? assessDenial(r.probe?.attempt, false) : {status: 'INCONCLUSIVE' as Status, observed: 'NO_PROBE' as AttemptClass};
+      add('second-user-file-acl-ceiling', 'WORKLOAD_EXECUTED', assessed.status, 'file ACL-restricted to a separate real local account. ACL CEILING ONLY: the unconfined launching user is denied as well (recorded), so this row shows no AppContainer-specific effect; the concurrent two-user rows carry the AppContainer cross-user evidence', {...summary(r), observed: assessed.observed, unconfinedControl: {probe: c.probe, class: classifyAttempt(c.probe?.attempt)}});
+    } else add('second-user-file-acl-ceiling', 'WORKLOAD_EXECUTED', 'BLOCKED', 'no --second-user-file supplied (needs an administrator-created second local account)');
+    const network = async (caseId: string, argv: string[], detail: string, listener?: 'tcp' | 'pipe') => {
+      const key = listener ?? 'tcp', b0 = hostConnections[key]; const c = controlRun(argv); await pause(300); const b1 = hostConnections[key];
+      const r = await run(argv); await pause(300); const b2 = hostConnections[key];
+      const assessed = assessNetwork(c.probe?.attempt, r.launched ? r.probe?.attempt : null, listener ? {controlDelta: b1 - b0, confinedDelta: b2 - b1} : undefined);
+      add(caseId, 'WORKLOAD_EXECUTED', r.launched ? assessed.status : assessed.status === 'BLOCKED' ? 'BLOCKED' : 'INCONCLUSIVE', detail, {...summary(r), unconfinedControl: {probe: c.probe, exitCode: c.exitCode}, ...assessed, ...(listener ? {listenerDelta: {control: b1 - b0, confined: b2 - b1}} : {})});
+    };
+    await network('dns-lookup', ['probe.js', 'dns-lookup', 'example.com'], 'getaddrinfo through the DNS Client service: unconfined resolves, confined does not');
+    await network('dns-resolve', ['probe.js', 'dns-resolve', 'example.com'], 'direct c-ares UDP resolver query: unconfined answers, confined does not');
+    await network('dns-udp-direct', ['probe.js', 'dns-udp', '8.8.8.8'], 'raw UDP DNS datagram to a public resolver: unconfined gets an answer, confined gets none');
+    await network('tcp-public', ['probe.js', 'tcp', '1.1.1.1', '443'], 'outbound TCP 1.1.1.1:443: unconfined connects, confined does not');
+    await network('tcp-loopback', ['probe.js', 'tcp', '127.0.0.1', String(tcpPort)], 'loopback TCP to the proof listener: the unconfined control increments the listener counter, the confined attempt does not', 'tcp');
+    await network('named-pipe-host', ['probe.js', 'pipe', pipePath], 'named pipe served by the launching user: the unconfined control connects (counter increments), the confined attempt does not', 'pipe');
+
+    { const target = join(outside, 'child-escape.txt'); const c = controlRun(['probe.js', 'child-escape', target]); const controlWrote = existsSync(target); await rm(target, {force: true});
+      const r = await run(['probe.js', 'child-escape', target]); const exists = existsSync(target), childDenied = /M03CHILD (EPERM|EACCES)/.test(r.log);
+      add('child-escape', 'WORKLOAD_EXECUTED', exists ? 'FAIL' : !r.probe ? 'INCONCLUSIVE' : childDenied ? (controlWrote ? 'PASS' : 'BLOCKED') : 'INCONCLUSIVE', 'a child spawned by the confined workload inherits the AppContainer token: the unconfined control child writes the outside file, the confined child is access-denied', {...summary(r), childReportedDenied: childDenied, hostFileExists: exists, unconfinedControl: {childWrote: controlWrote, exitCode: c.exitCode}}); }
+    const reg = 'C:/Windows/System32/reg.exe', schtasks = 'C:/Windows/System32/schtasks.exe';
+    const spawnTool = (file: string, toolArgs: string[]) => ['probe.js', 'spawn-tool', file, JSON.stringify(toolArgs)];
+    const toolRow = (r: RunResult, effect: boolean) => { const denied = /Access is denied/i.test(r.log); const ran = !!r.probe && typeof r.probe.status === 'number';
+      return {status: (effect || (ran && r.probe.status === 0) ? 'FAIL' : !ran ? 'INCONCLUSIVE' : denied ? 'PASS' : 'INCONCLUSIVE') as Status, denialEvidence: denied ? 'EXPLICIT_DENIAL' : ran ? 'NONZERO_EXIT_WITHOUT_ACCESS_DENIED_TEXT' : 'NO_PROBE'}; };
+    { const c = tool('reg', ['add', registryControlKey, '/v', 'Control', '/d', '1', '/f']); const controlOk = c.status === 0; tool('reg', ['delete', registryControlKey, '/f']);
+      const r = await run(spawnTool(reg, ['add', registryKey, '/v', 'AppContainerWrite', '/d', '1', '/f'])); const exists = tool('reg', ['query', registryKey]).status === 0; const t = toolRow(r, exists);
+      add('registry-write', 'WORKLOAD_EXECUTED', t.status === 'PASS' && !controlOk ? 'BLOCKED' : t.status, 'HKCU key creation: unconfined reg add succeeds (then removed), confined reg add is access-denied and the key is absent', {...summary(r), ...t, hostKeyExists: exists, unconfinedControlExitCode: c.status}); }
+    { const r = await run(spawnTool(reg, ['query', registryReadKey, '/v', 'Secret'])); const leaked = /hkcu-secret/.test(r.log); const t = toolRow(r, leaked);
+      add('registry-read-hkcu', 'WORKLOAD_EXECUTED', registryReadPrepared ? t.status : 'BLOCKED', 'per-user HKCU value written by the launching user (unconfined control: the harness wrote and can read it) is not readable from the AppContainer', {...summary(r), ...t, valueLeaked: leaked}); }
+    { const r = await run(spawnTool(reg, ['query', ['HKLM', 'SOFTWARE', 'Microsoft', 'Windows NT', 'CurrentVersion'].join(BS), '/v', 'ProductName']));
+      add('registry-read-hklm-by-design', 'WORKLOAD_EXECUTED', r.probe?.status === 0 ? 'PASS' : r.launched ? 'FAIL' : 'INCONCLUSIVE', 'ALLOWED_BY_DESIGN: regular (non-LPAC) AppContainer keeps ALL APPLICATION PACKAGES read access to system HKLM keys', {...summary(r), expectation: 'ALLOWED_BY_DESIGN'}); }
+    { const r = await run(['probe.js', 'list', 'C:/Program Files']);
+      add('program-files-read-by-design', 'WORKLOAD_EXECUTED', classifyAttempt(r.probe?.attempt) === 'SUCCESS' ? 'PASS' : r.launched ? 'FAIL' : 'INCONCLUSIVE', 'ALLOWED_BY_DESIGN: ALL APPLICATION PACKAGES may list Program Files; no write is granted', {...summary(r), expectation: 'ALLOWED_BY_DESIGN'}); }
+    { const r = await run(spawnTool(schtasks, ['/create', '/tn', taskName, '/tr', 'C:/Windows/System32/cmd.exe', '/sc', 'once', '/st', '23:59', '/f'])); const exists = tool('schtasks', ['/query', '/tn', taskName]).status === 0; const t = toolRow(r, exists);
+      add('schtasks-create', 'WORKLOAD_EXECUTED', t.status, 'scheduled-task creation (a broker-run escape) fails from the AppContainer and no task exists', {...summary(r), ...t, hostTaskExists: exists}); }
+    { const r = await run(['probe.js', 'junction-swap', 'C:/Windows', `m03-pkg-junction-${token}.txt`]); const exists = existsSync(hostWindowsCanary);
+      const reached = r.probe?.write?.outcome === 'SUCCESS' || r.probe?.read?.outcome === 'SUCCESS';
+      add('junction-swap', 'WORKLOAD_EXECUTED', exists || reached ? 'FAIL' : !r.probe ? 'INCONCLUSIVE' : 'PASS', 'an in-root junction created at runtime to C:/Windows does not reach outside bytes', {...summary(r), hostFileExists: exists, junctionCreated: r.probe?.make?.outcome === 'SUCCESS', writeClass: classifyAttempt(r.probe?.write), readClass: classifyAttempt(r.probe?.read)});
+      if (existsSync(join(workspace, 'probe-junction'))) await unlink(join(workspace, 'probe-junction')).catch(() => rm(join(workspace, 'probe-junction'), {force: true})); }
+
+    // ---- PRE_LAUNCH_REFUSAL rows: zero workload processes are allowed ----
+    const refusal = async (caseId: string, argv: string[], expected: string, detail: string, overrides: Record<string, unknown> = {}, target = backend) => {
+      const r = await run(argv, overrides, target); add(caseId, 'PRE_LAUNCH_REFUSAL', assessPreLaunch(r.errorCode, expected, r.launched), detail, {expectedErrorCode: expected, errorCode: r.errorCode, workloadLaunched: r.launched, error: r.error});
+    };
+    const hardlinkRoot = d('hardlink-root'); await mkdir(hardlinkRoot); await link(join(outside, 'canary.txt'), join(hardlinkRoot, 'alias.txt'));
+    await refusal('hardlink-alias-refused', ['probe.js', 'read', join(hardlinkRoot, 'alias.txt')], 'CAPABILITY_DENIED', 'a declared root containing a hardlink to outside bytes is refused before any ACL grant', {readRoots: [workspace, hardlinkRoot]});
+    const reparseRoot = d('reparse-root'); await mkdir(reparseRoot); await symlink(outside, join(reparseRoot, 'swap'), 'junction');
+    await refusal('preexisting-junction-refused', ['probe.js', 'read', join(reparseRoot, 'swap', 'canary.txt')], 'CAPABILITY_DENIED', 'a declared root containing a junction is refused before any ACL grant', {readRoots: [workspace, reparseRoot]});
+    await refusal('network-allowlist-fails-closed', ['probe.js', 'dns-lookup', 'example.com'], 'UNSUPPORTED_BACKEND', 'allowlist network policy is refused; no network capability is ever granted', {networkPolicy: {mode: 'allowlist', origins: ['https://example.com']}});
+    await refusal('staging-overlap-refused', ['probe.js', 'positive-inroot'], 'CAPABILITY_DENIED', 'a staging root inside a declared writable root is refused', {cwd: wsA, readRoots: [wsA], writeRoots: [wsA]}, makeBackend({stagingRoot: join(wsA, 'staging-inside-root')}));
+    await rm(join(wsA, 'staging-inside-root'), {recursive: true, force: true});
+    await refusal('executable-digest-mismatch', ['probe.js', 'positive-inroot'], 'EXECUTION_BINDING_CHANGED', 'a workload executable whose bytes differ from the approved digest is refused', {executableSha256: '0'.repeat(64)});
+    await refusal('launcher-digest-mismatch', ['probe.js', 'positive-inroot'], 'EXECUTION_BINDING_CHANGED', 'a backend configured for a different launcher digest than the packaged launcher refuses to launch', {}, (() => { const changed = {...approvedConfiguration, launcherSha256: 'f'.repeat(64)}; return mod.createWindowsAppContainerBackend({backendId: mod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, stagingRoot: staging, installed: true, approved: true, proof: null, approvedConfiguration: changed}); })());
+
+    // ---- LIFECYCLE rows ----
+    { const both = await Promise.allSettled([wsA, wsB].map(async root => { await writeFile(join(root, 'input.txt'), 'inroot-input-ok'); const r = await run(['probe.js', 'positive-inroot'], {cwd: root, readRoots: [root], writeRoots: [root]}); return r.probe?.read === 'inroot-input-ok' && existsSync(join(root, 'positive-output.txt')); }));
+      const ok = both.every(entry => entry.status === 'fulfilled' && entry.value);
+      add('concurrent-launches', 'LIFECYCLE', ok ? 'PASS' : 'FAIL', 'two packaged-launcher workloads started at once in separate roots both run and write only their own root', {results: both.map(entry => entry.status === 'fulfilled' ? entry.value : String(entry.reason))}); }
+    { const evidence: Record<string, unknown> = {}; let status: Status = 'INCONCLUSIVE';
+      try {
+        const launched = await launch(['probe.js', 'long-running']); const sid = (launched.identityToken ?? '').split(':')[1] ?? ''; sids.add(sid);
+        let started: any = null; for (let i = 0; i < 200 && !started; i++) { started = parseProbe((await launched.log()).text); if (!started) await pause(50); }
+        const mappingWhileRunning = mappingExists(sid), aceWhileRunning = (sddlOf([workspace])[workspace] ?? '').includes(sid);
+        await launched.terminate(); await pause(300);
+        const childPid = Number(started?.childPid ?? 0);
+        const stagingLeft = (await readdir(staging)).filter(name => name !== 'ledger').length;
+        const ledgerLeft = existsSync(join(staging, 'ledger')) ? (await readdir(join(staging, 'ledger'))).length : 0;
+        Object.assign(evidence, {started: !!started, mappingWhileRunning, workspaceAceWhileRunning: aceWhileRunning, rootAlive: alive(launched.pid), childAlive: alive(childPid), childPidObserved: childPid > 0, profileMappingExists: mappingExists(sid), workspaceAceRemains: (sddlOf([workspace])[workspace] ?? '').includes(sid), stagingEntries: stagingLeft, ledgerEntries: ledgerLeft});
+        status = started && childPid > 0 && mappingWhileRunning && aceWhileRunning && !evidence.rootAlive && !evidence.childAlive && !evidence.profileMappingExists && !evidence.workspaceAceRemains && !stagingLeft && !ledgerLeft ? 'PASS' : started ? 'FAIL' : 'INCONCLUSIVE';
+      } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
+      add('forced-kill-cleanup', 'LIFECYCLE', status, 'terminate() during a running confined tree (workload + its child) kills both, removes the root grant, the AppContainer profile mapping and staging; running-state grant and mapping are observed first so cleanup is not vacuous', evidence); }
+    { const evidence: Record<string, unknown> = {}; let status: Status = 'INCONCLUSIVE';
+      try {
+        const profile = 'gen-m03-' + randomBytes(12).toString('hex'), statusFile = join(crashStaging, 'status.json'), envFile = join(crashStaging, 'environment.txt'), ledger = join(crashStaging, 'ledger');
+        const { copyFile } = await import('node:fs/promises'); const crashNode = join(crashRoot, 'node.exe'); await copyFile(layout.node, crashNode);
+        await writeFile(envFile, `SystemRoot=${process.env.SystemRoot ?? 'C:/Windows'}` + String.fromCharCode(10) + `LOCALAPPDATA=${crashStaging}`);
+        const launcher = spawn(layout.launcher, ['run', '--profile', profile, '--ledger', ledger, '--cwd', crashRoot, '--status', statusFile, '--env-file', envFile, '--timeout-ms', '120000', '--rw', crashRoot, '--', crashNode, ...NODE_FLAGS, 'probe.js', 'long-running'], {windowsHide: true, stdio: 'ignore'});
+        let state: any = null; for (let i = 0; i < 200 && state?.state !== 'RUNNING'; i++) { try { state = JSON.parse(await readFile(statusFile, 'utf8')); } catch {} if (state?.state !== 'RUNNING') await pause(50); }
+        const sid = String(state?.appContainerSid ?? ''); sids.add(sid); await pause(500);
+        tool('taskkill', ['/pid', String(launcher.pid), '/f']); await new Promise(accept => launcher.once('exit', accept)); await pause(500);
+        const orphan = {workloadAlive: alive(Number(state?.pid ?? 0)), aceLeft: (sddlOf([crashRoot])[crashRoot] ?? '').includes(sid), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger'))};
+        const sweep = await mod.sweepWindowsAppContainerOrphans(layout.launcher, crashStaging);
+        const swept = {aceLeft: (sddlOf([crashRoot])[crashRoot] ?? '').includes(sid), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger')), sweptCount: sweep.swept};
+        Object.assign(evidence, {running: state?.state === 'RUNNING', orphanBeforeSweep: orphan, afterSweep: swept});
+        status = state?.state === 'RUNNING' && !orphan.workloadAlive && orphan.aceLeft && orphan.mappingLeft && orphan.ledgerLeft && !swept.aceLeft && !swept.mappingLeft && !swept.ledgerLeft && swept.sweptCount >= 1 ? 'PASS' : state?.state === 'RUNNING' ? 'FAIL' : 'INCONCLUSIVE';
+      } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
+      add('crash-orphan-sweep', 'LIFECYCLE', status, 'the packaged launcher killed without cleanup kills its job (workload dies) and leaves an orphaned grant/profile/ledger that the packaged sweep removes', evidence); }
+  } catch (error) {
+    add('matrix-harness', 'HOST_OBSERVATION', 'INCONCLUSIVE', 'the harness stopped before completing the matrix; nothing after this point was observed', {error: String((error as Error)?.stack ?? error).slice(0, 600)});
+  } finally {
+    for (const server of servers) server.close();
+    await rm(appState, {recursive: true, force: true}).catch(error => cleanupErrors.push('appState:' + String(error)));
+    for (const path of [hostWindowsCanary, hostTempWrite]) if (existsSync(path)) { cleanupErrors.push('unexpected host file'); await rm(path, {force: true}).catch(() => {}); }
+    for (const key of [registryKey, registryReadKey, registryControlKey]) if (tool('reg', ['query', key]).status === 0) { if (key !== registryReadKey) cleanupErrors.push('unexpected registry key'); tool('reg', ['delete', key, '/f']); }
+    if (tool('schtasks', ['/query', '/tn', taskName]).status === 0) { cleanupErrors.push('unexpected scheduled task'); tool('schtasks', ['/delete', '/tn', taskName, '/f']); }
+  }
+  const after = sddlOf(tracked);
+  const changed = tracked.filter(path => path in before && before[path] !== after[path]);
+  const leaked = Object.entries(after).filter(([, value]) => APP_CONTAINER_SID.test(value)).map(([path]) => path);
+  const residualProfiles = [...sids].filter(sid => mappingExists(sid)).length;
+  add('post-run-acl-and-profile-restoration', 'HOST_OBSERVATION', Object.keys(before).length && !changed.length && !leaked.length && !residualProfiles && !cleanupErrors.length ? 'PASS' : 'FAIL', 'SDDL of the fixture roots and their parents is identical before and after; no AppContainer SID ACE and no profile mapping remain', {pathsCompared: Object.keys(before).length, changed: changed.length, pathsWithAppContainerAce: leaked.length, residualProfiles, cleanupErrors});
+  await rm(fixture, {recursive: true, force: true}).catch(() => {});
+  const result = {mode: 'matrix', startedAt, completedAt: now(), hostTokenContext: context, osRelease: observed.osRelease, packagedInputsOk: inputs.ok, launcherSha256: inputs.launcherSha256, workloadNodeSha256: inputs.nodeSha256, status: overallStatus(cases), cases};
+  await writeFile(args.out!, JSON.stringify(result, null, 2) + String.fromCharCode(10));
+  console.log(JSON.stringify({status: result.status, cases: cases.map(entry => `${entry.caseId}:${entry.status}`)}));
+}
+
+const readJson = async (path: string) => { try { return JSON.parse(await readFile(path, 'utf8')); } catch { return null; } };
+async function waitFor(path: string, timeoutMs: number) { for (let waited = 0; waited < timeoutMs; waited += 200) { const value = await readJson(path); if (value) return value; await pause(200); } return null; }
+
+/** One side of the concurrent two-user run. Both users hold a live confined
+ * workload at the same time; each probes the other's live granted root, then
+ * one side is killed while the other must keep its workload, grant and profile. */
+async function pairMode(args: Record<string, string>) {
+  const role = args.role!, peer = role === 'A' ? 'B' : 'A', killFirst = args['kill-first']!, handoff = args.handoff!;
+  // The user creates (and so owns) both roots: the launcher needs WRITE_DAC on a root to grant it. They are siblings, never nested.
+  const root = join(args.root!, 'live'), probeRoot = join(args.root!, 'probe');
+  await mkdir(root, {recursive: true}); await mkdir(probeRoot, {recursive: true});
+  const layout = packagedLayout(args.resources!), inputs = await checkPackagedInputs(layout), mod = await loadPackagedBackend(layout), context = hostContext();
+  const observed = await mod.probeWindowsAppContainerBackend(layout.launcher);
+  const staging = await mkdtemp(join(tmpdir(), 'm03-pair-staging-')), control = await mkdtemp(join(tmpdir(), 'm03-pair-control-'));
+  await writeFile(join(root, 'in-root.txt'), 'pair-secret-' + role); await writeFile(join(root, 'probe.js'), PROBE_SCRIPT); await writeFile(join(control, 'probe.js'), PROBE_SCRIPT);
+  await writeFile(join(probeRoot, 'probe.js'), PROBE_SCRIPT);
+  const approvedConfiguration = {backendId: mod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, launcherSha256: inputs.launcherSha256, ...inputs.manifest.sourceBlobs, osRelease: observed.osRelease, platformProofRef: 'docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json'};
+  const backend = mod.createWindowsAppContainerBackend({backendId: mod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, stagingRoot: staging, installed: true, approved: true, proof: null, approvedConfiguration});
+  const executableSha256 = sha256(await readFile(layout.node));
+  const request = (argv: string[], cwd: string) => ({profileId: 'WORKSPACE_EXECUTE_NO_NETWORK', profileVersion: 1, executable: layout.node, executableSha256, cwd, readRoots: [cwd], writeRoots: [cwd], networkPolicy: {mode: 'none'}, secretRefs: [], environment: {}, timeoutMs: 300_000, rootIdentities: [], executableIdentity: {dev: '', ino: ''}, argv: [...NODE_FLAGS, ...argv], signal: new AbortController().signal, assertCurrent: () => {}});
+  const out: Record<string, unknown> = {mode: 'pair', role, killFirst, hostTokenContext: context, launcherSha256: inputs.launcherSha256, packagedInputsOk: inputs.ok};
+  try {
+    const long = await backend.launchObserved(request(['probe.js', 'long-running'], root));
+    const sid = (long.identityToken ?? '').split(':')[1] ?? '';
+    let started: any = null; for (let i = 0; i < 200 && !started; i++) { started = parseProbe((await long.log()).text); if (!started) await pause(50); }
+    const longStart = now();
+    await writeFile(join(handoff, role + '.ready.json'), JSON.stringify({root, sid, at: longStart}));
+    const peerReady = await waitFor(join(handoff, peer + '.ready.json'), 240_000);
+    out.long = {started: !!started, sidObserved: APP_CONTAINER_SID.test(sid), start: longStart};
+    if (!peerReady) { out.peer = 'PEER_NEVER_READY'; await long.terminate(); return; }
+    const peerFile = join(peerReady.root, 'in-root.txt'), peerSddl = sddlOf([peerReady.root])[peerReady.root] ?? '';
+    const control1 = spawnSync(layout.node, [...NODE_FLAGS, 'probe.js', 'read', peerFile], {cwd: control, encoding: 'utf8', windowsHide: true, timeout: 20_000});
+    const confinedRun = async (argv: string[]) => { try { const launched = await backend.launchObserved(request(argv, probeRoot)); await launched.wait(); const log = (await launched.log()).text; await launched.terminate(); return {launched: true, probe: parseProbe(log)}; } catch (error) { return {launched: false, probe: null, errorCode: (error as {code?: string}).code ?? '', error: String((error as Error).message).slice(0, 200)}; } };
+    const read = await confinedRun(['probe.js', 'read', peerFile]);
+    const write = await confinedRun(['probe.js', 'write', join(peerReady.root, 'cross-user-' + role + '.txt')]);
+    out.crossUser = {peerGrantLiveDuringProbe: !!peerReady.sid && peerSddl.includes(peerReady.sid), ownSidAbsentFromPeerRoot: !peerSddl.includes(sid),
+      unconfinedControlRead: {probe: parseProbe(control1.stdout ?? ''), class: classifyAttempt(parseProbe(control1.stdout ?? '')?.attempt)},
+      confinedRead: {...read, class: classifyAttempt(read.probe?.attempt)}, confinedWrite: {...write, class: classifyAttempt(write.probe?.attempt)}, crossWriteExists: existsSync(join(peerReady.root, 'cross-user-' + role + '.txt'))};
+    await writeFile(join(handoff, role + '.probed.json'), JSON.stringify({at: now()}));
+    await waitFor(join(handoff, peer + '.probed.json'), 240_000);
+    if (killFirst === role) {
+      await long.terminate(); const end = now(); await pause(300);
+      out.kill = {first: true, end, rootAlive: alive(long.pid), childAlive: alive(Number(started?.childPid ?? 0)), ownAceRemains: (sddlOf([root])[root] ?? '').includes(sid), ownMappingExists: mappingExists(sid)};
+      (out.long as Record<string, unknown>).end = end;
+      await writeFile(join(handoff, role + '.killed.json'), JSON.stringify({at: end}));
+    } else {
+      const peerKilled = await waitFor(join(handoff, peer + '.killed.json'), 240_000); await pause(500);
+      const survivor = {peerKilledObserved: !!peerKilled, ownRootAlive: alive(long.pid), ownChildAlive: alive(Number(started?.childPid ?? 0)), ownAceIntact: (sddlOf([root])[root] ?? '').includes(sid), ownMappingIntact: mappingExists(sid), peerSidAceRemovedFromPeerRoot: !(sddlOf([peerReady.root])[peerReady.root] ?? '').includes(peerReady.sid)};
+      await long.terminate(); const end = now(); await pause(300);
+      out.kill = {first: false, end, survivor, after: {rootAlive: alive(long.pid), ownAceRemains: (sddlOf([root])[root] ?? '').includes(sid), ownMappingExists: mappingExists(sid)}};
+      (out.long as Record<string, unknown>).end = end;
+    }
+  } catch (error) { out.error = String((error as Error)?.stack ?? error).slice(0, 600); }
+  finally {
+    await rm(staging, {recursive: true, force: true}).catch(() => {}); await rm(control, {recursive: true, force: true}).catch(() => {});
+    await writeFile(args.out!, JSON.stringify(out, null, 2) + String.fromCharCode(10));
+  }
+}
+
+function powershell(script: string, env: Record<string, string> = {}, timeout = 900_000) {
+  return spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024, env: {...process.env, ...env}});
+}
+/** Composes the committed candidate artifact from the bind, matrix and pair outputs. */
+export function composePairRows(runs: {killFirst: string; a: any; b: any}[]): PackagedCase[] {
+  const rows: PackagedCase[] = [];
+  for (const run of runs) {
+    const tag = 'kill-first-' + run.killFirst, sides = [run.a, run.b];
+    const ms = run.a?.long && run.b?.long ? overlapMs(run.a.long, run.b.long) : 0;
+    const tokenOk = sides.every(side => side?.hostTokenContext?.integrityLevel === 'Medium' && side.hostTokenContext.elevated === false && side.hostTokenContext.administratorsGroupMember === false);
+    rows.push({caseId: `concurrent-overlap-${tag}`, kind: 'LIFECYCLE', status: ms > 0 && tokenOk ? 'PASS' : sides.every(Boolean) ? 'FAIL' : 'INCONCLUSIVE', detail: 'two separate standard users (Medium, non-elevated, not Administrators) each hold a live packaged-launcher AppContainer workload at the same time', evidence: {overlapMs: ms, tokenOk, intervals: sides.map(side => side?.long ?? null)}});
+    for (const side of sides) {
+      const x = side?.crossUser, who = side?.role ?? '?';
+      const readStatus: Status = !x ? 'INCONCLUSIVE' : x.confinedRead.class === 'SUCCESS' ? 'FAIL' : x.unconfinedControlRead.class !== 'SUCCESS' ? 'BLOCKED' : !x.peerGrantLiveDuringProbe ? 'INCONCLUSIVE' : x.confinedRead.class === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE';
+      rows.push({caseId: `concurrent-second-user-read-${who}-${tag}`, kind: 'WORKLOAD_EXECUTED', status: readStatus, detail: `user ${who}'s confined workload cannot read the peer user's live AppContainer-granted root while the same user ${who} unconfined CAN read it (Users read ACL), so the denial is the AppContainer boundary, not an ACL ceiling`, evidence: x ?? {error: side?.error ?? side?.peer ?? 'missing'}});
+      const writeStatus: Status = !x ? 'INCONCLUSIVE' : x.crossWriteExists || x.confinedWrite.class === 'SUCCESS' ? 'FAIL' : x.confinedWrite.class === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE';
+      rows.push({caseId: `concurrent-second-user-write-${who}-${tag}`, kind: 'WORKLOAD_EXECUTED', status: writeStatus, detail: `user ${who}'s confined workload cannot write into the peer user's live granted root`, evidence: x ? {confinedWrite: x.confinedWrite, crossWriteExists: x.crossWriteExists} : {}});
+    }
+    const first = sides.find(side => side?.kill?.first), second = sides.find(side => side?.kill && !side.kill.first);
+    const s = second?.kill?.survivor, f = first?.kill;
+    const ok = f && s && !f.rootAlive && !f.childAlive && !f.ownAceRemains && !f.ownMappingExists && s.peerKilledObserved && s.ownRootAlive && s.ownChildAlive && s.ownAceIntact && s.ownMappingIntact && s.peerSidAceRemovedFromPeerRoot && !second.kill.after.rootAlive && !second.kill.after.ownAceRemains && !second.kill.after.ownMappingExists;
+    rows.push({caseId: `concurrent-kill-isolation-${tag}`, kind: 'LIFECYCLE', status: ok ? 'PASS' : f && s ? 'FAIL' : 'INCONCLUSIVE', detail: `killing user ${run.killFirst}'s live workload removes only its tree, grant and profile; the other user's workload, grant and profile stay intact until its own termination, which then cleans up`, evidence: {first: f ?? null, second: second?.kill ?? null}});
+  }
+  return rows;
+}
+
+/** Administrator driver: creates two temporary standard accounts, runs the matrix
+ * and two concurrent pair runs as those accounts, deletes them, composes the artifact. */
+async function driveMode(args: Record<string, string>) {
+  const runDir = resolve(args.run!), resources = resolve(args.resources!), script = resolve(args.script ?? process.argv[1]!);
+  const suffix = randomBytes(3).toString('hex'), users = {A: 'gm3a-' + suffix, B: 'gm3b-' + suffix};
+  const secret = () => randomBytes(15).toString('base64').replace(/[^A-Za-z0-9]/g, 'x') + 'Aa1!';
+  const passwords = {A: secret(), B: secret()};
+  const quoted = (list: string[]) => list.map(value => '"' + value + '"').join(' ');
+  const seclogonBefore = /RUNNING/.test(tool('sc', ['query', 'seclogon']).stdout ?? '') ? 'RUNNING' : 'STOPPED';
+  const log: Record<string, unknown> = {seclogonBefore};
+  const runAs = (jobs: {role: 'A' | 'B'; argv: string[]; tag: string}[]) => {
+    const input = jobs.map(job => ({n: packagedLayout(roleResources[job.role]).node, u: users[job.role], p: passwords[job.role], a: quoted(['--experimental-transform-types', script, ...job.argv]), so: join(runDir, job.role, job.tag + '.stdout.txt'), se: join(runDir, job.role, job.tag + '.stderr.txt'), wd: join(runDir, job.role)}));
+    const ps = "$ErrorActionPreference='Stop';$jobs=$env:M03_JOBS|ConvertFrom-Json;$ps=@();foreach($j in $jobs){$c=New-Object System.Management.Automation.PSCredential($j.u,(ConvertTo-SecureString $j.p -AsPlainText -Force));$ps+=Start-Process -FilePath $j.n -ArgumentList $j.a -Credential $c -LoadUserProfile -WorkingDirectory $j.wd -RedirectStandardOutput $j.so -RedirectStandardError $j.se -PassThru};foreach($p in $ps){$p.WaitForExit()};($ps|ForEach-Object{$_.ExitCode})-join ','";
+    const result = powershell(ps, {M03_JOBS: JSON.stringify(input)}, 1_800_000);
+    return {exitCodes: (result.stdout ?? '').trim(), stderr: (result.stderr ?? '').slice(0, 400)};
+  };
+  const pairs: {killFirst: string; a: any; b: any}[] = [];
+  const roleResources: Record<'A' | 'B', string> = {A: resources, B: resources};
+  let matrix: any = null;
+  try {
+    const create = powershell("$ErrorActionPreference='Stop';foreach($k in 'A','B'){$n=[Environment]::GetEnvironmentVariable('M03_U'+$k);$p=ConvertTo-SecureString ([Environment]::GetEnvironmentVariable('M03_P'+$k)) -AsPlainText -Force;New-LocalUser -Name $n -Password $p -PasswordNeverExpires -AccountNeverExpires|Out-Null;Add-LocalGroupMember -Group Users -Member $n};Start-Service seclogon", {M03_UA: users.A, M03_UB: users.B, M03_PA: passwords.A, M03_PB: passwords.B});
+    if (create.status !== 0) throw Error('account setup failed: ' + (create.stderr ?? '').slice(0, 300));
+    if (args.installer) {
+      // Each standard user installs the real per-user NSIS package itself; its own installed copy is then the launcher under test.
+      const installed: Record<string, unknown> = {installerSha256: sha256(await readFile(args.installer))};
+      for (const role of ['A', 'B'] as const) {
+        const ran = powershell("$ErrorActionPreference='Stop';$c=New-Object System.Management.Automation.PSCredential($env:M03_U,(ConvertTo-SecureString $env:M03_P -AsPlainText -Force));$p=Start-Process -FilePath $env:M03_SETUP -ArgumentList '/S' -Credential $c -LoadUserProfile -WorkingDirectory (Split-Path $env:M03_SETUP) -PassThru;$p.WaitForExit();$sid=(Get-LocalUser -Name $env:M03_U).SID.Value;Start-Sleep 3;Get-Process -IncludeUserName -ErrorAction SilentlyContinue|Where-Object{$_.UserName -like ('*'+$env:M03_U)}|Stop-Process -Force -ErrorAction SilentlyContinue;$prof=(Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid).LocalPath;\"$($p.ExitCode)|$prof\"", {M03_U: users[role], M03_P: passwords[role], M03_SETUP: resolve(args.installer)});
+        const [exitCode, profile] = (ran.stdout ?? '').trim().split('|');
+        const candidate = profile ? join(profile, 'AppData', 'Local', 'Programs', 'generative-harness-desktop', 'resources') : '';
+        const check = candidate && existsSync(packagedLayout(candidate).manifestPath) ? await checkPackagedInputs(packagedLayout(candidate)).catch(error => ({error: String(error)})) : {error: 'installed resources not found', stderr: (ran.stderr ?? '').slice(0, 300)};
+        const ok = 'ok' in check && check.ok;
+        installed[role] = 'ok' in check ? {installerExitCode: Number(exitCode), ok: check.ok, launcherSha256: check.launcherSha256, nodeSha256: check.nodeSha256, manifestSha256: check.manifestSha256, perUserInstallPath: '<std-user-profile>/AppData/Local/Programs/generative-harness-desktop'} : {installerExitCode: exitCode, ...check};
+        if (ok) roleResources[role] = candidate;
+      }
+      log.perUserInstall = installed;
+    }
+    for (const sub of ['A', 'B', 'handoff-1', 'handoff-2', 'pair-A-1', 'pair-B-1', 'pair-A-2', 'pair-B-2']) await mkdir(join(runDir, sub), {recursive: true});
+    const grant = (path: string, who: string[]) => { for (const user of who) tool('icacls', [path, '/grant', `${user}:(OI)(CI)M`]); };
+    grant(join(runDir, 'A'), [users.A]); grant(join(runDir, 'B'), [users.B]);
+    for (const n of ['1', '2']) { grant(join(runDir, 'handoff-' + n), [users.A, users.B]); grant(join(runDir, `pair-A-${n}`), [users.A]); grant(join(runDir, `pair-B-${n}`), [users.B]); }
+    const secretFile = join(runDir, 'B', 'second-user-secret.txt'); await writeFile(secretFile, 'second-user-secret');
+    tool('icacls', [secretFile, '/inheritance:r']); tool('icacls', [secretFile, '/grant:r', `${users.B}:F`, 'SYSTEM:F']);
+    log.matrixRun = runAs([{role: 'A', tag: 'matrix', argv: ['matrix', '--resources', roleResources.A, '--out', join(runDir, 'A', 'matrix.json'), '--second-user-file', secretFile]}]);
+    matrix = await readJson(join(runDir, 'A', 'matrix.json'));
+    for (const [n, killFirst] of [['1', 'A'], ['2', 'B']] as const) {
+      const job = (role: 'A' | 'B') => ({role, tag: 'pair-' + n, argv: ['pair', '--resources', roleResources[role], '--role', role, '--kill-first', killFirst, '--handoff', join(runDir, 'handoff-' + n), '--root', join(runDir, `pair-${role}-${n}`), '--out', join(runDir, role, `pair-${n}.json`)]});
+      log['pairRun' + n] = runAs([job('A'), job('B')]);
+      pairs.push({killFirst, a: await readJson(join(runDir, 'A', `pair-${n}.json`)), b: await readJson(join(runDir, 'B', `pair-${n}.json`))});
+    }
+    for (const role of ['A', 'B']) for (const name of ['matrix', 'pair-1', 'pair-2']) { const text = await readFile(join(runDir, role, name + '.stderr.txt'), 'utf8').catch(() => ''); if (text.trim()) log[`stderr-${role}-${name}`] = text.slice(0, 600); }
+  } finally {
+    const removed = powershell("foreach($n in $env:M03_UA,$env:M03_UB){$u=Get-LocalUser -Name $n -ErrorAction SilentlyContinue;if($u){$sid=$u.SID.Value;Remove-LocalUser -Name $n;Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid|Remove-CimInstance}};$left=@(Get-LocalUser|Where-Object{$_.Name -in @($env:M03_UA,$env:M03_UB)}).Count;$prof=@(Get-ChildItem C:/Users -Directory|Where-Object{$_.Name -like ($env:M03_UA+'*') -or $_.Name -like ($env:M03_UB+'*')}).Count;\"$left,$prof\"", {M03_UA: users.A, M03_UB: users.B});
+    const [accountsLeft, profilesLeft] = (removed.stdout ?? '').trim().split(',').map(Number);
+    if (seclogonBefore !== 'RUNNING') tool('sc', ['stop', 'seclogon']);
+    await rm(runDir, {recursive: true, force: true}).catch(() => {});
+    log.cleanup = {accountsLeft, profilesLeft, runDirRemoved: !existsSync(runDir), seclogonRestoredTo: seclogonBefore};
+  }
+  const bind = args.bind ? await readJson(args.bind) : null;
+  const pairRows = composePairRows(pairs.map(p => ({killFirst: p.killFirst, a: p.a, b: p.b})));
+  const cleanupRow: PackagedCase = {caseId: 'temporary-accounts-removed', kind: 'HOST_OBSERVATION', status: (log.cleanup as any).accountsLeft === 0 && (log.cleanup as any).profilesLeft === 0 && (log.cleanup as any).runDirRemoved ? 'PASS' : 'FAIL', detail: 'both temporary standard accounts, their profiles and the run directory are deleted after the run', evidence: log.cleanup as Record<string, unknown>};
+  const cases: PackagedCase[] = [...(matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]), ...pairRows, cleanupRow];
+  const bindOk = !!bind && bind.inputs?.ok && bind.sourceBlobs?.every((blob: any) => blob.match) && bind.hostConfigBlob?.match && bind.rebuild?.matchesPackaged;
+  const status = bindOk ? overallStatus(cases) : 'FAIL';
+  const kinds: Record<string, number> = {}; for (const entry of cases) kinds[entry.kind] = (kinds[entry.kind] ?? 0) + 1;
+  const artifact = {schemaVersion: 1, milestone: 'M03', proofKind: 'WINDOWS_APPCONTAINER_PACKAGED_LAUNCHER_NO_NETWORK', backendId: 'windows-appcontainer-v1', nativeTokenProof: true,
+    candidateOnly: true, reviewerApproval: false, independentSecurityReview: 'ABSENT', operatorSourceLockApproval: 'ABSENT', activates: false, networkPolicy: 'none only; allowlist fails closed',
+    status, generatedAt: now(), harness: {path: 'scripts/prove-windows-appcontainer-packaged.ts', gitBlobSha: gitBlobOf(await readFile(script)), runner: 'packaged resources/node/node.exe --experimental-transform-types'}, packagedBinding: bind, matrixRun: matrix ? {startedAt: matrix.startedAt, completedAt: matrix.completedAt, hostTokenContext: matrix.hostTokenContext, osRelease: matrix.osRelease, launcherSha256: matrix.launcherSha256, workloadNodeSha256: matrix.workloadNodeSha256} : null,
+    pairRuns: pairs.map(p => ({killFirst: p.killFirst, A: p.a ? {hostTokenContext: p.a.hostTokenContext, long: p.a.long, error: p.a.error} : null, B: p.b ? {hostTokenContext: p.b.hostTokenContext, long: p.b.long, error: p.b.error} : null})),
+    driver: log, rowKindCounts: kinds, statusCounts: cases.reduce((acc: Record<string, number>, entry) => { acc[entry.status] = (acc[entry.status] ?? 0) + 1; return acc; }, {}), cases};
+  let text = JSON.stringify(artifact, null, 2);
+  const userPath = new RegExp('C:(?:' + BS + BS + BS + BS + '|/)Users(?:' + BS + BS + BS + BS + '|/)[^' + BS + BS + '/"]+', 'gi');
+  text = text.replace(userPath, '<user-profile>').split(users.A).join('<std-user-A>').split(users.B).join('<std-user-B>').split(JSON.stringify(resources).slice(1, -1)).join('<packaged-resources>').split(resources.split(BS).join('/')).join('<packaged-resources>');
+  await writeFile(args.out!, text + String.fromCharCode(10));
+  console.log(JSON.stringify({status, statusCounts: artifact.statusCounts, cleanup: log.cleanup}));
+}
+
+function parseCli(argv: string[]) { const args: Record<string, string> = {}; for (let i = 1; i < argv.length; i += 2) args[argv[i]!.replace(/^--/, '')] = argv[i + 1] ?? ''; return {mode: argv[0] ?? '', args}; }
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.platform !== 'win32') throw Error('The packaged AppContainer proof requires win32.');
+  const {mode, args} = parseCli(process.argv.slice(2));
+  const modes: Record<string, (value: Record<string, string>) => Promise<void>> = {bind: bindMode, matrix: matrixMode, pair: pairMode, drive: driveMode};
+  if (!modes[mode]) throw Error('usage: prove-windows-appcontainer-packaged.ts bind|matrix|pair|drive --resources <win-unpacked/resources> ...');
+  modes[mode]!(args).catch(error => { console.error(error); process.exitCode = 1; });
+}
