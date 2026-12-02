@@ -56,7 +56,7 @@ export async function startOwnedProviderFixture(directory: string, responses: {f
   const endpointPath = '/inference/go/openai/v1/chat/completions';
   const server: Server = createServer({key: await readFile(serverKey), cert: await readFile(serverCrt)}, (request, response) => {
     let body = '';
-    request.on('data', chunk => { body += chunk; if (body.length > 512 * 1024) request.destroy(); });
+    request.on('data', chunk => { body += chunk; if (body.length > 2 * 1024 * 1024) request.destroy(); });
     request.on('end', () => void (async () => {
       const index = requests.length + 1;
       requests.push({

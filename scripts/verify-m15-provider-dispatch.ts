@@ -56,7 +56,7 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
         return {
           kind: 'm15-provider-dispatch', status: 'PASS', iteration: context.iteration,
           sourceSha: productSourceSha, harnessSourceSha, buildReference: context.buildReference,
-          binding: {provider: 'opencode-go', modelId: 'opencode-go/minimax-m3.1-flash-free', api: 'openai-completions', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions'},
+          binding: {provider: 'opencode-go', modelId: 'opencode-go/minimax-m3.1-flash-free', api: 'openai-completions', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions', credentialReference: 'verification-owned literal fixture key (non-secret; no upstream value)'},
           ownedFixture: fixture.receipt(),
           observations: observations.filter(entry => entry.iteration === context.iteration),
         };
@@ -73,7 +73,7 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
       harnessSourceSha,
       installerSha256,
       payloadSha256: expected.sha256,
-      binding: {provider: 'opencode-go', modelId: 'opencode-go/minimax-m3.1-flash-free', api: 'openai-completions', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions'},
+      binding: {provider: 'opencode-go', modelId: 'opencode-go/minimax-m3.1-flash-free', api: 'openai-completions', endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions', credentialReference: 'verification-owned literal fixture key (non-secret; no upstream value)'},
       ownedFixture: fixture.receipt(),
       providerNetworkCalls: fixture.requests.length,
       providerRequests: fixture.requests.map(request => ({...request, body: JSON.parse(request.body)})),
@@ -95,4 +95,5 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   if (!setup || !unpacked) throw Error('Usage: tsx scripts/verify-m15-provider-dispatch.ts <Setup.exe> <win-unpacked>');
   const result = await runM15ProviderDispatchVerification({setup, unpacked});
   console.log(JSON.stringify({passed: result.evidence.passed, providerNetworkCalls: result.evidence.providerNetworkCalls, directory: result.evidence.installedVerificationDirectory}));
+  if (!result.evidence.passed) process.exitCode = 1;
 }

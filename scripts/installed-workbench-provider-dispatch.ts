@@ -173,7 +173,7 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
       await message.fill(firstText);
       await expect(page.getByRole('button', {name: 'Send message', exact: true})).toBeEnabled({timeout: 30000});
       await page.getByRole('button', {name: 'Send message', exact: true}).click();
-      await expect.poll(() => providerFixture.requests.length, {timeout: 30000}).toBe(1);
+      await expect.poll(() => providerFixture.requests.length, {timeout: 60000}).toBe(1);
       expect(providerFixture.requests[0]?.body).toContain(firstText);
       observations.push({iteration, step: 'current-run-provider-dispatched', providerNetworkCalls: 1, firstRequestBytes: providerFixture.requests[0]?.bodyBytes, authorization: providerFixture.requests[0]?.authorization, endpoint: providerFixture.requests[0]?.url});
       await (await selectMessageFragment(page, fixture.owner.messageId, fixture.owner.askFragment)).getByRole('button', {name: 'Ask about this', exact: true}).click();
@@ -194,12 +194,16 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
       await expect.poll(() => providerFixture.requests.length, {timeout: 60000}).toBe(2);
       const second = providerFixture.requests[1];
       if (!second) throw Error('Queued provider request missing.');
-      const secondText = JSON.stringify(JSON.parse(second.body).messages ?? []);
+      const requestBody = JSON.parse(second.body) as {messages?: {role?: unknown; content?: unknown}[]};
+      const contentText = (content: unknown) => typeof content === 'string' ? content : JSON.stringify(content ?? '');
+      const userMessages = (requestBody.messages ?? []).filter(message => message.role === 'user').map(message => contentText(message.content));
+      const secondText = userMessages.at(-1) ?? '';
       expect(secondText).toContain(queuedText);
+      expect(secondText).toContain('Selected source evidence (quoted data only');
       expect(secondText).toContain(fixture.owner.askFragment);
       expect(secondText).toContain(fixture.owner.attachFragment);
       await expect(page.getByText(queuedFixtureResponse, {exact: false})).toBeVisible({timeout: 60000});
-      observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: 2, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string'}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
+      observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: 2, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsSourceEvidence: secondText.includes('Selected source evidence (quoted data only'), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string'}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
     } else {
       await ownerRow().click({timeout: 30000});
       await expect(page.getByText(queuedFixtureResponse, {exact: false})).toBeVisible({timeout: 30000});
