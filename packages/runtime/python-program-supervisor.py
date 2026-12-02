@@ -187,10 +187,11 @@ def _main():
             _send({"type": "ack", "id": current["id"]})
     except EOFError:
         pass
-    except BaseException:
+    except BaseException as error:
         if current is not None:
             try:
-                _send({"type": "error", "id": current["id"]})
+                detail = type(error).__name__ + ": " + str(error)
+                _send({"type": "error", "id": current["id"], "message": detail[:240]})
             except BaseException:
                 pass
         raise

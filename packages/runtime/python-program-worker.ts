@@ -357,12 +357,13 @@ class PythonProgramWorker implements ProgramExecutor {
       const line = this.controlBuffer.subarray(0, newline); this.controlBuffer = this.controlBuffer.subarray(newline + 1);
       try {
         const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line));
-        if (!object(value) || !exact(value, ['type', 'id']) || typeof value.id !== 'string' || !['ack', 'error'].includes(String(value.type)))
+        if (!object(value) || typeof value.id !== 'string' || !['ack', 'error'].includes(String(value.type)) ||
+            !(exact(value, ['type', 'id']) || exact(value, ['type', 'id', 'message']) && typeof value.message === 'string' && value.message.length <= 240))
           throw failure('PYTHON_QUIESCENCE_UNCONFIRMED', 'The Python supervisor emitted an invalid control acknowledgement');
         const pending = this.controls.get(value.id);
         if (!pending) throw failure('PYTHON_QUIESCENCE_UNCONFIRMED', 'The Python supervisor acknowledged an unowned request');
         this.controls.delete(value.id);
-        if (value.type === 'error') pending.reject(failure('PYTHON_QUIESCENCE_UNCONFIRMED', 'The Python supervisor could not confirm the owned process state'));
+        if (value.type === 'error') pending.reject(failure('PYTHON_QUIESCENCE_UNCONFIRMED', `The Python supervisor could not confirm the owned process state${typeof value.message === 'string' ? `: ${value.message}` : ''}`));
         else pending.resolve();
       } catch (error) { void this.fail(error); return; }
     }
