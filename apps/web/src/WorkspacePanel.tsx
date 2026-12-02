@@ -45,11 +45,6 @@ function ArchivedArtifacts({ snapshot, threadId, refresh }: { snapshot: Snapshot
   const [announcement, setAnnouncement] = useState('');
   const focusArtifact = useRef<string | null>(null);
   useEffect(() => {
-    if (!announcement) return;
-    const timer = window.setTimeout(() => setAnnouncement(''), 5000);
-    return () => window.clearTimeout(timer);
-  }, [announcement]);
-  useEffect(() => {
     const id = focusArtifact.current;
     if (!id || workspace.activeArtifactId !== id) return;
     let cancelled = false, timer = 0, attempts = 0;
@@ -69,7 +64,9 @@ function ArchivedArtifacts({ snapshot, threadId, refresh }: { snapshot: Snapshot
     try {
       await command('artifact.restore', { artifactId: artifact.id }, artifact.threadId);
       await refresh();
-      setAnnouncement(`${artifact.title} restored.`);
+      const text = `${artifact.title} restored.`;
+      setAnnouncement('');
+      window.setTimeout(() => setAnnouncement(text), 0);
       focusArtifact.current = artifact.id;
       workspace.requestOpenArtifact(artifact.id);
     } catch (error) {
