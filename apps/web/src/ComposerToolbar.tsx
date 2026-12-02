@@ -2,7 +2,7 @@ import {AlertTriangle,Info,X} from 'lucide-react';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode,type Ref,type RefObject} from 'react';
 import type {ModelInfo} from '../../../packages/contracts';
 import type {ModelSource} from './project-model-defaults';
-import {Popover} from '../../../packages/ui-shell/Popover';
+import {Popover,setPopoverFocusProxy} from '../../../packages/ui-shell/Popover';
 import {useListNavigation} from '../../../packages/ui-shell/list-navigation';
 import {ModelPicker,type ModelPickerHandle} from './ModelPicker';
 import {useComposerPointerPress} from './composer-pointer-press';
@@ -94,6 +94,11 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  useEffect(()=>{
   const element=toolbar.current;
   if(!element)return;
+  const scope=element.closest('.composer')??element;
+  if(trigger.current)for(const {selector} of OVERFLOW_TARGETS){
+   const target=scope.querySelector<HTMLElement>(selector);
+   if(target)setPopoverFocusProxy(target,trigger.current);
+  }
   function onFocusIn(event:FocusEvent){
    const button=trigger.current;
    if(!button||!button.offsetParent)return;
@@ -102,7 +107,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
   }
   element.addEventListener('focusin',onFocusIn);
   return()=>element.removeEventListener('focusin',onFocusIn);
- },[toolbar]);
+ });
  function openMenu(){
   const scope=toolbar.current?.closest('.composer')??toolbar.current;
   if(!scope)return;
@@ -119,7 +124,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  return <div className="composer-overflow">
   <button ref={trigger} type="button" className="icon-button composer-overflow-trigger" aria-label="More composer actions" title="More composer actions" aria-haspopup="menu" aria-expanded={open} onClick={openMenu}>{ellipsis}</button>
   <Popover anchor={trigger} open={open} width={184} height={rows.length*32+8} preferredSide="above" align="end" role="menu" aria-label="More composer actions" className="composer-overflow-menu" onDismiss={dismiss} onKeyDown={navigation.onKeyDown} initialFocus={first}>
-   {rows.map((row,index)=><button key={index} ref={element=>{navigation.rows.current[index]=element;if(index===firstEnabled)first.current=element;}} type="button" role="menuitem" className="composer-overflow-item" disabled={row.disabled} aria-pressed={row.pressed} title={row.title||undefined} onClick={()=>{row.target.click();dismiss();}} onFocus={()=>navigation.onFocus(index)}>{row.label}</button>)}
+   {rows.map((row,index)=><button key={index} ref={element=>{navigation.rows.current[index]=element;if(index===firstEnabled)first.current=element;}} type="button" role="menuitem" className="composer-overflow-item" disabled={row.disabled} aria-pressed={row.pressed} title={row.title||undefined} onClick={()=>{trigger.current?.focus();row.target.click();dismiss();}} onFocus={()=>navigation.onFocus(index)}>{row.label}</button>)}
   </Popover>
  </div>;
 }
