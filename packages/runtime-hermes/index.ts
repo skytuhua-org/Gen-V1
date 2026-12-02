@@ -133,7 +133,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
     owner.broker.expect({sequence:data.sequence as number,inputIds:[...new Set((ids as string[]).flatMap(id=>owner.tickets.get(id)??[id]))],phase:event.ctx?.phase==='background_review'?'background_review':'foreground',...(nativeContext?{nativeContext}:{}),...(foreground&&owner.contextRequested&&!owner.contextBinding?{nativeSourcesUnavailable:'UNSUPPORTED_ADAPTER' as const}:{})});
    }
    if(event.event==='assistant'&&!owner.maintenance&&event.ctx?.phase!=='background_review'&&Array.isArray(data.args)&&typeof data.args[0]==='string')assistant(owner,data.args[0]);
-   if(event.event==='assistant_delta'&&!owner.maintenance&&event.ctx?.phase!=='background_review'&&Array.isArray(data.args)&&typeof data.args[0]==='string'&&data.args[0]){owner.streamMessageId??=randomUUID();owner.streamedText=(owner.streamedText??'')+data.args[0];emit(owner,'assistant.delta',{messageId:owner.streamMessageId,delta:data.args[0]});}
+   if(event.event==='assistant_delta'&&publicStreamingEnabled()&&!owner.maintenance&&event.ctx?.phase!=='background_review'&&Array.isArray(data.args)&&typeof data.args[0]==='string'&&data.args[0]){owner.streamMessageId??=randomUUID();owner.streamedText=(owner.streamedText??'')+data.args[0];emit(owner,'assistant.delta',{messageId:owner.streamMessageId,delta:data.args[0]});}
    if(event.event==='tool_start'||event.event==='tool_complete')emit(owner,'activity',{message:event.event==='tool_start'?'Hermes is running a host tool.':'Hermes finished a host tool.'});
    if(event.event==='write_hook'&&data.diagnostic)emit(owner,'write.hook',{diagnostic:data.diagnostic});
    if(event.event==='foreground_settled'){
@@ -231,6 +231,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
  }
  function assertCompaction(source:HermesSourceClient){if(options.readOnly||compactionCapabilities.get(source)!==true||!callbacks?.onCompactionCommit)throw error('HERMES_COMPACTION_UNSUPPORTED','Protected compaction requires the pinned native capability and private host admission.');}
  const progressiveEnabled=()=>!options.readOnly&&capabilityEnabled('context.compilerV1')&&capabilityEnabled('tools.deferredV1');
+ const publicStreamingEnabled=()=>!options.readOnly&&capabilityEnabled('models.publicStreamingV1');
  const candidateSchemas=options.progressiveSchemaCandidate===true&&!options.toolAllowlist;
  const progressiveMetadata=[CONTEXT_RESULT_READ,CONTEXT_DISCOVER_TOOLS,CONTEXT_DESCRIBE_TOOL];
  const progressiveNames=new Set(progressiveMetadata.map(tool=>tool.name));
