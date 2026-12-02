@@ -1,4 +1,4 @@
-import {existsSync,statSync} from 'node:fs';
+import {existsSync,readdirSync,statSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
@@ -103,6 +103,21 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     await expect(backend.revocationOutcome()).resolves.toBe('CONFIRMED');
     await expect(launch()).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
     expect(()=>backend.assertCurrent()).toThrow(expect.objectContaining({code:'APPROVAL_LAPSED'}));
+  },120_000);
+  it('does not report CONFIRMED before a launch that was still starting at the lapse has settled',async()=>{
+    const f=await nativeFixture('mid-start');
+    const lapse=createApprovalFence({statementId:'00000000-0000-4000-8000-000000000004',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]},async()=>({status:'UNAVAILABLE',reason:'synthetic'}),{setTimer:()=>({cancel:()=>{}})});
+    const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(f.base,'staging-mid'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256),fence:lapse});
+    await writeFile(join(f.workspace,'hang.js'),"setInterval(()=>{},1000)");
+    let settled=false;
+    const starting=backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','hang.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace],timeoutMs:300_000}) as never).finally(()=>{settled=true;});
+    void starting.catch(()=>{});
+    lapse.revoke({state:'REVOKED',reason:'synthetic revocation while the launch is starting'});
+    const outcome=await backend.revocationOutcome();
+    expect(settled).toBe(true);
+    expect(outcome).toBe('CONFIRMED');
+    await expect(starting).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(existsSync(join(f.base,'staging-mid'))?readdirSync(join(f.base,'staging-mid')).filter(name=>name!=='ledger'):[]).toEqual([]);
   },120_000);
   it('terminates a launch whose approval lapsed during the launcher status wait',async()=>{
     const f=await nativeFixture('status-lapse');

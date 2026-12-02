@@ -196,6 +196,26 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
     if(request.signal.aborted)backendError('CANCELLED','Verification was cancelled.');
     assertApproval();
+    // A launch that is still starting is owned too: revocation waits for it to
+    // settle (it is terminated by the post-status re-check) so CONFIRMED is
+    // never reported before its cleanup.
+    let settle!:(value:{clean:boolean;published?:LaunchedProcess})=>void;
+    const settled=new Promise<{clean:boolean;published?:LaunchedProcess}>(resolve=>{settle=resolve;});
+    const starting={revoke:async()=>{const result=await settled;if(result.published)await result.published.terminate();else if(!result.clean)backendError('CLEANUP_FAILED','A revoked AppContainer launch could not confirm cleanup.');}};
+    owned.add(starting);
+    let published:LaunchedProcess|undefined,clean=true;
+    try{
+      const result=await startLaunch();
+      published=result.launched;
+      return result;
+    }catch(error){
+      if(error instanceof HarnessError&&error.code==='CLEANUP_FAILED')clean=false;
+      throw error;
+    }finally{
+      owned.delete(starting);
+      settle(published?{clean,published}:{clean});
+    }
+    async function startLaunch():Promise<{launched:LaunchedProcess;run:LauncherRun}>{
     if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
     for(const value of request.argv)if(value.length>4096||value.includes('\0'))backendError('INVALID_INPUT','Launch argv is invalid.');
     const suffix=randomBytes(12).toString('hex'),profile=`gen-m03-${suffix}`;
@@ -273,6 +293,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       try{await cleanup();}catch(failure){cleanupFailure=failure;}
       if(cleanupFailure)throw new HarnessError('CLEANUP_FAILED','AppContainer cleanup could not be confirmed after launch failure.',{launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
       throw error;
+    }
     }
   }
 

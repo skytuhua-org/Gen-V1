@@ -133,10 +133,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // The committed M03 proof artifact is the source-lock approval input. It is
   // accepted only when its backend/proof source blobs and live daemon/image/CLI
   // custody still match exactly; otherwise no backend is synthesized.
-  const provenWindowsBackend=capabilityEnabled('plugins.isolatedV1')?await loadProvenWindowsContainerBackend({}):null;
-  const configuredBackends=[...(options.isolationBackends??[])];
-  if(provenWindowsBackend&&!configuredBackends.some(backend=>backend.backendId===provenWindowsBackend.backend.backendId))configuredBackends.push(provenWindowsBackend.backend);
-  const approvedBackendId=options.approvedBackendId??provenWindowsBackend?.backend.backendId??null;
+  const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
   service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
@@ -162,7 +159,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   });
   // Live revocation: the backend terminates every owned launch on lapse; the
   // isolated lane also revokes its leases. No fallback backend is selected.
-  if(appContainerFence){const lane=isolated;appContainerFence.onLapse(()=>{void lane.revokeAll();});appContainerFence.start();}
+  if(appContainerFence&&options.appContainerComposition?.status==='COMPOSED'){const lane=isolated,backend=options.appContainerComposition.backend;appContainerFence.onLapse(()=>{void reportAppContainerRevocation(lane,backend);});appContainerFence.start();}
   if(capabilityEnabled('plugins.isolatedV1')){
    for(const record of await readPluginIndex(pluginRoot).catch(()=>[])){
     try{const admitted=await admitIsolatedPackage(join(pluginRoot,record.id,record.version),record.digest);if(admitted)isolated.register(admitted.manifest,{packageDir:admitted.verified.directory,dataDir:join(pluginRoot,'data',record.id)});}catch{/* an ineligible or invalid declaration stays trusted-only */}
@@ -207,6 +204,33 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    },
   };
  }catch(error){await close().catch(()=>{});throw error;}
+}
+
+/** Extension-lane backend selection. Once an operator selects
+ * windows-appcontainer-v1 (any composition other than NOT_CONFIGURED), that
+ * choice is final for this host: a held composition (approval missing,
+ * revoked, expired, stale proof or mismatch, including after a restart) selects
+ * no backend at all. The proven Docker lane is consulted only when no
+ * AppContainer configuration was supplied, so an approval failure can never
+ * fall back to Docker or to an unconfined launcher. */
+export async function selectIsolationBackends(options:Pick<HostOptions,'approvedBackendId'|'isolationBackends'|'appContainerComposition'>,loadProvenDocker:()=>Promise<{backend:ExecutionBackend}|null>):Promise<{configuredBackends:ExecutionBackend[];approvedBackendId:string|null}>{
+ const configuredBackends=[...(options.isolationBackends??[])];
+ if(options.appContainerComposition)return{configuredBackends,approvedBackendId:options.approvedBackendId??null};
+ const proven=await loadProvenDocker();
+ if(proven&&!configuredBackends.some(backend=>backend.backendId===proven.backend.backendId))configuredBackends.push(proven.backend);
+ return{configuredBackends,approvedBackendId:options.approvedBackendId??proven?.backend.backendId??null};
+}
+
+/** On approval lapse: revoke every isolated lease, then record the shared
+ * backend's outcome (CONFIRMED only when every owned launch, including launches
+ * still starting, was terminated and cleaned up) on the isolated lane so the
+ * APPROVAL_LAPSED hold reports unconfirmed cleanup as UNKNOWN. */
+export async function reportAppContainerRevocation(lane:Pick<IsolatedExtensionHost,'revokeAll'|'noteBackendRevocation'>,backend:{revocationOutcome():Promise<'CONFIRMED'|'UNKNOWN'>|null}):Promise<'CONFIRMED'|'UNKNOWN'>{
+ const [leases,launches]=await Promise.all([lane.revokeAll().catch(()=>({stopped:0,unknown:1})),backend.revocationOutcome()?.catch(()=>'UNKNOWN' as const)??Promise.resolve('UNKNOWN' as const)]);
+ const outcome=launches==='CONFIRMED'&&leases.unknown===0?'CONFIRMED':'UNKNOWN';
+ lane.noteBackendRevocation(outcome);
+ if(outcome==='UNKNOWN')console.error('windows-appcontainer-v1 approval lapsed: confined launch cleanup could not be confirmed (UNKNOWN); the backend stays fenced.');
+ return outcome;
 }
 
 /** Explicit operator composition only: a backend exists when

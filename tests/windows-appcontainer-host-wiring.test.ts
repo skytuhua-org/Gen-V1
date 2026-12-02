@@ -8,7 +8,7 @@ import {composeWindowsAppContainerHost,defaultWindowsAppContainerHostIo,gitBlobS
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 import {approvalConfigurationSha256,type ApprovalVerification,type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
-import {appContainerHostOptions,boundAppContainerWorkerLauncher,readHostOptions} from '../apps/server/host.ts';
+import {appContainerHostOptions,boundAppContainerWorkerLauncher,readHostOptions,reportAppContainerRevocation,selectIsolationBackends} from '../apps/server/host.ts';
 import {WORKER_PROTOCOL_VERSION,type WorkerFrameV1} from '../packages/contracts/plugin-worker.ts';
 
 const LAUNCHER='C:/gen/launcher.exe',CONFIG='C:/operator/appcontainer.json',EVIDENCE='C:/operator/proof.json',LAUNCHER_SHA='e'.repeat(64);
@@ -48,6 +48,37 @@ function io(config:unknown,over:Partial<WindowsAppContainerHostIo>={}):WindowsAp
   return{verifyApproval:OK,readTrustAnchorAsync:async()=>({status:'UNAVAILABLE',reason:'synthetic'}),readConfig:()=>typeof config==='string'?config:JSON.stringify(config),readBytes:path=>evidence.get(path)??readFileSync(path),fileSha256:()=>LAUNCHER_SHA,exists:()=>true,osRelease:release,platform:()=>'win32',...over};
 }
 const hold=(env:NodeJS.ProcessEnv,config:unknown,over?:Partial<WindowsAppContainerHostIo>)=>{const c=composeWindowsAppContainerHost(env,io(config,over));return c.status==='HELD'?c.hold:c.status;};
+
+describe('extension-lane backend selection never falls back from windows-appcontainer-v1',()=>{
+  const docker={backendId:'windows-docker-container-v1'} as never;
+  it('selects no backend, and never consults the Docker proof, when an AppContainer composition holds (including after restart)',async()=>{
+    for(const env of [{HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1'},{HARNESS_APPROVED_BACKEND_ID:'windows-appcontainer-v1',HARNESS_APPCONTAINER_CONFIG:'C:\missing\appcontainer.json'}]){
+      const options=appContainerHostOptions(env);
+      expect(options.appContainerComposition?.status).toBe('HELD');
+      let loads=0;
+      const selected=await selectIsolationBackends(options,async()=>{loads++;return{backend:docker};});
+      expect(selected).toEqual({configuredBackends:[],approvedBackendId:null});
+      expect(loads).toBe(0);
+    }
+  });
+  it('keeps the proven Docker lane only when no AppContainer configuration was supplied',async()=>{
+    expect(await selectIsolationBackends(appContainerHostOptions({}),async()=>({backend:docker}))).toEqual({configuredBackends:[docker],approvedBackendId:'windows-docker-container-v1'});
+    expect(await selectIsolationBackends({},async()=>null)).toEqual({configuredBackends:[],approvedBackendId:null});
+  });
+  it('records the shared backend revocation outcome on the isolated lane; unconfirmed cleanup is UNKNOWN',async()=>{
+    const notes:string[]=[];
+    const lane=(unknown:number)=>({revokeAll:async()=>({stopped:1-unknown,unknown}),noteBackendRevocation:(outcome:string)=>{notes.push(outcome);}});
+    expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>Promise.resolve('CONFIRMED' as const)})).toBe('CONFIRMED');
+    const error=console.error;console.error=()=>{};
+    try{
+      expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>Promise.resolve('UNKNOWN' as const)})).toBe('UNKNOWN');
+      expect(await reportAppContainerRevocation(lane(1),{revocationOutcome:()=>Promise.resolve('CONFIRMED' as const)})).toBe('UNKNOWN');
+      expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>null})).toBe('UNKNOWN');
+      expect(await reportAppContainerRevocation(lane(0),{revocationOutcome:()=>Promise.reject(new Error('x'))})).toBe('UNKNOWN');
+    }finally{console.error=error;}
+    expect(notes).toEqual(['CONFIRMED','UNKNOWN','UNKNOWN','UNKNOWN','UNKNOWN']);
+  });
+});
 
 describe('windows-appcontainer-v1 operator host composition',()=>{
   it('constructs nothing without explicit operator input and leaves host options unchanged',()=>{

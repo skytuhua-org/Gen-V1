@@ -459,8 +459,15 @@ Enforcement points:
   launch, again after the launcher status wait (up to ~80 s; a lapse there
   terminates the just-started launch), and in `launch()` (no noop callback).
   On lapse it terminates every owned live launch it registered; nothing else
-  is signalled. `revocationOutcome()` is `CONFIRMED` only when every owned
-  launch was terminated and cleaned up, otherwise `UNKNOWN`.
+  is signalled. A launch that is still starting is owned from its first fence
+  check, so revocation waits for it to settle (the post-status re-check
+  terminates it). `revocationOutcome()` is `CONFIRMED` only when every owned
+  launch, including those still starting, was terminated and cleaned up,
+  otherwise `UNKNOWN`.
+- **Outcome reporting:** the host reads `revocationOutcome()` together with the
+  isolated lane's `revokeAll()` result and records it on the lane. If either is
+  unconfirmed, the `APPROVAL_LAPSED` hold reason states that confined-launch
+  cleanup is `UNKNOWN` (sticky), and the host logs it.
 - **Non-extension consumers:** a revoked launch's `wait()` rejects with
   `APPROVAL_LAPSED`, so verification and background runs report that failure
   code rather than success or a timeout.
@@ -471,10 +478,24 @@ Enforcement points:
   calls without a drain, gives a 1 s `SHUTDOWN` grace, then uses
   `terminateOnce`. A generation whose cleanup is unconfirmed stays `UNKNOWN`
   and its namespace stays fenced. Stores and data directories are kept.
-- **No fallback:** revocation never drops the composition or selects another
-  backend. When `windows-appcontainer-v1` is selected and no approval-bound
-  launcher exists, admission holds `HOLD_BACKEND_LAUNCH_BINDING`; the generic
-  backend launcher, direct spawn and Docker are never used for it.
+- **No fallback, within a run:** revocation never drops the composition or
+  selects another backend. When `windows-appcontainer-v1` is selected and no
+  approval-bound launcher exists, admission holds `HOLD_BACKEND_LAUNCH_BINDING`;
+  the generic backend launcher, direct spawn and Docker are never used for it.
+- **No fallback, across restarts:** once an operator supplies any
+  AppContainer configuration (approved id or config path), composition that
+  holds for any reason (approval missing, revoked, expired or superseded,
+  stale proof, binding mismatch) selects no extension backend at all
+  (`selectIsolationBackends`). The proven Docker lane is not even loaded; it is
+  considered only when no AppContainer configuration is supplied. An approval
+  failure therefore holds the extension lane instead of moving it to Docker or
+  an unconfined launcher. Removing the AppContainer configuration is an
+  explicit operator change of backend, not a fallback.
+- **Transient anchor-read failures:** a single failed or slow registry read
+  latches `UNKNOWN` and revokes until the host is recomposed. This is a
+  deliberate fail-closed trade-off (a read failure cannot be distinguished
+  from tampering with the reader); availability is restored only by restart
+  with a freshly verified statement.
 
 Still blocked before activation: organizational signer/key custody and real
 HKLM provisioning, an independent security review and operator source-lock

@@ -213,6 +213,15 @@ describe('windows-appcontainer-v1 live approval revocation (synthetic backend an
     expect(h.b.launches).toHaveLength(0);
     expect(h.state.devLaunches).toBe(0);
   });
+  it('reports unconfirmed backend revocation cleanup as UNKNOWN on the APPROVAL_LAPSED hold, and keeps it sticky',async()=>{
+    const h=await lapsedHost();
+    await h.revoke();
+    h.host.noteBackendRevocation('UNKNOWN');
+    h.host.noteBackendRevocation('CONFIRMED');
+    expect(h.host.revocationCleanup).toBe('UNKNOWN');
+    await expect(h.host.activate('sample-ext')).rejects.toMatchObject({code:'APPROVAL_LAPSED',message:expect.stringContaining('UNKNOWN')});
+    expect(h.b.launches).toHaveLength(0);
+  });
   it('refuses to send a frame after the lapse, before awaiting the worker',async()=>{
     const h=await hostFixture();
     const s=syntheticFence(),b=fakeBackend({fence:s.fence});

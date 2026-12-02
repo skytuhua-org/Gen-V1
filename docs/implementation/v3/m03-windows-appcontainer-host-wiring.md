@@ -145,19 +145,26 @@ to stderr, so stdout carries only the workload's frames.
 
 This changes the launcher source. The original #3182 proof (launcher
 `2cfc1f70…`, source `7323349a0`) did not cover it. The committed native proof
-(`m03-windows-appcontainer-native-proof.json`) has been regenerated after
-the merge:
-- **Source:** merged `main` at `2ca58bd67`, from a clean worktree.
-- **Account:** a temporary account in `Users` only, at Medium integrity, not
-  elevated and not an administrator.
-- **Result:** 31/31 PASS.
-- **Launcher:** `a750d673…`, reproduced by a second build under a different
-  account.
+(`m03-windows-appcontainer-native-proof.json`) was regenerated in #3207 against
+merged `main` at `2ca58bd67` (temporary `Users`-only account, Medium
+integrity, 31/31 PASS, launcher `a750d673…`).
 
-It remains candidate evidence only:
+**That proof is now stale.** The host-wiring/live-revocation change (#3224)
+changes `packages/core/windows-appcontainer-backend.ts`, so the committed
+proof's backend source blob no longer matches the running source and
+composition rejects it (`EVIDENCE_MISMATCH`). No committed proof currently
+passes for this source.
+
+Before activation, the 31-case native repository proof lane
+(`scripts/prove-windows-appcontainer-backend.ts`) must be rerun as a standard
+user at the final merged head and committed. A packaged-proof run alone is not
+sufficient: host composition binds the proof to the Git blob ids of the
+repository backend, launcher and proof-script sources it is running.
+
+Any regenerated proof remains candidate evidence only:
 - `candidateOnly:true` and `reviewerApproval:false`.
-- Composition still rejects it as production evidence and still requires a
-  verified approval record.
+- Composition never accepts it as approval and still requires a verified
+  approval record.
 
 ## Residuals before activation
 
