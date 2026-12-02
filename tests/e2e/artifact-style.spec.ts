@@ -221,6 +221,7 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
   expect(await page.evaluate(() => document.activeElement?.closest('.artifact-body') !== null)).toBe(true);
   await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Source order' })).toBeVisible();
+  expect(await page.getByLabel('Artifact source text', { exact: true }).evaluate(element => getComputedStyle(element).maxHeight)).toBe('240px');
   await page.getByLabel('Artifact source text', { exact: true }).focus();
   await page.keyboard.press('Escape');
   await expect(region).toHaveCount(0);
@@ -230,8 +231,8 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
   await expect(trigger).toHaveAccessibleName('View artifact source');
 });
 
-test('artifact source horizontal scrolling stays inside the pre at 360px', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 720 });
+for (const width of [320, 360]) test(`artifact source horizontal scrolling stays inside the pre at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 720 });
   const long = 'artifact-source-horizontal-'.repeat(12);
   const sourceSpec: Spec = { root: 'root', elements: {
     root: { type: 'Stack', props: { gap: 'sm' }, children: ['action'] },
