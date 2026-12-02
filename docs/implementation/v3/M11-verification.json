@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M11",
   "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
-  "sourceLockDigest": "4088f8c28ee991946e918e8a6b01e94a318f1671b971122015a6f78de06b9861",
+  "sourceLockDigest": "60e5d2edd4409fcb3e9ce0d12df10310ce2e30cab94c86427a036940067638df",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -426,33 +426,35 @@
     },
     {
       "id": "m11.platform.full-suite",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
-          "id": "current-ci-shard-parity",
-          "status": "NOT_RUN",
-          "evidence": "Exact CI shard validation with --maxWorkers=1 is currently running locally after the earlier unsharded/default-concurrency attempt showed resource-contention flakes that pass individually; final shard results will replace this record before publication."
+          "id": "merge-queue-full-suite",
+          "status": "PASS",
+          "evidence": "GitHub merge-queue run 46827377966 completed successfully on merge-group commit cea34ab9d69563cd723ec7b52c9f8271bbb9da8b; required test shards 1/4-4/4 and Browser tests passed before main fast-forwarded through PR #3168."
         }
       ],
       "commands": [
         {
           "argv": [
-            "pnpm",
-            "test:no-lease"
+            "github-actions",
+            "CI",
+            "merge_group",
+            "46827377966"
           ],
-          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion at dea934cbda13",
-          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
-          "startedAt": "2026-11-15T10:00:00Z",
-          "endedAt": "2026-11-15T10:12:00Z",
-          "exitCode": 1,
+          "cwdIdentity": "GitHub hosted merge queue for skytuhua-org/Gen-V1 main",
+          "executableIdentity": "GitHub Actions windows-2022 required shard jobs",
+          "startedAt": "2026-12-02T06:47:15Z",
+          "endedAt": "2026-12-02T07:20:00Z",
+          "exitCode": 0,
           "termination": "NONE",
-          "status": "BLOCKED",
-          "boundedLogRef": "docs/implementation/v3/logs/m11-full-suite.log",
-          "logDigest": "e9731ed12d94c6fa611ea3165e6ac8ceb319206442389b971ef1e952e37ffd50"
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-merge-queue.log",
+          "logDigest": "2c902e7b3521a572b7fa3cedf9d148804fdfcfc776c851282626dad682e92fa5"
         }
       ],
       "artifactRefs": [
-        "docs/implementation/v3/logs/m11-full-suite.log"
+        "docs/implementation/v3/logs/m11-merge-queue.log"
       ]
     },
     {
@@ -1009,7 +1011,8 @@
     "docs/implementation/v3/logs/m11-main-integration-lint.log",
     "docs/implementation/v3/logs/m11-main-integration-source-worker.log",
     "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
-    "docs/implementation/v3/logs/m11-main-integration-build.log"
+    "docs/implementation/v3/logs/m11-main-integration-build.log",
+    "docs/implementation/v3/logs/m11-merge-queue.log"
   ],
   "dependencyContracts": [
     {

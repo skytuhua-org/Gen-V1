@@ -17,7 +17,7 @@
     },
     {
       "path": "scripts/public-source-files.json",
-      "blobSha": "546f2c0aa0b941444d7e7acfb5843881750bbaec"
+      "blobSha": "ee658e7f072f8dcb5f0711471581eae7db3af9e3"
     },
     {
       "path": "packages/contracts/index.ts",
@@ -77,7 +77,7 @@
     },
     {
       "path": "apps/web/src/App.tsx",
-      "blobSha": "e4a8dedcb73629bb0aaced661cadea032ba88fd6"
+      "blobSha": "1827f9c5377de99d0bb3d6ba8b72845954982acb"
     },
     {
       "path": "apps/web/src/ModelPicker.tsx",
