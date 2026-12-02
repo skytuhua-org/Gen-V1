@@ -3514,6 +3514,7 @@
     "scripts/integration-assets.ts",
     "scripts/integration_python_projection.py",
     "scripts/m04-local-live-eval.ts",
+    "scripts/m11-live-benchmark.ts",
     "scripts/m15-evidence-probe.mjs",
     "scripts/m15-evidence.mts",
     "scripts/m15-record.mjs",
