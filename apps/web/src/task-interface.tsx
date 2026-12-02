@@ -1,18 +1,20 @@
-import { Children, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Children, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { operationStatusData, statusData, WORKFLOW_SCHEMAS } from '../../../packages/ui-catalog/workflow';
 import './task-interface.css';
 
 export { ArtifactTitle } from './task-context';
 export { RelationshipGraph } from './RelationshipGraph';
-import { inputPath, statePath, useChoiceValidation } from './task-context';
+import { committedVisualSignature, inputPath, StaleMigrationReady, SigningDocumentContext, SigningReviewContext, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
+import { useDocumentEvidence } from './document-evidence';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
 import './document-preview.css';
 import {createSpringValue} from './motion-spring';
+import {observeMotionPolicy} from './motion-policy';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function ChoiceList({ element: { props } }: ComponentRenderProps) {
@@ -86,17 +88,27 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   useLayoutEffect(() => {
     const field = fieldset.current;
     if (!field) return;
-    const sync = () => setEligible(previous => {
-      const next = computeEligible();
-      return previous === next ? previous : next;
-    });
+    const sync = () => setEligible(computeEligible());
+    // The pending artifact can remove its visibility attributes before the
+    // fieldset's inherited visibility transition finishes.
+    const syncVisibility = (event: TransitionEvent) => {
+      if (event.target === field && event.propertyName === 'visibility') sync();
+    };
     sync();
     const observer = new MutationObserver(sync);
-    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style'] });
+    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-artifact-measuring', 'data-artifact-pending'] });
     const resize = new ResizeObserver(sync);
     resize.observe(field);
+    field.addEventListener('transitionend', syncVisibility);
+    field.addEventListener('transitioncancel', syncVisibility);
     window.addEventListener('resize', sync);
-    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener('resize', sync); };
+    return () => {
+      observer.disconnect();
+      resize.disconnect();
+      field.removeEventListener('transitionend', syncVisibility);
+      field.removeEventListener('transitioncancel', syncVisibility);
+      window.removeEventListener('resize', sync);
+    };
   }, [scope?.active, disabled]);
   const describedBy = invalid ? errorId : undefined;
   const choiceInputProps = { 'aria-invalid': invalid || undefined, 'aria-describedby': describedBy } as const;
@@ -112,8 +124,11 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   </fieldset>;
 }
 
-export function Steps({ element: { props }, children }: ComponentRenderProps) {
-  const { stateKey, steps, defaultStep } = WORKFLOW_SCHEMAS.Steps.parse(props);
+export function Steps({ element, children }: ComponentRenderProps) {
+  const { stateKey, steps, defaultStep, presentation } = WORKFLOW_SCHEMAS.Steps.parse(element.props);
+  const fieldRail = presentation === 'field-rail';
+  const linked = useContext(SigningDocumentContext), documentEvidence = useDocumentEvidence();
+  const signing = fieldRail && linked?.stepStateKey === stateKey && element.children?.[linked.reviewIndex] === linked.reviewId ? linked : null;
   const store = useStateStore();
   const value = store.get(statePath(stateKey));
   const current = Math.max(0, steps.findIndex(step => step.key === (value ?? defaultStep)));
@@ -126,6 +141,7 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     return () => { mounted = false; };
   }, [store, stateKey, initialStep]);
   const panels = Children.toArray(children);
+  const rail = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null), previous = useRef(current);
   const [leaving, setLeaving] = useState<number | null>(null);
   const height = useRef<ReturnType<typeof createSpringValue> | undefined>(undefined), initialized = useRef(false), opacity = useRef(new Map<number,number>());
@@ -134,9 +150,14 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     const shell=content.current!,outgoing=shell.children[from] as HTMLElement,incoming=shell.children[current] as HTMLElement;
     if (!outgoing || !incoming) { setLeaving(null); return; }
     if(!height.current)height.current=createSpringValue(shell.getBoundingClientRect().height,value=>{shell.style.height=`${value}px`;},()=>{shell.dataset.heightPhase='settled';});
-    const measure=()=>{shell.dataset.heightPhase='moving';height.current!.to(incoming.getBoundingClientRect().height,!initialized.current||reducedMotion());initialized.current=true;};
+    const measure = () => {
+      const spring = height.current!;
+      spring.to(incoming.getBoundingClientRect().height, !initialized.current || reducedMotion());
+      shell.dataset.heightPhase = spring.active ? 'moving' : 'settled';
+      initialized.current = true;
+    };
     measure();const observer=new ResizeObserver(measure);observer.observe(incoming);
-    const preference=matchMedia('(prefers-reduced-motion: reduce)');preference.addEventListener('change',measure);
+    const stopObservingMotion=observeMotionPolicy(policy=>{if(policy!=='full')measure();});
     let active=true;const animations:Animation[]=[];
     if(from!==current){
       const incomingOpacity=opacity.current.get(current)??0,outgoingOpacity=opacity.current.get(from)??1;opacity.current.clear();
@@ -144,31 +165,70 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
       if(reducedMotion())setLeaving(null);
       else{
         setLeaving(from);const direction=current>from?1:-1;
-        const enter=animateTask(incoming,[{opacity:incomingOpacity,transform:`translateX(${direction*6}px)`},{opacity:1,transform:'translateX(0)'}],240);
-        const exit=animateTask(outgoing,[{opacity:outgoingOpacity,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-direction*3}px)`}],120);
+        const enter=animateTask(incoming,[{opacity:incomingOpacity,transform:`translateX(${direction*6}px)`},{opacity:1,transform:'translateX(0)'}],240,fieldRail?{duration:'--ui-motion-panel-enter',easing:'--ui-ease-enter'}:undefined);
+        const exit=animateTask(outgoing,[{opacity:outgoingOpacity,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-direction*3}px)`}],120,fieldRail?{duration:'--ui-motion-remove',easing:'--ui-ease-move'}:undefined);
         if(enter)animations.push(enter);if(exit)animations.push(exit);
         void Promise.all(animations.map(animation=>animation.finished)).then(()=>{if(active)setLeaving(null);}).catch(()=>{});
       }
     }
-    return()=>{active=false;opacity.current.set(current,Number(getComputedStyle(incoming).opacity));opacity.current.set(from,Number(getComputedStyle(outgoing).opacity));animations.forEach(animation=>animation.cancel());observer.disconnect();preference.removeEventListener('change',measure);};
-  }, [current]);
+    return()=>{active=false;opacity.current.set(current,Number(getComputedStyle(incoming).opacity));opacity.current.set(from,Number(getComputedStyle(outgoing).opacity));animations.forEach(animation=>animation.cancel());observer.disconnect();stopObservingMotion();};
+  }, [current,fieldRail]);
   useLayoutEffect(()=>()=>height.current?.dispose(),[]);
   const id = useId();
   const go = (index: number) => store.set(statePath(stateKey), steps[index].key);
-  return <section className="task-steps" aria-label="Current task step">
-    <div className="task-step-label" id={`${id}-label`}>{steps[current].label}<span>{current + 1} of {steps.length}</span></div>
+  const goFromPager = (index: number, trigger: HTMLButtonElement) => {
+    if (fieldRail && document.activeElement === trigger && (index === 0 || index === steps.length - 1)) {
+      rail.current?.querySelectorAll('button')[index]?.focus({ preventScroll: true });
+    }
+    go(index);
+  };
+  const reviewStep = signing ? steps[signing.reviewIndex].key : undefined;
+  const isReviewCurrent = () => (store.get(statePath(stateKey)) ?? initialStep) === reviewStep;
+  const review = signing && {
+    binding: signing,
+    isCurrent: isReviewCurrent,
+    openSignature: () => {
+      if (!isReviewCurrent()) return;
+      rail.current?.querySelectorAll('button')[signing.signatureIndex]?.focus({ preventScroll: true });
+      go(signing.signatureIndex);
+    },
+  };
+  const fieldStates = fieldRail ? steps.map((step, index) => {
+    if (!step.valueStateKey) return null;
+    const field = store.get(statePath(step.valueStateKey));
+    if (signing?.signatureIndex === index) return Boolean(committedVisualSignature(field, documentEvidence));
+    return typeof field === 'string' ? field.trim().length > 0 : field != null && field !== false;
+  }) : [];
+  const fieldCount = fieldStates.filter(state => state !== null).length;
+  return <section className="task-steps" data-presentation={presentation} aria-label="Current task step">
+    {fieldRail ? <nav ref={rail} className="task-field-rail" aria-label="Document fields" aria-describedby={fieldCount ? `${id}-progress` : undefined}>
+      {fieldCount > 0 && <span id={`${id}-progress`} className="sr-only">{fieldStates.filter(Boolean).length} of {fieldCount} filled</span>}
+      <ol>
+        {steps.map((step, index) => {
+          const filled = fieldStates[index], status = filled === null ? null : filled ? 'Filled' : 'Needs input';
+          const detailId = `${id}-field-${index}`;
+          return <li key={step.key}>
+            <button type="button" className="task-field-rail-item" aria-label={`Go to ${step.label}`} aria-current={index === current ? 'step' : undefined} aria-describedby={status ? detailId : undefined} data-filled={filled ?? undefined} onClick={() => go(index)}>
+              {filled !== null && <span className="task-field-rail-marker" aria-hidden="true">{filled && <Check size={10}/>}</span>}
+              <strong>{step.label}</strong>
+              {status && <span id={detailId} className="sr-only">{status}</span>}
+            </button>
+          </li>;
+        })}
+      </ol>
+    </nav> : <div className="task-step-label" id={`${id}-label`}>{steps[current].label}<span>{current + 1} of {steps.length}</span></div>}
     {steps[current].description && <p className="task-step-description">{steps[current].description}</p>}
-    <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{panel}</div>)}</div>
+    <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{review && signing?.reviewIndex === i ? <SigningReviewContext value={review}>{panel}</SigningReviewContext> : panel}</div>)}</div>
     <nav className="task-step-navigation" aria-label="Task steps">
-      <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={() => go(current - 1)}><ArrowLeft size={13} />Back</button>
-      <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>
-      {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" onClick={() => go(current + 1)}>Next<ArrowRight size={13} /></button>}
+      <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={event => goFromPager(current - 1, event.currentTarget)}><ArrowLeft size={13} />Back</button>
+      {!fieldRail && <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>}
+      {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" aria-description={fieldRail?`Go to ${steps[current+1].label}`:undefined} onClick={event => goFromPager(current + 1, event.currentTarget)}>{fieldRail?steps[current+1].label:'Next'}<ArrowRight size={13} /></button>}
     </nav>
   </section>;
 }
 
 export function Status({ element: { props } }: ComponentRenderProps) {
-  const store = useStateStore();
+  const store = useStateStore(), staleMigrationReady = useContext(StaleMigrationReady);
   const raw = typeof props.dataBinding === 'string' ? store.get(inputPath(props.dataBinding)) : { status: props.status, label: props.label, detail: props.detail };
   const parsed = statusData.safeParse(raw);
   const operation = operationStatusData.safeParse(raw);
@@ -181,10 +241,14 @@ export function Status({ element: { props } }: ComponentRenderProps) {
   const label = typeof props.label === 'string' ? props.label : op?.description || op?.kind || (parsed.success ? parsed.data.label : 'Operation');
   const status = op ? operationStatusKind[op.status] : parsed.success ? parsed.data.status : 'neutral';
   const detail = sourceDetail && sourceDetail.length > 180 ? `${sourceDetail.slice(0, 180)}…` : sourceDetail;
-  return <StatusPresentation view={{ label, status, detail }} receipt={props.presentation === 'receipt'} operation={Boolean(op)} raw={raw} />;
+  const hidden = staleMigrationReady && parsed.success && typeof props.dataBinding === 'string' &&
+    [props.label, props.detail, props.status, props.presentation].every(value => value === undefined) &&
+    parsed.data.status === 'neutral' && parsed.data.label === 'Workspace assignments ready for review' &&
+    parsed.data.detail === undefined;
+  return <StatusPresentation view={{ label, status, detail, hidden }} receipt={props.presentation === 'receipt'} operation={Boolean(op)} raw={raw} />;
 }
 
-type StatusView = { label: string; status: StatusKind; detail?: string };
+type StatusView = { label: string; status: StatusKind; detail?: string; hidden: boolean };
 function StatusPresentation({ view, receipt, operation, raw }: { view: StatusView; receipt: boolean; operation: boolean; raw: unknown }) {
   const current = useRef<HTMLDivElement>(null), previousElement = useRef<HTMLDivElement>(null);
   const previous = useRef(view), [leaving, setLeaving] = useState<StatusView | null>(null);
@@ -193,9 +257,10 @@ function StatusPresentation({ view, receipt, operation, raw }: { view: StatusVie
   useLayoutEffect(() => {
     const from = previous.current; previous.current = view;
     if (from.status === view.status) return;
+    if (view.hidden) { setLeaving(null); return; }
     let alive = true, frame = 0;
     const incoming = animateTask(current.current, [{ opacity: Math.min(.65,currentOpacity.current) }, { opacity: 1 }], TASK_MOTION.status);
-    if (reducedMotion()) { setLeaving(null); return () => { incoming?.cancel(); }; }
+    if (reducedMotion() || from.hidden) { setLeaving(null); return () => { incoming?.cancel(); }; }
     setLeaving(from);
     let outgoing: Animation | undefined;
     frame = requestAnimationFrame(() => {
@@ -206,5 +271,5 @@ function StatusPresentation({ view, receipt, operation, raw }: { view: StatusVie
   }, [signature]);
   useLayoutEffect(()=>{previous.current=view;});
   const content = (value: StatusView) => <><StatusIcon status={value.status} /><div><span>{value.label}</span>{value.detail && <small>{value.detail}</small>}</div></>;
-  return <div className={`task-status-block${receipt ? ' task-status-receipt-view' : ''}`}><div className="task-status-stack">{leaving && <div ref={previousElement} className={`task-status task-status-outgoing status-${leaving.status}`} aria-hidden="true" inert>{content(leaving)}</div>}<div ref={current} className={`task-status status-${view.status}`} role="status">{content(view)}</div></div>{operation && <details className="task-status-receipt"><summary>Operation details</summary><pre>{JSON.stringify(raw, null, 2)}</pre></details>}</div>;
+  return <div className={`task-status-block${receipt ? ' task-status-receipt-view' : ''}`} hidden={view.hidden}><div className="task-status-stack">{leaving && <div ref={previousElement} className={`task-status task-status-outgoing status-${leaving.status}`} aria-hidden="true" inert>{content(leaving)}</div>}<div ref={current} className={`task-status status-${view.status}`} role="status">{content(view)}</div></div>{operation && <details className="task-status-receipt"><summary>Operation details</summary><pre>{JSON.stringify(raw, null, 2)}</pre></details>}</div>;
 }

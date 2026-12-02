@@ -186,7 +186,7 @@ test('bound relationships expose source status and map the selected stable node 
   await page.keyboard.press('End'); await expect(page.locator('.diff')).toBeVisible();
   await reloadApp(page); await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'View artifact source' }).click();
-  await expect(page.locator('.artifact-source')).toContainText('Immutable source');
+  await expect(page.getByRole('region', { name: 'Immutable source for Delivery dependencies, revision 1', exact: true })).toBeVisible();
 });
 
 test('artifact source disclosure is the next keyboard region and scoped Escape only closes source', async ({ page }) => {

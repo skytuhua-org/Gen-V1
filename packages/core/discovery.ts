@@ -32,7 +32,16 @@ export async function discoverCapabilities(args: Record<string, unknown>) {
     ...(pageUses(catalog.EXPLORATION_PACK) || !exact && /exploration|annotat|schedule|logexplor/.test(query) ? { exploration: packOnPage(catalog.EXPLORATION_PACK) } : {}),
     ...(pageUses(catalog.WORK_OBJECT_PACK) || !exact && /workflow|architecture|trace|work.?object/.test(query) ? { workObjects: packOnPage(catalog.WORK_OBJECT_PACK) } : {}),
   } : {};
-  const compositionExamples=details?COMPOSITION_EXAMPLES.filter(example=>example.components.some(name=>componentPage.some(component=>component.name===name))).slice(0,2):[];
+  const pageNames=new Set(componentPage.map(component=>component.name));
+  const matchingExamples=details?COMPOSITION_EXAMPLES.filter(example=>example.components.some(name=>pageNames.has(name))):[];
+  const compositionExamples=matchingExamples.slice(0,2);
+  if(exact&&exact.size>1&&matchingExamples.length>1){
+    const coverage=(example:typeof matchingExamples[number],names:Set<string>)=>example.components.filter(name=>names.has(name)).length;
+    const [first,...others]=matchingExamples.toSorted((a,b)=>coverage(b,pageNames)-coverage(a,pageNames));
+    const uncovered=new Set([...pageNames].filter(name=>!first.components.includes(name)));
+    const second=others.toSorted((a,b)=>coverage(b,uncovered)-coverage(a,uncovered))[0];
+    compositionExamples.splice(0,2,first,second);
+  }
   return { version: catalog.CATALOG_VERSION, components: componentPage, domainTools: toolPage, total: entries.length,
     ...(compositionExamples.length?{compositionExamples}:{}),
     ...(Number(offset) + page.length < entries.length ? { nextOffset: Number(offset) + page.length } : {}), ...packs,

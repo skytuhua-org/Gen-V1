@@ -1,6 +1,11 @@
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 
+/** Move tool content into an existing owner without creating an overlay or a new React root. */
+export function ToolContentPortal({target,children}:{target:Element|null;children:ReactNode}){
+ return target?createPortal(children,target):null;
+}
+
 // Separate React roots share one normal-flow tool owner in their own document.
 // Closing a tool hides its section; its renderer and drafts remain mounted.
 const docks=new WeakMap<Document,{element:HTMLElement;widths:Map<symbol,number>}>();
@@ -13,5 +18,5 @@ export function ToolDock({width,children}:{width:number;children:ReactNode}){
   return()=>{dock.widths.delete(identity.current);if(dock.widths.size)dock.element.style.width=`${Math.max(...dock.widths.values())}px`;else{dock.element.remove();docks.delete(owner);}};
  },[]);
  useLayoutEffect(()=>{const dock=docks.get(document);if(dock&&element){dock.widths.set(identity.current,width);element.style.width=`${Math.max(...dock.widths.values())}px`;}},[width,element]);
- return element?createPortal(children,element):null;
+ return <ToolContentPortal target={element}>{children}</ToolContentPortal>;
 }

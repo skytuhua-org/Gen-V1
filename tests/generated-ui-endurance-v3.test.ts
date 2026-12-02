@@ -104,3 +104,21 @@ it('admitSchema and validateJson bound generated widget contracts',()=>{
  expect(()=>validateJson({type:'object',properties:{n:{type:'number'}},required:['n']},{n:1})).not.toThrow();
  expect(()=>validateJson({type:'object',properties:{n:{type:'number'}},required:['n']},{n:'x'})).toThrow();
 });
+
+it('requires declared sources for task workbench evidence',()=>{
+ const store=stateStore();
+ store.internal('test.fixture',THREAD,()=>store.put('data','source',THREAD,{id:'source',threadId:THREAD,revision:1,value:{},createdAt:new Date().toISOString()}));
+ const source={mode:'live',id:'source'};
+ for(const [type,props] of [
+  ['SchedulePicker',{dataBinding:'primary',stateKey:'selected',visit:{placesBinding:'related',placeStateKey:'point'}}],
+  ['Comparison',{dataBinding:'primary',stateKey:'selected',measurements:{dataBinding:'related',stateKey:'metric'}}],
+  ['Comparison',{dataBinding:'primary',stateKey:'selected',placeSelection:{dataBinding:'related',stateKey:'point'}}],
+  ['TraceWaterfall',{dataBinding:'primary',stateKey:'selected',eventsBinding:'related'}],
+  ['WorkflowBoard',{dataBinding:'primary',stateKey:'selected',related:{inspectorStateKey:'views',architecture:{dataBinding:'related',stateKey:'node',tabLabel:'Architecture'}}}],
+  ['WorkflowBoard',{dataBinding:'primary',stateKey:'selected',related:{inspectorStateKey:'views',trace:{dataBinding:'related',stateKey:'span',tabLabel:'Trace'}}}],
+ ] as const){
+  const spec=surface({root:{type,props}});
+  expect(code(()=>admitArtifactContents(store,THREAD,{bindings:{primary:source}},spec,null)),type).toBe('INVALID_DATA_REF');
+  expect(code(()=>admitArtifactContents(store,THREAD,{bindings:{primary:source,related:source}},spec,null)),type).toBe('NO_THROW');
+ }
+});

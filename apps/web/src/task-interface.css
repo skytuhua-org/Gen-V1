@@ -25,6 +25,21 @@
 .task-step-markers button { width:19px; height:28px; padding:8px 2px; border-radius:4px; }
 .task-step-markers button span { height:3px; width:100%; background:var(--border); border-radius:2px; }
 .task-step-markers button[aria-current="step"] span { background:var(--accent); }
+.task-field-rail{min-width:0}
+.task-field-rail ol{display:flex;flex-wrap:wrap;gap:4px;list-style:none;min-width:0;padding:0;margin:0}
+.task-field-rail li{flex:1 1 auto;min-width:0;max-width:100%}
+.task-field-rail .task-field-rail-item{
+ display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:100%;min-width:0;min-height:36px;padding:5px 7px;
+ border:1px solid var(--border);border-radius:7px;text-align:start;color:var(--text);font-size:12px;background:transparent;
+ transition:background-color var(--ui-motion-hover) var(--ui-ease-enter);
+}
+.task-field-rail .task-field-rail-item:hover{background:var(--subtle)}
+.task-field-rail .task-field-rail-item[aria-current=step]{background:var(--accent-soft);border-color:var(--control-border)}
+.task-field-rail .task-field-rail-item:focus-visible{outline-offset:-2px}
+.task-field-rail-item strong{min-width:0;overflow-wrap:anywhere}
+.task-field-rail-marker{flex:none;width:14px;height:14px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--control-border);background:var(--surface);color:var(--muted)}
+.task-field-rail-item[data-filled=true] .task-field-rail-marker{color:var(--success)}
+.task-field-rail-item[aria-current=step] .task-field-rail-marker{border-color:var(--accent)}
 .task-status { display:flex; align-items:flex-start; gap:8px; padding:9px 0; font-size:12px; line-height:1.5; }
 .task-status>svg { margin-top:3px; }
 .task-status>div { color:var(--text); }
@@ -64,11 +79,13 @@
 @media(max-width:700px) { .task-node { padding-left:64px; } .task-node-copy small { font-size:10px; } }
 
 .surface-form { --status-error:var(--danger); }
-.surface-form:not(:has(>.field:only-of-type))>button[type="submit"] { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--accent-solid); color:var(--accent-ink,#fff); }
-.surface-form:not(:has(>.field:only-of-type))>button[type="submit"]:hover:not(:disabled) { background:color-mix(in srgb,var(--accent-solid) 92%,black); transform:none; }
-.surface-form:not(:has(>.field:only-of-type))>button[type="submit"]:active:not(:disabled) { background:color-mix(in srgb,var(--accent-solid) 96%,black); transform:translateY(0); }
-.surface-form:not(:has(>.field:only-of-type))>button[type="submit"]:disabled { background:color-mix(in srgb,var(--accent-solid) 40%,transparent); color:color-mix(in srgb,var(--accent-ink,#fff) 60%,transparent); opacity:1; cursor:not-allowed; transform:none; }
+.surface-form:not(:has(>.field:only-of-type))>button:is([type="submit"],[data-signature-needed]) { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--accent-solid); color:var(--accent-ink,#fff); }
+.surface-form:not(:has(>.field:only-of-type))>button:is([type="submit"],[data-signature-needed]):hover:not(:disabled) { background:color-mix(in srgb,var(--accent-solid) 92%,black); transform:none; }
+.surface-form:not(:has(>.field:only-of-type))>button:is([type="submit"],[data-signature-needed]):active:not(:disabled) { background:color-mix(in srgb,var(--accent-solid) 96%,black); transform:translateY(0); }
+.surface-form:not(:has(>.field:only-of-type))>button:is([type="submit"],[data-signature-needed]):is(:disabled,[data-delivery-preparing]) { background:color-mix(in srgb,var(--accent-solid) 40%,transparent); color:color-mix(in srgb,var(--accent-ink,#fff) 60%,transparent); opacity:1; cursor:not-allowed; transform:none; }
 .form-submit-spinner { flex:none; width:14px; height:14px; }
+.delivery-prepare-feedback { margin:0; color:var(--muted); font-size:12px; }
+:root:is([data-motion="reduced"],[data-motion="off"]) [data-delivery-preparing] .form-submit-spinner { display:none; }
 .form-submit-hint { display:block; margin-top:8px; font-size:12px; color:var(--muted); }
 .surface-form .error-text { margin-top:8px; font-size:12px; color:var(--status-error); animation:form-error-in var(--ui-motion-hover) ease-out both; }
 @keyframes form-error-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }

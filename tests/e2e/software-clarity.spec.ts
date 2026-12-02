@@ -8,12 +8,17 @@ async function open(page:Page,name:SoftwareFixtureName,theme?:'light'|'dark'){co
 
 test('diagnostics make the failure and complete check inventory readable without opening logs',async({page})=>{
  await open(page,'Diagnostics');
- await expect(page.getByLabel('Recorded results')).toContainText('1 failed');
- await expect(page.getByLabel('Recorded results')).toContainText('1 passed');
- await expect(page.getByLabel('Recorded results')).toContainText('1 not run');
+ const checks=page.getByRole('tablist',{name:'Diagnostics',exact:true});
+ for(const [name,status] of [['includes item quantity','Failed'],['empty basket returns zero','Passed'],['rounds the final total','Not run']]){
+  await expect(checks.getByRole('tab',{name,exact:true}).locator('.software-item-meta')).toHaveText(status);
+ }
+ await expect(page.getByLabel('Recorded results')).toHaveCount(0);
  const comparison=page.getByRole('region',{name:'Assertion comparison',exact:true});
  await expect(comparison.getByText('Expected',{exact:true})).toBeVisible();await expect(comparison.getByText('Received',{exact:true})).toBeVisible();await expect(comparison).toContainText('12');await expect(comparison).toContainText('3');
- await expect(page.locator('.software-diagnostic-details')).not.toHaveAttribute('open');
+ await expect(page.locator('.software-diagnostic-details')).toHaveCount(0);
+ const source=page.locator('.software-diagnostics .software-source');
+ await expect(source).toBeVisible();
+ await expect(source).not.toHaveAttribute('open');
 });
 
 test('a proposed patch exposes accurate old and new line numbers without changing the file',async({page})=>{

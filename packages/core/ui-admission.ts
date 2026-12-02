@@ -65,7 +65,22 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
       } catch { throw new HarnessError('CAPABILITY_DENIED', 'Completed PDF export is not available for this preview'); }
     }
     for (const key of ['actionId', 'onOpenActionId', 'feedbackActionId']) if (typeof node.props[key] === 'string' && !Object.hasOwn(actions, node.props[key])) throw new HarnessError('INVALID_SPEC', 'Component references an undeclared action');
-    for (const key of ['rowsBinding', 'dataBinding', 'changesBinding']) if (typeof node.props[key] === 'string' && !Object.hasOwn(bindings, node.props[key] as string)) throw new HarnessError('INVALID_DATA_REF', 'Component references an undeclared binding');
+    const workbenchBinding = node.type === 'SchedulePicker' && node.props.visit !== undefined
+      ? object(node.props.visit).placesBinding
+      : node.type === 'Comparison' && node.props.measurements !== undefined
+        ? object(node.props.measurements).dataBinding
+        : node.type === 'TraceWaterfall' ? node.props.eventsBinding : undefined;
+    const workbenchSources = [workbenchBinding];
+    if (node.type === 'Comparison' && node.props.placeSelection !== undefined) workbenchSources.push(object(node.props.placeSelection).dataBinding);
+    if (node.type === 'Form' && node.props.documentDraft !== undefined) workbenchSources.push(object(node.props.documentDraft).dataBinding);
+    if (node.type === 'WorkflowBoard' && node.props.related !== undefined) {
+      const related = object(node.props.related);
+      if (related.architecture !== undefined) workbenchSources.push(object(related.architecture).dataBinding);
+      if (related.trace !== undefined) workbenchSources.push(object(related.trace).dataBinding);
+    }
+    for (const binding of [node.props.rowsBinding, node.props.dataBinding, node.props.changesBinding, ...workbenchSources]) {
+      if (typeof binding === 'string' && !Object.hasOwn(bindings, binding)) throw new HarnessError('INVALID_DATA_REF', 'Component references an undeclared binding');
+    }
     if (node.type === 'Progress' && node.props.value !== undefined && !node.props.dataBinding) throw new HarnessError('INVALID_DATA_REF', 'Numerical progress must bind executor-owned data');
   }
   for (const action of Object.values(actions)) {

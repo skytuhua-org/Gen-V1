@@ -54,11 +54,10 @@ describe('artifact draft recovery (#1964)', () => {
   afterAll(async () => { await browser?.close(); server?.close(); });
 
   async function openPage(): Promise<{ page: Page; snapshot: Snapshot }> {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
     await page.addInitScript(resetJournal);
     const snapshot = taskFixture(spec(), { rows: [{ name: 'Record 1', detail: 'Synthetic detail' }] }, { note: 'Original content' });
     const host = await serveTaskFixture(page, snapshot);
-    await page.setViewportSize({ width: 1024, height: 1000 });
     await page.goto(`${base}/`);
     return { page, snapshot: host.snapshot };
   }
@@ -69,7 +68,7 @@ describe('artifact draft recovery (#1964)', () => {
     await pw(page.getByLabel('Artifact note', { exact: true })).toHaveValue('Original content');
     // First editor context: save a newer revision on the host.
     await page.getByLabel('Artifact note', { exact: true }).fill('Newer saved content');
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
+    await pw(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 15000 });
     expect(snapshot.userStates[0]!.revision).toBe(1);
     // Crash-window journal state: an older draft still sits in the journal.
     await page.evaluate(() => (window as any).writeDraft('state:task-state', { baseRevision: 0, values: { note: 'Stale recovered draft' } }));
@@ -87,7 +86,7 @@ describe('artifact draft recovery (#1964)', () => {
     expect(await page.evaluate(() => (window as any).readDraft('state:task-state'))).toEqual({ baseRevision: 0, values: { note: 'Stale recovered draft' } });
     // Editing on top of the newer revision still saves normally.
     await page.getByLabel('Artifact note', { exact: true }).fill('Newest user edit');
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
+    await pw(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 15000 });
     expect(snapshot.userStates[0]!.values.note).toBe('Newest user edit');
     expect(snapshot.userStates[0]!.revision).toBe(2);
   });
@@ -96,15 +95,15 @@ describe('artifact draft recovery (#1964)', () => {
     const { page, snapshot } = await openPage();
     await page.getByRole('button', { name: 'Mount artifact', exact: true }).click();
     await page.getByLabel('Artifact note', { exact: true }).fill('Newer saved content');
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
+    await pw(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 15000 });
     expect(snapshot.userStates[0]!.revision).toBe(1);
     // A draft recovered on top of the current revision applies and saves normally.
     await page.evaluate(() => (window as any).writeDraft('state:task-state', { baseRevision: 1, values: { note: 'Legitimate recovery' } }));
     await page.getByRole('button', { name: 'Unmount artifact', exact: true }).click();
     await page.getByRole('button', { name: 'Mount artifact', exact: true }).click();
     await pw(page.getByLabel('Artifact note', { exact: true })).toHaveValue('Legitimate recovery', { timeout: 10000 });
-    await page.getByRole('button', { name: 'Recovered draft · save to sync' }).click();
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Save recovered draft' }).click();
+    await pw(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 15000 });
     expect(snapshot.userStates[0]!.values.note).toBe('Legitimate recovery');
   });
 });

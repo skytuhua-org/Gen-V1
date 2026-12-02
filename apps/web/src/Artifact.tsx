@@ -1,9 +1,10 @@
 import {SecureArtifactProvider} from './secure-artifact-context';
-import {ArtifactInline} from './task-context';
+import {ArtifactInline, type ActionStatePreflight} from './task-context';
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { StateProvider } from '@json-render/react';
 import {ArtifactPresentation} from './ArtifactPresentation';
-import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
+import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, MoreHorizontal, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
+import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { ApiError, command } from './api';
@@ -18,6 +19,7 @@ import { DocumentEvidenceProvider, type DocumentHandoffState } from './document-
 import { animateTask, useArtifactEntrance } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
 import { PendingStatus } from './LoadingState';
+import { DecodeText } from './DecodeText';
 import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
 import {journalFlush} from './journal';
 
@@ -100,9 +102,13 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const state = useArtifactState(artifact, record, inputs, value => { void refresh(value); },!editorHeld);
   stateDirty.current = state.dirty;
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState<{ message: string; dismissed?: boolean } | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const sourceTrigger = useRef<HTMLButtonElement>(null);
+  const [compactTools, setCompactTools] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const sourceClose = useRef<HTMLButtonElement>(null);
+  const sourcePanel = useRef<HTMLDivElement>(null);
+  const sourceReturnScroll = useRef<{ viewport: HTMLElement; top: number } | null>(null);
   const sourceCloseTimer = useRef<number | null>(null);
   const [sourceClosing, setSourceClosing] = useState(false);
   const [archiveGuard, setArchiveGuard] = useState(false);
@@ -110,6 +116,10 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const widget = useRef<WidgetHandle>(null);
   const section = useRef<HTMLElement>(null);
   const chromeHeader = useRef<HTMLElement>(null);
+  const sourceButton = useRef<HTMLButtonElement>(null);
+  const compactActions = useRef<HTMLDivElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const [saveAnnouncement, setSaveAnnouncement] = useState('');
   const entranceBody = useRef<HTMLDivElement>(null);
   const restored = artifact.kind === 'widget' || state.loaded;
   const [prepared, setPrepared] = useState(artifact.kind === 'widget');
@@ -129,6 +139,25 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const expanded = incoming.placement === 'expanded'&&!editorHeld&&!standaloneEditor;
   const inline = !expanded && !inWorkspace && !standaloneEditor;
   useLayoutEffect(() => {
+    if (sourceClosing) return;
+    if (!sourceOpen) {
+      const saved = sourceReturnScroll.current;
+      sourceReturnScroll.current = null;
+      if (saved?.viewport.isConnected) saved.viewport.scrollTop = saved.top;
+      return;
+    }
+    const panel = sourcePanel.current, header = chromeHeader.current;
+    const viewport = panel?.closest<HTMLElement>('.conversation-scroll, .scoped-conversation-transcript');
+    if (!inline || !panel || !header || !viewport) return;
+    const bounds = viewport.getBoundingClientRect();
+    const panelTop = panel.getBoundingClientRect().top;
+    const visibleTop = Math.max(bounds.top, header.getBoundingClientRect().bottom);
+    if (panelTop >= visibleTop && panelTop + header.offsetHeight <= bounds.bottom) return;
+    sourceReturnScroll.current ??= { viewport, top: viewport.scrollTop };
+    viewport.scrollTop += panelTop - visibleTop;
+  }, [inline, sourceClosing, sourceOpen]);
+  const compactCard = inline && artifact.kind === 'structured' && artifact.presentation?.frame !== 'canvas';
+  useLayoutEffect(() => {
     const artifactElement = section.current, header = chromeHeader.current;
     if (!inline || !artifactElement || !header) return;
     const tabs = ready ? artifactElement.querySelector<HTMLElement>('.artifact-content .surface-tabs[role="tablist"][aria-label="Views"]') : null;
@@ -136,6 +165,9 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     const measure = () => {
       artifactElement.style.setProperty('--artifact-header-height', header.offsetHeight + 'px');
       artifactElement.style.setProperty('--artifact-views-height', (tabs?.offsetHeight ?? 0) + 'px');
+      const narrow = header.clientWidth < 480;
+      setCompactTools(narrow);
+      if (!narrow) setToolsOpen(false);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(header);
@@ -178,13 +210,19 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
       queueMicrotask(() => { if (button.isConnected) button.focus(); });
     }
   }, [expanded, snapshot.seq]);
-  const submit = async (actionId: string, payload: unknown = {}, clientId: string = state.clientId) => {
+  const submit = async (actionId: string, payload: unknown = {}, clientId: string = state.clientId, preflight?: ActionStatePreflight) => {
     if (hasPendingDocumentAssets(artifact.threadId, artifact.stateId)) throw new Error('Wait for the signature mark to finish saving before submitting.');
     const definition = artifact.actions[actionId];
     if (!definition) throw new Error('This action is no longer available.');
     if (definition.schema && !validateSchema(definition.schema, payload)) throw new Error('The action values do not match its schema.');
     if (artifact.kind === 'widget' && widgetDirty) throw new Error('Checkpoint your widget edits before submitting this action.');
-    const send = (baseStateRevision: number, submittedState: unknown) => command('action.submit', { artifactId: artifact.id, revision: artifact.revision, actionId, payload, clientId, baseStateRevision, submittedState, dataRevisions: Object.fromEntries(Object.values(artifact.bindings).map(binding => [binding.mode === 'snapshot' ? binding.ref.id : binding.id, binding.mode === 'snapshot' ? binding.ref.revision : snapshot.data.filter(row => row.id === binding.id).reduce((value, row) => Math.max(value, row.revision), 0)])) }, artifact.threadId);
+    const send = (baseStateRevision: number, submittedState: unknown) => {
+      if (preflight) {
+        if (hasPendingDocumentAssets(artifact.threadId, artifact.stateId)) throw new Error('Wait for the signature mark to finish saving before submitting.');
+        preflight(submittedState);
+      }
+      return command('action.submit', { artifactId: artifact.id, revision: artifact.revision, actionId, payload, clientId, baseStateRevision, submittedState, dataRevisions: Object.fromEntries(Object.values(artifact.bindings).map(binding => [binding.mode === 'snapshot' ? binding.ref.id : binding.id, binding.mode === 'snapshot' ? binding.ref.revision : snapshot.data.filter(row => row.id === binding.id).reduce((value, row) => Math.max(value, row.revision), 0)])) }, artifact.threadId);
+    };
     const receipt = artifact.kind === 'structured' ? await state.submit(send) as Awaited<ReturnType<typeof send>> : await send(effectiveRecord?.revision ?? 0, effectiveRecord?.values ?? {});
     const result = receipt.result as { approvalRequired?: boolean; operation?: { id: string } } | null;
     if (result?.approvalRequired && result.operation?.id) pendingApproval.current = result.operation.id;
@@ -228,28 +266,67 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     const motion = document.documentElement.getAttribute('data-motion');
     const closeDelay = motion === 'off' ? 0 : motion === 'reduced' ? 1 : 100;
     sourceCloseTimer.current = window.setTimeout(() => { setSourceClosing(false); sourceCloseTimer.current = null; }, closeDelay);
-    requestAnimationFrame(() => { if (sourceTrigger.current?.isConnected) sourceTrigger.current.focus(); });
+    requestAnimationFrame(() => {
+      const trigger = useToolsMenu ? compactActions.current?.querySelector<HTMLButtonElement>('button') : sourceButton.current;
+      trigger?.focus({ preventScroll: true });
+    });
   };
-  const toggleSource = () => {
-    if (sourceOpen) return closeSource();
+  const openSource = () => {
     if (sourceCloseTimer.current !== null) { window.clearTimeout(sourceCloseTimer.current); sourceCloseTimer.current = null; }
     setSourceClosing(false);
     setSourceOpen(true);
   };
+  const toggleSource = () => sourceOpen ? closeSource() : openSource();
+  const toggleSourceFromMenu = () => {
+    toggleSource();
+    if (!sourceOpen) requestAnimationFrame(() => sourceClose.current?.focus({ preventScroll: true }));
+  };
   // Mount the inert tree immediately so disclosure reservations precede journal I/O.
-  const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
+  const recoveredDraft = state.status.startsWith('Recovered draft');
+  const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || recoveredDraft ? 'pending' : 'attention';
+  const useToolsMenu = compactCard && compactTools;
+  const showSaveFeedback = useToolsMenu && ready && (saveState === 'attention' || recoveredDraft);
+  const canRetrySave = saveState === 'attention' && saveError && state.dirty.current;
+  const saveLabel = useToolsMenu ? state.status : recoveredDraft ? 'Save recovered draft' : canRetrySave ? 'Retry save' : state.status;
+  const errorNotice = error || (!saveError?.dismissed ? saveError?.message : undefined);
+  useEffect(() => {
+    if (ready) setSaveAnnouncement(previous => previous === '' && state.status === 'Saved' ? previous : state.status);
+    if (state.status === 'Saved') setSaveError(null);
+  }, [ready, state.status]);
+  const pinLabel = incoming.pinned ? 'Unpin artifact' : 'Pin artifact';
+  const save = () => {
+    setSaveError(null);
+    void state.flush().catch(cause => {
+      if (!useToolsMenu) setSaveError({ message: cause instanceof Error ? cause.message : 'Save failed' });
+    });
+  };
+  const retrySave = () => { saveButton.current?.focus({ preventScroll: true }); save(); };
+  const dismissError = () => {
+    if (error) setError('');
+    else setSaveError(previous => previous && { ...previous, dismissed: true });
+  };
+  const togglePin = () => void act('artifact.pin', { pinned: !incoming.pinned });
+  const archive = () => void act('artifact.archive', {});
   return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'artifact-in-workspace' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined} data-document-handoff={documentHandoff}>
-    <header ref={chromeHeader} className="artifact-header"><span className="artifact-title"><strong>{artifact.title}</strong></span><div className="artifact-tools">
-      
-      {artifact.kind === 'structured' ? <button disabled={editorHeld || !ready} className={`save-state ${state.status === 'Saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={state.status === 'Saved' ? 'Saved state · save now' : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
-      <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button ref={sourceTrigger} className="icon-button" aria-label={sourceOpen ? 'Hide artifact source' : 'View artifact source'} aria-expanded={sourceOpen} aria-controls={`artifact-source-${artifact.id}`} title={sourceOpen ? 'Hide artifact source' : 'View artifact source'} onClick={toggleSource} onKeyDown={event => { if (sourceOpen && event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); sourceClose.current?.focus(); } }}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} aria-pressed={incoming.pinned} title={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} onClick={() => void act('artifact.pin', { pinned: !incoming.pinned })}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={() => void act('artifact.archive', {})}><Archive size={13} /></button></div>
+    <header ref={chromeHeader} className="artifact-header" data-compact-card={compactCard || undefined} data-save-feedback={showSaveFeedback || undefined}><span className="artifact-title"><strong title={useToolsMenu ? artifact.title : undefined}>{ready && artifact.kind === 'structured' ? <DecodeText text={artifact.title} animateOnMount={compactCard && animateEntry && active && !editorHeld} animateOnChange={false} tailCharacters={5} maxDuration={150}/> : artifact.title}</strong></span><div className="artifact-tools">
+      {artifact.kind === 'structured' ? <button ref={saveButton} disabled={editorHeld || !ready} className={`save-state ${saveState === 'saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={saveState === 'saved' ? 'Saved state · save now' : state.status} onClick={save}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span className={useToolsMenu ? 'sr-only' : undefined}>{saveLabel}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
+      {useToolsMenu ? <div ref={compactActions} className="artifact-compact-actions"><ActionMenu label="More task actions" iconOnly open={toolsOpen} onOpenChange={setToolsOpen} disabled={editorHeld || !ready} menuWidth={200} icon={<MoreHorizontal size={15} aria-hidden="true"/>} items={[
+        { id:'source', label:sourceOpen ? 'Hide artifact source' : 'View artifact source', icon:<Code2 size={14} aria-hidden="true"/>, onSelect:toggleSourceFromMenu },
+        { id:'pin', label:pinLabel, icon:<Pin size={14} aria-hidden="true"/>, onSelect:togglePin },
+        { id:'archive', label:'Archive artifact', icon:<Archive size={14} aria-hidden="true"/>, onSelect:archive }
+      ]}/></div> : <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button ref={sourceButton} className="icon-button" aria-label={sourceOpen ? 'Hide artifact source' : 'View artifact source'} aria-expanded={sourceOpen} aria-controls={`artifact-source-${artifact.id}`} title={sourceOpen ? 'Hide artifact source' : 'View artifact source'} onClick={toggleSource} onKeyDown={event => { if (sourceOpen && event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); sourceClose.current?.focus(); } }}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={pinLabel} aria-pressed={incoming.pinned} title={pinLabel} onClick={togglePin}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={archive}><Archive size={13} /></button></div>}
       {!embedded&&<><button disabled={editorHeld || !ready && !expanded} className="icon-button" aria-label={expanded ? 'Collapse artifact' : 'Expand artifact'} title={expanded ? 'Collapse artifact' : 'Expand artifact'} onClick={() => void act('artifact.expand', { expanded: !expanded })}>{expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
       <button disabled={editorHeld || !ready} className="icon-button" aria-label={inWorkspace ? 'Return artifact to conversation' : 'Open artifact in workspace'} title={inWorkspace ? 'Return to conversation' : 'Open in workspace'} onClick={() => inWorkspace ? workspace.closeArtifact() : workspace.requestOpenArtifact(artifact.id)}>{inWorkspace ? <X size={14} /> : <PanelRightOpen size={14} />}</button></>}
-    </div></header>
-    {(sourceOpen || sourceClosing) && <div id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
-    {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
+    </div>
+      {artifact.kind === 'structured' && <div className={`artifact-save-feedback${showSaveFeedback ? '' : ' sr-only'}`}>
+        <p role="status">{saveAnnouncement}</p>
+        {showSaveFeedback && state.dirty.current && !editorHeld && <button className="quiet" type="button" onClick={retrySave}>Retry save</button>}
+      </div>}
+    </header>
+    {(sourceOpen || sourceClosing) && <div ref={sourcePanel} id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
+    {errorNotice && <div role="alert" className="notice">{errorNotice}<button className="icon-button" aria-label="Dismiss artifact error" onClick={dismissError}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}
-    {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><ArtifactBoundary resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentAssetProvider threadId={artifact.threadId} stateId={artifact.stateId} active={ready}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status}}><ArtifactPresentation spec={artifact.spec}/></SecureArtifactProvider></DocumentEvidenceProvider></DocumentAssetProvider></StateProvider>}</ArtifactActions></ArtifactBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
+    {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><ArtifactBoundary resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={(actionId,payload,preflight)=>submit(actionId,payload,state.clientId,preflight)}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentAssetProvider threadId={artifact.threadId} stateId={artifact.stateId} active={ready}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status,agentActionIds:Object.keys(artifact.actions).filter(id=>artifact.actions[id].kind==='agent')}}><ArtifactPresentation spec={artifact.spec}/></SecureArtifactProvider></DocumentEvidenceProvider></DocumentAssetProvider></StateProvider>}</ArtifactActions></ArtifactBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
   </section></ArtifactInline>;
 }

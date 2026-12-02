@@ -6,7 +6,7 @@
 .artifact>.artifact-body>:is(.artifact-content,.artifact-restoring) { grid-area:1 / 1; min-width:0; }
 .artifact-restoring { align-self:start; }
 /* Save feedback must not change the header's reserved height. */
-.artifact[data-artifact-inline=true] .save-state { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.artifact[data-artifact-inline=true] .save-state>span:not(.sr-only) { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .artifact[data-artifact-pending=true]>.artifact-body>.artifact-content,
 .artifact[data-artifact-pending=true]>.artifact-body>.artifact-content *,
 .artifact[data-artifact-pending=true] .artifact-tools>:not([aria-label="Collapse artifact"]) { visibility:hidden!important; }
@@ -49,20 +49,21 @@
 .disclosure-skeleton-line { width:min(65%,240px); height:8px; border-radius:3px; background:var(--hover); animation:task-question-loading 900ms ease-in-out infinite alternate; }
 @keyframes task-question-loading { from { opacity:.35; } to { opacity:.9; } }
 .task-motion-region[data-motion-phase="closed"]>.task-motion-inner { visibility:hidden; }
-.task-tab-panel:not([hidden]) { animation:task-pane-in var(--ui-motion-tab) var(--ui-ease-enter) both; }
 .task-status-stack { position:relative; }
 .task-status-outgoing { position:absolute; inset:0; pointer-events:none; }
 .disclosure-children>.disclosure-node { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
 .disclosure-children>.disclosure-node:nth-child(2) { animation-delay:calc(var(--ui-motion-stagger) * 2); }
 .disclosure-children>.disclosure-node:nth-child(3) { animation-delay:calc(var(--ui-motion-stagger) * 4); }
-@keyframes task-pane-in { from { opacity:.25; } to { opacity:1; } }
 @keyframes task-status-in { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }
 @keyframes task-branch-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@keyframes handoff-message-in { from { opacity:0; } to { opacity:1; } }
 @keyframes workspace-surface-in { from { opacity:0; transform:translateY(4px) scale(.988); } to { opacity:1; transform:none; } }
 @keyframes workspace-pill-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 
 /* Unified token-driven workspace micro-interactions */
 .message-user { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
+/* A transformed message would become the containing block of its document window. */
+.message-user:has(.document-embedded) { animation-name:handoff-message-in; }
 .split-surface-float { animation:workspace-surface-in var(--ui-motion-panel-enter) var(--ui-ease-enter) both; }
 .jump-latest { animation:workspace-pill-in var(--ui-motion-tab) var(--ui-ease-enter) both; }
 .composer { transition:border-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }
@@ -71,7 +72,7 @@
 .thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move); }
 
 @media(prefers-reduced-motion:reduce) {
- .task-step-content>[role="group"],.task-tab-panel,.task-status-block,.disclosure-children>.disclosure-node,.message-user,.split-surface-float,.jump-latest { animation-duration:1ms!important; animation-delay:0ms!important; }
+ .task-step-content>[role="group"],.task-status-block,.disclosure-children>.disclosure-node,.message-user,.split-surface-float,.jump-latest { animation-duration:1ms!important; animation-delay:0ms!important; }
  .composer,.send-button,.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill { transition:none!important; }
  .send-button:active:not(:disabled) { transform:none; }
  .disclosure-loading-mark,.disclosure-skeleton-line { animation:none; opacity:.65; }

@@ -12,14 +12,17 @@ import type { PdfDraft as Draft } from './pdf-draft-protocol';
 import { documentExportEvidence, type VerifiedExportEvidence } from '../../../packages/ui-catalog/document-export-evidence';
 import { useDocumentEvidence, type DocumentEvidence, type DocumentHandoffState } from './document-evidence';
 import './document-preview.css';
-import { ArtifactInline } from './task-context';
+import { ArtifactInline, ArtifactTitle, SigningDocumentContext, type SigningImageAccess } from './task-context';
+import { observeMotionPolicy, readMotionPolicy } from './motion-policy';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {toast} from '../../../packages/ui-shell/Toast';
 
 const MAX_BYTES = 20 * 1024 * 1024, MAX_PAGES = 200, MAX_PIXELS = 8_000_000;
 const TASK_TIMEOUT = 15_000;
-type Loaded = { document: PDFDocumentProxy; draft: Draft; loading: PDFDocumentLoadingTask; key: string; source: Uint8Array; sourceGrantKey: string };
-type Frame = { width: number; height: number; page: number; pages: number; draft: Draft; signatureJson: string; status: string };
+type Loaded = { document: PDFDocumentProxy; draft: Draft; loading: PDFDocumentLoadingTask; key: string; source: Uint8Array; sourceGrantKey: string; imageAccess?: SigningImageAccess | null };
+type FieldViewport = { width: number; transform: readonly number[] };
+type PaintedSignature = { access: SigningImageAccess; box: Rectangle };
+type Frame = { width: number; height: number; fieldViewport: FieldViewport; page: number; pages: number; draft: Draft; signatureJson: string; paintedSignature?: PaintedSignature; status: string };
 type Rectangle = { left: number; top: number; width: number; height: number };
 let rendererPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | undefined;
 
@@ -64,6 +67,16 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
 
 export { createPdfDraft } from './pdf-draft';
 
+function fieldFocusScale(rect: number[], viewport: FieldViewport, inline: boolean) {
+  const preferredScale = 1.8;
+  if (!inline) return preferredScale;
+  const [left, bottom, right, top] = rect;
+  const [scaleX, , scaleY] = viewport.transform;
+  // The horizontal span includes the rotated axis and the PDF's user-unit scale.
+  const span = Math.abs((right - left) * scaleX) + Math.abs((top - bottom) * scaleY);
+  return span > 0 && Number.isFinite(span) ? Math.max(1, Math.min(preferredScale, viewport.width / span)) : preferredScale;
+}
+
 const message = (error: unknown) => error instanceof Error ? error.message : 'The PDF preview could not be displayed.';
 const destroy = (task: PDFDocumentLoadingTask) => { void task.destroy().catch(() => {}); };
 const grantIdentity = (grant: DocumentEvidence['resources'][number] | undefined) => grant ? JSON.stringify([grant.id, grant.threadId, grant.path, grant.identity]) : '';
@@ -73,7 +86,6 @@ const grantIdentity = (grant: DocumentEvidence['resources'][number] | undefined)
 function documentNavigation(view: HTMLDivElement) {
   let request = 0, lastTime = 0, x = view.scrollLeft, y = view.scrollTop, vx = 0, vy = 0;
   let left = x, top = y, intent = '', manual = false, frequency = 26;
-  const preference = matchMedia('(prefers-reduced-motion: reduce)');
   const bounded = (value: number, maximum: number) => Math.max(0, Math.min(value, Math.max(0, maximum)));
   const position = (nextLeft: number, nextTop: number) => {
     if (Math.abs(view.scrollLeft - nextLeft) > .1 || Math.abs(view.scrollTop - nextTop) > .1) view.scrollTo({ left: nextLeft, top: nextTop });
@@ -101,29 +113,37 @@ function documentNavigation(view: HTMLDivElement) {
     left = nextLeft; top = nextTop;
     if (!request) { x = view.scrollLeft; y = view.scrollTop; }
     const distance = Math.hypot(bounded(left, view.scrollWidth - view.clientWidth) - x, bounded(top, view.scrollHeight - view.clientHeight) - y);
-    if (preference.matches) { finish(); return; }
+    if (readMotionPolicy() !== 'full') { finish(); return; }
     if (distance < .5 && Math.abs(vx) < 3 && Math.abs(vy) < 3) { stop(); return; }
     frequency = 28 - Math.min(7, distance / 70);
     if (!request && !document.hidden) { lastTime = performance.now(); request = requestAnimationFrame(step); }
   };
   const override = () => { manual = true; stop(); };
   const key = (event: KeyboardEvent) => { if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) override(); };
-  const motionPreference = () => { if (preference.matches && !manual) finish(); };
+  const stopObservingMotion = observeMotionPolicy(policy => { if (policy !== 'full' && !manual) finish(); });
   const visibility = () => { if (document.hidden) { if (manual) stop(); else finish(); } };
   view.addEventListener('wheel', override, { passive: true }); view.addEventListener('pointerdown', override, { passive: true }); view.addEventListener('keydown', key);
-  preference.addEventListener('change', motionPreference); document.addEventListener('visibilitychange', visibility);
-  return { navigate, setIntent, stop, dispose() { stop(); view.removeEventListener('wheel', override); view.removeEventListener('pointerdown', override); view.removeEventListener('keydown', key); preference.removeEventListener('change', motionPreference); document.removeEventListener('visibilitychange', visibility); } };
+  document.addEventListener('visibilitychange', visibility);
+  return { navigate, setIntent, stop, dispose() { stop(); view.removeEventListener('wheel', override); view.removeEventListener('pointerdown', override); view.removeEventListener('keydown', key); stopObservingMotion(); document.removeEventListener('visibilitychange', visibility); } };
 }
 
 export function DocumentPreview(props: DocumentPreviewProps) {
   const store = useStateStore(), assets = useDocumentAssets(), evidence = useDocumentEvidence(), validation = DOCUMENT_SCHEMAS.DocumentPreview.safeParse(props);
-  const inline = useContext(ArtifactInline);
+  const artifactTitle = useContext(ArtifactTitle);
+  const inline = useContext(ArtifactInline), signing = useContext(SigningDocumentContext);
+  const signingDocument = signing && !props.exportOperationId && signing.pdfResourceId === props.resourceId && signing.pdfResourcePath === props.resourcePath &&
+    signing.stepStateKey === props.activeFieldStateKey && signing.signatureStateKey === props.signatureStateKey ? signing : null;
+  const imageAccess = signingDocument?.imageAccess;
+  const currentImageAccess = useRef(imageAccess);
+  useLayoutEffect(() => { currentImageAccess.current = imageAccess; }, [imageAccess]);
   const sourceUrl = validation.success ? resourceContentUrl(props.resourceId, props.resourcePath) : '';
   const [source, setSource] = useState<Uint8Array | null>(null), [frame, setFrame] = useState<Frame | null>(null);
   const [frameVisible, setFrameVisible] = useState(false);
   const [error, setError] = useState(''), [activity, setActivity] = useState('Loading PDF…'), [retry, setRetry] = useState(0);
   const retryCount = useRef(0), toastedRetry = useRef(0);
-  const [currentPage, setCurrentPage] = useState(props.page ?? 1), [zoom, setZoom] = useState(1), [focusField, setFocusField] = useState(props.fit !== 'page'), [width, setWidth] = useState(300), [height, setHeight] = useState(260), [signatureUrl, setSignatureUrl] = useState('');
+  const [currentPage, setCurrentPage] = useState(props.page ?? 1), [zoom, setZoom] = useState(1), [focusField, setFocusField] = useState(props.fit !== 'page'), [width, setWidth] = useState(300), [height, setHeight] = useState(260);
+  const [signatureImage, setSignatureImage] = useState<{ url: string; access: SigningImageAccess | null | undefined }>();
+  const signatureUrl = (signatureImage?.access === imageAccess ? signatureImage?.url : undefined) ?? imageAccess?.initialImageUrl;
   const displayedZoom = inline ? Math.min(zoom, 1) : zoom;
   const scroll = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), generation = useRef(0), committedDocument = useRef<Loaded | null>(null), sourceOrigins = useRef(new WeakMap<Uint8Array, string>()), identity = useRef(sourceUrl);
   const navigation = useRef<ReturnType<typeof documentNavigation> | null>(null);
@@ -157,16 +177,24 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   // Ignore cloned snapshot identity; only actual evidence/grant changes revalidate.
   const evidenceKey = props.exportOperationId ? JSON.stringify([evidence?.threadId, operation, evidence?.resources.filter(grant => operation?.resourceIds.includes(grant.id)).map(({ id, threadId, path, identity }) => ({ id, threadId, path, identity }))]) : '';
   const values = Object.fromEntries(Object.entries(props.fieldStateKeys ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, key]) => [name, store.get(documentStatePath(key))]));
-  const valuesJson = JSON.stringify(values), signatureJson = JSON.stringify(props.signatureStateKey ? store.get(documentStatePath(props.signatureStateKey)) ?? null : null), boxJson = JSON.stringify(props.signatureBox ?? null);
+  const valuesJson = JSON.stringify(values), rawSignature = props.signatureStateKey ? store.get(documentStatePath(props.signatureStateKey)) ?? null : null, boxJson = JSON.stringify(props.signatureBox ?? null);
+  let mark: ReturnType<typeof readVisualSignature> = null, signatureValid = true;
+  try { mark = readVisualSignature(rawSignature); } catch { signatureValid = false; /* The worker reports invalid durable state. */ }
+  const markUnavailable = imageAccess !== undefined && mark?.kind === 'image' && imageAccess?.resourceId !== mark.resourceId;
+  if (markUnavailable) mark = null;
+  const signatureJson = JSON.stringify(markUnavailable ? null : rawSignature);
   const active = props.activeFieldStateKey ? store.get(documentStatePath(props.activeFieldStateKey)) : null, activeName = typeof active === 'string' ? active : '';
-  const signatureField = activeName === props.signatureStateKey && props.signatureBox ? { name: activeName, page: props.signatureBox.page, rect: [props.signatureBox.x, props.signatureBox.y, props.signatureBox.x + props.signatureBox.width, props.signatureBox.y + props.signatureBox.height] } : undefined;
-  const field = focusField ? frame?.draft.fields.find(item => item.name === activeName || props.fieldStateKeys?.[item.name] === activeName) ?? signatureField : undefined;
+  const signatureField = props.signatureStateKey && props.signatureBox ? {
+    name: props.signatureStateKey, page: props.signatureBox.page,
+    rect: [props.signatureBox.x, props.signatureBox.y, props.signatureBox.x + props.signatureBox.width, props.signatureBox.y + props.signatureBox.height],
+  } : undefined;
+  const field = focusField ? frame?.draft.fields.find(item => item.name === activeName || props.fieldStateKeys?.[item.name] === activeName) ??
+    (activeName === signatureField?.name ? signatureField : undefined) : undefined;
   const fitPage = props.fit === 'page' || !focusField || inline && Boolean(props.activeFieldStateKey && (!activeName || frame && !field));
   const selectedPage = field?.page ?? currentPage;
   const draftKey = `${valuesJson}|${signatureJson}|${boxJson}`;
   const latestView = useRef({ activeName, focusField, currentPage }); latestView.current = { activeName, focusField, currentPage };
-  let mark: ReturnType<typeof readVisualSignature> = null, signatureValid = true; try { mark = readVisualSignature(JSON.parse(signatureJson)); } catch { signatureValid = false; /* The worker reports invalid durable state. */ }
-  const pendingSignature = props.signatureStateKey ? assets?.preview(props.signatureStateKey) : undefined;
+  const pendingSignature = props.signatureStateKey ? assets?.preview(props.signatureStateKey) ?? signingDocument?.pendingImageUrl : undefined;
   useEffect(() => { setCurrentPage(props.page ?? 1); }, [props.page, sourceUrl]);
   useEffect(() => { setFocusField(props.fit !== 'page'); }, [activeName, props.fit]);
   useEffect(() => {
@@ -178,10 +206,11 @@ export function DocumentPreview(props: DocumentPreviewProps) {
     }); resize.observe(target); if (heightSource !== target) resize.observe(heightSource); return () => resize.disconnect();
   }, [inline]);
   useEffect(() => {
-    let alive = true; const controller = new AbortController(); setSignatureUrl('');
-    if (mark?.kind === 'image') void (assets?.get(mark.resourceId, controller.signal) ?? fetchSignaturePng(mark.resourceId, controller.signal)).then(bytes => { if (alive) setSignatureUrl(pngDataUrl(bytes)); }).catch(() => {});
+    let alive = true; const controller = new AbortController(); setSignatureImage(undefined);
+    if (mark?.kind === 'image') void (assets?.get(mark.resourceId, controller.signal, imageAccess ?? undefined) ?? fetchSignaturePng(mark.resourceId, controller.signal))
+      .then(bytes => { if (alive && currentImageAccess.current === imageAccess) setSignatureImage({ url: pngDataUrl(bytes), access: imageAccess }); }).catch(() => {});
     return () => { alive = false; controller.abort(); };
-  }, [signatureJson, assets]);
+  }, [signatureJson, assets, imageAccess]);
 
   useLayoutEffect(() => {
     ++generation.current; let alive = true; const controller = new AbortController();
@@ -236,15 +265,15 @@ export function DocumentPreview(props: DocumentPreviewProps) {
     let candidate: Loaded | undefined, loading: PDFDocumentLoadingTask | undefined, task: RenderTask | undefined;
     let phaseTimer: ReturnType<typeof setTimeout> | undefined, watchdog: ReturnType<typeof setInterval> | undefined, frameRequest = 0;
     const temporary = document.createElement('canvas');
-    const valid = () => generation.current === token && !controller.signal.aborted;
+    const valid = () => generation.current === token && currentImageAccess.current === imageAccess && !controller.signal.aborted;
     const deadline = (label: string) => { clearTimeout(phaseTimer); phaseTimer = setTimeout(() => { if (valid()) { controller.abort(new Error(label)); task?.cancel(); if (loading && committedDocument.current?.loading !== loading) destroy(loading); failPreview(new Error(label)); } }, TASK_TIMEOUT); };
     setError(''); setActivity(frame ? 'Updating PDF preview…' : 'Preparing PDF preview…');
     const debounce = setTimeout(() => { void (async () => {
       const existing = committedDocument.current;
-      if (existing?.source === source && existing.key === draftKey) candidate = existing;
+      if (existing?.source === source && existing.key === draftKey && existing.imageAccess === imageAccess) candidate = existing;
       else {
         const signature = readVisualSignature(JSON.parse(signatureJson));
-        const png = signature?.kind === 'image' ? await (assets?.get(signature.resourceId, controller.signal) ?? fetchSignaturePng(signature.resourceId, controller.signal)) : undefined;
+        const png = signature?.kind === 'image' ? await (assets?.get(signature.resourceId, controller.signal, imageAccess ?? undefined) ?? fetchSignaturePng(signature.resourceId, controller.signal)) : undefined;
         const draft = await createPdfDraft(source, JSON.parse(valuesJson), signature, JSON.parse(boxJson) ?? undefined, controller.signal, png); if (!valid()) return;
         deadline('PDF loading exceeded the preview time limit. Try again or open the source.');
         const renderer = await loadPdfRenderer(); if (!valid()) return;
@@ -252,7 +281,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
         loading = renderer.getDocument(options);
         const document = await loading.promise; if (!valid()) return;
         if (!document.numPages || document.numPages > MAX_PAGES) throw new Error('Preview supports PDFs with 1 to 200 pages.');
-        candidate = { document, draft, loading, source, key: draftKey, sourceGrantKey: grantKey };
+        candidate = { document, draft, loading, source, key: draftKey, sourceGrantKey: grantKey, imageAccess };
       }
       const next = candidate, requested = latestView.current;
       const focus = requested.focusField ? next.draft.fields.find(item => item.name === requested.activeName || props.fieldStateKeys?.[item.name] === requested.activeName) ?? (requested.activeName === props.signatureStateKey ? signatureField : undefined) : undefined;
@@ -283,26 +312,37 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       const transition = handoff.current;
       const visible = canvas.current, context = visible.getContext('2d'); if (!context) throw new Error('Your browser could not create a PDF canvas. Open the source instead.');
       visible.width = temporary.width; visible.height = temporary.height; context.drawImage(temporary, 0, 0);
-      const chosen = focus?.page === pageNumber ? focus : undefined, viewFactor = chosen ? 1.8 : 1;
+      const chosen = focus?.page === pageNumber ? focus : undefined, viewFactor = chosen ? fieldFocusScale(chosen.rect, base, inline) : 1;
       const overlayViewport = page.getViewport({ scale: scale * viewFactor });
       const locate = (rect: number[]) => { const a = overlayViewport.convertToViewportPoint(rect[0], rect[1]), b = overlayViewport.convertToViewportPoint(rect[2], rect[3]); return { left: Math.min(a[0], b[0]), top: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]) }; };
       const placement = props.signatureBox;
-      setGeometry({ highlight: chosen ? locate(chosen.rect) : null, signature: placement?.page === pageNumber ? locate([placement.x, placement.y, placement.x + placement.width, placement.y + placement.height]) : null });
+      // A field change can finish its own positioning while an older draft raster is in flight.
+      const intentStillCurrent = requested.activeName === latestView.current.activeName && requested.focusField === latestView.current.focusField;
+      if (intentStillCurrent) setGeometry({ highlight: chosen ? locate(chosen.rect) : null, signature: placement?.page === pageNumber ? locate([placement.x, placement.y, placement.x + placement.width, placement.y + placement.height]) : null });
       const previous = committedDocument.current; committedDocument.current = next;
-      setFrame({ width: viewport.width, height: viewport.height, page: pageNumber, pages: next.document.numPages, draft: next.draft, signatureJson, status: `${next.draft.edited ? 'Draft preview' : 'PDF preview'} · Page ${pageNumber} of ${next.document.numPages}` }); setError(''); setActivity('');
+      let paintedSignature: PaintedSignature | undefined;
+      if (mark?.kind === 'image' && imageAccess && signatureField?.page === pageNumber) {
+        const [left, bottom, right, top] = signatureField.rect;
+        const [x1, y1] = viewport.convertToViewportPoint(left, bottom), [x2, y2] = viewport.convertToViewportPoint(right, top);
+        paintedSignature = { access: imageAccess, box: {
+          left: Math.min(x1, x2) / viewport.width, top: Math.min(y1, y2) / viewport.height,
+          width: Math.abs(x1 - x2) / viewport.width, height: Math.abs(y1 - y2) / viewport.height,
+        } };
+      }
+      setFrame({ width: viewport.width, height: viewport.height, fieldViewport: base, page: pageNumber, pages: next.document.numPages, draft: next.draft, signatureJson, paintedSignature, status: `${next.draft.edited ? 'Draft preview' : 'PDF preview'} · Page ${pageNumber} of ${next.document.numPages}` }); setError(''); setActivity('');
       if (transition && transition.evidence.operationId === props.exportOperationId) { transition.continuous = false; notifyHandoff(transition.evidence.operationId, 'ready'); }
       if (previous && previous !== next) destroy(previous.loading);
     })().catch(cause => { if (valid()) failPreview(cause); }).finally(() => { clearTimeout(phaseTimer); clearInterval(watchdog); cancelAnimationFrame(frameRequest); temporary.width = 0; temporary.height = 0; if (candidate && committedDocument.current !== candidate) destroy(candidate.loading); }); }, 140);
     return () => { controller.abort(); clearTimeout(debounce); clearTimeout(phaseTimer); clearInterval(watchdog); cancelAnimationFrame(frameRequest); task?.cancel(); if (loading && committedDocument.current?.loading !== loading) destroy(loading); };
     // Primitive edit keys and page number retain renderer identity through unrelated host updates.
-  }, [source, sourceUrl, draftKey, selectedPage, width, fitPage ? height : null, fitPage, props.fit, displayedZoom, inline]);
+  }, [source, sourceUrl, draftKey, imageAccess, selectedPage, width, fitPage ? height : null, fitPage, props.fit, displayedZoom, inline]);
 
   const awaitingPage = Boolean(frame && Math.min(frame.pages, Math.max(1, selectedPage)) !== frame.page);
   const displayedFactor = useRef(1);
   // Hold editing geometry as well as pixels until the exact exported candidate
   // commits. Its reframe and the verified receipt then start in the same update.
   const waitingForExport = Boolean(props.exportOperationId && frame && committedDocument.current && sourceOrigins.current.get(committedDocument.current.source) !== sourceUrl);
-  const requestedFactor = waitingForExport ? committedView.current.factor : awaitingPage ? displayedFactor.current : field && frame?.page === field.page ? 1.8 : 1;
+  const requestedFactor = waitingForExport ? committedView.current.factor : awaitingPage ? displayedFactor.current : field && frame?.page === field.page ? fieldFocusScale(field.rect, frame.fieldViewport, inline) : 1;
   const factor = requestedFactor;
   const displayedFit = waitingForExport ? committedView.current.fit : fitPage ? 'page' : props.fit ?? 'width';
   if (frame && !waitingForExport) committedView.current = { factor, fit: displayedFit };
@@ -317,8 +357,10 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   // Register intent before its async candidate finishes: a wheel/scrollbar action
   // after a zoom or page click must still outrank that candidate's later commit.
   useLayoutEffect(() => { navigation.current?.setIntent(navigationIntent); }, [navigationIntent]);
+  // A same-size draft can replace the document while field geometry is resolving.
   useLayoutEffect(() => {
-    if (!frame || !committedDocument.current || awaitingPage || waitingForExport) { navigation.current?.stop(); return; } let alive = true;
+    if (!frame || !committedDocument.current || awaitingPage || waitingForExport) { navigation.current?.stop(); return; }
+    let alive = true, reframe: ResizeObserver | undefined;
     const navigatingDocument = committedDocument.current;
     void navigatingDocument.document.getPage(frame.page).then(page => {
       if (!alive || committedDocument.current !== navigatingDocument) return; const viewport = page.getViewport({ scale: frame.width / page.getViewport({ scale: 1 }).width * factor });
@@ -331,22 +373,42 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       // taking viewport ownership again. Only an explicit navigation may pan.
       if (appliedNavigation.current !== navigationIntent) {
         appliedNavigation.current = navigationIntent;
-        navigation.current?.navigate(navigationIntent, left, top);
+        const navigate = () => navigation.current?.navigate(navigationIntent, left, top);
+        navigate();
+        const pageElement = target.firstElementChild;
+        const settledLeft = Math.min(left, Math.max(0, frame.width * factor + 28 - target.clientWidth));
+        // The focus intent can arrive while the canvas is still at Fit page width.
+        // Retry the same intent as its scroll bounds expand; manual input still wins.
+        if (inline && pageElement && settledLeft > target.scrollWidth - target.clientWidth + 1) {
+          reframe = new ResizeObserver(() => {
+            if (!alive) return;
+            navigate();
+            if (settledLeft <= target.scrollWidth - target.clientWidth + 1) reframe?.disconnect();
+          });
+          reframe.observe(pageElement);
+        }
       }
     }).catch(cause => { if (alive && committedDocument.current === navigatingDocument) failPreview(cause); });
-    return () => { alive = false; };
-  }, [frame?.page, frame?.width, frame?.height, JSON.stringify(field ?? null), activeName, focusField, factor, boxJson, awaitingPage, sourceUrl, waitingForExport, navigationIntent]);
-  const title = props.title || 'PDF document', busy = Boolean(activity), changedSignature = Boolean(frame && props.signatureBox?.page === frame.page && (pendingSignature || signatureValid && frame.signatureJson !== signatureJson));
+    return () => { alive = false; reframe?.disconnect(); };
+  }, [frame, JSON.stringify(field ?? null), activeName, focusField, factor, boxJson, awaitingPage, sourceUrl, waitingForExport, navigationIntent, inline]);
+  const paintedSignature = frame?.paintedSignature;
+  const signatureMask = paintedSignature && paintedSignature.access !== imageAccess ? paintedSignature.box : undefined;
+  const title = props.title || 'PDF document', busy = Boolean(activity), changedSignature = Boolean(frame && props.signatureBox?.page === frame.page &&
+    (pendingSignature || signatureValid && !markUnavailable && (frame.signatureJson !== signatureJson || paintedSignature?.access !== (imageAccess ?? undefined))));
   const changePage = (next: number) => { setFocusField(false); setCurrentPage(next); };
   const overlay = (rect: Rectangle) => ({ left: `${rect.left / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, top: `${rect.top / Math.max(1, (frame?.height ?? 1) * factor) * 100}%`, width: `${rect.width / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, height: `${rect.height / Math.max(1, (frame?.height ?? 1) * factor) * 100}%` });
   return <section className="document-preview" aria-label={title} aria-busy={busy} data-fit={displayedFit} data-export-handoff={handoffState ?? undefined} data-preview-state={activity.includes('paused') ? 'suspended' : busy ? 'updating' : error ? 'error' : 'ready'} data-failure={error && !frame ? 'compact' : undefined}>
-    <div className="document-preview-toolbar"><span className="document-preview-title" title={title}>{title}</span>{frame && <div className="document-preview-tools">
+    <div className="document-preview-toolbar"><span className="document-preview-title" title={title}>{title === artifactTitle ? 'PDF preview' : title}</span>{frame && <div className="document-preview-tools">
       {activeName && <button type="button" aria-label="Focus active PDF field" title="Focus active field" aria-pressed={focusField} onClick={() => setFocusField(value => !value)}><Focus size={14} /></button>}
       <button type="button" className="document-preview-fit-page" aria-label="Fit PDF page" aria-pressed={displayedFit === 'page'} disabled={!frame} onClick={() => { setFocusField(false); setZoom(1); }}>Fit page</button>
       <button type="button" aria-label="Zoom out PDF" title="Zoom out" disabled={displayedZoom <= .5 || !frame} onClick={() => setZoom(Math.max(.5, displayedZoom - .25))}><Minus size={14} /></button><button type="button" aria-label="Zoom in PDF" title={inline ? 'Expand the preview for closer zoom' : 'Zoom in'} disabled={displayedZoom >= (inline ? 1 : 3) || !frame} onClick={() => setZoom(Math.min(inline ? 1 : 3, displayedZoom + .25))}><Plus size={14} /></button>
       {sourceUrl && <><a href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="Open source PDF" title="Open source PDF"><ExternalLink size={14} /></a><a href={sourceUrl} download aria-label="Download source PDF" title="Download source PDF"><Download size={14} /></a></>}
     </div>}</div>
-    <div className="document-preview-scroll" ref={scroll} tabIndex={0} role="region" aria-label="Document viewport" hidden={!frame && Boolean(error)}><div className="document-preview-page" style={{ width: frame ? frame.width * factor : 1, height: frame ? frame.height * factor : 1, transition: frameVisible ? undefined : 'none' }}><canvas ref={canvas} role="img" aria-label={`${title}, page ${frame?.page ?? currentPage}. Form values and visual marks are a draft preview.`} />{geometry.highlight && <span key={`${frame?.page}:${activeName}`} className="document-active-field" aria-hidden="true" style={overlay(geometry.highlight)} />}
+    <div className="document-preview-scroll" ref={scroll} tabIndex={0} role="region" aria-label="Document viewport" hidden={!frame && Boolean(error)}><div className="document-preview-page" style={{ width: frame ? frame.width * factor : 1, height: frame ? frame.height * factor : 1, transition: frameVisible ? undefined : 'none' }}><canvas ref={canvas} role="img" aria-label={`${title}, page ${frame?.page ?? currentPage}. Form values and visual marks are a draft preview.`} />
+      {signatureMask && <svg className="document-signature-overlay" data-revoked-signature aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none"
+        style={{ left: `calc(${signatureMask.left * 100}% - 1px)`, top: `calc(${signatureMask.top * 100}% - 1px)`,
+          width: `calc(${signatureMask.width * 100}% + 2px)`, height: `calc(${signatureMask.height * 100}% + 2px)` }}><rect width="1" height="1" fill="white" /></svg>}
+      {geometry.highlight && <span key={`${frame?.page}:${activeName}`} className="document-active-field" aria-hidden="true" style={overlay(geometry.highlight)} />}
       {changedSignature && geometry.signature && <svg className="document-signature-overlay" style={overlay(geometry.signature)} viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><rect width="1000" height="1000" fill="white" />{pendingSignature || mark?.kind === 'image' ? <image href={pendingSignature || signatureUrl} width="1000" height="1000" preserveAspectRatio="none" /> : mark?.kind === 'drawn' ? signatureStrokes(mark).map((stroke, index) => <polyline key={index} points={stroke.map(point => `${point.x * 1000},${point.y * 1000}`).join(' ')} fill="none" stroke="#191b33" strokeWidth={1.5 * geometry.signature!.width / props.signatureBox!.width} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />) : mark?.kind === 'typed' ? <text x="0" y="650" fontFamily="Helvetica,Arial,sans-serif" fontStyle="italic" fontSize="400" fill="#191b33" textLength="980" lengthAdjust="spacingAndGlyphs">{mark.text}</text> : null}</svg>}
     </div></div>
     {error && <ErrorState className={`document-preview-failure ${frame ? 'has-frame' : ''}`} title={frame ? undefined : 'Preview unavailable'} message={error} busy={busy} retryLabel={busy ? 'Retrying…' : 'Retry preview'} onRetry={() => { retryCount.current += 1; setRetry(value => value + 1); }}>{sourceUrl && <a className="error-action" href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true"/>Open source PDF</a>}</ErrorState>}
