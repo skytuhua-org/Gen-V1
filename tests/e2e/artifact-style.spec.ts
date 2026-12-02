@@ -189,6 +189,41 @@ test('bound relationships expose source status and map the selected stable node 
   await expect(page.locator('.artifact-source')).toContainText('Immutable source');
 });
 
+test('artifact source disclosure is the next keyboard region and scoped Escape only closes source', async ({ page }) => {
+  const sourceSpec: Spec = { root: 'root', elements: {
+    root: { type: 'Stack', props: { gap: 'sm' }, children: ['copy', 'action'] },
+    copy: { type: 'Text', props: { text: 'Source order fixture' } },
+    action: { type: 'Button', props: { label: 'Artifact body action', actionId: 'inspect' } },
+  } };
+  const state = await host(page, fixture(sourceSpec, 'Source order'));
+  await openApp(page);
+  const trigger = page.locator('.artifact-secondary-tools button').first();
+  await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('Hide artifact source');
+  await expect(trigger).toHaveAttribute('aria-controls', 'artifact-source-task-object');
+  const region = page.getByRole('region', { name: 'Immutable source for Source order, revision 1' });
+  await expect(region).toBeVisible();
+  expect(await region.evaluate(element => element.previousElementSibling?.classList.contains('artifact-header') === true && element.nextElementSibling?.classList.contains('artifact-body') === true)).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Close source', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Artifact source text', { exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.closest('.artifact-body') !== null)).toBe(true);
+  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Source order' })).toBeVisible();
+  await page.getByLabel('Artifact source text', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(region).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Source order' })).toBeVisible();
+  expect(state.snapshot.artifacts[0].placement).toBe('expanded');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('View artifact source');
+});
+
 test('tall inline artifact chrome stays within its own scroll bounds', async ({ page }) => {
   const lines = Array.from({ length: 38 }, (_, index) => 'line-' + index);
   const elements: Spec['elements'] = {
