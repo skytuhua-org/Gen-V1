@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +11,7 @@ import { installPluginPackage, readPluginIndex } from '../packages/plugins/insta
 import { PluginScreeningExceptionAuthority } from '../packages/plugins/screening-exception.ts';
 import { Store } from '../packages/storage/store.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { initializeEffectKey } from '../packages/core/host-effect-authenticator.ts';
 
 const unavailable: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'UNAVAILABLE' }) };
 const knownBad: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'MATCH', advisoryIds: ['GHSA-test'], asOf: '2026-12-02T03:00:00.000Z' }) };
@@ -250,4 +254,31 @@ describe('M03 authenticated durable screening exceptions', () => {
       store.close();
     } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
   });
+
+  it.skipIf(process.platform !== 'win32')('exercises the real CLI approve/install/replay route through protected key custody', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gen-exception-cli-'));
+    try {
+      const fix = await fixture(root), dataDir = join(root, 'data'), pluginDir = join(root, 'active'), cacheDir = join(root, 'cache');
+      await mkdir(dataDir, { recursive: true });
+      const custody = await initializeEffectKey(dataDir);
+      await custody.close();
+      const preload = join(root, 'offline-fetch.mjs');
+      await writeFile(preload, 'globalThis.fetch=async()=>{throw new Error("offline test advisory")};\n');
+      const loader = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+      const script = fileURLToPath(new URL('../scripts/plugin.ts', import.meta.url));
+      const env = { ...process.env, HARNESS_DATA_DIR: dataDir, HARNESS_PLUGIN_DIR: pluginDir, HARNESS_PLUGIN_SCREENING_CACHE_DIR: cacheDir, HARNESS_FLAG_SECURITY_EXECUTION_PROFILES_V1: '1' };
+      const run = (args: string[]) => spawnSync(process.execPath, ['--import', loader, '--import', pathToFileURL(preload).href, script, ...args], { cwd: join(import.meta.dirname, '..'), env, encoding: 'utf8', windowsHide: true });
+      const approve = run(['approve-exception', fix.source, fix.digest, 'Offline validation approved']);
+      expect(approve.status, approve.stderr + approve.stdout).toBe(0);
+      const grantId = (JSON.parse(approve.stdout) as { grantId: string }).grantId;
+      const denied = run(['install', fix.source, fix.digest]);
+      expect(denied.status).not.toBe(0);
+      expect(await readPluginIndex(pluginDir)).toEqual([]);
+      const install = run(['install', fix.source, fix.digest, grantId]);
+      expect(install.status, install.stderr + install.stdout).toBe(0);
+      expect(await readPluginIndex(pluginDir)).toEqual([{ id: fix.pkg.name, version: fix.pkg.version, digest: fix.digest }]);
+      const replay = run(['install', fix.source, fix.digest, grantId]);
+      expect(replay.status).not.toBe(0);
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
+  }, 30_000);
 });
