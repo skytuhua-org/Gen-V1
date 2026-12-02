@@ -240,7 +240,7 @@ test('keyboard reorder reports the landed position and repeated boundary refusal
   const item = row(page, 'thread-2').locator('.thread-item');
   await item.focus();
   await page.keyboard.press('Alt+ArrowUp');
-  await expect(status).toHaveText('Moved Thread 2 up to position 1 of 6');
+  await expect(status).toHaveText('Moved “Thread 2” to position 1 of 6');
   expect((await order(page))[0]).toBe('thread-2');
   await page.keyboard.press('Alt+ArrowUp');
   await expect(status).toHaveText('Already at the top');
@@ -253,7 +253,7 @@ test('keyboard reorder reports the landed position and repeated boundary refusal
   await page.keyboard.press('Alt+ArrowUp');
   await expect(status).toHaveAttribute('data-announced', '1');
   await page.keyboard.press('Alt+ArrowDown');
-  await expect(status).toHaveText('Moved Thread 2 down to position 2 of 6');
+  await expect(status).toHaveText('Moved “Thread 2” to position 2 of 6');
   await row(page, 'thread-6').locator('.thread-item').focus();
   await page.keyboard.press('Alt+ArrowDown');
   await expect(status).toHaveText('Already at the bottom');
