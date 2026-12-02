@@ -14,13 +14,13 @@ const BINDING=hostBindingSha256('S-1-5-21-1-2-3','S-1-5-21-1-2-3-1001');
 const EXPECTED:ApprovalVerifierInput={evidenceSha256:h('1'),launcherSha256:h('2'),launcherSourceBlobSha:'3'.repeat(40),backendSourceBlobSha:'4'.repeat(40),proofScriptBlobSha:'5'.repeat(40),osRelease:'10.0.20348',workerEntrySha256:h('6'),nodeSha256:h('7'),configurationSha256:approvalConfigurationSha256({version:1,approved:true,approvalRecord:{ignored:true}})};
 const NOW=new Date('2026-12-02T12:00:00Z');
 function statement(over:Record<string,unknown>={}){
-  return{schemaVersion:1,statementKind:'M03_APPCONTAINER_APPROVAL',backendId:'windows-appcontainer-v1',...EXPECTED,hostBinding:BINDING,securityReviewRef:'synthetic-review',operatorSourceLockRef:'synthetic-lock',notBefore:'2026-12-01T00:00:00Z',notAfter:'2026-12-15T00:00:00Z',statementId:randomUUID(),...over};
+  return{schemaVersion:1,supersessionEpoch:1,statementKind:'M03_APPCONTAINER_APPROVAL',backendId:'windows-appcontainer-v1',...EXPECTED,hostBinding:BINDING,securityReviewRef:'synthetic-review',operatorSourceLockRef:'synthetic-lock',notBefore:'2026-12-01T00:00:00Z',notAfter:'2026-12-15T00:00:00Z',statementId:randomUUID(),...over};
 }
 function fixture(){
   const review=synthKey('securityReview'),lock=synthKey('operatorSourceLock');
   const ledger=new Map<string,string>();
   const deps:ApprovalVerifierDeps={
-    readTrustAnchor:()=>({status:'AVAILABLE',keys:[review.anchor,lock.anchor],revokedStatementIds:[],revokedKeyIds:[]}),
+    readTrustAnchor:()=>({status:'AVAILABLE',keys:[review.anchor,lock.anchor],revokedStatementIds:[],revokedKeyIds:[],minimumEpoch:1}),
     inspectHostToken:()=>({status:'UNPRIVILEGED'}),hostBinding:()=>BINDING,now:()=>NOW,
     recordStatement:(id,binding,config)=>{const key=`${binding}|${config}`,prior=ledger.get(id);if(prior!==undefined&&prior!==key)return{status:'REPLAY'};ledger.set(id,key);return{status:'ACCEPTED'};},
   };
@@ -56,7 +56,8 @@ describe('windows-appcontainer-v1 approval verifier (synthetic keys only)',()=>{
     expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED))).toBe('HOST_TOKEN_UNKNOWN');
     expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...unavailableApprovalVerifierDeps,inspectHostToken:()=>({status:'UNPRIVILEGED'})}))).toBe('HOST_BINDING_UNAVAILABLE');
     expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...unavailableApprovalVerifierDeps,inspectHostToken:()=>({status:'UNPRIVILEGED'}),hostBinding:()=>BINDING}))).toBe('TRUST_ANCHOR_UNAVAILABLE');
-    expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,recordStatement:unavailableApprovalVerifierDeps.recordStatement}))).toBe('LEDGER_UNAVAILABLE');
+    expect(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,recordStatement:unavailableApprovalVerifierDeps.recordStatement})).toMatchObject({ok:true,audit:'UNRECORDED'});
+    expect(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,recordStatement:undefined})).toMatchObject({ok:true,audit:'UNRECORDED'});
   });
   it('verifies two distinct role signatures over one canonical statement bound to recomputed values',()=>{
     const f=fixture();
@@ -136,7 +137,7 @@ describe('windows-appcontainer-v1 approval verifier (synthetic keys only)',()=>{
   });
   it('consults the ledger only after full verification and rejects replay under another binding or config',()=>{
     const f=fixture(),body=statement(),record=f.record(body);
-    let calls=0;const counted={...f.deps,recordStatement:(...args:Parameters<ApprovalVerifierDeps['recordStatement']>)=>{calls++;return f.deps.recordStatement(...args);}};
+    let calls=0;const counted={...f.deps,recordStatement:(...args:Parameters<NonNullable<ApprovalVerifierDeps['recordStatement']>>)=>{calls++;return f.deps.recordStatement!(...args);}};
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement({osRelease:'x'})),EXPECTED,counted))).toBe('BINDING_MISMATCH');
     expect(calls).toBe(0);
     expect(verifyWindowsAppContainerApproval(record,EXPECTED,counted)).toMatchObject({ok:true});
@@ -184,5 +185,19 @@ describe('live approval currentness (synthetic anchor)',()=>{
     const {f,current}=accepted(),s=manual();let calls=0;
     const w=watchApprovalCurrentness(current,{readTrustAnchor:()=>{throw new Error('registry gone');},now:f.deps.now},()=>{calls++;throw new Error('owner failed');},{schedule:s.schedule});
     expect(w.check()).toMatchObject({state:'UNKNOWN'});s.tick();expect(calls).toBe(1);
+  });
+});
+
+describe('supersession epoch (design r3 rollback floor)',()=>{
+  it('rejects statements below the HKLM minimum epoch and an invalid floor',()=>{
+    const f=fixture(),anchor=f.deps.readTrustAnchor();if(anchor.status!=='AVAILABLE')throw new Error('fixture');
+    expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,minimumEpoch:2})}))).toBe('SUPERSEDED');
+    expect(failure(verifyWindowsAppContainerApproval(f.record(),EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,minimumEpoch:0})}))).toBe('TRUST_ANCHOR_INVALID');
+    expect(verifyWindowsAppContainerApproval(f.record(statement({supersessionEpoch:2})),EXPECTED,{...f.deps,readTrustAnchor:()=>({...anchor,minimumEpoch:2})})).toMatchObject({ok:true,audit:'RECORDED'});
+  });
+  it('lapses currentness when the floor rises',()=>{
+    const f=fixture(),r=verifyWindowsAppContainerApproval(f.record(),EXPECTED,f.deps),anchor=f.deps.readTrustAnchor();
+    if(!r.ok||anchor.status!=='AVAILABLE')throw new Error('fixture');
+    expect(checkApprovalCurrentness(r.currentness,{...anchor,minimumEpoch:2},f.deps.now()).state).toBe('REVOKED');
   });
 });

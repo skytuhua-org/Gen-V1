@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {lstatSync, readFileSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {win32} from 'node:path';
 import {APPROVAL_ROLES, approvalKeyIdLabel, canonicalJson, hostBindingSha256, unavailableApprovalVerifierDeps, type ApprovalAnchorKey, type ApprovalRole, type ApprovalTrustAnchor, type ApprovalVerifierDeps, type HostTokenState, type LedgerResult} from './windows-appcontainer-approval-verifier.ts';
 
@@ -73,11 +74,20 @@ export function ledgerEntryProblem(object: SecuredObject): string | null {
   return null;
 }
 
-const systemTool = (...parts: string[]) => win32.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', ...parts);
+/** Fixed system locations: never derived from the user-controlled environment
+ * (SystemRoot, ProgramData, PATH, PSModulePath). A non-standard Windows
+ * directory fails closed because the tools are not found. */
+export const WINDOWS_DIR = win32.join('C:', win32.sep, 'Windows');
+const systemTool = (...parts: string[]) => win32.join(WINDOWS_DIR, 'System32', ...parts);
+/** Minimal fixed child environment for system tools. */
+export function systemToolEnv(): NodeJS.ProcessEnv {
+  const system32 = win32.join(WINDOWS_DIR, 'System32');
+  return {SystemRoot: WINDOWS_DIR, windir: WINDOWS_DIR, SystemDrive: 'C:', ComSpec: win32.join(system32, 'cmd.exe'), PATH: system32, PATHEXT: '.COM;.EXE', PSModulePath: win32.join(system32, 'WindowsPowerShell', 'v1.0', 'Modules'), TEMP: tmpdir(), TMP: tmpdir()};
+}
 
 /** Runs a PowerShell script (Windows PowerShell 5.1 in System32) that writes one JSON document. */
 export function runPowerShellJson(script: string): unknown {
-  const result = spawnSync(systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')], {encoding: 'utf8', windowsHide: true, timeout: 30_000});
+  const result = spawnSync(systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')], {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 30_000});
   if (result.status !== 0 || !result.stdout.trim()) throw new Error(`PowerShell query failed (${result.status ?? result.error?.message ?? "no status"}): ${(result.stderr ?? "").trim().replace(/_x000D__x000A_/g, " ").replace(/<[^>]*>/g, " ").slice(-400) ?? ""}`);
   return JSON.parse(result.stdout);
 }
@@ -99,7 +109,7 @@ export const DESCRIBE_SECURED_OBJECT_PS = `function Describe($p){
 export interface TrustAnchorSnapshot {
   objects: SecuredObject[];
   keys: {id: string; role: string | null; roleKind: string | null; publicKey: string | null; publicKeyKind: string | null}[];
-  revocations: {statementIds: string[] | null; statementIdsKind: string | null; keyIds: string[] | null; keyIdsKind: string | null} | null;
+  revocations: {statementIds: string[] | null; statementIdsKind: string | null; keyIds: string[] | null; keyIdsKind: string | null; minimumEpoch?: number | null; minimumEpochKind?: string | null} | null;
 }
 
 export function readTrustAnchorSnapshot(): TrustAnchorSnapshot {
@@ -111,7 +121,7 @@ $keys=@(); if(Test-Path -LiteralPath ${psQuote(p.keys)}){ foreach($c in @(Get-Ch
   $cp=${psQuote(p.keys + win32.sep)}+$c.PSChildName; $o+=Describe $cp; $k=Get-Item -LiteralPath $cp
   $keys+=@{id=$c.PSChildName;role=$k.GetValue('Role');roleKind=(Kind $k 'Role');publicKey=$k.GetValue('PublicKey');publicKeyKind=(Kind $k 'PublicKey')} } }
 $rev=$null; if(Test-Path -LiteralPath ${psQuote(p.revocations)}){ $k=Get-Item -LiteralPath ${psQuote(p.revocations)}
-  $rev=@{statementIds=@($k.GetValue('StatementIds'));statementIdsKind=(Kind $k 'StatementIds');keyIds=@($k.GetValue('KeyIds'));keyIdsKind=(Kind $k 'KeyIds')} }
+  $rev=@{statementIds=@($k.GetValue('StatementIds'));statementIdsKind=(Kind $k 'StatementIds');keyIds=@($k.GetValue('KeyIds'));keyIdsKind=(Kind $k 'KeyIds');minimumEpoch=$k.GetValue('MinimumEpoch');minimumEpochKind=(Kind $k 'MinimumEpoch')} }
 ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`) as TrustAnchorSnapshot;
 }
 
@@ -121,7 +131,8 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
 
 /** Evaluates an HKLM snapshot: every object must be admin/SYSTEM-owned with no
  * non-trusted writer, values must have exact kinds, and revocations must exist
- * (an empty REG_MULTI_SZ is the explicit "nothing revoked"). */
+ * (an empty REG_MULTI_SZ is the explicit "nothing revoked") with a REG_DWORD
+ * MinimumEpoch rollback floor. */
 export function evaluateTrustAnchorSnapshot(snapshot: TrustAnchorSnapshot): ApprovalTrustAnchor {
   const unavailable = (reason: string): ApprovalTrustAnchor => ({status: 'UNAVAILABLE', reason});
   for (const object of snapshot.objects) {
@@ -141,7 +152,8 @@ export function evaluateTrustAnchorSnapshot(snapshot: TrustAnchorSnapshot): Appr
   const keyIds = (rev.keyIds ?? []).filter(value => value !== null && value !== '');
   if (!statementIds.every(value => STATEMENT_ID.test(value))) return unavailable('A revoked statement id is malformed.');
   if (!keyIds.every(value => approvalKeyIdLabel.safeParse(value).success || FINGERPRINT.test(value))) return unavailable('A revoked key id is malformed.');
-  return {status: 'AVAILABLE', keys, revokedStatementIds: statementIds, revokedKeyIds: keyIds};
+  if (rev.minimumEpochKind !== 'DWord' || !Number.isSafeInteger(rev.minimumEpoch) || (rev.minimumEpoch as number) < 1) return unavailable('The revocation key must have a REG_DWORD MinimumEpoch of at least 1.');
+  return {status: 'AVAILABLE', keys, revokedStatementIds: statementIds, revokedKeyIds: keyIds, minimumEpoch: rev.minimumEpoch as number};
 }
 
 /** Splits one whoami CSV line ("a","b",...). */
@@ -154,11 +166,17 @@ export function parseCsvLine(line: string): string[] {
 export interface TokenGroup {sid: string; attributes: string}
 /** Refuses SYSTEM, any Administrators/admin-account/domain-admin group
  * (including deny-only), and High or System integrity. Only Medium passes. */
-export function evaluateHostToken(userSid: string, groups: readonly TokenGroup[]): HostTokenState {
+/** Operator groups that confer administrator-equivalent capability. */
+export const PRIVILEGED_GROUP_SIDS = new Set([ADMINISTRATORS, 'S-1-5-114', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551']);
+/** Privileges that defeat file/registry DACLs or token isolation; present (even disabled) means PRIVILEGED. */
+export const DANGEROUS_PRIVILEGES = new Set(['SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeCreateTokenPrivilege', 'SeDebugPrivilege', 'SeImpersonatePrivilege', 'SeLoadDriverPrivilege', 'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeRestorePrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTakeOwnershipPrivilege', 'SeTcbPrivilege']);
+export function evaluateHostToken(userSid: string, groups: readonly TokenGroup[], privileges: readonly string[]): HostTokenState {
   if (!/^S-1-[0-9-]+$/.test(userSid)) return {status: 'UNKNOWN', reason: 'The host user SID could not be read.'};
   if (userSid === SYSTEM) return {status: 'PRIVILEGED', reason: 'The host runs as SYSTEM.'};
-  const admin = groups.find(group => group.sid === ADMINISTRATORS || group.sid === 'S-1-5-114' || /^S-1-5-21-[0-9-]+-(?:512|519)$/.test(group.sid));
+  const admin = groups.find(group => PRIVILEGED_GROUP_SIDS.has(group.sid) || /^S-1-5-21-[0-9-]+-(?:512|519)$/.test(group.sid));
   if (admin) return {status: 'PRIVILEGED', reason: `The host token holds administrator group ${admin.sid} (${admin.attributes || 'no attributes'}).`};
+  const privilege = privileges.find(name => DANGEROUS_PRIVILEGES.has(name));
+  if (privilege) return {status: 'PRIVILEGED', reason: `The host token holds ${privilege}.`};
   const labels = groups.filter(group => group.sid.startsWith('S-1-16-'));
   if (labels.length !== 1) return {status: 'UNKNOWN', reason: 'The host token integrity level could not be read.'};
   const level = Number(labels[0]!.sid.slice('S-1-16-'.length));
@@ -168,7 +186,7 @@ export function evaluateHostToken(userSid: string, groups: readonly TokenGroup[]
 }
 
 function whoami(...args: string[]): string[][] {
-  const result = spawnSync(systemTool('whoami.exe'), [...args, '/fo', 'csv', '/nh'], {encoding: 'utf8', windowsHide: true, timeout: 10_000});
+  const result = spawnSync(systemTool('whoami.exe'), [...args, '/fo', 'csv', '/nh'], {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 10_000});
   if (result.status !== 0) throw new Error('whoami failed.');
   return result.stdout.split(/\r?\n/).filter(line => line.trim()).map(parseCsvLine);
 }
@@ -177,7 +195,9 @@ export function inspectWindowsHostToken(): HostTokenState {
   try {
     const user = whoami('/user')[0]?.[1] ?? '';
     const groups = whoami('/groups').map(row => ({sid: row[2] ?? '', attributes: row[3] ?? ''}));
-    return evaluateHostToken(user, groups);
+    const privileges = whoami('/priv').map(row => row[0] ?? '');
+    if (privileges.length === 0) return {status: 'UNKNOWN', reason: 'The host token privileges could not be read.'};
+    return evaluateHostToken(user, groups, privileges);
   } catch (cause) { return {status: 'UNKNOWN', reason: `Host token inspection failed: ${(cause as Error).message}`}; }
 }
 
@@ -198,7 +218,7 @@ export function readWindowsTrustAnchor(): ApprovalTrustAnchor {
   catch (cause) { return {status: 'UNAVAILABLE', reason: `HKLM trust anchor could not be read: ${(cause as Error).message}`}; }
 }
 
-export const defaultApprovalLedgerDir = () => win32.join(process.env.ProgramData ?? 'C:/ProgramData', 'Gen', 'M03', 'approval-ledger');
+export const defaultApprovalLedgerDir = () => win32.join('C:', win32.sep, 'ProgramData', 'Gen', 'M03', 'approval-ledger');
 
 function describe(paths: readonly string[]): SecuredObject[] {
   return (runPowerShellJson(`${DESCRIBE_SECURED_OBJECT_PS}
@@ -213,7 +233,7 @@ $o=@(); foreach($x in @(${paths.map(psQuote).join(',')})){ $o+=Describe $x }; Co
  * Users and OWNER RIGHTS read). OWNER RIGHTS removes the creator's implicit
  * WRITE_DAC, so the host user cannot rewrite, delete, re-permission or take
  * ownership of an entry. */
-export function createWindowsApprovalLedger(dir: string = defaultApprovalLedgerDir()): ApprovalVerifierDeps['recordStatement'] {
+export function createWindowsApprovalLedger(dir: string = defaultApprovalLedgerDir()): NonNullable<ApprovalVerifierDeps['recordStatement']> {
   return (statementId, hostBinding, configurationSha256): LedgerResult => {
     const unavailable = (reason: string): LedgerResult => ({status: 'UNAVAILABLE', reason});
     try {
@@ -228,7 +248,7 @@ export function createWindowsApprovalLedger(dir: string = defaultApprovalLedgerD
       try { writeFileSync(entry, content, {flag: 'wx'}); created = true; }
       catch (cause) { if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') return unavailable(`Ledger entry could not be created: ${(cause as Error).message}`); }
       if (created) {
-        const lock = spawnSync(systemTool('icacls.exe'), [entry, '/inheritance:r', '/grant:r', `*${SYSTEM}:F`, `*${ADMINISTRATORS}:F`, '*S-1-5-11:R', `*${OWNER_RIGHTS}:R`], {encoding: 'utf8', windowsHide: true, timeout: 10_000});
+        const lock = spawnSync(systemTool('icacls.exe'), [entry, '/inheritance:r', '/grant:r', `*${SYSTEM}:F`, `*${ADMINISTRATORS}:F`, '*S-1-5-11:R', `*${OWNER_RIGHTS}:R`], {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 10_000});
         if (lock.status !== 0) return unavailable('The new ledger entry could not be locked.');
       }
       const stat = lstatSync(entry);

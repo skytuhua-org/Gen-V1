@@ -27,8 +27,8 @@ export type ApprovalVerificationFailure =
   | 'RECORD_INVALID' | 'STATEMENT_NONCANONICAL' | 'STATEMENT_INVALID' | 'BINDING_MISMATCH'
   | 'NOT_YET_VALID' | 'EXPIRED' | 'VALIDITY_TOO_LONG' | 'REVOKED'
   | 'KEY_ID_NOT_CONFIGURED' | 'KEY_UNKNOWN' | 'ROLE_MISMATCH' | 'SAME_KEY_BOTH_ROLES' | 'SIGNATURE_INVALID'
-  | 'LEDGER_UNAVAILABLE' | 'REPLAY';
-export type ApprovalVerification = {ok: true; statementId: string; currentness: ApprovalCurrentness} | {ok: false; failure: ApprovalVerificationFailure; detail: string};
+  | 'SUPERSEDED' | 'REPLAY';
+export type ApprovalVerification = {ok: true; statementId: string; audit: 'RECORDED' | 'UNRECORDED'; currentness: ApprovalCurrentness} | {ok: false; failure: ApprovalVerificationFailure; detail: string};
 
 // RFC 8785 (JCS) over the JSON subset the statement uses: no floating point.
 export function canonicalJson(value: unknown): string {
@@ -65,6 +65,8 @@ const ref = z.string().min(1).max(512);
 
 export const approvalStatementSchema = z.strictObject({
   schemaVersion: z.literal(1),
+  /** Rollback floor: rejected once HKLM MinimumEpoch exceeds it. */
+  supersessionEpoch: z.number().int().min(1).max(2147483647),
   statementKind: z.literal(APPROVAL_STATEMENT_KIND),
   backendId: z.literal('windows-appcontainer-v1'),
   evidenceSha256: Sha256Hex,
@@ -108,7 +110,7 @@ const BOUND_FIELDS = ['evidenceSha256', 'launcherSha256', 'launcherSourceBlobSha
  * Revocation may name the id or the key fingerprint `approvalKeyId(publicKeyHex)`. */
 export interface ApprovalAnchorKey {keyId: string; role: ApprovalRole; publicKeyHex: string}
 export type ApprovalTrustAnchor =
-  | {status: 'AVAILABLE'; keys: readonly ApprovalAnchorKey[]; revokedStatementIds: readonly string[]; revokedKeyIds: readonly string[]}
+  | {status: 'AVAILABLE'; keys: readonly ApprovalAnchorKey[]; revokedStatementIds: readonly string[]; revokedKeyIds: readonly string[]; minimumEpoch: number}
   | {status: 'UNAVAILABLE'; reason: string};
 export type HostTokenState = {status: 'UNPRIVILEGED'} | {status: 'PRIVILEGED'; reason: string} | {status: 'UNKNOWN'; reason: string};
 export type LedgerResult = {status: 'ACCEPTED'} | {status: 'REPLAY'} | {status: 'UNAVAILABLE'; reason: string};
@@ -121,7 +123,8 @@ export interface ApprovalVerifierDeps {
   /** sha256 over the machine SID and host user SID, or null when unavailable. */
   hostBinding(): string | null;
   /** Appends statementId with its binding through an administrator-owned broker. */
-  recordStatement(statementId: string, hostBinding: string, configurationSha256: string): LedgerResult;
+  /** Optional audit ledger (design r3). REPLAY fails; UNAVAILABLE is recorded as unaudited. */
+  recordStatement?(statementId: string, hostBinding: string, configurationSha256: string): LedgerResult;
   now(): Date;
 }
 
@@ -200,6 +203,8 @@ export function verifyWindowsAppContainerApproval(input: unknown, expected: Appr
 
   const {securityReview, operatorSourceLock} = record.data.signatures;
   if (anchor.revokedStatementIds.includes(statement.statementId)) return fail('REVOKED', 'The statement id is revoked.');
+  if (!Number.isSafeInteger(anchor.minimumEpoch) || anchor.minimumEpoch < 1) return fail('TRUST_ANCHOR_INVALID', 'The trust anchor minimum epoch is invalid.');
+  if (statement.supersessionEpoch < anchor.minimumEpoch) return fail('SUPERSEDED', `The statement epoch ${statement.supersessionEpoch} is below the minimum ${anchor.minimumEpoch}.`);
   if (securityReview.keyId === operatorSourceLock.keyId) return fail('SAME_KEY_BOTH_ROLES', 'One key signed both roles.');
   for (const role of APPROVAL_ROLES) {
     const entry = record.data.signatures[role];
@@ -211,15 +216,14 @@ export function verifyWindowsAppContainerApproval(input: unknown, expected: Appr
     if (!ed25519Verify(key.publicKeyHex, approvalSignedBytes(role, record.data.statement), entry.signature)) return fail('SIGNATURE_INVALID', `The ${role} signature does not verify.`);
   }
 
-  const ledger = deps.recordStatement(statement.statementId, binding, statement.configurationSha256);
+  const ledger: LedgerResult = deps.recordStatement?.(statement.statementId, binding, statement.configurationSha256) ?? {status: 'UNAVAILABLE', reason: 'No audit ledger is configured.'};
   if (ledger.status === 'REPLAY') return fail('REPLAY', 'The statement id was already used with a different binding or configuration.');
-  if (ledger.status !== 'ACCEPTED') return fail('LEDGER_UNAVAILABLE', ledger.reason);
   const keys = APPROVAL_ROLES.map(role => anchor.keys.find(candidate => candidate.keyId === record.data.signatures[role].keyId)!);
-  return {ok: true, statementId: statement.statementId, currentness: {statementId: statement.statementId, notAfter: statement.notAfter, keys}};
+  return {ok: true, statementId: statement.statementId, audit: ledger.status === 'ACCEPTED' ? 'RECORDED' : 'UNRECORDED', currentness: {statementId: statement.statementId, supersessionEpoch: statement.supersessionEpoch, notAfter: statement.notAfter, keys}};
 }
 
 /** What must stay current for an accepted approval: its statement, its expiry and both role keys. */
-export interface ApprovalCurrentness {statementId: string; notAfter: string; keys: readonly ApprovalAnchorKey[]}
+export interface ApprovalCurrentness {statementId: string; supersessionEpoch: number; notAfter: string; keys: readonly ApprovalAnchorKey[]}
 export type ApprovalCurrentnessState = {state: 'CURRENT'} | {state: 'REVOKED' | 'UNKNOWN'; reason: string};
 
 /** REVOKED when the statement or a role key is revoked, a key is no longer in the
@@ -229,6 +233,7 @@ export function checkApprovalCurrentness(current: ApprovalCurrentness, anchor: A
   if (anchor.status !== 'AVAILABLE') return {state: 'UNKNOWN', reason: anchor.reason};
   if (!(now.getTime() <= Date.parse(current.notAfter))) return {state: 'REVOKED', reason: 'The statement expired.'};
   if (anchor.revokedStatementIds.includes(current.statementId)) return {state: 'REVOKED', reason: 'The statement id is revoked.'};
+  if (!(current.supersessionEpoch >= anchor.minimumEpoch)) return {state: 'REVOKED', reason: 'The statement is superseded by the minimum epoch.'};
   for (const key of current.keys) {
     if (anchor.revokedKeyIds.includes(key.keyId) || anchor.revokedKeyIds.includes(approvalKeyId(key.publicKeyHex))) return {state: 'REVOKED', reason: `Key ${key.keyId} is revoked.`};
     if (!anchor.keys.some(candidate => candidate.keyId === key.keyId && candidate.role === key.role && candidate.publicKeyHex === key.publicKeyHex)) return {state: 'REVOKED', reason: `Key ${key.keyId} is no longer in the trust anchor.`};

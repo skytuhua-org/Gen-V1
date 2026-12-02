@@ -9,6 +9,7 @@ Nothing in this document approves anything.
   `APPROVAL_RECORD_UNVERIFIED`.
 
 Revision 2 applies the corrections from the independent review of #3201.
+Revision 3 applies the review of #3211 (see the Revision 3 section at the end).
 
 ## Problem
 
@@ -207,7 +208,7 @@ succeed. V2 below implements Windows versions of all four:
 | `inspectHostToken` | `HOST_TOKEN_UNKNOWN` | privileged-token inspection (V2) |
 | `hostBinding` | `HOST_BINDING_UNAVAILABLE` | machine/user SID reader |
 | `readTrustAnchor` | `TRUST_ANCHOR_UNAVAILABLE` | HKLM reader with owner/DACL checks (V2) |
-| `recordStatement` | `LEDGER_UNAVAILABLE` | administrator-owned ledger broker |
+| `recordStatement` | unaudited (r3: optional audit; was `LEDGER_UNAVAILABLE`) | administrator-provisioned ledger directory |
 
 Wiring the verifier into composition (with `ApprovalVerifierInput` recomputed
 from the composed backend) is a separate task after V2. It must not use the
@@ -276,7 +277,8 @@ read, except add-file on the ledger directory itself.
    Authenticated Users and OWNER RIGHTS (S-1-3-4) read. The OWNER RIGHTS ACE
    removes the creator's implicit WRITE_DAC and READ_CONTROL-owner rights.
 3. Requires a regular file with exactly one link, the locked DACL and no
-   non-admin writer. Otherwise it returns `LEDGER_UNAVAILABLE`.
+   non-admin writer. Otherwise it returns `UNAVAILABLE` (since r3 the verifier
+   then reports `audit: UNRECORDED` instead of failing).
 4. Returns `ACCEPTED` for identical content and `REPLAY` for anything else.
 
 **Standard-user evidence.** This was a manual run on Windows Server 2022, not CI.
@@ -301,7 +303,7 @@ read, except add-file on the ledger directory itself.
 | --- | --- |
 | Replay a statement under another binding or configuration | `REPLAY`. Entries cannot be deleted or rewritten. |
 | Rewrite, delete, re-permission or take ownership of an entry | Denied (see the evidence above). |
-| Hard link or plant an entry before first use | `LEDGER_UNAVAILABLE`, so it holds (denial of service only). |
+| Hard link or plant an entry before first use | Ledger `UNAVAILABLE`: unaudited since r3 (was a hold). |
 | Plant and lock an entry with wrong content for a future id | `REPLAY`, so it holds (denial of service only). Planting the correct content is identical to the honest write. |
 | Fill the volume | Holds (denial of service only). |
 | Weaken the directory ACL | Requires administrator rights; detected on every call. |
@@ -312,7 +314,8 @@ read, except add-file on the ledger directory itself.
   binary. A user who can replace or debug the host process is outside this
   model, as with every check in this design.
 - Provisioning instructions and a signed provisioning script are not written.
-  Until an administrator provisions the directory, `LEDGER_UNAVAILABLE`.
+  Until an administrator provisions the directory, the ledger is `UNAVAILABLE`
+  (unaudited since r3).
 
 ### Live revocation: mechanism implemented, integration is a blocking gate
 
@@ -357,3 +360,74 @@ complete.
 - Independent security review.
 - Operator source-lock approval.
 - Packaged evidence.
+
+## Revision 3: review of #3211 at d119186a
+
+The independent review approved #3211 only as dormant, unwired mechanics. It
+listed fixes required before any host wiring. Status of each:
+
+**R3-1 Trusted system tools.** Fixed.
+- Tools and the ledger root come from fixed `C:\Windows\System32` and
+  `C:\ProgramData` paths, never from `SystemRoot`, `ProgramData` or `PATH`.
+- Each child process (PowerShell, whoami, icacls) gets the fixed minimal
+  environment from `systemToolEnv()`, with `PSModulePath` limited to the
+  System32 module directory.
+- A non-standard Windows directory fails closed.
+
+**R3-1 Threat model.** The verifier protects an administrator-installed,
+unmodified host from an unprivileged user who forges or replays configuration
+or approval data. These are outside the model:
+- a same-user attacker who can debug, inject into, or set `NODE_OPTIONS` (or
+  similar) for the host process;
+- a host binary or runtime installed per-user, without signing, in a
+  user-writable location. Such an install is self-authorizable.
+
+Wiring must therefore refuse to compose unless the host executable, Node
+runtime and bundle are in an administrator-owned location with no non-admin
+writer. This check is a **wiring gate** and is not implemented.
+
+**R3-4 Privileged-token refusal.** Fixed. `PRIVILEGED` now also covers:
+- Account, Server, Print and Backup Operators (S-1-5-32-548/549/550/551);
+- any of these privileges, even when disabled: SeAssignPrimaryToken, SeBackup,
+  SeCreateToken, SeDebug, SeImpersonate, SeLoadDriver, SeManageVolume,
+  SeRelabel, SeRestore, SeSecurity, SeSystemEnvironment, SeTakeOwnership,
+  SeTcb;
+- an unreadable privilege list, which gives `UNKNOWN`.
+
+**R3-5 Ledger demoted to optional audit; rollback floor added.** Signed
+`hostBinding` and `configurationSha256` already prevent cross-host and
+cross-configuration reuse, and the ledger does not stop rollback.
+- `recordStatement` is now optional. `REPLAY` still fails, and the result
+  reports `audit: 'RECORDED' | 'UNRECORDED'`.
+- Rollback is handled by a new signed `supersessionEpoch` field and an HKLM
+  `MinimumEpoch` REG_DWORD (at least 1, required) in the revocation key.
+  - Verification fails `SUPERSEDED` when the epoch is below the floor.
+  - Raising the floor lapses currentness.
+
+**R3-2 Host-config interface mismatch.** Open; this is a **wiring gate**.
+- `WindowsAppContainerHostConfig.approvalRecord` and
+  `WindowsAppContainerHostIo.verifyApproval(record) => boolean` still use the
+  pre-verifier shape.
+- Wiring must:
+  - replace them with the verifier `ApprovalRecord`;
+  - recompute and pass the full `ApprovalVerifierInput` from the composed
+    backend (evidence, launcher, the three source blobs, OS release, worker
+    entry, Node, configuration digest);
+  - return the structured `ApprovalVerification` instead of a boolean.
+- Configuration digest bytes are defined as
+  `approvalConfigurationSha256(config)`: the SHA-256 of
+  `canonicalJson(config)` (UTF-8 RFC 8785), where `config` is the parsed
+  operator host-config object with the `approvalRecord` member removed.
+
+**R3-3 Live revocation integration.** Open; this is a **blocking gate before
+activation**. Wiring must:
+- re-check currentness synchronously before each launch and dispatch;
+- latch a lease fence on lapse, so no new dispatch or launch happens;
+- terminate only owned generations through `terminateOnce`, keeping stores
+  and history;
+- report `UNKNOWN` when cleanup is unconfirmed;
+- allow no resurrection without a fresh statement that verifies;
+- keep the watcher off the dispatch path, non-blocking and asynchronous;
+- come with native evidence.
+
+The watcher and currentness check exist; none of this integration does.
