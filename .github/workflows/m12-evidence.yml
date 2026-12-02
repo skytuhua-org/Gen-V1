@@ -86,7 +86,9 @@ jobs:
           const manifest = JSON.parse(source.toString('utf8'));
           const runtime = manifest.profiles['debian13-security-current'].runtime;
           runtime.supervisorSha256 = sha(readFileSync('packages/runtime/python-program-supervisor.py'));
-          manifest.profiles['debian13-security-current'].runtimeFingerprint = sha(JSON.stringify(runtime));
+          const pin = value => ({ path: value.path, sha256: value.sha256 });
+          const canonical = { version: runtime.version, backendId: runtime.backendId, bwrap: pin(runtime.bwrap), interpreter: pin(runtime.interpreter), stdlib: pin(runtime.stdlib), libraries: runtime.libraries.map(library => ({ path: library.path, mountPath: library.mountPath, sha256: library.sha256 })), workerSha256: runtime.workerSha256, confinementSha256: runtime.confinementSha256, supervisorSha256: runtime.supervisorSha256 };
+          manifest.profiles['debian13-security-current'].runtimeFingerprint = sha(JSON.stringify(canonical));
           writeFileSync('/tmp/m12-debug-manifest.json', JSON.stringify(manifest));
           writeFileSync('/tmp/m12-debug-manifest.sha256', sha(readFileSync('/tmp/m12-debug-manifest.json')));
           EOF
