@@ -168,20 +168,19 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,{...config,stagingRoot:'C:/gen/other'})).toBe('COMPOSED');
     expect(seen[1]!.configurationSha256).not.toBe(seen[0]!.configurationSha256);
   });
-  it('rejects the committed candidate proof once the backend source changed, until the proof is regenerated',()=>{
+  it('accepts the committed candidate proof only while it binds the current schema, launcher, backend and proof-script sources',()=>{
     const committed=join(process.cwd(),'docs','implementation','v3','m03-windows-appcontainer-native-proof.json');
     const bytes=readFileSync(committed),proof=JSON.parse(bytes.toString('utf8')),recorded=proof.approvedConfiguration,osRelease=proof.host.osRelease;
     expect(proof).toMatchObject({candidateOnly:true,reviewerApproval:false,independentSecurityReview:'ABSENT',operatorSourceLockApproval:'ABSENT',hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false}});
-    expect({launcherSourceBlobSha:recorded.launcherSourceBlobSha,proofScriptBlobSha:recorded.proofScriptBlobSha}).toEqual({launcherSourceBlobSha:BLOBS.launcherSourceBlobSha,proofScriptBlobSha:BLOBS.proofScriptBlobSha});
-    expect(recorded.backendSourceBlobSha).not.toBe(BLOBS.backendSourceBlobSha);
+    const current=proof.schemaVersion===3&&recorded.launcherSourceBlobSha===BLOBS.launcherSourceBlobSha&&recorded.backendSourceBlobSha===BLOBS.backendSourceBlobSha&&recorded.proofScriptBlobSha===BLOBS.proofScriptBlobSha;
     const base=hostConfig({launcherSha256:recorded.launcherSha256}),approvedConfiguration={...base.approvedConfiguration,osRelease};
     const config={...base,approvedConfiguration,
       proof:{...base.proof,backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),evidenceRef:committed,evidenceSha256:sha256(bytes)},
       approvalRecord:base.approvalRecord};
     const real={readBytes:readFileSync,osRelease:()=>osRelease,fileSha256:()=>recorded.launcherSha256};
     const {approvalRecord,...withoutApproval}=config;
-    expect(hold(ENV,withoutApproval,real)).toBe('EVIDENCE_MISMATCH');
-    expect(hold(ENV,config,real)).toBe('EVIDENCE_MISMATCH');
+    expect(hold(ENV,withoutApproval,real)).toBe(current?'APPROVAL_RECORD_ABSENT':'EVIDENCE_MISMATCH');
+    expect(hold(ENV,config,real)).toBe(current?'COMPOSED':'EVIDENCE_MISMATCH');
     expect(hold(ENV,config,{...real,fileSha256:()=>'0'.repeat(64)})).toBe('LAUNCHER_DIGEST_MISMATCH');
   });
   it('rejects a worker binding whose bytes changed',()=>{
