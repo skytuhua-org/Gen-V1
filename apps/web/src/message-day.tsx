@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
-import {formatDayFull, formatDayLabel, localDayKey} from './time-format';
+import {formatDayFull, formatDayLabel, localDayKey, type TimeFormat} from './time-format';
+import {formatMessageDateTime, formatMessageTime} from './message-meta';
 
 export type DayBreak = {dayKey: string; beforeIndex: number};
 
@@ -29,6 +30,13 @@ export function useLocalNow(): Date {
     return () => clearTimeout(timer);
   }, [now]);
   return now;
+}
+
+export function MessageTime({createdAt, timeFormat}: {createdAt: string; timeFormat: TimeFormat}) {
+  const short = formatMessageTime(createdAt, timeFormat);
+  if (!short) return null;
+  const full = formatMessageDateTime(createdAt, timeFormat);
+  return <time className="message-time" dateTime={createdAt} title={full} aria-label={full} data-message-time="">{short}</time>;
 }
 
 export function ConversationDayDivider({dayKey, now}: {dayKey: string; now: Date}) {

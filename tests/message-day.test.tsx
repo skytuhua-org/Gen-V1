@@ -1,7 +1,7 @@
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ConversationDayDivider, dayBreaks } from '../apps/web/src/message-day';
+import { ConversationDayDivider, MessageTime, dayBreaks } from '../apps/web/src/message-day';
 
 // #1282: day grouping and neutral day-divider markup.
 
@@ -47,5 +47,23 @@ describe('ConversationDayDivider', () => {
     const html = renderToStaticMarkup(createElement(Fragment, {}, createElement(ConversationDayDivider, { dayKey: '2026-11-21', now: new Date(2026, 10, 21, 12, 0) }), createElement('div', { className: 'message message-user' }, createElement('div', { className: 'message-content' }, 'Hi'))));
     expect(html.indexOf('data-day')).toBeLessThan(html.indexOf('message-content'));
     expect(html).toContain('>Today<');
+  });
+});
+
+describe('MessageTime', () => {
+  it('renders a machine-readable time with full hover and accessible date-time', () => {
+    const html = renderToStaticMarkup(createElement(MessageTime, { createdAt: '2026-11-20T15:42:00', timeFormat: '12h' }));
+    expect(html).toContain('<time');
+    expect(html).toContain('class="message-time"');
+    expect(html).toContain('dateTime="2026-11-20T15:42:00"');
+    expect(html).toContain('data-message-time=""');
+    expect(html).toContain('title="Friday, November 20, 2026');
+    expect(html).toContain('aria-label="Friday, November 20, 2026');
+    expect(html).toContain('3:42 PM');
+    expect(html).not.toContain('tabindex');
+  });
+  it('honors the 24-hour preference and renders nothing for invalid input', () => {
+    expect(renderToStaticMarkup(createElement(MessageTime, { createdAt: '2026-11-20T15:42:00', timeFormat: '24h' }))).toContain('>15:42</time>');
+    expect(renderToStaticMarkup(createElement(MessageTime, { createdAt: 'not-a-date', timeFormat: '24h' }))).toBe('');
   });
 });

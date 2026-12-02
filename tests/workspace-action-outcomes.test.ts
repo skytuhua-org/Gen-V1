@@ -18,6 +18,7 @@ import {
 
 // Windows native-guard custody and real-git fixture setup can exceed one minute under full-suite load; keep other platforms strict.
 const outcomeTestTimeoutMs = process.platform === 'win32' ? 180000 : 60000;
+vi.setConfig({ testTimeout: outcomeTestTimeoutMs });
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {

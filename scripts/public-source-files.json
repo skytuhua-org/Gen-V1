@@ -3316,6 +3316,8 @@
     "packages/plugins/installation.ts",
     "packages/plugins/isolated-host.ts",
     "packages/plugins/lifecycle.ts",
+    "packages/plugins/osv-advisory.ts",
+    "packages/plugins/screening-cache.ts",
     "packages/plugins/worker-entry.ts",
     "packages/research/capture.ts",
     "packages/research/repository.ts",
