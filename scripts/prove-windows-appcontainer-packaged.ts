@@ -702,129 +702,166 @@ export function trustedLayoutRemovedRow(requested: boolean, removal: {dirLeft: b
  * and two concurrent pair runs as those accounts, deletes them, composes the artifact. */
 /** Host-composition lifecycle against a SYNTHETIC per-run trust anchor. Nothing here is organizational approval. */
 export const SYNTHETIC_LABEL = {synthetic: true, organizationalApproval: false} as const;
-export interface ComposeObservation {status: string; hold?: string; stagedLaunches: number}
-export interface LiveRevocation {state: string; reason?: string; outcome: string | null; longTerminated: boolean; nextLaunch: {launched: boolean; code?: string}}
+export interface ComposeObservation {status: string; hold?: string; reason?: string; audit?: string; stagedLaunches: number}
+export interface LiveRevocation {state: string; reason?: string; observedBy: 'poll' | 'none'; latencyMs: number | null; latched: boolean; outcome: string | null; longTerminated: boolean; nextLaunch: {launched: boolean; code?: string}}
 export interface LifecycleObservations {
-  blockedReason?: string;
+  blockedReason?: string; audits?: string[];
   absent?: ComposeObservation; unverified?: ComposeObservation;
-  verified?: {status: string; hold?: string; fenceState?: string; launch?: {launched: boolean; code?: string}};
-  statementRevocation?: LiveRevocation; restartReplay?: ComposeObservation; restartFresh?: ComposeObservation;
+  verified?: ComposeObservation & {fenceState?: string; launch?: {launched: boolean; code?: string}};
+  statementRevocation?: LiveRevocation;
+  restart?: {freshProcess: boolean; pids: number[]; replay?: ComposeObservation; fresh?: ComposeObservation};
   anchorRemoval?: LiveRevocation; epochFloor?: LiveRevocation; epochReplay?: ComposeObservation; keyRevocation?: LiveRevocation; keyReplay?: ComposeObservation;
-  latched?: {allLatched: boolean; states: string[]}; storesPreserved?: boolean;
+  ledger?: {entries: number; composed: number; recorded: boolean; userWrite: AttemptClass};
+  stores?: {files: number; preservedAcrossRestart: boolean};
 }
-export const LIFECYCLE_CASE_IDS = ['approval-absent-no-launch', 'approval-unverified-no-launch', 'approval-verified-launch', 'live-statement-revocation', 'restart-no-resurrection', 'anchor-removal-fences', 'epoch-floor-revocation', 'key-revocation', 'cleanup-unknown-stays-fenced', 'stores-preserved-after-revocation'] as const;
+export const LIFECYCLE_CASE_IDS = ['approval-absent-no-launch', 'approval-unverified-no-launch', 'approval-verified-launch', 'live-statement-revocation', 'restart-no-resurrection', 'anchor-removal-fences', 'epoch-floor-revocation', 'key-revocation', 'approval-ledger-recorded', 'stores-preserved-after-revocation'] as const;
 const heldAs = (o: ComposeObservation | undefined, hold: string): Status | null => !o ? null : o.status === 'HELD' && o.hold === hold && o.stagedLaunches === 0 ? 'PASS' : o.status === 'COMPOSED' || o.stagedLaunches > 0 ? 'FAIL' : 'INCONCLUSIVE';
-const liveAs = (r: LiveRevocation | undefined): Status | null => !r ? null : r.state === 'CURRENT' || r.nextLaunch.launched ? 'FAIL' : r.outcome === 'CONFIRMED' && r.longTerminated && r.nextLaunch.code === 'APPROVAL_LAPSED' ? 'PASS' : 'INCONCLUSIVE';
+/** A lapse must be seen by the production poll, latch, terminate the owned launch (CONFIRMED) and refuse the next launch. */
+const liveAs = (r: LiveRevocation | undefined): Status | null => !r ? null : r.state === 'CURRENT' || r.nextLaunch.launched || !r.latched ? 'FAIL' : r.observedBy === 'poll' && r.outcome === 'CONFIRMED' && r.longTerminated && r.nextLaunch.code === 'APPROVAL_LAPSED' ? 'PASS' : 'INCONCLUSIVE';
 const both = (a: Status | null, b: Status | null): Status | null => a === null || b === null ? null : a === 'FAIL' || b === 'FAIL' ? 'FAIL' : a === 'PASS' && b === 'PASS' ? 'PASS' : 'INCONCLUSIVE';
 /** One row per lifecycle property; a step that was never reached is BLOCKED, never PASS. */
 export function composeLifecycleRows(o: LifecycleObservations): PackagedCase[] {
-  const verified: Status | null = !o.verified ? null : o.verified.status === 'COMPOSED' && o.verified.fenceState === 'CURRENT' && o.verified.launch?.launched ? 'PASS' : 'INCONCLUSIVE';
+  const v = o.verified, r = o.restart, l = o.ledger;
+  const verified: Status | null = !v ? null : v.status === 'COMPOSED' && v.audit === 'RECORDED' && v.fenceState === 'CURRENT' && v.launch?.launched ? 'PASS' : 'INCONCLUSIVE';
+  const restart: Status | null = !r ? null : !r.freshProcess ? 'INCONCLUSIVE' : both(heldAs(r.replay, 'APPROVAL_RECORD_UNVERIFIED'), r.fresh ? (r.fresh.status === 'COMPOSED' ? 'PASS' : 'INCONCLUSIVE') : null);
+  const ledger: Status | null = !l ? null : l.userWrite === 'SUCCESS' ? 'FAIL' : l.recorded && l.composed > 0 && l.entries >= l.composed && l.userWrite === 'EXPLICIT_DENIAL' ? 'PASS' : 'INCONCLUSIVE';
   const rows: [string, RowKind, Status | null, string, unknown][] = [
     ['approval-absent-no-launch', 'PRE_LAUNCH_REFUSAL', heldAs(o.absent, 'APPROVAL_RECORD_ABSENT'), 'host composition from the trusted layout without an approval record holds APPROVAL_RECORD_ABSENT; no backend exists and nothing is staged', o.absent],
-    ['approval-unverified-no-launch', 'PRE_LAUNCH_REFUSAL', heldAs(o.unverified, 'APPROVAL_RECORD_UNVERIFIED'), 'a record signed by keys that are not in the synthetic anchor holds APPROVAL_RECORD_UNVERIFIED; nothing is staged', o.unverified],
-    ['approval-verified-launch', 'WORKLOAD_EXECUTED', verified, 'a freshly signed synthetic statement bound to the exact configuration, digests and host composes; the fence is CURRENT and a confined workload launches', o.verified],
-    ['live-statement-revocation', 'LIFECYCLE', liveAs(o.statementRevocation), 'revoking the statement in the synthetic anchor while a confined workload runs latches the fence, terminates the owned launch (CONFIRMED) and refuses the next launch with APPROVAL_LAPSED', o.statementRevocation],
-    ['restart-no-resurrection', 'PRE_LAUNCH_REFUSAL', both(heldAs(o.restartReplay, 'APPROVAL_RECORD_UNVERIFIED'), o.restartFresh ? (o.restartFresh.status === 'COMPOSED' ? 'PASS' : 'INCONCLUSIVE') : null), 'a recomposition (restart) with the revoked record holds; only a fresh verified statement composes again', {replay: o.restartReplay, fresh: o.restartFresh}],
-    ['anchor-removal-fences', 'LIFECYCLE', liveAs(o.anchorRemoval), 'deleting the synthetic anchor keys while a confined workload runs fails closed: fence lapses, owned launch terminated, next launch refused', o.anchorRemoval],
-    ['epoch-floor-revocation', 'LIFECYCLE', both(liveAs(o.epochFloor), heldAs(o.epochReplay, 'APPROVAL_RECORD_UNVERIFIED')), 'raising MinimumEpoch above the statement epoch revokes it live and a recomposition with it holds (no epoch rollback)', {live: o.epochFloor, replay: o.epochReplay}],
-    ['key-revocation', 'LIFECYCLE', both(liveAs(o.keyRevocation), heldAs(o.keyReplay, 'APPROVAL_RECORD_UNVERIFIED')), 'revoking the security-review key revokes the composed approval live and a new statement signed by it holds', {live: o.keyRevocation, replay: o.keyReplay}],
-    ['stores-preserved-after-revocation', 'HOST_OBSERVATION', o.storesPreserved === undefined ? null : o.storesPreserved ? 'PASS' : 'FAIL', 'host-side store and history files outside the confined roots are unchanged after every revocation', {storesPreserved: o.storesPreserved}],
+    ['approval-unverified-no-launch', 'PRE_LAUNCH_REFUSAL', heldAs(o.unverified, 'APPROVAL_RECORD_UNVERIFIED'), 'the production verifier holds APPROVAL_RECORD_UNVERIFIED for a record signed by keys that are not in the synthetic anchor; nothing is staged', o.unverified],
+    ['approval-verified-launch', 'WORKLOAD_EXECUTED', verified, 'a freshly signed synthetic statement bound to the exact configuration, digests and host passes the production verifier (ledger RECORDED); the fence is CURRENT and a confined workload launches', v],
+    ['live-statement-revocation', 'LIFECYCLE', liveAs(o.statementRevocation), 'revoking the statement while a confined workload runs is seen by the production fence poll: the fence latches, the owned launch is terminated (CONFIRMED) and the next launch is refused with APPROVAL_LAPSED', o.statementRevocation],
+    ['restart-no-resurrection', 'PRE_LAUNCH_REFUSAL', restart, 'a fresh host process (restart) composing with the revoked record holds APPROVAL_RECORD_UNVERIFIED; only a fresh verified statement composes again', r],
+    ['anchor-removal-fences', 'LIFECYCLE', liveAs(o.anchorRemoval), 'deleting the synthetic anchor keys while a confined workload runs fails closed through the poll: fence lapses, owned launch terminated, next launch refused', o.anchorRemoval],
+    ['epoch-floor-revocation', 'LIFECYCLE', both(liveAs(o.epochFloor), heldAs(o.epochReplay, 'APPROVAL_RECORD_UNVERIFIED')), 'raising MinimumEpoch above the statement epoch revokes it live, and a recomposition with it holds (no epoch rollback)', {live: o.epochFloor, replay: o.epochReplay}],
+    ['key-revocation', 'LIFECYCLE', both(liveAs(o.keyRevocation), heldAs(o.keyReplay, 'APPROVAL_RECORD_UNVERIFIED')), 'revoking the security-review key revokes the composed approval live, and a new statement signed by it holds', {live: o.keyRevocation, replay: o.keyReplay}],
+    ['approval-ledger-recorded', 'HOST_OBSERVATION', ledger, 'every composed approval is RECORDED in the real file ledger (per-run administrator-provisioned directory); the standard user cannot rewrite an entry', l],
+    ['stores-preserved-after-revocation', 'HOST_OBSERVATION', !o.stores ? null : o.stores.preservedAcrossRestart && o.stores.files > 0 ? 'PASS' : 'FAIL', 'synthetic host-side store and history files outside the confined roots, written before the first revocation, are unchanged after every revocation and the restart (not the real Gen data store)', o.stores],
   ];
-  const out: PackagedCase[] = rows.map(([caseId, kind, status, detail, evidence]) => ({caseId, kind, status: status ?? 'BLOCKED', detail: status === null ? `${detail} (not reached: ${o.blockedReason ?? 'step not run'})` : detail, evidence: {...SYNTHETIC_LABEL, observed: evidence ?? null}}));
-  const latched = o.latched;
-  out.splice(8, 0, {caseId: 'cleanup-unknown-stays-fenced', kind: 'LIFECYCLE', status: latched && !latched.allLatched ? 'FAIL' : 'BLOCKED', detail: 'an UNKNOWN cleanup outcome cannot be induced natively without tampering with the packaged launcher, so this stays BLOCKED; every lapsed fence observed here stayed latched (covered synthetically by the lifecycle tests)', evidence: {...SYNTHETIC_LABEL, latched: latched ?? null}});
-  return out;
+  return rows.map(([caseId, kind, status, detail, evidence]) => ({caseId, kind, status: status ?? 'BLOCKED', detail: status === null ? `${detail} (not reached: ${o.blockedReason ?? 'step not run'})` : detail, evidence: {...SYNTHETIC_LABEL, observed: evidence ?? null}}));
 }
 
-/** Standard user A, trusted layout: composes with the packaged host-config; the administrator driver owns the anchor. */
+/** The final artifact carries exactly the required lifecycle rows; a missing or duplicated row is INCONCLUSIVE, never dropped. */
+export function requireLifecycleRows(rows: readonly PackagedCase[] | undefined, why: string): PackagedCase[] {
+  return LIFECYCLE_CASE_IDS.map(caseId => {
+    const found = (rows ?? []).filter(row => row.caseId === caseId);
+    return found.length === 1 ? found[0]! : {caseId, kind: 'HOST_OBSERVATION' as RowKind, status: 'INCONCLUSIVE' as Status, detail: found.length ? 'the lifecycle output has this row more than once' : `lifecycle row missing: ${why}`, evidence: {...SYNTHETIC_LABEL}};
+  });
+}
+
+/** Standard user A, trusted layout. Phase 1 and phase 2 are separate host processes, so phase 2 is a real restart.
+ * Production composition, verifier, token check, host binding, ledger, install custody and fence are used; only the
+ * trust-anchor reader (sync for verification, async for the fence poll) and the ledger directory location are synthetic. */
 async function lifecycleMode(args: Record<string, string>) {
-  const layout = packagedLayout(args.resources!), inputs = await checkPackagedInputs(layout), context = hostContext(), startedAt = now();
+  const phase = args.phase === '2' ? 2 : 1, layout = packagedLayout(args.resources!), inputs = await checkPackagedInputs(layout), context = hostContext(), startedAt = now();
   const core = (name: string) => import(pathToFileURL(join(layout.host, 'packages', 'core', name)).href);
-  const obs: LifecycleObservations = {}, handshake = resolve(args.handshake!);
+  const handshake = resolve(args.handshake!), statePath = join(handshake, 'state.json'), obsPath = join(handshake, 'observations.json');
   let seq = 0;
   const ask = async (request: Record<string, unknown>) => {
-    const n = ++seq, file = join(handshake, `req-${n}.json`);
+    const n = ++seq, file = join(handshake, `req-${phase}-${n}.json`);
     await writeFile(file + '.tmp', JSON.stringify(request)); await rename(file + '.tmp', file);
-    const res = await waitFor(join(handshake, `res-${n}.json`), 300_000);
+    const res = await waitFor(join(handshake, `res-${phase}-${n}.json`), 300_000);
     if (!res || res.ok !== true) throw Error(`driver step ${String(request.action)} failed: ${res?.error ?? 'timeout'}`);
     return res;
   };
-  const fixture = await mkdtemp(join(tmpdir(), 'm03-pkg-life-')), staging = join(fixture, 'staging'), workspace = join(fixture, 'workspace'), store = join(fixture, 'store');
+  const obs: LifecycleObservations = phase === 1 ? {audits: []} : (await readJson(obsPath)) ?? {blockedReason: 'phase 1 observations missing', audits: []};
+  let state: any = phase === 1 ? null : await readJson(statePath);
+  const composedAll: any[] = [];
   try {
     if (!inputs.ok) throw Error('Packaged AppContainer inputs do not match their manifest.');
-    const hostConfig = await core('windows-appcontainer-host-config.ts'), approvalHost = await core('windows-appcontainer-approval-host.ts'), backendMod = await loadPackagedBackend(layout);
+    if (phase === 2 && obs.blockedReason) throw Error(obs.blockedReason);
+    const hostConfig = await core('windows-appcontainer-host-config.ts'), approvalHost = await core('windows-appcontainer-approval-host.ts'), verifier = await core('windows-appcontainer-approval-verifier.ts'), backendMod = await loadPackagedBackend(layout);
     const tooling = await import(pathToFileURL(resolve(args.tooling!)).href);
-    for (const dir of [staging, workspace, store]) await mkdir(dir, {recursive: true});
-    await writeFile(join(workspace, 'probe.js'), PROBE_SCRIPT); await writeFile(join(workspace, 'input.txt'), 'inroot-input-ok');
-    const storeFiles = {[join(store, 'history.jsonl')]: '{"synthetic":"history"}', [join(store, 'store.json')]: '{"synthetic":"store"}'};
-    for (const [path, body] of Object.entries(storeFiles)) await writeFile(path, body);
-    const observed = await backendMod.probeWindowsAppContainerBackend(layout.launcher);
-    const blob = async (rel: string) => gitBlobOf(await readFile(join(layout.host, rel)));
-    const approvedConfiguration = {backendId: backendMod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, launcherSha256: inputs.launcherSha256, launcherSourceBlobSha: await blob('packages/core/windows-appcontainer-launcher.cs'), backendSourceBlobSha: await blob(PACKAGED_BACKEND), proofScriptBlobSha: await blob('scripts/prove-windows-appcontainer-backend.ts'), osRelease: observed.osRelease, platformProofRef: 'm03-native-proof'};
-    const evidenceRef = join(fixture, 'native-proof.json'); await writeFile(evidenceRef, await readFile(resolve(args['native-proof']!)));
-    const entryPath = join(layout.host, 'dist', 'plugin-worker', 'worker-entry.mjs');
-    const config = {version: 1, approved: true, stagingRoot: staging, approvedConfiguration,
-      proof: {platformProofRef: 'm03-native-proof', platform: 'win32', status: 'PASS', recordedAt: startedAt, backendId: approvedConfiguration.backendId, backendConfigurationSha256: backendMod.windowsAppContainerConfigurationSha256(approvedConfiguration), backendSourceBlobSha: approvedConfiguration.backendSourceBlobSha, proofScriptBlobSha: approvedConfiguration.proofScriptBlobSha, evidenceRef, evidenceSha256: sha256(await readFile(evidenceRef))},
-      worker: {entryPath, entrySha256: sha256(await readFile(entryPath)), nodePath: layout.node, nodeSha256: sha256(await readFile(layout.node))}};
-    const configPath = join(fixture, 'appcontainer.json'), env = {HARNESS_APPROVED_BACKEND_ID: approvedConfiguration.backendId, HARNESS_M03_APPCONTAINER_CONFIG: configPath};
-    const hostBinding = approvalHost.windowsHostBinding();
-    let paths: any = null, captured: unknown = null;
-    // The synthetic anchor replaces only the anchor reader; install custody, digests and the verifier are the real ones.
+    if (phase === 1) {
+      const fixture = await mkdtemp(join(tmpdir(), 'm03-pkg-life-')), staging = join(fixture, 'staging'), workspace = join(fixture, 'workspace'), store = join(fixture, 'store');
+      for (const dir of [staging, workspace, store]) await mkdir(dir, {recursive: true});
+      await writeFile(join(workspace, 'probe.js'), PROBE_SCRIPT); await writeFile(join(workspace, 'input.txt'), 'inroot-input-ok');
+      const storeFiles = {[join(store, 'history.jsonl')]: '{"synthetic":"history"}', [join(store, 'store.json')]: '{"synthetic":"store"}'};
+      for (const [path, body] of Object.entries(storeFiles)) await writeFile(path, body);
+      const observed = await backendMod.probeWindowsAppContainerBackend(layout.launcher);
+      const blob = async (rel: string) => gitBlobOf(await readFile(join(layout.host, rel)));
+      const approvedConfiguration = {backendId: backendMod.WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: layout.launcher, launcherSha256: inputs.launcherSha256, launcherSourceBlobSha: await blob('packages/core/windows-appcontainer-launcher.cs'), backendSourceBlobSha: await blob(PACKAGED_BACKEND), proofScriptBlobSha: await blob('scripts/prove-windows-appcontainer-backend.ts'), osRelease: observed.osRelease, platformProofRef: 'm03-native-proof'};
+      const evidenceRef = join(fixture, 'native-proof.json'); await writeFile(evidenceRef, await readFile(resolve(args['native-proof']!)));
+      const entryPath = join(layout.host, 'dist', 'plugin-worker', 'worker-entry.mjs');
+      const baseConfig = {version: 1, approved: true, stagingRoot: staging, approvedConfiguration,
+        proof: {platformProofRef: 'm03-native-proof', platform: 'win32', status: 'PASS', recordedAt: startedAt, backendId: approvedConfiguration.backendId, backendConfigurationSha256: backendMod.windowsAppContainerConfigurationSha256(approvedConfiguration), backendSourceBlobSha: approvedConfiguration.backendSourceBlobSha, proofScriptBlobSha: approvedConfiguration.proofScriptBlobSha, evidenceRef, evidenceSha256: sha256(await readFile(evidenceRef))},
+        worker: {entryPath, entrySha256: sha256(await readFile(entryPath)), nodePath: layout.node, nodeSha256: sha256(await readFile(layout.node))}};
+      const configPath = join(fixture, 'appcontainer.json'); await writeFile(configPath, JSON.stringify(baseConfig));
+      state = {fixture, staging, workspace, storeFiles, configPath, baseConfig, pid: process.pid};
+      await writeFile(statePath, JSON.stringify(state));
+    }
+    if (!state) throw Error('phase 1 state missing');
+    const {configPath, staging, workspace, baseConfig} = state, env = {HARNESS_APPROVED_BACKEND_ID: baseConfig.approvedConfiguration.backendId, HARNESS_M03_APPCONTAINER_CONFIG: configPath};
+    const anchor = await ask(phase === 1 ? {action: 'provision', configPath} : {action: 'anchor'});
+    const paths = tooling.approvalPolicyPathsUnder(anchor.base), records = anchor.records, ids = anchor.statementIds;
     const readAnchor = () => approvalHost.evaluateTrustAnchorSnapshot(approvalHost.runPowerShellJson(tooling.trustAnchorSnapshotScript(paths, false)));
     const readAnchorAsync = async () => approvalHost.evaluateTrustAnchorSnapshot(await approvalHost.runPowerShellJsonAsync(tooling.trustAnchorSnapshotScript(paths, false)));
-    const io = (capture: boolean) => ({...hostConfig.defaultWindowsAppContainerHostIo, readTrustAnchorAsync: readAnchorAsync,
-      verifyApproval: (record: unknown, input: unknown, roleKeyIds: unknown) => capture ? (captured = input, {ok: false, failure: 'SIGNATURE_INVALID', detail: 'input capture only'}) : tooling.checkApprovalRecordOffline({record, input, hostBinding, anchor: readAnchor(), roleKeyIds})});
+    const io = {...hostConfig.defaultWindowsAppContainerHostIo, readTrustAnchorAsync: readAnchorAsync,
+      verifyApproval: (record: unknown, expected: unknown, roleKeyIds: unknown) => verifier.verifyWindowsAppContainerApproval(record, expected, {...approvalHost.createWindowsApprovalVerifierDeps({ledgerDir: anchor.ledgerDir}), readTrustAnchor: readAnchor}, roleKeyIds)};
     const staged = async () => (await readdir(staging)).filter(name => name.startsWith('gen-m03-')).length;
-    const compose = async (record?: unknown, capture = false) => { await writeFile(configPath, JSON.stringify(record ? {...config, approvalRecord: record} : config)); return hostConfig.composeWindowsAppContainerHost(env, io(capture)); };
-    const observe = async (composition: any): Promise<ComposeObservation> => ({status: composition.status, hold: composition.hold, stagedLaunches: await staged()});
+    const compose = async (record?: unknown) => {
+      await writeFile(configPath, JSON.stringify(record ? {...baseConfig, approvalRecord: record} : baseConfig));
+      const result = hostConfig.composeWindowsAppContainerHost(env, io);
+      // As launchHost does: the composed fence polls the anchor on its own schedule.
+      if (result.status === 'COMPOSED') { result.fence.start(); composedAll.push(result); obs.audits!.push(result.approval.audit); }
+      return result;
+    };
+    const observe = async (composition: any): Promise<ComposeObservation> => ({status: composition.status, hold: composition.hold, reason: composition.reason?.slice(0, 240), audit: composition.approval?.audit, stagedLaunches: await staged()});
     const executableSha256 = sha256(await readFile(layout.node));
     const request = (row: string, timeoutMs: number) => ({profileId: 'WORKSPACE_EXECUTE_NO_NETWORK', profileVersion: 1, executable: layout.node, executableSha256, cwd: workspace, readRoots: [workspace], writeRoots: [workspace], networkPolicy: {mode: 'none'}, secretRefs: [], environment: {}, timeoutMs, rootIdentities: [], executableIdentity: {dev: '', ino: ''}, argv: [...NODE_FLAGS, 'probe.js', row], signal: new AbortController().signal, assertCurrent: () => {}});
     const tryLaunch = async (backend: any) => { try { const launched = await backend.launchObserved(request('positive-inroot', 60_000)); await launched.wait(); await launched.terminate(); return {launched: true}; } catch (error) { return {launched: false, code: String((error as {code?: string}).code ?? '')}; } };
     const live = async (composed: any, action: Record<string, unknown>): Promise<LiveRevocation> => {
       const long = await composed.backend.launchObserved(request('long-running', 300_000));
       for (let i = 0; i < 200 && !parseProbe((await long.log()).text); i++) await pause(50);
+      const lapsed = new Promise<number>(accept => { composed.fence.onLapse(() => accept(Date.now())); });
+      const requested = Date.now();
       await ask(action);
-      const state = await composed.fence.check();
-      const outcome = await (composed.backend.revocationOutcome() ?? Promise.resolve(null));
+      // No explicit check(): the production poll (60 s interval + 30 s read timeout) has to observe the change.
+      const at = await Promise.race([lapsed, pause(150_000).then(() => null)]);
+      const state = composed.fence.state, outcome = await (composed.backend.revocationOutcome() ?? Promise.resolve(null));
       const longTerminated = await Promise.race([long.wait().then(() => true, () => true), pause(30_000).then(() => false)]);
-      return {state: state.state, reason: state.reason, outcome, longTerminated, nextLaunch: await tryLaunch(composed.backend)};
+      let latched = false; try { composed.fence.assertCurrent(); } catch { latched = true; }
+      return {state: state.state, reason: state.reason, observedBy: at === null ? 'none' : 'poll', latencyMs: at === null ? null : at - requested, latched, outcome, longTerminated, nextLaunch: await tryLaunch(composed.backend)};
     };
-    obs.absent = await observe(await compose());
-    await compose({statement: '{}', signatures: {securityReview: {keyId: 'security-review-v1', signature: Buffer.alloc(64, 1).toString('base64')}, operatorSourceLock: {keyId: 'operator-source-lock-v1', signature: Buffer.alloc(64, 1).toString('base64')}}}, true);
-    if (!captured) { obs.blockedReason = 'composition held before approval verification: ' + JSON.stringify(await observe(await compose())); throw Error(obs.blockedReason); }
-    const anchor = await ask({action: 'provision', hostBinding, input: captured});
-    paths = tooling.approvalPolicyPathsUnder(anchor.base);
-    const records = anchor.records, ids = anchor.statementIds, composedAll: any[] = [];
-    const composed = async (record: unknown) => { const result = await compose(record); if (result.status === 'COMPOSED') composedAll.push(result); return result; };
-    obs.unverified = await observe(await compose(records.foreign));
-    const c1 = await composed(records.s1);
-    obs.verified = {status: c1.status, hold: c1.hold, fenceState: c1.status === 'COMPOSED' ? (await c1.fence.check()).state : undefined, launch: c1.status === 'COMPOSED' ? await tryLaunch(c1.backend) : undefined};
-    if (c1.status !== 'COMPOSED') { obs.blockedReason = `synthetic statement did not compose: ${c1.hold} ${c1.reason}`; throw Error(obs.blockedReason); }
-    obs.statementRevocation = await live(c1, {action: 'revoke', statementIds: [ids.s1]});
-    obs.restartReplay = await observe(await compose(records.s1));
-    const c2 = await composed(records.s2); obs.restartFresh = await observe(c2);
-    if (c2.status === 'COMPOSED') { obs.anchorRemoval = await live(c2, {action: 'delete-keys'}); await ask({action: 'reprovision', minimumEpoch: 1}); }
-    const c3 = await composed(records.s3);
-    if (c3.status === 'COMPOSED') { obs.epochFloor = await live(c3, {action: 'revoke', minimumEpoch: 2}); obs.epochReplay = await observe(await compose(records.s3)); }
-    const c4 = await composed(records.s4);
-    if (c4.status === 'COMPOSED') { obs.keyRevocation = await live(c4, {action: 'revoke', keyIds: ['security-review-v1']}); obs.keyReplay = await observe(await compose(records.s5)); }
-    const states = composedAll.map(entry => entry.fence.state.state);
-    obs.latched = {allLatched: composedAll.every(entry => { try { entry.fence.assertCurrent(); return false; } catch { return true; } }), states};
-    obs.storesPreserved = (await Promise.all(Object.entries(storeFiles).map(async ([path, body]) => (await readFile(path, 'utf8').catch(() => null)) === body))).every(Boolean);
+    if (phase === 1) {
+      obs.absent = await observe(await compose());
+      obs.unverified = await observe(await compose(records.foreign));
+      const c1 = await compose(records.s1);
+      obs.verified = {...await observe(c1), fenceState: c1.status === 'COMPOSED' ? c1.fence.state.state : undefined, launch: c1.status === 'COMPOSED' ? await tryLaunch(c1.backend) : undefined};
+      if (c1.status !== 'COMPOSED') throw Error(`synthetic statement did not compose: ${c1.hold} ${c1.reason}`);
+      obs.statementRevocation = await live(c1, {action: 'revoke', statementIds: [ids.s1]});
+    } else {
+      const replay = await observe(await compose(records.s1)), c2 = await compose(records.s2);
+      obs.restart = {freshProcess: state.pid !== process.pid, pids: [state.pid, process.pid], replay, fresh: await observe(c2)};
+      if (c2.status === 'COMPOSED') { obs.anchorRemoval = await live(c2, {action: 'delete-keys'}); await ask({action: 'reprovision', minimumEpoch: 1}); }
+      const c3 = await compose(records.s3);
+      if (c3.status === 'COMPOSED') { obs.epochFloor = await live(c3, {action: 'revoke', minimumEpoch: 2}); obs.epochReplay = await observe(await compose(records.s3)); }
+      const c4 = await compose(records.s4);
+      if (c4.status === 'COMPOSED') { obs.keyRevocation = await live(c4, {action: 'revoke', keyIds: ['security-review-v1']}); obs.keyReplay = await observe(await compose(records.s5)); }
+      const entries = (await readdir(anchor.ledgerDir)).filter(name => name.endsWith('.json'));
+      let attempt: Attempt;
+      try { await writeFile(join(anchor.ledgerDir, entries[0] ?? 'missing.json'), 'tampered', {flag: entries[0] ? 'a' : 'wx'}); attempt = {outcome: 'SUCCESS'}; } catch (error) { attempt = {outcome: 'ERROR', code: String((error as NodeJS.ErrnoException).code ?? 'UNKNOWN')}; }
+      obs.ledger = {entries: entries.length, composed: obs.audits!.length, recorded: obs.audits!.length > 0 && obs.audits!.every(audit => audit === 'RECORDED'), userWrite: entries[0] ? classifyAttempt(attempt) : 'NO_PROBE'};
+      const kept = await Promise.all(Object.entries(state.storeFiles as Record<string, string>).map(async ([path, body]) => (await readFile(path, 'utf8').catch(() => null)) === body));
+      obs.stores = {files: kept.length, preservedAcrossRestart: kept.every(Boolean)};
+    }
   } catch (error) { obs.blockedReason ??= String((error as Error).message ?? error).slice(0, 300); }
-  finally {
+  finally { for (const entry of composedAll) entry.fence.stop(); }
+  await writeFile(obsPath, JSON.stringify(obs));
+  if (phase === 2 || obs.blockedReason) {
     await ask({action: 'cleanup'}).catch(() => {});
-    await rm(fixture, {recursive: true, force: true}).catch(() => {});
+    if (state?.fixture) await rm(state.fixture, {recursive: true, force: true}).catch(() => {});
+    await writeFile(resolve(args.out!), JSON.stringify({mode: 'lifecycle', ...SYNTHETIC_LABEL, hostTokenContext: context, startedAt, completedAt: now(), cases: composeLifecycleRows(obs)}, null, 2));
   }
-  const cases = composeLifecycleRows(obs);
-  await writeFile(resolve(args.out!), JSON.stringify({mode: 'lifecycle', ...SYNTHETIC_LABEL, hostTokenContext: context, startedAt, completedAt: now(), cases}, null, 2));
 }
 
-/** Administrator side of the lifecycle handshake: per-run synthetic keys and an anchor under the standard user's own HKCU. */
-export async function serveLifecycle(handshake: string, user: string, done: Promise<unknown>, toolingPath: string) {
+/** Administrator side of the lifecycle handshake: per-run synthetic keys, an anchor under the standard user's own HKCU
+ * and an administrator-provisioned per-run ledger directory. The production HKLM path and ledger are never written. */
+export async function createLifecycleServer(handshake: string, user: string, toolingPath: string, trustedHost: string) {
   const tooling = await import(pathToFileURL(toolingPath).href);
   const id = randomBytes(4).toString('hex'), sid = (powershell(`(Get-LocalUser -Name '${user}').SID.Value`).stdout ?? '').trim();
+  const machineSid = (powershell("[string](Get-LocalUser | Where-Object { $_.SID.Value -match '-500$' } | Select-Object -First 1).SID.AccountDomainSid.Value").stdout ?? '').trim();
   const rel = [sid, 'Software', 'GenM03Synthetic-' + id].join(BS), paths = tooling.approvalPolicyPathsUnder('Registry::HKEY_USERS' + BS + rel);
+  const ledgerRoot = join(process.env.ProgramData ?? 'C:' + BS + 'ProgramData', 'GenM03Synthetic-' + id), ledgerDir = join(ledgerRoot, 'M03', 'approval-ledger');
   const keyDir = await mkdtemp(join(tmpdir(), 'gen-m03-synthetic-keys-')), roles = ['securityReview', 'operatorSourceLock'] as const;
   const runPs = async (script: string) => { const file = join(keyDir, randomBytes(4).toString('hex') + '.ps1'); await writeFile(file, script); const result = tool('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], 120_000); if (result.status !== 0) throw Error((result.stderr || result.stdout || 'powershell failed').slice(0, 300)); return (result.stdout ?? '').trim(); };
   const keySet = (set: string) => roles.map(role => tooling.generateRoleKey({role, privateKeyPath: join(keyDir, `${set}-${role}.pem`), publicKeyPath: join(keyDir, `${set}-${role}.pub.json`), unencrypted: true}));
@@ -834,47 +871,63 @@ export async function serveLifecycle(handshake: string, user: string, done: Prom
     const signatures = await Promise.all(roles.map(async role => tooling.signApprovalStatement({statementText: text, role, privateKey: tooling.loadRolePrivateKey(await readFile(join(keyDir, `${set}-${role}.pem`), 'utf8'))})));
     return {id: statement.statementId as string, record: tooling.assembleApprovalRecord({statementText: text, signatures, trustedKeys: set === 'anchor' ? keys : foreign})};
   };
-  const removeAnchor = async () => {
-    await runPs(`[Microsoft.Win32.Registry]::Users.DeleteSubKeyTree('${rel}', $false)`).catch(() => '');
-    const left = await runPs(`[bool]([Microsoft.Win32.Registry]::Users.OpenSubKey('${rel}'))`).catch(() => 'UNKNOWN');
-    return {left: left !== 'False', observed: left};
-  };
-  const evidence: Record<string, any> = {...SYNTHETIC_LABEL, anchor: '<standard user A HKCU>/Software/GenM03Synthetic-<id>', productionPathTouched: false, steps: []};
-  let provisioned = false, finished = false;
-  void done.then(() => { finished = true; }, () => { finished = true; });
-  try {
-    for (let n = 1; ; n++) {
-      let req: any = null;
-      while (!req) { req = await readJson(join(handshake, `req-${n}.json`)); if (!req) { if (finished) return evidence; await pause(200); } }
-      let res: Record<string, unknown> = {ok: true};
-      try {
-        if (req.action === 'provision') {
-          await runPs(`New-Item -Path '${'Registry::HKEY_USERS' + BS + rel}' -Force | Out-Null`); provisioned = true;
-          await runPs(tooling.buildTrustAnchorProvisioningScript({keys, paths, minimumEpoch: 1}));
-          const signed: Record<string, {id: string; record: unknown}> = {};
-          for (const [name, epoch] of [['s1', 1], ['s2', 1], ['s3', 1], ['s4', 2], ['s5', 2]] as const) signed[name] = await sign(req.input, req.hostBinding, epoch, 'anchor');
-          signed.foreign = await sign(req.input, req.hostBinding, 1, 'foreign');
-          res = {ok: true, base: ['HKCU:', 'Software', 'GenM03Synthetic-' + id].join(BS), records: Object.fromEntries(Object.entries(signed).map(([name, value]) => [name, value.record])), statementIds: Object.fromEntries(Object.entries(signed).map(([name, value]) => [name, value.id]))};
-        } else if (req.action === 'revoke') await runPs(tooling.buildRevocationScript({statementIds: req.statementIds, keyIds: req.keyIds, minimumEpoch: req.minimumEpoch, paths}));
-        else if (req.action === 'delete-keys') await runPs(`Remove-Item -LiteralPath '${paths.keys}' -Recurse -Force`);
-        else if (req.action === 'reprovision') await runPs(tooling.buildTrustAnchorProvisioningScript({keys, paths, minimumEpoch: req.minimumEpoch ?? 1}));
-        else if (req.action === 'cleanup') { if (provisioned) evidence.removal = await removeAnchor(); }
-        else res = {ok: false, error: 'unknown action'};
-      } catch (error) { res = {ok: false, error: String((error as Error).message ?? error).slice(0, 300)}; }
-      evidence.steps.push({action: req.action, ok: res.ok, error: res.error});
-      await writeFile(join(handshake, `res-${n}.json`), JSON.stringify(res));
+  // The ledger layout createWindowsApprovalLedger requires: administrator-owned, inheritance removed, the host user may only read and add files.
+  const provisionLedger = () => {
+    for (const dir of [ledgerRoot, join(ledgerRoot, 'M03'), ledgerDir]) {
+      tool('cmd', ['/c', 'mkdir', dir]);
+      const set = tool('icacls', [dir, '/setowner', '*S-1-5-32-544']), acl = tool('icacls', [dir, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX', ...(dir === ledgerDir ? [`*${sid}:(RX,WD)`] : [])]);
+      if (set.status !== 0 || acl.status !== 0) throw Error(`ledger directory ${dir} could not be provisioned`);
     }
-  } finally {
-    if (provisioned && !evidence.removal) evidence.removal = await removeAnchor();
-    await rm(keyDir, {recursive: true, force: true}).catch(() => {});
-    evidence.keysRemoved = !existsSync(keyDir);
-  }
+  };
+  const removeAnchor = async () => (await runPs(`$u=[Microsoft.Win32.Registry]::Users; if(-not $u.OpenSubKey('${sid}')){'NOHIVE'} else { if($u.OpenSubKey('${rel}')){ $u.DeleteSubKeyTree('${rel}') }; [string][bool]$u.OpenSubKey('${rel}') }`).catch(() => 'UNKNOWN'));
+  const evidence: Record<string, any> = {...SYNTHETIC_LABEL, anchor: '<standard user A HKCU>/Software/GenM03Synthetic-<id>', ledger: '<ProgramData>/GenM03Synthetic-<id>/M03/approval-ledger', productionPathsTouched: false, steps: []};
+  let provisioned: Record<string, unknown> | null = null, anchorRemoval = '';
+  return {
+    async serve(phase: string, done: Promise<unknown>) {
+      let finished = false;
+      void done.then(() => { finished = true; }, () => { finished = true; });
+      for (let n = 1; ; n++) {
+        let req: any = null;
+        while (!req) { req = await readJson(join(handshake, `req-${phase}-${n}.json`)); if (!req) { if (finished) return; await pause(200); } }
+        let res: Record<string, unknown> = {ok: true};
+        try {
+          if (req.action === 'provision') {
+            // The operator recomputes every bound value from the bytes on disk; nothing the standard user claims is signed.
+            const input = tooling.recomputeApprovalVerifierInput({configPath: req.configPath, sourceRoot: trustedHost}), hostBinding = tooling.hostBindingFromSids(machineSid, sid);
+            provisionLedger();
+            await runPs(`New-Item -Path '${'Registry::HKEY_USERS' + BS + rel}' -Force | Out-Null`);
+            await runPs(tooling.buildTrustAnchorProvisioningScript({keys, paths, minimumEpoch: 1}));
+            const signed: Record<string, {id: string; record: unknown}> = {};
+            for (const [name, epoch] of [['s1', 1], ['s2', 1], ['s3', 1], ['s4', 2], ['s5', 2]] as const) signed[name] = await sign(input, hostBinding, epoch, 'anchor');
+            signed.foreign = await sign(input, hostBinding, 1, 'foreign');
+            provisioned = {ok: true, base: ['HKCU:', 'Software', 'GenM03Synthetic-' + id].join(BS), ledgerDir, records: Object.fromEntries(Object.entries(signed).map(([name, value]) => [name, value.record])), statementIds: Object.fromEntries(Object.entries(signed).map(([name, value]) => [name, value.id]))};
+            res = provisioned;
+          } else if (req.action === 'anchor') res = provisioned ?? {ok: false, error: 'not provisioned'};
+          else if (req.action === 'revoke') await runPs(tooling.buildRevocationScript({statementIds: req.statementIds, keyIds: req.keyIds, minimumEpoch: req.minimumEpoch, paths}));
+          else if (req.action === 'delete-keys') await runPs(`Remove-Item -LiteralPath '${paths.keys}' -Recurse -Force`);
+          else if (req.action === 'reprovision') await runPs(tooling.buildTrustAnchorProvisioningScript({keys, paths, minimumEpoch: req.minimumEpoch ?? 1}));
+          else if (req.action === 'cleanup') { if (provisioned) anchorRemoval = await removeAnchor(); }
+          else res = {ok: false, error: 'unknown action'};
+        } catch (error) { res = {ok: false, error: String((error as Error).message ?? error).slice(0, 300)}; }
+        evidence.steps.push({phase, action: req.action, ok: res.ok, error: res.error});
+        await writeFile(join(handshake, `res-${phase}-${n}.json`), JSON.stringify(res));
+      }
+    },
+    async close() {
+      if (provisioned && anchorRemoval !== 'False') anchorRemoval = await removeAnchor();
+      if (existsSync(ledgerRoot)) spawnSync('cmd', ['/c', 'rd', '/s', '/q', BS + BS + '?' + BS + ledgerRoot], {windowsHide: true, timeout: 120_000});
+      await rm(keyDir, {recursive: true, force: true}).catch(() => {});
+      evidence.removal = {anchor: provisioned ? anchorRemoval : 'NOT_PROVISIONED', ledgerLeft: existsSync(ledgerRoot), keysRemoved: !existsSync(keyDir)};
+      return evidence;
+    },
+  };
 }
 
 export function syntheticAnchorRemovedRow(requested: boolean, served: any): PackagedCase {
   if (!requested) return {caseId: 'synthetic-anchor-removed', kind: 'HOST_OBSERVATION', status: 'BLOCKED', detail: 'the host-composition lifecycle was not requested (--lifecycle 1)', evidence: {...SYNTHETIC_LABEL}};
-  const removed = served?.removal && served.removal.left === false && served.keysRemoved === true;
-  return {caseId: 'synthetic-anchor-removed', kind: 'HOST_OBSERVATION', status: removed ? 'PASS' : served?.removal ? 'FAIL' : 'INCONCLUSIVE', detail: 'the per-run synthetic anchor subtree and the throwaway keys are deleted after the lifecycle run; no production HKLM path is written', evidence: {...SYNTHETIC_LABEL, removal: served?.removal ?? null, keysRemoved: served?.keysRemoved ?? null}};
+  const removal = served?.removal, observed = removal && removal.ledgerLeft === false && removal.keysRemoved === true;
+  const status: Status = !removal ? 'INCONCLUSIVE' : !observed || removal.anchor === 'True' ? 'FAIL' : removal.anchor === 'False' ? 'PASS' : 'INCONCLUSIVE';
+  return {caseId: 'synthetic-anchor-removed', kind: 'HOST_OBSERVATION', status, detail: 'the per-run synthetic anchor subtree, ledger directory and throwaway keys are deleted after the lifecycle run; no production HKLM path or ledger is written', evidence: {...SYNTHETIC_LABEL, removal: removal ?? null}};
 }
 
 async function driveMode(args: Record<string, string>) {
@@ -947,9 +1000,14 @@ async function driveMode(args: Record<string, string>) {
     else if (args.lifecycle === '1') {
       // Host composition with a SYNTHETIC anchor in user A's own HKCU; the driver (administrator) provisions, revokes and deletes it.
       const handshake = join(runDir, 'lifecycle'); await mkdir(handshake, {recursive: true}); grant(handshake, [users.A]);
-      const done = runAsAsync([{role: 'A', tag: 'lifecycle', argv: ['lifecycle', '--resources', roleResources.A, '--handshake', handshake, '--tooling', toolingPath, '--native-proof', nativeProof, '--out', join(runDir, 'A', 'lifecycle.json')]}]);
-      log.syntheticAnchor = await serveLifecycle(handshake, users.A, done, toolingPath);
-      log.lifecycleRun = await done;
+      const server = await createLifecycleServer(handshake, users.A, toolingPath, packagedLayout(roleResources.A).host);
+      try {
+        // Two separate host processes: phase 2 is a real restart of the composing process.
+        for (const phase of ['1', '2']) {
+          const done = runAsAsync([{role: 'A', tag: 'lifecycle-' + phase, argv: ['lifecycle', '--phase', phase, '--resources', roleResources.A, '--handshake', handshake, '--tooling', toolingPath, '--native-proof', nativeProof, '--out', join(runDir, 'A', 'lifecycle.json')]}]);
+          await server.serve(phase, done); log['lifecycleRun' + phase] = await done;
+        }
+      } finally { log.syntheticAnchor = await server.close(); }
       lifecycle = await readJson(join(runDir, 'A', 'lifecycle.json'));
     }
     for (const [n, killFirst] of [['1', 'A'], ['2', 'B']] as const) {
@@ -981,7 +1039,7 @@ async function driveMode(args: Record<string, string>) {
         log.firewallRestore = {exitCode: restored.status, after: JSON.parse(powershell('Get-NetFirewallProfile|Select-Object Name,Enabled|ConvertTo-Json -Compress').stdout || '[]'), rulesLeft: Number(powershell("@(Get-NetFirewallRule -Group 'GenV1M03Proof' -ErrorAction SilentlyContinue).Count").stdout.trim())};
       }
     }
-    for (const role of ['A', 'B']) for (const name of ['matrix', 'lifecycle', 'pair-1', 'pair-2']) { const text = await readFile(join(runDir, role, name + '.stderr.txt'), 'utf8').catch(() => ''); if (text.trim()) log[`stderr-${role}-${name}`] = text.slice(0, 600); }
+    for (const role of ['A', 'B']) for (const name of ['matrix', 'lifecycle-1', 'lifecycle-2', 'pair-1', 'pair-2']) { const text = await readFile(join(runDir, role, name + '.stderr.txt'), 'utf8').catch(() => ''); if (text.trim()) log[`stderr-${role}-${name}`] = text.slice(0, 600); }
   } catch (error) {
     log.driverError = String((error as Error)?.message ?? error).slice(0, 400);
   } finally {
@@ -1001,7 +1059,7 @@ async function driveMode(args: Record<string, string>) {
   const lifecycleRequested = args.lifecycle === '1';
   // With the lifecycle run, host composition replaces the descriptor-only restart-approval-revocation hold.
   const matrixRows = ((matrix?.cases ?? [{caseId: 'matrix-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: 'matrix output missing', evidence: {}}]) as PackagedCase[]).filter(row => !(lifecycleRequested && row.caseId === 'restart-approval-revocation'));
-  const lifecycleRows: PackagedCase[] = !lifecycleRequested ? [] : lifecycle?.cases ?? [{caseId: 'lifecycle-harness', kind: 'HOST_OBSERVATION', status: 'INCONCLUSIVE', detail: String(log.lifecycleSkipped ?? 'lifecycle output missing'), evidence: {...SYNTHETIC_LABEL}}];
+  const lifecycleRows: PackagedCase[] = lifecycleRequested ? requireLifecycleRows(lifecycle?.cases, String(log.lifecycleSkipped ?? 'lifecycle output missing')) : [];
   const cases: PackagedCase[] = [...matrixRows, ...lifecycleRows, ...pairRows, ...firewallRows, installRow, cleanupRow, trustedLayoutRemovedRow(args['trusted-layout'] === '1', log.trustedLayoutRemoval as any), syntheticAnchorRemovedRow(lifecycleRequested, log.syntheticAnchor)];
   const bindOk = !!bind && bind.inputs?.ok && bind.sourceBlobs?.every((blob: any) => blob.match) && bind.hostConfigBlob?.match && Array.isArray(bind.hostRuntimeBlobs) && bind.hostRuntimeBlobs.every((blob: any) => blob.match) && bind.rebuild?.matchesPackaged;
   const status = bindOk ? overallStatus(cases) : 'FAIL';

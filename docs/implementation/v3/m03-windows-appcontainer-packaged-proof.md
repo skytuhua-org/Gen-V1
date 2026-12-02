@@ -121,28 +121,45 @@ The packaged lifecycle (below) uses a synthetic anchor in the standard user's ow
 
 ## Host-composition lifecycle with a synthetic anchor (`--lifecycle 1`)
 
-`drive --lifecycle 1` (needs `--trusted-layout 1`) runs `lifecycle` mode as standard user A from the trusted layout. It composes with the packaged `composeWindowsAppContainerHost`.
+`drive --lifecycle 1` (needs `--trusted-layout 1`) runs `lifecycle` mode twice as standard user A from the trusted layout, as two separate host processes (`--phase 1`, then `--phase 2`). The second process is a real restart.
 
-- **Real inputs:** the operator configuration binds the trusted launcher, worker entry and Node digests, the packaged source blobs and the native proof artifact (`--native-proof`, default the committed repository proof). Install custody, digests, the verifier and the backend fence are the real ones.
-- **Synthetic anchor:** the only substitution is the trust-anchor reader. It reads a per-run anchor at `HKCU\Software\GenM03Synthetic-<id>` of user A. The administrator driver provisions it through `HKEY_USERS\<A-SID>` with `buildTrustAnchorProvisioningScript` (Administrators owner, protected DACL, read-only for users). It generates per-run throwaway Ed25519 keys and signs statements with `SYNTHETIC-NOT-A-SECURITY-REVIEW` / `SYNTHETIC-NOT-A-SOURCE-LOCK` refs.
-- **Handshake:** A writes `req-<n>.json` and the driver answers `res-<n>.json`: provision, revoke, delete keys, reprovision and cleanup.
-- **Labels and cleanup:** every row and the driver log carry `{synthetic: true, organizationalApproval: false}`. The production `HKLM\SOFTWARE\Policies\Gen\M03` path is never written. The subtree and keys are deleted after the run (`synthetic-anchor-removed`), and the temporary profile is removed with the account.
+**What is production code, unchanged.** All of these are the packaged copies:
+- `composeWindowsAppContainerHost`, with real install custody and digest checks, the evidence binding and the backend.
+- `verifyWindowsAppContainerApproval` with `createWindowsApprovalVerifierDeps`: the real privileged-token check, `windowsHostBinding`, the file ledger (`createWindowsApprovalLedger`) and the clock.
+- The live fence, started as `launchHost` starts it and observed only through its own 60 s poll (no explicit `check()`).
+
+**Every substitution, all synthetic:**
+
+| Substitution | Production | Lifecycle run |
+| --- | --- | --- |
+| Trust-anchor reader for verification (`deps.readTrustAnchor`) | fixed `HKLM\SOFTWARE\Policies\Gen\M03` | `HKCU\Software\GenM03Synthetic-<id>` of user A, read with the tooling's `trustAnchorSnapshotScript(paths, false)` and the packaged `evaluateTrustAnchorSnapshot`. The user-owned `HKCU\Software` parent is not checked |
+| Trust-anchor reader for the fence (`io.readTrustAnchorAsync`) | same HKLM path | same synthetic HKCU anchor |
+| Ledger directory (`ledgerDir`) | `C:\ProgramData\Gen\M03\approval-ledger` | per-run `<ProgramData>\GenM03Synthetic-<id>\M03\approval-ledger`, provisioned by the administrator with the ACL layout the ledger requires (Administrators owner, inheritance removed, user A read + add-file only) |
+| Keys and statements | organizational role keys | per-run throwaway Ed25519 keys; refs `SYNTHETIC-NOT-A-SECURITY-REVIEW` / `SYNTHETIC-NOT-A-SOURCE-LOCK` |
+| Native proof artifact | operator-supplied | `--native-proof` (default: the committed repository proof) |
+
+**How the driver signs.** The administrator driver recomputes the signed input from the bytes on disk with `recomputeApprovalVerifierInput` (sourceRoot = trusted layout host). It computes the host binding from the machine SID and A's SID with `hostBindingFromSids`; nothing A reports is signed. The driver provisions the anchor through `HKEY_USERS\<A-SID>` with `buildTrustAnchorProvisioningScript`, then revokes, deletes keys or reprovisions over a file handshake (`req-<phase>-<n>.json` / `res-<phase>-<n>.json`).
+
+**Labels and cleanup.** Every row and the driver log carry `{synthetic: true, organizationalApproval: false}`. The production HKLM path and the production ledger are never written. The anchor subtree, the ledger directory and the keys are deleted afterwards (`synthetic-anchor-removed`), and the temporary profile is removed with the account.
 
 | Row | PASS requires |
 | --- | --- |
 | `approval-absent-no-launch` | `HELD APPROVAL_RECORD_ABSENT`, nothing staged |
-| `approval-unverified-no-launch` | a record signed by keys not in the anchor holds `APPROVAL_RECORD_UNVERIFIED`, nothing staged |
-| `approval-verified-launch` | a fresh synthetic statement composes, fence `CURRENT`, a confined workload runs |
-| `live-statement-revocation` | statement revoked while a workload runs: fence lapses, owned launch terminated (`CONFIRMED`), next launch `APPROVAL_LAPSED` |
-| `restart-no-resurrection` | recomposing with the revoked record holds; a fresh statement composes |
+| `approval-unverified-no-launch` | the production verifier holds `APPROVAL_RECORD_UNVERIFIED` for a record signed by keys not in the anchor; nothing staged |
+| `approval-verified-launch` | a fresh synthetic statement composes with ledger audit `RECORDED`, fence `CURRENT`, and a confined workload runs |
+| `live-statement-revocation` | statement revoked while a workload runs: the poll lapses the fence, the fence stays latched, the owned launch is terminated (`CONFIRMED`) and the next launch gets `APPROVAL_LAPSED` |
+| `restart-no-resurrection` | in a fresh process, the revoked record holds `APPROVAL_RECORD_UNVERIFIED` and a fresh statement composes |
 | `anchor-removal-fences` | deleting the anchor keys while a workload runs fails closed the same way |
 | `epoch-floor-revocation` | raising `MinimumEpoch` revokes live, and the old-epoch record then holds |
 | `key-revocation` | revoking the security-review key revokes live, and a new statement signed by it holds |
-| `cleanup-unknown-stays-fenced` | `BLOCKED`: an UNKNOWN cleanup cannot be induced natively without tampering with the launcher. It is `FAIL` if any lapsed fence did not stay latched |
-| `stores-preserved-after-revocation` | host-side store and history files are unchanged |
-| `synthetic-anchor-removed` | anchor subtree gone and keys deleted |
+| `approval-ledger-recorded` | every composed approval is `RECORDED` in the real file ledger, and user A cannot rewrite an entry |
+| `stores-preserved-after-revocation` | synthetic store and history files outside the confined roots are unchanged across every revocation and the restart. These are not the real Gen data store |
+| `synthetic-anchor-removed` | anchor subtree, ledger directory and keys removed |
 
-Steps that are not reached, for example because composition holds `EVIDENCE_MISMATCH` before verification, are `BLOCKED` with the reason. They are never PASS. The revocation is observed with one explicit `fence.check()`, which is the same check the 60 s poll runs. The verifier used offline is the repository's `checkApprovalRecordOffline`, which the operator tooling also uses; `bind` checks that the staged verifier blob equals the repository one.
+**How rows are judged.**
+- The driver puts exactly these lifecycle rows into the artifact; a missing or duplicated row is `INCONCLUSIVE`.
+- Steps that were not reached, for example because composition holds `EVIDENCE_MISMATCH`, are `BLOCKED` with the reason. They are never PASS.
+- An UNKNOWN cleanup outcome cannot be induced natively without tampering with the packaged launcher, so it has no row in this artifact. UNKNOWN-cleanup fencing remains required host behaviour, covered by the lifecycle unit tests.
 
 ## Reproduce
 

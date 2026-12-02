@@ -6,7 +6,7 @@ import {join, resolve} from 'node:path';
 import {afterAll, describe, expect, it} from 'vitest';
 import {approvalConfigurationSha256, hostBindingSha256, parseCanonicalJson, type ApprovalRole} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 import {WINDOWS_DIR, evaluateTrustAnchorSnapshot, systemToolEnv, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
-import {REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha} from '../packages/core/windows-appcontainer-host-config.ts';
+import {NATIVE_PROOF_SCHEMA_VERSION, REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha} from '../packages/core/windows-appcontainer-host-config.ts';
 import {windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 import {
   APPROVAL_SOURCE_FILES, anchorFromPublicKeys, approvalPolicyPathsUnder, assembleApprovalRecord, buildApprovalStatement, buildRevocationScript,
@@ -44,7 +44,7 @@ function fixture(over: {artifact?: Record<string, unknown>; tamperEvidence?: boo
   writeFileSync(nodePath, 'synthetic node bytes');
   const blobs = Object.fromEntries(Object.entries(APPROVAL_SOURCE_FILES).map(([field, path]) => [field, gitBlobSha(readFileSync(join(REPO, path)))])) as Record<keyof typeof APPROVAL_SOURCE_FILES, string>;
   const approvedConfiguration = {backendId: 'windows-appcontainer-v1' as const, launcherPath, launcherSha256: sha256('synthetic launcher bytes'), ...blobs, ...(over.blob ? {backendSourceBlobSha: over.blob} : {}), osRelease: '10.0.20348', platformProofRef: 'synthetic-proof-1'};
-  const artifact = {schemaVersion: 2, proofKind: 'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK', nativeTokenProof: true, backendId: 'windows-appcontainer-v1', status: 'PASS', worktreeCleanBeforeProof: true,
+  const artifact = {schemaVersion: NATIVE_PROOF_SCHEMA_VERSION, proofKind: 'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK', nativeTokenProof: true, backendId: 'windows-appcontainer-v1', status: 'PASS', worktreeCleanBeforeProof: true,
     host: {platform: 'win32', osRelease: '10.0.20348'}, hostTokenContext: {integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false},
     approvedConfiguration: {launcherSha256: approvedConfiguration.launcherSha256, ...blobs}, cases: REQUIRED_NATIVE_PROOF_CASE_IDS.map(caseId => ({caseId, status: 'PASS'})), ...over.artifact};
   const evidence = Buffer.from(JSON.stringify(artifact));
