@@ -593,3 +593,14 @@ describe('installed verifier integration seam',()=>{
   await expect(installedVerification.invokeInstalledVerifierIntegration({offer:{callback:async()=>{throw Error('refused-input');},provenance,buildReference:'ci-run/44418295418',controlAddon:null},page,directory:'d',origin:'o',iteration:1,receipt:{}})).rejects.toThrow('refused-input');
  });
 });
+
+describe('elapsed installed retention proof gate',()=>{
+ it('holds before the real eligibility instant and permits it only afterward',async()=>{
+  const {assertElapsedRetentionEligible}=await import('../scripts/verify-m05-elapsed-retention.ts');
+  const start={eligibleAfter:'2026-12-08T09:54:35.648Z',itemId:'item',deletionRevision:3,sourceExclusion:{sourceId:'source',digest:'d'},affectedDerivedArtifacts:[],preservedFixture:'C:/fixture',originalEvidence:'C:/evidence',installer:{path:'C:/installer.exe',sha256:'a',bytes:1},seed:{evidenceRoot:{path:'C:/evidence',dev:'1',ino:'2'},profile:{path:'C:/evidence/host',dev:'1',ino:'3'},projectId:'project',threadId:'thread',items:{forget:{id:'item'}}}};
+  expect(()=>assertElapsedRetentionEligible(start,Date.parse('2026-12-08T09:54:35.647Z'))).toThrow(/HOLD_ELAPSED_INSTALLED_RETENTION/);
+  expect(assertElapsedRetentionEligible(start,Date.parse('2026-12-08T09:54:35.648Z'))).toBe(true);
+  expect(assertElapsedRetentionEligible(start,Date.parse('2026-12-08T09:54:35.649Z'))).toBe(true);
+  expect(()=>assertElapsedRetentionEligible({...start,eligibleAfter:'not-a-date'},Date.parse('2026-12-08T09:54:35.649Z'))).toThrow(/timestamp/i);
+ });
+});

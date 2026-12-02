@@ -3532,6 +3532,7 @@
     "scripts/verify-current-pi-ui.ts",
     "scripts/verify-desktop.ts",
     "scripts/verify-installed-desktop.ts",
+    "scripts/verify-m05-elapsed-retention.ts",
     "scripts/verify-m05-evidence.ts",
     "scripts/verify-official-distributions.ts",
     "scripts/verify-packaged-pdf.mjs",

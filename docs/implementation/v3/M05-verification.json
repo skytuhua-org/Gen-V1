@@ -17925,7 +17925,7 @@
         {
           "id": "installed-seven-day-elapsed-retention",
           "status": "NOT_RUN",
-          "evidence": "HOLD_ELAPSED_INSTALLED_RETENTION: real elapsed retention is now under observation. Start/custody record docs/implementation/v3/M05-elapsed-retention-start-20261201.json preserves deletedAt 2026-12-01T09:54:35.648Z, eligibleAfter 2026-12-08T09:54:35.648Z, item 10743c17-b27b-4ca7-ae1b-5730aaa2f649, installer digest and copied profile. No completion claim."
+          "evidence": "HOLD_ELAPSED_INSTALLED_RETENTION: real elapsed retention is under observation. Start/custody record docs/implementation/v3/M05-elapsed-retention-start-20261201.json preserves deletedAt 2026-12-01T09:54:35.648Z, eligibleAfter 2026-12-08T09:54:35.648Z, item 10743c17-b27b-4ca7-ae1b-5730aaa2f649, installer digest and copied profile. Preparation record docs/implementation/v3/M05-elapsed-retention-prep-20261202.json adds scripts/verify-m05-elapsed-retention.ts and a SHA-verified post-Forget/pre-purge SQLite backup for future replay. The proof script currently refuses before the real eligibility instant; no completion claim."
         },
         {
           "id": "T03-R10-complete-review-state-matrix",
@@ -17933,7 +17933,60 @@
           "evidence": "T03-R10 review-state matrix is executed within documented App/installed evidence boundaries. Matrix18 is a clean top-level installed PASS adding host-executed foreign-owner held read/export proof and owner-draft isolation; matrix16/18 also cover unavailable keyboard traversal to Export, cancellation/composer focus, native cancelled export, offline retry, stale conflict, idempotency, IME, focus fallback, read-only workbench and live-memory receipts. Browser receipts cover owner draft isolation, foreign-owner late rows/export, host-binding stale mutation rejection, held source detail cancellation, empty/loading/denied/IME/focus rows. No row is left unexecuted; applicability boundaries are recorded in the inventory."
         }
       ],
-      "commands": [],
+      "commands": [
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/installed-desktop-verification.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-12-02T02:02:36.021202Z",
+          "endedAt": "2026-12-02T02:02:39.081156Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/m05-elapsed-proof-unit-20261202.log",
+          "logDigest": "81adef74088426ef9fce3ebe1b3cff26d4214ff9472126a5a2f71926b9e8d4a9"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-12-02T02:02:39.081490Z",
+          "endedAt": "2026-12-02T02:02:40.414514Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/m05-elapsed-proof-typecheck-20261202.log",
+          "logDigest": "87c4e2ef21f0e2a19f1bb84966cb1faa52c7723ed2cf8527048e77234508d818"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m05",
+          "executableIdentity": "corepack",
+          "startedAt": "2026-12-02T02:02:40.417160Z",
+          "endedAt": "2026-12-02T02:03:03.399609Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m05-logs/m05-elapsed-proof-lint-20261202.log",
+          "logDigest": "6eec82c1b6aa101971c43c2ea145e80825d9821bc3b3b0ebb5765f8cbae17ecc"
+        }
+      ],
       "artifactRefs": [
         "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
         "docs/implementation/v3/M05-R10-inventory-20261201.json",
@@ -17974,7 +18027,12 @@
         "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-clean-20261201.json",
         "docs/implementation/v3/m05-logs/m05-r10-installed-matrix16-enabled-20261201.log",
         "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-clean-20261201.json",
-        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-enabled-20261201.log"
+        "docs/implementation/v3/m05-logs/m05-r10-installed-matrix18-enabled-20261201.log",
+        "docs/implementation/v3/M05-elapsed-retention-prep-20261202.json",
+        "docs/implementation/v3/m05-logs/m05-elapsed-proof-unit-20261202.log",
+        "docs/implementation/v3/m05-logs/m05-elapsed-proof-typecheck-20261202.log",
+        "docs/implementation/v3/m05-logs/m05-elapsed-proof-lint-20261202.log",
+        "docs/implementation/v3/m05-logs/m05-elapsed-proof-gate-20261202.log"
       ]
     }
   ],
@@ -19097,6 +19155,7 @@
     "docs/implementation/v3/M05-continuation-history.json",
     "docs/implementation/v3/M05-continuation-review.json",
     "docs/implementation/v3/M05-dependency-windows-ci-43710475131.json",
+    "docs/implementation/v3/M05-elapsed-retention-prep-20261202.json",
     "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
     "docs/implementation/v3/M05-evidence-integrity.json",
     "docs/implementation/v3/M05-faq-readiness-review-43724428807.json",
@@ -19750,6 +19809,10 @@
     "docs/implementation/v3/m05-logs/initial-red.log",
     "docs/implementation/v3/m05-logs/lifecycle-first.log",
     "docs/implementation/v3/m05-logs/lifecycle-red.log",
+    "docs/implementation/v3/m05-logs/m05-elapsed-proof-gate-20261202.log",
+    "docs/implementation/v3/m05-logs/m05-elapsed-proof-lint-20261202.log",
+    "docs/implementation/v3/m05-logs/m05-elapsed-proof-typecheck-20261202.log",
+    "docs/implementation/v3/m05-logs/m05-elapsed-proof-unit-20261202.log",
     "docs/implementation/v3/m05-logs/m05-floating-reload-focused-20261201.log",
     "docs/implementation/v3/m05-logs/m05-installed-verification-unit-20261201.log",
     "docs/implementation/v3/m05-logs/m05-project-memory-browser-full-20261201.log",
@@ -24348,6 +24411,7 @@
     "scripts/verify-current-pi-ui.ts",
     "scripts/verify-desktop.ts",
     "scripts/verify-installed-desktop.ts",
+    "scripts/verify-m05-elapsed-retention.ts",
     "scripts/verify-m05-evidence.ts",
     "scripts/verify-official-distributions.ts",
     "scripts/verify-packaged-providers.ts",
