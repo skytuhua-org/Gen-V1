@@ -63,6 +63,35 @@ Each row carries a `kind`, so a refusal cannot be mistaken for an executed denia
 | Refusal vs executed rows | The `kind` column above. Every `PRE_LAUNCH_REFUSAL` PASS records `workloadLaunched:false` and the expected error code. |
 | Kill/cleanup | `forced-kill-cleanup` first observes the running state (profile mapping present, root ACE present). After `terminate()`, the workload, its child, the ACE, the mapping, staging and ledger are all gone. `crash-orphan-sweep` kills the packaged launcher itself, observes the orphan, and checks that the packaged sweep removes it. `concurrent-kill-isolation-*`: killing one user's workload leaves the other user's workload, child, ACE and profile mapping intact until that user's own termination, which then cleans up. Both kill orders were run. |
 
+## EVIDENCE_MISMATCH: successor harness pending regeneration
+
+The committed JSON artifact was produced by harness blob `cadc70a438c5009d00614358a5de5b9737210895` (PR #3221). The harness has since been hardened in response to the independent review, so the committed artifact no longer matches it. Regeneration is held until the backend and host-wiring changes in #3211 and #3224 merge, or until a stable candidate head is designated. Until then, the artifact is the #3221 evidence and is not evidence for the hardened harness.
+
+Harness changes:
+
+- **ACL reads are tri-state.** A read is `PRESENT`, `ABSENT` or `UNKNOWN`. A failed or unreadable SDDL read is `UNKNOWN` and never counts as cleanup.
+- **Network classification is narrower.** `EACCES`/`EPERM` is an explicit denial. `ECONNREFUSED`, `ENETUNREACH` and `EHOSTUNREACH` are network refusals. Any other error, such as `ENOTFOUND`, `ESERVFAIL`, `ECONNRESET` or `EAI_AGAIN`, is `INCONCLUSIVE` instead of a PASS.
+- **Junction rows are split.**
+  - `runtime-junction-create` records that the workload cannot create a junction.
+  - `host-junction-swap-midrun` covers a real mid-run swap. The host replaces a granted directory with a junction to an outside directory, an unconfined read through it succeeds, and then the confined workload's read is classified.
+- **Per-user install is gated.** If a per-user install fails, the run aborts with no fallback to administrator or unpacked resources, and a `per-user-install` row is added.
+- **New firewall runs (`--firewall-runs 1`).**
+  - A matrix runs with all firewall profiles ON.
+  - A negative control adds an outbound-block rule. These rows must come out `BLOCKED`/`CONTROL_UNREACHABLE` and are FAIL if they PASS.
+  - The prior profile state is restored, with a SYSTEM scheduled task as a safety net.
+- **R5 cross-user rows.** Each user's confined workload probes the peer user's live staging status file and AppContainer profile folder.
+  - The staging row requires an unconfined positive control.
+  - When the peer's unconfined user is also denied, the profile row is marked `aclCeiling`.
+- **Environment rows (T04, synthetic markers only).**
+  - `no-ambient-secret`: a marker set in the launcher's environment reaches an unconfined child but not the confined workload.
+  - `environment-allowlist-delivery`: an allowlisted marker reaches only the launch that requested it.
+  - `cwd-outside-roots-refused` is a pre-launch refusal.
+- **Rows recorded as BLOCKED with reasons.**
+  - `secret-ref-revocation-isolation`: the backend resolves no `secretRefs`.
+  - `restart-approval-revocation`: approval is enforced by host composition, which this harness does not drive.
+
+A local structure-validation run of the hardened harness (not committed, and not proof for any merged head) used the 0.6.5 package built from `00a315f11`. It produced 70 rows: 68 PASS and the 2 BLOCKED-by-design rows above. Two temporary standard users installed the package per-user; both installs exited 0 and their manifests verified. The profiles-ON run had all three profiles ON. Both negative controls came out `BLOCKED`/`CONTROL_UNREACHABLE`. The firewall was restored to OFF with 0 proof rules left.
+
 ## Reproduce
 
 Packaging inputs (free): CPython 3.14.9 (NuGet), the pinned Hermes and integration wheels,

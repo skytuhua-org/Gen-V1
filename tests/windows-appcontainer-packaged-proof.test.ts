@@ -141,8 +141,14 @@ describe.skipIf(!existsSync(artifactPath))('committed packaged-launcher candidat
     expect(binding.rebuild.matchesPackaged).toBe(true);
     expect(binding.rebuild.sha256).toBe(binding.inputs.launcherSha256);
     expect(artifact.matrixRun.launcherSha256).toBe(binding.inputs.launcherSha256);
-    expect(artifact.harness.gitBlobSha).toBe(gitBlobOf(readFileSync(join(repo, 'scripts', 'prove-windows-appcontainer-packaged.ts'))));
     expect(artifact.matrixRun.hostTokenContext).toMatchObject({integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false});
+  });
+  it('is either produced by the current harness or documented as EVIDENCE_MISMATCH', () => {
+    const current = gitBlobOf(readFileSync(join(repo, 'scripts', 'prove-windows-appcontainer-packaged.ts')));
+    if (artifact.harness.gitBlobSha === current) return;
+    const doc = readFileSync(join(repo, 'docs', 'implementation', 'v3', 'm03-windows-appcontainer-packaged-proof.md'), 'utf8');
+    expect(doc).toContain('EVIDENCE_MISMATCH');
+    expect(doc).toContain(artifact.harness.gitBlobSha);
   });
   it('keeps row kinds honest', () => {
     for (const row of artifact.cases) {
@@ -170,6 +176,7 @@ describe('firewall profile rows', () => {
     const leaky = {...blocked, cases: blocked.cases.map(row => ({...row, status: 'PASS', evidence: {...row.evidence, reason: 'CONTROL_REACHED_CONFINED_NO_ANSWER'}}))};
     expect(composeFirewallRows(true, on, leaky, {exitCode: 0, rulesLeft: 0}).find(row => row.caseId === 'negative-control-tcp-public')!.status).toBe('FAIL');
     expect(composeFirewallRows(true, {...on, ...fw('OFF')}, blocked, {exitCode: 0, rulesLeft: 0})[0]!.status).toBe('FAIL');
+    expect(composeFirewallRows(true, on, blocked, null).at(-1)!.status).toBe('INCONCLUSIVE');
     expect(composeFirewallRows(true, on, blocked, {exitCode: 0, rulesLeft: 1}).at(-1)!.status).toBe('FAIL');
   });
 });
