@@ -3694,6 +3694,7 @@
     "tests/capabilities.test.ts",
     "tests/capture-ui/helpers-edges.test.ts",
     "tests/capture-ui/recording-cursor.test.ts",
+    "tests/chat-backdrop.test.ts",
     "tests/chat-gesture-audit.test.ts",
     "tests/chat-layout.test.ts",
     "tests/checkpoint-list-cursor.test.ts",
