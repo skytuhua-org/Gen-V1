@@ -3,12 +3,17 @@ import { sameContext } from "./ipc.ts";
 
 const PREFIX = "[harness-input:v1] ";
 
+/** The model-visible body of the canonical input envelope. */
+export function encodeSemanticInput(input: StartRun): string {
+  return JSON.stringify({ prompt: input.prompt, resources: input.resources.map(({ id, kind, label, writable }) => ({ id, kind, label, writable })) });
+}
+
 /** The first line is application-owned. User text is never searched for markers. */
 export function encodeInput(input: StartRun & { inputIds?: string[] }): string {
   const inputIds = input.inputIds ?? [input.inputId];
   if (!inputIds.length || inputIds[0] !== input.inputId || inputIds.some(id => typeof id !== "string" || !id)) throw new Error("Invalid application input envelope IDs.");
   return PREFIX + JSON.stringify({ inputId: input.inputId, inputIds, threadId: input.threadId, runId: input.runId, epoch: input.epoch }) + "\n" +
-    JSON.stringify({ prompt: input.prompt, resources: input.resources.map(({ id, kind, label, writable }) => ({ id, kind, label, writable })) });
+    encodeSemanticInput(input);
 }
 
 /** Read only application metadata leading a user message, never its opaque prompt. */

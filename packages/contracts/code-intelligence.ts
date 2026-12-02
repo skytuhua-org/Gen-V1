@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { Sha256Hex } from './hashing.ts';
 
 /** M07 code-intelligence contracts: revision-aware diagnostics, bounded
  * semantic navigation, exact edit previews, safe rename and a restricted
  * debugger workflow. A diagnostic observation is never task completion by
  * itself; a preview frame never authorizes a write. */
 
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 const nonEmpty = z.string().min(1).max(4096);
 
 const rangeEncodingSchema = z.enum(["UTF8", "UTF16", "UTF32"]);
@@ -27,7 +28,6 @@ const codeRangeSchema = z.strictObject({
 export type CodeRange = z.infer<typeof codeRangeSchema>;
 
 const diagnosticSeveritySchema = z.enum(["error", "warning", "information", "hint"]);
-export type DiagnosticSeverity = z.infer<typeof diagnosticSeveritySchema>;
 
 const codeDiagnosticSchema = z.strictObject({
   path: nonEmpty,
@@ -96,11 +96,13 @@ const textEditSchema = z.strictObject({
 });
 export type TextEdit = z.infer<typeof textEditSchema>;
 
+export const renamePlanIdSchema = z.uuidv4();
+
 /** First version supports text edits to existing files only. create/delete/
  * move/resource operations and ungranted roots are rejected. */
 export const renamePlanV1Schema = z.strictObject({
   version: z.literal(1),
-  planId: nonEmpty,
+  planId: renamePlanIdSchema,
   workspaceIdentity: nonEmpty,
   serverVersion: z.string().max(512),
   sourceVersions: z.array(z.strictObject({
@@ -169,4 +171,6 @@ export const CODE_INTELLIGENCE_LIMITS = Object.freeze({
   renameFiles: 256,
   debugStackFrames: 100,
   debugVariables: 100,
+  debugThreads: 100,
+  debugScopes: 100,
 });
