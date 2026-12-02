@@ -99,6 +99,9 @@ export function Comparison({element:{props}}:ComponentRenderProps){
   const embeddedMeasurements=Boolean(p.measurements&&!p.placeSelection);
   const measuredPreference=embeddedMeasurements&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
   const linkedPlace=useContext(LinkedPlaceComparison)&&Boolean(p.placeSelection);
+  const placeScope=p.placeSelection&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true
+    ?JSON.stringify([artifact.threadId,artifact.artifactId,artifact.revision,p.actionId,p.dataBinding,p.stateKey,p.placeSelection.dataBinding,p.placeSelection.stateKey]):undefined;
+  const placeProposal=linkedPlace&&placeScope!==undefined;
   const raw=store.get(inputPath(p.dataBinding)),rawPlaces=p.placeSelection?store.get(inputPath(p.placeSelection.dataBinding)):undefined;
   const data=useMemo(()=>readComparison(raw),[raw]),options=data?.options??[];
   const points=useMemo(()=>readComparisonPoints(rawPlaces),[rawPlaces]);
@@ -117,8 +120,8 @@ export function Comparison({element:{props}}:ComponentRenderProps){
   const [observed,setObserved]=useState(false),[measurementsOpen,setMeasurementsOpen]=useState(false);
   const measurementsId=useId(),choiceDescriptionId=useId();
   const [preferenceReceipt,setPreferenceReceipt]=useState<string|null>(null);
-  const [submittedPreference,setSubmittedPreference]=useState<{scope:string;optionId:string;label:string}|null>(null);
-  const preferenceInFlight=useRef<typeof submittedPreference>(null);
+  const [submittedChoice,setSubmittedChoice]=useState<{scope:string;optionId:string;label:string}|null>(null);
+  const choiceInFlight=useRef<typeof submittedChoice>(null);
   const preferenceNotice=useRef<HTMLSpanElement>(null),playedPreferenceCue=useRef<string|null>(null);
   const previousChoice=useRef(selected?.id);
   useEffect(()=>{
@@ -137,14 +140,18 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     currentPreference.current=preferenceKey;
     if(currentScope.current===preferenceScope)return;
     currentScope.current=preferenceScope;
-    preferenceInFlight.current=null;
-    setSubmittedPreference(null);
+    choiceInFlight.current=null;
+    setSubmittedChoice(null);
     setPreferenceReceipt(null);
     playedPreferenceCue.current=null;
   },[preferenceKey,preferenceScope]);
   const preferenceAccepted=preferenceKey!==null&&preferenceKey===preferenceReceipt;
-  const pendingPreference=action.busy&&submittedPreference?.scope===preferenceScope?submittedPreference:null;
+  const pendingPreference=action.busy&&submittedChoice?.scope===preferenceScope?submittedChoice:null;
   const showPendingPreference=pendingPreference!==null&&pendingPreference.optionId!==selected?.id;
+  const pendingPlace=placeScope&&action.busy&&submittedChoice?.scope===placeScope?submittedChoice:null;
+  const placeAction=placeProposal||pendingPlace!==null;
+  const placeLabel=pendingPlace?.label??selectedPoint?.label??selected?.label;
+  const showReceipt=proposed&&(!placeAction||!action.busy);
   const preferencePhase=action.busy?'sending':preferenceAccepted?'sent':'ready';
   useLayoutEffect(()=>{
     if(!preferenceAccepted||playedPreferenceCue.current===preferenceReceipt)return;
@@ -153,10 +160,10 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     return ()=>motion?.cancel();
   },[preferenceAccepted,preferenceReceipt]);
   useEffect(()=>{
-    if(!proposed)return;
+    if(!showReceipt)return;
     const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
     return ()=>motion?.cancel();
-  },[proposed]);
+  },[showReceipt]);
   useEffect(()=>{
     if(!placeComparison||!selected?.id)return;
     const scroller=table.current?.parentElement,active=table.current?.querySelector('[role="radio"][aria-checked="true"]');
@@ -199,7 +206,8 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </button>;
   };
   const submit=async()=>{
-    if(!p.actionId||!selected||measuredPreference&&(!preferenceScope||preferenceAccepted||action.busy||preferenceInFlight.current))return;
+    if(!p.actionId||!selected||measuredPreference&&(!preferenceScope||preferenceAccepted||action.busy||choiceInFlight.current)||
+        placeAction&&(proposed||action.busy||choiceInFlight.current))return;
     if(p.placeSelection){
       const currentPoints=readComparisonPoints(store.get(inputPath(p.placeSelection.dataBinding)));
       const selectedId=store.get(statePath(p.placeSelection.stateKey));
@@ -212,15 +220,16 @@ export function Comparison({element:{props}}:ComponentRenderProps){
       setSelectionError('');
     }
     const payload={optionId:selected.id,label:selected.label};
-    const attempt=preferenceScope?{scope:preferenceScope,...payload}:null;
+    const scope=preferenceScope??(placeProposal?placeScope:undefined);
+    const attempt=scope?{scope,...payload}:null;
     if(attempt){
-      preferenceInFlight.current=attempt;
-      setSubmittedPreference(attempt);
+      choiceInFlight.current=attempt;
+      setSubmittedChoice(attempt);
     }
     const accepted=await action.run(p.actionId,payload);
-    if(attempt&&preferenceInFlight.current===attempt){
-      preferenceInFlight.current=null;
-      setSubmittedPreference(null);
+    if(attempt&&choiceInFlight.current===attempt){
+      choiceInFlight.current=null;
+      setSubmittedChoice(null);
     }
     if(!accepted)return;
     if(measuredPreference){
@@ -240,8 +249,10 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     </div>)}
   </div>;
   const preferenceLabels={ready:p.actionLabel??'Save preference',sending:'Submitting…',sent:'Preference submitted'};
+  const placeLabels={ready:p.actionLabel??'Propose place',sending:'Submitting…'};
+  const placePhase=action.busy?'sending':'ready';
   return <section className="everyday-comparison" data-measurements={Boolean(p.measurements)} data-inline-choices={inlineChoices} data-place-comparison={placeComparison}
-    data-measured-preference={measuredPreference||undefined} aria-label={data.title??'Comparison'}>
+    data-measured-preference={measuredPreference||undefined} data-place-proposal={placeAction||undefined} aria-label={data.title??'Comparison'}>
     <header className="everyday-heading">{data.title&&data.title!==outer?<h3>{data.title}</h3>:!linkedPlace&&<span/>}<label className="everyday-difference-toggle"><input type="checkbox" checked={differencesOnly} onChange={event=>filter(event.target.checked)}/>Hide matching values</label></header>
     {!inlineChoices&&<div className="everyday-option-grid" role="radiogroup" aria-label="Options">{options.map(choose)}</div>}
     {p.placeSelection?<TableScroll label="Place comparison columns">{comparisonTable}</TableScroll>:comparisonTable}
@@ -260,12 +271,20 @@ export function Comparison({element:{props}}:ComponentRenderProps){
         {Object.entries(preferenceLabels).map(([phase,label])=><span key={phase} ref={phase==='sent'?preferenceNotice:undefined} data-active={phase===preferencePhase||undefined} aria-hidden="true">{label}</span>)}
       </button>
     </>:<>
-      {inlineChoices&&selected&&<p aria-live="polite">
-        {!linkedPlace&&<span>{p.placeSelection?'Selected place':'Selected plan'}</span>}
-        <strong>{selectedPoint?.label??selected.label}</strong>
-        {proposed&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}
+      {inlineChoices&&(selected||pendingPlace)&&<p aria-live="polite">
+        {!linkedPlace&&!placeAction&&<span>{p.placeSelection?'Selected place':'Selected plan'}</span>}
+        <strong>{placeLabel}</strong>
+        {showReceipt&&<span ref={receipt} className="everyday-preference-receipt"><Check size={13} aria-hidden="true"/>{p.placeSelection?'Place proposed':'Preference submitted'}</span>}
       </p>}
-      <button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>
+      {placeAction? <>
+        <button type="button" className="primary everyday-place-action" data-phase={placePhase}
+          aria-disabled={!selected||action.busy||proposed||undefined} aria-busy={action.busy||undefined}
+          aria-label={placeLabels[placePhase]} aria-describedby={placeLabel?choiceDescriptionId:undefined} onClick={()=>void submit()}>
+          <span aria-hidden="true">{Object.entries(placeLabels).map(([phase,label])=><span key={phase} data-active={phase===placePhase||undefined}>{label}</span>)}</span>
+          <ArrowUpRight size={13} aria-hidden="true"/>
+        </button>
+        {placeLabel&&<span id={choiceDescriptionId} hidden>{pendingPlace?`Proposing ${pendingPlace.label}`:`Selected place ${placeLabel}`}</span>}
+      </>:<button type="button" className="primary" disabled={!selected||action.busy||proposed} onClick={()=>void submit()}>{action.busy?'Submitting…':p.actionLabel??(selected?`Continue with ${selected.label}`:'Propose place')}<ArrowUpRight size={13}/></button>}
     </>}</footer>}
     {measuredPreference&&<span className="sr-only" role="status">{preferenceAccepted?'Preference submitted':''}</span>}
     {(selectionError||action.error)&&<p className="error-text" role="status">{selectionError||action.error}</p>}{!measuredPreference&&<Source text={data.source}/>}

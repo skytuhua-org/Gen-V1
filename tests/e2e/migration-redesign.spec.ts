@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { taskDesignScenes } from '../../scripts/task-design-scenes';
 import { migrationSpec } from '../../scripts/review-fixtures';
 import { openApp, reloadApp } from './app-ready';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
@@ -253,4 +254,162 @@ test('a simulated dev-server boot miss is recovered with a retry annotation', as
   expect(missed).toBe(true);
   expect(test.info().annotations.some(annotation => annotation.type === 'boot-transport-retry')).toBe(true);
   await expect(page.getByText('3 workspaces added', { exact: true })).toBeVisible();
+});
+
+const migrationTables = ['workspaces', 'users', 'projects', 'messages'] as const;
+type MigrationTable = typeof migrationTables[number];
+
+async function openStockMigration(page: Page, motion: 'full' | 'reduced' | 'off') {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
+  const scene = taskDesignScenes().find(item => item.id === 'migration')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, { table: 'projects' });
+  snapshot.settings.theme = 'dark';
+  if (motion === 'off') snapshot.settings.preferences = { motion: 'off' };
+  Object.assign(snapshot.artifacts[0], { title: scene.title, actions: {} });
+  Object.assign(snapshot.messages[0], { role: 'user', content: scene.request });
+  Object.assign(snapshot.threads[0], { title: scene.threadTitle ?? 'Ownership migration', projectName: 'Task-specific interface review' });
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await openApp(page);
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+  const artifact = page.getByRole('region', { name: scene.title, exact: true });
+  const tab = (name: MigrationTable) => artifact.getByRole('tab', { name, exact: true });
+  const panel = (name: MigrationTable) => artifact.getByRole('tabpanel', { name, exact: true });
+  const migrationSchema = structuredClone(scene.inputs.migrationSchema) as { nodes: { id: string; status?: string }[] };
+  const workspaceIds = (scene.inputs.workspaces as { id: string }[]).map(workspace => workspace.id);
+  const publish = async (name: MigrationTable, count: number, detail?: string) => {
+    const rows = scene.inputs[name] as { id: string; name: string; workspace: string | null }[];
+    const isWorkspace = name === 'workspaces';
+    const change = isWorkspace ? 'added' : 'updated';
+    host.setInput(name, isWorkspace ? rows : rows.map((row, index) => ({ ...row, workspace: workspaceIds[index] })));
+    host.setInput(name + 'Changes', { revision: count + 1, activeRowId: rows[0]!.id,
+      rows: rows.map(row => ({ id: row.id, status: change,
+        cells: [{ key: isWorkspace ? 'name' : 'workspace', status: change, ...(isWorkspace ? {} : { before: null }) }] })) });
+    migrationSchema.nodes.find(node => node.id === name)!.status = 'success';
+    host.setInput('migrationSchema', structuredClone(migrationSchema));
+    const finished = migrationSchema.nodes.every(node => node.status === 'success');
+    host.setInput('migrationTabs', { detail: detail ?? (finished ? 'All supplied assignments reviewed' : 'Inspect the accepted assignments'),
+      status: finished ? 'success' : 'running',
+      items: migrationTables.map(label => ({ label, status: migrationSchema.nodes.find(node => node.id === label)?.status ?? 'neutral' })) });
+    host.setInput('migrationSummary', `**2 workspace records** · **${count} of 6 assignments reviewed**`);
+    const workspaceRecords = migrationSchema.nodes.find(node => node.id === 'workspaces')?.status === 'success' ? workspaceIds.length : 0;
+    host.setInput('progress', count + workspaceRecords);
+    await host.publish();
+  };
+  return { artifact, tab, panel, publish, host };
+}
+
+async function watchMigrationTabMotion(page: Page) {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    const cues: { name: string; opacity: number[]; duration: number }[] = [];
+    Object.assign(window, { migrationTabCues: cues });
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches('.task-tab-panel') && animation.effect instanceof KeyframeEffect) {
+        const tab = document.getElementById(this.getAttribute('aria-labelledby') ?? '');
+        cues.push({ name: tab?.querySelector('.task-tab-label')?.textContent ?? '',
+          opacity: animation.effect.getKeyframes().map(frame => Number(frame.opacity)),
+          duration: Number(animation.effect.getTiming().duration) });
+      }
+      return animation;
+    };
+  });
+  return () => page.evaluate(() =>
+    (window as unknown as { migrationTabCues: { name: string; opacity: number[]; duration: number }[] }).migrationTabCues);
+}
+
+for (const motion of ['full', 'reduced', 'off'] as const) {
+  test(`desktop stock migration anchors Projects while another table accepts (${motion})`, async ({ page }) => {
+    const cellCues = await watchMigrationCellMotion(page);
+    const tabCues = await watchMigrationTabMotion(page);
+    const { artifact, tab, panel, publish, host } = await openStockMigration(page, motion);
+    const projects = tab('projects');
+    const table = panel('projects').getByRole('table');
+    const row = table.locator('tr[data-row-id="projects-1"]');
+    const map = artifact.locator('.task-map-layout');
+    const marker = artifact.locator('.migration-running-status[role=status]');
+    const slots = migrationTables.map(name => tab(name).locator('.task-tab-status-slot'));
+    const geometry = () => Promise.all([projects, table, row, map, ...slots].map(target => target.boundingBox()));
+    await expect(row).toContainText('NULL');
+    await expect(marker).toHaveText('');
+    await expect(projects).toHaveAccessibleDescription('Awaiting review');
+    await page.evaluate(() => document.fonts.ready);
+    await projects.focus();
+    const mounted = await Promise.all([projects, table, row, map, marker, ...slots].map(target => target.elementHandle()));
+    const before = await geometry();
+    expect(before.slice(4).map(box => box?.width)).toEqual([14, 14, 14, 14]);
+
+    await publish('users', 2);
+    await expect(artifact.getByText('2 of 6 assignments reviewed', { exact: true })).toBeVisible();
+    await expect(tab('users')).toHaveAccessibleDescription('Reviewed');
+    await expect(projects).toHaveAccessibleDescription('Awaiting review');
+    await expect(projects).toHaveAttribute('aria-selected', 'true');
+    await expect(projects).toBeFocused();
+    await expect(row).toContainText('NULL');
+    expect(await geometry()).toEqual(before);
+    await expect(artifact.getByText('Inspect the accepted assignments', { exact: true })).toHaveCount(0);
+    await expect(marker).toHaveText('Review in progress');
+    const spinner = marker.locator('svg');
+    await expect(spinner).toBeVisible();
+    const spinnerBox = (await spinner.boundingBox())!;
+    const projectsBox = before[0]!;
+    expect(spinnerBox.y).toBeGreaterThanOrEqual(projectsBox.y);
+    expect(spinnerBox.y + spinnerBox.height).toBeLessThanOrEqual(projectsBox.y + projectsBox.height);
+    expect(await spinner.evaluate(node => node.getAnimations().some(animation => animation.playState === 'running'))).toBe(motion === 'full');
+    expect(await cellCues()).toEqual([]);
+    expect(await tabCues()).toEqual([]);
+
+    await publish('projects', 4);
+    const workspace = row.locator('td[data-column-key="workspace"]');
+    await expect(workspace.locator('.task-table-before')).toHaveText('NULL');
+    await expect(workspace.locator('.task-table-value')).toHaveText('workspaces-1');
+    await expect(tab('projects')).toHaveAccessibleDescription('Reviewed');
+    await expect(projects).toBeFocused();
+    expect(await projects.boundingBox()).toEqual(projectsBox);
+    const expectedCells = motion === 'full'
+      ? ['projects-1:highlight', 'projects-1:value', 'projects-2:highlight', 'projects-2:value']
+      : [];
+    expect((await cellCues()).sort()).toEqual(expectedCells.sort());
+    expect(await tabCues()).toEqual([]);
+
+    await publish('workspaces', 4);
+    await expect(tab('workspaces')).toHaveAccessibleDescription('Reviewed');
+    await publish('messages', 6);
+    await expect(artifact.getByText('6 of 6 assignments reviewed', { exact: true })).toBeVisible();
+    await expect(marker).toHaveText('');
+    await expect(spinner).toHaveCount(0);
+    await expect(artifact.getByText('All supplied assignments reviewed', { exact: true })).toHaveCount(0);
+    await expect(projects).toBeFocused();
+    for (const name of migrationTables) await expect(tab(name)).toHaveAccessibleDescription('Reviewed');
+    const final = await geometry();
+    expect(final[0]).toEqual(projectsBox);
+    expect(final.slice(4)).toEqual(before.slice(4));
+    const persisted = await Promise.all([projects, table, row, map, marker, ...slots].map((target, index) =>
+      target.evaluate((node, previous) => node === previous, mounted[index])));
+    expect(persisted).toEqual(mounted.map(() => true));
+    expect((await cellCues()).sort()).toEqual(expectedCells);
+
+    await projects.press('ArrowRight');
+    await expect(tab('messages')).toBeFocused();
+    await expect(tab('messages')).toHaveAttribute('aria-selected', 'true');
+    await expect(panel('messages').locator('tr[data-row-id="messages-1"] td[data-column-key="workspace"] .task-table-value')).toHaveText('workspaces-1');
+    expect(await tabCues()).toEqual(motion === 'full' ? [{ name: 'messages', opacity: [.84, 1], duration: 140 }] : []);
+    expect((await cellCues()).sort()).toEqual(expectedCells);
+    expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+  });
+}
+
+test('desktop migration retains the authored status header for custom running copy', async ({ page }) => {
+  const { artifact, tab, panel, publish, host } = await openStockMigration(page, 'off');
+  const projects = tab('projects');
+  await projects.focus();
+  await publish('users', 2, 'Compare the accepted figures with the supplied source.');
+  await expect(artifact.locator('.task-tabs-operation-header')).toContainText('Compare the accepted figures with the supplied source.');
+  await expect(artifact.getByText('Review in progress', { exact: true })).toHaveCount(0);
+  await expect(projects).toBeFocused();
+  await expect(projects).toHaveAttribute('aria-selected', 'true');
+  await expect(panel('projects').getByRole('cell', { name: 'NULL', exact: true }).first()).toBeVisible();
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
 });

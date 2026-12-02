@@ -766,10 +766,7 @@ async function openPlaceComparison(page:Page){
 }
 
 type PlaceMotion={target:'selection'|'receipt';text:string;duration:number;properties:string[]};
-for(const policy of ['full','reduced'] as const)test(`the authored place comparison keeps evidence and its proposal anchored with ${policy} motion`,async({page})=>{
- const {snapshot}=authoredPlaceSnapshot();
- const host=await serveTaskFixture(page,snapshot);
- await page.emulateMedia({reducedMotion:policy==='reduced'?'reduce':'no-preference'});
+async function recordPlaceMotion(page:Page){
  await page.addInitScript(()=>{
   const original=Element.prototype.animate;
   const samples:PlaceMotion[]=[];
@@ -781,7 +778,14 @@ for(const policy of ['full','reduced'] as const)test(`the authored place compari
    return animation;
   };
  });
- const recorded=()=>page.evaluate(()=>(window as unknown as {placeMotion:PlaceMotion[]}).placeMotion);
+ return ()=>page.evaluate(()=>(window as unknown as {placeMotion:PlaceMotion[]}).placeMotion);
+}
+
+for(const policy of ['full','reduced'] as const)test(`the authored place comparison keeps evidence and its proposal anchored with ${policy} motion`,async({page})=>{
+ const {snapshot}=authoredPlaceSnapshot();
+ const host=await serveTaskFixture(page,snapshot);
+ await page.emulateMedia({reducedMotion:policy==='reduced'?'reduce':'no-preference'});
+ const recorded=await recordPlaceMotion(page);
  await openPlaceComparison(page);
  const map=page.getByRole('region',{name:'Places and route',exact:true});
  const table=page.getByRole('table',{name:'Compare options',exact:true});
@@ -860,6 +864,110 @@ for(const policy of ['full','reduced'] as const)test(`the authored place compari
   if(policy==='reduced')expect(cue.duration).toBeLessThanOrEqual(80);
   else expect(cue.duration).toBeGreaterThan(80);
  }
+});
+
+for(const policy of ['full','reduced','off'] as const)test(`the authored place comparison keeps the held proposal attributed to Fern & Fig (${policy})`,async({page})=>{
+ const {snapshot}=authoredPlaceSnapshot();
+ snapshot.settings.preferences={motion:policy==='full'?'system':policy};
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ const recorded=await recordPlaceMotion(page);
+ let accept!:()=>void;
+ const hold=new Promise<void>(resolve=>{accept=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{await hold;return {accepted:true};});
+ await openPlaceComparison(page);
+ const map=page.getByRole('region',{name:'Places and route',exact:true});
+ const table=page.getByRole('table',{name:'Compare options',exact:true});
+ const footer=page.locator('.everyday-comparison-footer');
+ const proposal=footer.getByRole('button',{name:'Propose place',exact:true});
+ const action=footer.locator('button');
+ const fernPin=map.getByRole('button',{name:'Select Fern & Fig',exact:true});
+ const fern=table.getByRole('radio',{name:'Fern & Fig',exact:true});
+ const lumen=table.getByRole('radio',{name:'Lumen Coffee',exact:true});
+ const receipt=footer.getByText('Place proposed',{exact:true});
+ const submissions=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+ const expected=[{actionId:'proposePlace',payload:{optionId:'fern',label:'Fern & Fig'}}];
+ await expect(fern).toHaveAttribute('aria-checked','true');
+ await expect(fernPin).toHaveAttribute('aria-pressed','true');
+ await expect(footer.getByText('Fern & Fig',{exact:true})).toBeVisible();
+ await page.evaluate(()=>document.fonts.ready);
+ const initial=(await action.boundingBox())!;
+ const mounted=await action.elementHandle();
+ try{
+  await proposal.press('Enter');
+  await expect(action).toHaveAccessibleName('Submitting…');
+  await expect(action).toBeFocused();
+  await expect(action).toHaveAttribute('aria-disabled','true');
+  expect(await action.evaluate(node=>(node as HTMLButtonElement).disabled)).toBe(false);
+  expect(await action.boundingBox(),'The pending proposal keeps its ready-state box').toEqual(initial);
+  expect(await action.evaluate((node,first)=>node===first,mounted)).toBe(true);
+  await expect.poll(submissions).toEqual(expected);
+  await page.keyboard.press('Enter');
+
+  await lumen.press('Enter');
+  await expect(lumen).toBeFocused();
+  await expect(lumen).toHaveAttribute('aria-checked','true');
+  await expect(map.getByRole('button',{name:'Select Lumen Coffee',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(table.getByRole('cell',{name:'North entrance',exact:true})).toBeVisible();
+  await expect(footer.getByText('Fern & Fig',{exact:true})).toBeVisible();
+  await expect(footer.getByText('Lumen Coffee',{exact:true})).toHaveCount(0);
+  await expect(action).toHaveAccessibleDescription('Proposing Fern & Fig');
+  expect(await action.boundingBox()).toEqual(initial);
+  expect(await action.evaluate((node,first)=>node===first,mounted)).toBe(true);
+  expect(submissions()).toEqual(expected);
+ }finally{accept();}
+
+ await expect(proposal).toBeEnabled();
+ await expect(lumen).toBeFocused();
+ await expect(footer.getByText('Lumen Coffee',{exact:true})).toBeVisible();
+ await expect(action).toHaveAccessibleDescription('Selected place Lumen Coffee');
+ await expect(receipt).toHaveCount(0);
+ expect(await action.boundingBox()).toEqual(initial);
+ expect((await recorded()).filter(cue=>cue.target==='receipt')).toEqual([]);
+ await fernPin.press('Enter');
+ await expect(fernPin).toBeFocused();
+ await expect(fernPin).toHaveAttribute('aria-pressed','true');
+ await expect(fern).toHaveAttribute('aria-checked','true');
+ await expect(receipt).toHaveCount(1);
+ await expect(receipt).toBeVisible();
+ await expect(footer.getByText('Fern & Fig',{exact:true})).toBeVisible();
+ await expect(proposal).toBeDisabled();
+ expect(await action.boundingBox()).toEqual(initial);
+ expect(await action.evaluate((node,first)=>node===first,mounted)).toBe(true);
+ expect(submissions()).toEqual(expected);
+ if(policy==='off')expect(await recorded()).toEqual([]);
+ else{
+  await expect.poll(async()=>(await recorded()).filter(cue=>cue.target==='receipt').map(cue=>cue.text)).toEqual(['Place proposed']);
+  const cues=await recorded();
+  expect(cues.filter(cue=>cue.target==='selection').map(cue=>cue.text)).toEqual(['Lumen Coffee','Fern & Fig']);
+  for(const cue of cues){
+   expect(cue.properties).toEqual(['opacity']);
+   expect(cue.duration).toBeGreaterThan(0);
+   if(policy==='reduced')expect(cue.duration).toBeLessThanOrEqual(80);
+   else expect(cue.duration).toBeGreaterThan(80);
+  }
+ }
+});
+
+test('the authored place comparison keeps the registered request on the ordinary proposal flow',async({page})=>{
+ const {snapshot}=authoredPlaceSnapshot();
+ snapshot.artifacts[0].actions.proposePlace={kind:'request',requestId:'fixture-place-review',requestRevision:1};
+ let accept!:()=>void;
+ const hold=new Promise<void>(resolve=>{accept=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{await hold;return {accepted:true};});
+ await openPlaceComparison(page);
+ const footer=page.locator('.everyday-comparison-footer');
+ const submits=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>payload.payload);
+ try{
+  await footer.getByRole('button',{name:'Propose place',exact:true}).press('Enter');
+  const action=footer.getByRole('button',{name:'Submitting…',exact:true});
+  await expect(action).toBeDisabled();
+  expect(await action.evaluate(node=>(node as HTMLButtonElement).disabled)).toBe(true);
+  await expect.poll(submits).toEqual([{optionId:'fern',label:'Fern & Fig'}]);
+ }finally{accept();}
+ await expect(footer.getByText('Place proposed',{exact:true})).toBeVisible();
+ await page.getByRole('radio',{name:'Lumen Coffee',exact:true}).press('Enter');
+ await expect(footer.getByRole('button',{name:'Propose place',exact:true})).toBeEnabled();
+ await expect(footer.getByText('Place proposed',{exact:true})).toHaveCount(0);
 });
 
 test('the authored place comparison keeps mounted evidence and rejects a stale proposal receipt',async({page})=>{

@@ -609,18 +609,32 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
   const parsed = tabStateData.safeParse(typeof props.statusBinding === 'string' ? store.get(`/inputs/${props.statusBinding}`) : undefined);
   const source = parsed.success ? parsed.data : undefined;
   const selected = source?.items.find(item => item.label === active);
+  const matchingMigrationTabs = section === 'records' && source && !source.title && labels.length > 0 &&
+    source.items.length === labels.length && labels.every(label => source.items.some(item => item.label === label)) &&
+    source.items.every(item => item.status === 'neutral' || item.status === 'success');
+  const reviewedTabs = source?.items.filter(item => item.status === 'success').length ?? 0;
+  const migrationRunning = matchingMigrationTabs && source.status === 'running' &&
+    source.detail === 'Inspect the accepted assignments' && reviewedTabs > 0 && reviewedTabs < labels.length;
+  const stockMigrationReview = matchingMigrationTabs && (
+    (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments' && reviewedTabs === 0) ||
+    migrationRunning ||
+    (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && reviewedTabs === labels.length)
+  );
   const redundantMigrationHeader = section === 'records' && source && !source.title && (
-    (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments') ||
+    (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments') || migrationRunning ||
     (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && labels.length > 0 &&
       labels.every(label => source.items.find(item => item.label === label)?.status === 'success'))
   );
   if (new Set(labels).size !== labels.length) return <p role="alert">This saved tab view is invalid because its labels are not unique.</p>;
-  return <div className={source ? 'task-tabs-operation' : undefined}>
+  return <div className={source ? 'task-tabs-operation' : undefined} data-stock-migration-review={stockMigrationReview || undefined}>
     {source && !redundantMigrationHeader && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
     <div ref={strip} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined} data-record-views={recordViews || undefined}>{labels.map((label, i) => {
       const status = source?.items.find(item => item.label === label)?.status;
-      return <button type="button" key={i} id={`${tabId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-controls={active === label || visited.has(label) ? `${tabId}-view-${i}` : undefined} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus({preventScroll:true}); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && (!recordViews || (status && status !== 'neutral')) && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
+      return <button type="button" key={i} id={`${tabId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-description={stockMigrationReview ? status === 'success' ? 'Reviewed' : 'Awaiting review' : undefined} aria-controls={active === label || visited.has(label) ? `${tabId}-view-${i}` : undefined} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus({preventScroll:true}); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'instant' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && (stockMigrationReview || !recordViews || (status && status !== 'neutral')) && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
     })}</div>
+    {stockMigrationReview && <span className="migration-running-status" role="status">
+      {migrationRunning && <><StatusIcon status="running" /><span className="sr-only">Review in progress</span></>}
+    </span>}
     {Children.toArray(children).map((child, i) => {
       const label = labels[i];
       if (active !== label && !visited.has(label)) return null;
