@@ -235,6 +235,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .artifact-frame-canvas>.artifact-body { padding:4px 0 0; }
 .save-state { color:var(--muted); padding:4px; font-size:10px; flex-shrink:0; max-width:170px; text-align:left; }
 .save-state span { overflow-wrap:anywhere; }
+.save-state>svg { flex:none; }
 .save-state:hover { color:var(--accent); }
 .artifact-expanded { position:fixed; z-index:40; inset:24px; width:auto; max-width:1280px; margin:0 auto; display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--border); border-radius:15px; overflow:hidden; }
 .artifact-expanded.artifact-width-compact { max-width:680px; }
