@@ -43,14 +43,20 @@ transport.
 | Root overlap variants | `CAPABILITY_DENIED`; zero backend launches; disjoint roots launch | PASS (synthetic) |
 | Non-Windows host | `HOLD_PLATFORM_PROOF`; zero launches | PASS on Linux CI only (skipped on Windows) |
 | Native kill, natural exit and stdin transport | no `gen-m03-*` staging left | PASS natively in `windows-appcontainer-host-wiring.test.ts` |
-| Native lifecycle under the packaged launcher | — | **BLOCKED**: needs #3195 and #3201 merged, then a packaged build |
+| Native lifecycle under the packaged launcher | — | **BLOCKED**: needs #3201 merged, then a packaged build |
 | Revocation while running | — | **HOLD**: config is read once at startup, so revocation takes effect on restart only. Live revocation needs the approval verifier (V1-V3). |
 
-## Native proof regeneration (prepared, not run)
+## Native proof regeneration
 
-**BLOCKED** until #3195 lands on `main`. The launcher changed after the
-committed candidate proof, so the host rejects that proof with
-`EVIDENCE_MISMATCH`.
+The proof was regenerated after #3195 merged, in #3207 (not merged):
+- **Source:** `main` at `2ca58bd67`.
+- **Account:** a temporary account in `Users` only, at Medium integrity, not
+  elevated and not an administrator.
+- **Result:** 31/31 PASS.
+- **Launcher:** `a750d673…`, reproduced by an Administrator rebuild.
+
+That run followed this procedure. Repeat it whenever the launcher, backend or
+proof-script source changes.
 
 1. On `main` after the merge, with a clean worktree, run
    `pnpm exec tsx scripts/build-windows-appcontainer-launcher.ts`. Record the
