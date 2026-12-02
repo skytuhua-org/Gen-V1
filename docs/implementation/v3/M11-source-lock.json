@@ -17,7 +17,7 @@
     },
     {
       "path": "scripts/public-source-files.json",
-      "blobSha": "6bb9799b82b753fb03d98e2e7c28ba8dcf100476"
+      "blobSha": "546f2c0aa0b941444d7e7acfb5843881750bbaec"
     },
     {
       "path": "packages/contracts/index.ts",
@@ -33,7 +33,7 @@
     },
     {
       "path": "packages/core/capability-flags.ts",
-      "blobSha": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840"
+      "blobSha": "f2da2fc15ebd53a3e155a17522cf6e4fd6c48ce8"
     },
     {
       "path": "packages/runtime/index.ts",
@@ -77,7 +77,7 @@
     },
     {
       "path": "apps/web/src/App.tsx",
-      "blobSha": "9adcf17edb66ab44ea3839715c1862350d610ce6"
+      "blobSha": "e4a8dedcb73629bb0aaced661cadea032ba88fd6"
     },
     {
       "path": "apps/web/src/ModelPicker.tsx",
@@ -149,7 +149,7 @@
     },
     {
       "path": "scripts/m11-live-benchmark.ts",
-      "blobSha": "5e4ad6158add1c19fb627da48bd6ede6ab948fd1"
+      "blobSha": "78e537bf436cac9c382a022064bf742528f10709"
     }
   ],
   "publicContracts": [

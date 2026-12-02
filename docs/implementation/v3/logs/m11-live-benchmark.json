@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "status": "PASS",
-  "generatedAt": "2026-12-02T05:42:49.605Z",
+  "generatedAt": "2026-12-02T06:26:49.252Z",
   "toolchain": {
     "llamaCppRelease": "unversioned-server-binary",
     "serverSha256": "e5c47db6b4fe11fab4892da887d77afe358e1b3f90f0425307972d4711ab6da3",
     "modelSha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
-    "serverLogTail": "0.00.003.003 I srv  llama_server: initializing ...\r\n0.00.021.376 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)\r\n0.00.029.221 I srv    load_model: loading model 'C:\\Users\\Administrator\\m11-live-benchmark\\model.gguf'\r\n0.00.185.134 I cmn          init: llama threadpool init, n_threads = 8\r\n0.00.242.227 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 2048, kv_unified = 'false'\r\n0.00.244.644 I srv  server_run_i: model loaded\r\n0.00.244.715 I srv  server_on_li: listening on http://127.0.0.1:18092\r\n"
+    "serverLogTail": "0.00.002.596 I srv  llama_server: initializing ...\r\n0.00.021.005 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)\r\n0.00.032.829 I srv    load_model: loading model 'C:\\Users\\Administrator\\m11-live-benchmark\\model.gguf'\r\n0.00.188.658 I cmn          init: llama threadpool init, n_threads = 8\r\n0.00.264.375 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 2048, kv_unified = 'false'\r\n0.00.267.785 I srv  server_run_i: model loaded\r\n0.00.267.887 I srv  server_on_li: listening on http://127.0.0.1:18094\r\n0.00.336.116 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1\r\n0.00.336.185 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0\r\n0.01.143.501 I slot print_timing: id  0 | task 0 | prompt eval time =     747.76 ms /   872 tokens (    0.86 ms per token,  1166.15 tokens per second)\r\n0.01.143.516 I slot print_timing: id  0 | task 0 |        eval time =      59.53 ms /    12 tokens (    5.41 ms per token,   184.77 tokens per second)\r\n0.01.143.518 I slot print_timing: id  0 | task 0 |       total time =     807.29 ms /   884 tokens\r\n0.01.143.519 I slot print_timing: id  0 | task 0 |    graphs reused =         11\r\n0.01.143.520 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)\r\n0.01.143.585 I slot      release: id  0 | task 0 | stop processing: n_tokens = 883, truncated = 0\r\n0.01.157.562 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.988\r\n0.01.157.652 I slot launch_slot_: id  0 | task 13 | processing task, is_child = 0\r\n0.01.157.678 W slot   operator(): id  0 | task 13 | need to evaluate at least 1 token for each active slot (n_past = 872, task.n_tokens() = 872)\r\n0.01.157.679 W slot   operator(): id  0 | task 13 | n_past was set to 871\r\n0.01.209.404 I slot print_timing: id  0 | task 13 | prompt eval time =       4.82 ms /     1 tokens (    4.82 ms per token,   207.60 tokens per second)\r\n0.01.209.419 I slot print_timing: id  0 | task 13 |        eval time =      46.91 ms /    12 tokens (    4.26 ms per token,   234.50 tokens per second)\r\n0.01.209.421 I slot print_timing: id  0 | task 13 |       total time =      51.73 ms /    13 tokens\r\n0.01.209.421 I slot print_timing: id  0 | task 13 |    graphs reused =         23\r\n0.01.209.422 I slot print_timing: id  0 | task 13 |   graph reallocs =          0    /     0        (same size) / (changed size)\r\n0.01.209.466 I slot      release: id  0 | task 13 | stop processing: n_tokens = 883, truncated = 0\r\n"
   },
   "record": {
     "fixture": "long-session",
@@ -18,9 +18,9 @@
       "role": "baseline",
       "status": "PASS",
       "measurement": {
-        "elapsedMs": 952.3781000000001,
-        "coldStartMs": 337.32230000000004,
-        "firstPublicResponseMs": 606.9713999999999,
+        "elapsedMs": 1149.1646999999998,
+        "coldStartMs": 326.6254,
+        "firstPublicResponseMs": 815.328,
         "requests": 1,
         "inputBytes": 1467,
         "outputBytes": 16,
@@ -35,9 +35,9 @@
       "role": "candidate",
       "status": "PASS",
       "measurement": {
-        "elapsedMs": 58.81079999999997,
+        "elapsedMs": 58.87149999999997,
         "coldStartMs": null,
-        "firstPublicResponseMs": 55.69889999999987,
+        "firstPublicResponseMs": 55.00019999999995,
         "requests": 1,
         "inputBytes": 1467,
         "outputBytes": 16,
@@ -57,9 +57,9 @@
   },
   "cold": {
     "measurement": {
-      "elapsedMs": 952.3781000000001,
-      "coldStartMs": 337.32230000000004,
-      "firstPublicResponseMs": 606.9713999999999,
+      "elapsedMs": 1149.1646999999998,
+      "coldStartMs": 326.6254,
+      "firstPublicResponseMs": 815.328,
       "requests": 1,
       "inputBytes": 1467,
       "outputBytes": 16,
@@ -86,7 +86,7 @@
     },
     "observation": {
       "version": 1,
-      "requestId": "8f067995-ce5b-425f-8a48-13c082f65a18",
+      "requestId": "e033d7cc-0524-48f7-a2fb-c30a4dd7b576",
       "owner": {
         "threadId": "m11-live-benchmark",
         "runId": "benchmark-run",
@@ -104,14 +104,14 @@
       },
       "measurementSource": "hermes-broker",
       "timings": {
-        "queued": 1796190168931,
-        "acquired": 0.7989999999999782,
-        "runtimeReady": 0.8420999999999594,
-        "requestSent": 0.8448999999999387,
-        "firstProviderDelta": 604.7514999999999,
-        "firstPublicDelta": 606.9713999999999,
-        "settled": 604.8198,
-        "teardownConfirmed": 604.8512000000001
+        "queued": 1796192808369,
+        "acquired": 0.3289000000000897,
+        "runtimeReady": 0.36970000000007985,
+        "requestSent": 0.37180000000000746,
+        "firstProviderDelta": 812.7664,
+        "firstPublicDelta": 815.328,
+        "settled": 812.8474000000001,
+        "teardownConfirmed": 812.8812
       },
       "usage": {
         "inputTokens": 872,
@@ -126,7 +126,7 @@
     "observations": [
       {
         "version": 1,
-        "requestId": "8f067995-ce5b-425f-8a48-13c082f65a18",
+        "requestId": "e033d7cc-0524-48f7-a2fb-c30a4dd7b576",
         "owner": {
           "threadId": "m11-live-benchmark",
           "runId": "benchmark-run",
@@ -144,14 +144,14 @@
         },
         "measurementSource": "hermes-broker",
         "timings": {
-          "queued": 1796190168931,
-          "acquired": 0.7989999999999782,
-          "runtimeReady": 0.8420999999999594,
-          "requestSent": 0.8448999999999387,
-          "firstProviderDelta": 604.7514999999999,
+          "queued": 1796192808369,
+          "acquired": 0.3289000000000897,
+          "runtimeReady": 0.36970000000007985,
+          "requestSent": 0.37180000000000746,
+          "firstProviderDelta": 812.7664,
           "firstPublicDelta": null,
-          "settled": 604.8198,
-          "teardownConfirmed": 604.8512000000001
+          "settled": 812.8474000000001,
+          "teardownConfirmed": 812.8812
         },
         "usage": {
           "inputTokens": 872,
@@ -165,7 +165,7 @@
       },
       {
         "version": 1,
-        "requestId": "8f067995-ce5b-425f-8a48-13c082f65a18",
+        "requestId": "e033d7cc-0524-48f7-a2fb-c30a4dd7b576",
         "owner": {
           "threadId": "m11-live-benchmark",
           "runId": "benchmark-run",
@@ -183,14 +183,14 @@
         },
         "measurementSource": "hermes-broker",
         "timings": {
-          "queued": 1796190168931,
-          "acquired": 0.7989999999999782,
-          "runtimeReady": 0.8420999999999594,
-          "requestSent": 0.8448999999999387,
-          "firstProviderDelta": 604.7514999999999,
-          "firstPublicDelta": 606.9713999999999,
-          "settled": 604.8198,
-          "teardownConfirmed": 604.8512000000001
+          "queued": 1796192808369,
+          "acquired": 0.3289000000000897,
+          "runtimeReady": 0.36970000000007985,
+          "requestSent": 0.37180000000000746,
+          "firstProviderDelta": 812.7664,
+          "firstPublicDelta": 815.328,
+          "settled": 812.8474000000001,
+          "teardownConfirmed": 812.8812
         },
         "usage": {
           "inputTokens": 872,
@@ -207,9 +207,9 @@
   },
   "repeated": {
     "measurement": {
-      "elapsedMs": 58.81079999999997,
+      "elapsedMs": 58.87149999999997,
       "coldStartMs": null,
-      "firstPublicResponseMs": 55.69889999999987,
+      "firstPublicResponseMs": 55.00019999999995,
       "requests": 1,
       "inputBytes": 1467,
       "outputBytes": 16,
@@ -236,7 +236,7 @@
     },
     "observation": {
       "version": 1,
-      "requestId": "be7a1857-5d74-4cf2-8228-d034e9ee69bb",
+      "requestId": "3d396407-a7ff-4fb4-9ee3-d494811f606d",
       "owner": {
         "threadId": "m11-live-benchmark",
         "runId": "benchmark-run",
@@ -254,14 +254,14 @@
       },
       "measurementSource": "hermes-broker",
       "timings": {
-        "queued": 1796190169545,
-        "acquired": 0.09780000000000655,
-        "runtimeReady": 0.1090999999998985,
-        "requestSent": 0.11759999999981119,
-        "firstProviderDelta": 55.50899999999979,
-        "firstPublicDelta": 55.69889999999987,
-        "settled": 55.543699999999944,
-        "teardownConfirmed": 55.55209999999988
+        "queued": 1796192809191,
+        "acquired": 0.11660000000006221,
+        "runtimeReady": 0.13190000000008695,
+        "requestSent": 0.13570000000004256,
+        "firstProviderDelta": 54.74369999999999,
+        "firstPublicDelta": 55.00019999999995,
+        "settled": 54.794599999999946,
+        "teardownConfirmed": 54.80490000000009
       },
       "usage": {
         "inputTokens": 872,
@@ -276,7 +276,7 @@
     "observations": [
       {
         "version": 1,
-        "requestId": "be7a1857-5d74-4cf2-8228-d034e9ee69bb",
+        "requestId": "3d396407-a7ff-4fb4-9ee3-d494811f606d",
         "owner": {
           "threadId": "m11-live-benchmark",
           "runId": "benchmark-run",
@@ -294,14 +294,14 @@
         },
         "measurementSource": "hermes-broker",
         "timings": {
-          "queued": 1796190169545,
-          "acquired": 0.09780000000000655,
-          "runtimeReady": 0.1090999999998985,
-          "requestSent": 0.11759999999981119,
-          "firstProviderDelta": 55.50899999999979,
+          "queued": 1796192809191,
+          "acquired": 0.11660000000006221,
+          "runtimeReady": 0.13190000000008695,
+          "requestSent": 0.13570000000004256,
+          "firstProviderDelta": 54.74369999999999,
           "firstPublicDelta": null,
-          "settled": 55.543699999999944,
-          "teardownConfirmed": 55.55209999999988
+          "settled": 54.794599999999946,
+          "teardownConfirmed": 54.80490000000009
         },
         "usage": {
           "inputTokens": 872,
@@ -315,7 +315,7 @@
       },
       {
         "version": 1,
-        "requestId": "be7a1857-5d74-4cf2-8228-d034e9ee69bb",
+        "requestId": "3d396407-a7ff-4fb4-9ee3-d494811f606d",
         "owner": {
           "threadId": "m11-live-benchmark",
           "runId": "benchmark-run",
@@ -333,14 +333,14 @@
         },
         "measurementSource": "hermes-broker",
         "timings": {
-          "queued": 1796190169545,
-          "acquired": 0.09780000000000655,
-          "runtimeReady": 0.1090999999998985,
-          "requestSent": 0.11759999999981119,
-          "firstProviderDelta": 55.50899999999979,
-          "firstPublicDelta": 55.69889999999987,
-          "settled": 55.543699999999944,
-          "teardownConfirmed": 55.55209999999988
+          "queued": 1796192809191,
+          "acquired": 0.11660000000006221,
+          "runtimeReady": 0.13190000000008695,
+          "requestSent": 0.13570000000004256,
+          "firstProviderDelta": 54.74369999999999,
+          "firstPublicDelta": 55.00019999999995,
+          "settled": 54.794599999999946,
+          "teardownConfirmed": 54.80490000000009
         },
         "usage": {
           "inputTokens": 872,

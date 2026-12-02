@@ -2,9 +2,9 @@
   "status": "PASS",
   "out": "C:\\Users\\Administrator\\repos\\Gen-V1-m11-completion\\docs\\implementation\\v3\\logs\\m11-live-benchmark.json",
   "cold": {
-    "elapsedMs": 952.3781000000001,
-    "coldStartMs": 337.32230000000004,
-    "firstPublicResponseMs": 606.9713999999999,
+    "elapsedMs": 1149.1646999999998,
+    "coldStartMs": 326.6254,
+    "firstPublicResponseMs": 815.328,
     "requests": 1,
     "inputBytes": 1467,
     "outputBytes": 16,
@@ -15,9 +15,9 @@
     "completionQuality": 1
   },
   "repeated": {
-    "elapsedMs": 58.81079999999997,
+    "elapsedMs": 58.87149999999997,
     "coldStartMs": null,
-    "firstPublicResponseMs": 55.69889999999987,
+    "firstPublicResponseMs": 55.00019999999995,
     "requests": 1,
     "inputBytes": 1467,
     "outputBytes": 16,
