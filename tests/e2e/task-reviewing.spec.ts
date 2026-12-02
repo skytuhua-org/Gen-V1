@@ -377,6 +377,211 @@ test('desktop copy review keeps labeled decisions compact with stable pager focu
   });
 });
 
+for (const policy of ['full', 'reduced', 'off'] as const) {
+  test(`desktop saved copy review counts completed comments and focuses the blocker (${policy})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.emulateMedia({ reducedMotion: policy === 'reduced' ? 'reduce' : 'no-preference' });
+    await page.addInitScript(() => {
+      const original = Element.prototype.animate;
+      const cues: { target: string | null; frames: Keyframe[]; duration: unknown }[] = [];
+      Object.assign(window, { copyReviewCues: cues });
+      Element.prototype.animate = function (frames, options) {
+        if (this.matches('.review-decision-panel h4, .review-submission-receipt') && Array.isArray(frames)) {
+          cues.push({ target: this.textContent, frames, duration: typeof options === 'number' ? options : options?.duration });
+        }
+        return original.call(this, frames, options);
+      };
+    });
+    const scene = taskDesignScenes().find(entry => entry.id === 'review-copy')!;
+    const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+    snapshot.artifacts[0].title = scene.title;
+    snapshot.artifacts[0].actions.sendReview = { kind: 'agent' };
+    snapshot.messages[0].role = 'user';
+    snapshot.messages[0].content = scene.request;
+    snapshot.threads[0].title = scene.threadTitle ?? scene.title;
+    snapshot.settings.preferences = { ...DEFAULT_PREFERENCES, motion: policy === 'off' ? 'off' : 'system' };
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const host = await serveTaskFixture(page, snapshot, async () => { await held; });
+    await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+
+    const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
+    const inspector = queue.getByRole('region', { name: 'Review decision', exact: true });
+    const signature = queue.getByRole('article', { name: 'Public signature', exact: true });
+    const empty = queue.getByRole('article', { name: 'Empty basket', exact: true });
+    const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
+    const button = (name: string) => queue.getByRole('button', { name, exact: true });
+    const send = button('Send review');
+    const requirement = 'Add a comment for Public signature.';
+    const footer = queue.getByText(requirement, { exact: true });
+    const submitCommands = () => host.commands.filter(command => command.type === 'action.submit').map(({ payload }) => ({
+      actionId: payload.actionId, payload: payload.payload, dataRevisions: payload.dataRevisions,
+    }));
+    const readCues = () => page.evaluate(() => (window as unknown as { copyReviewCues: unknown[] }).copyReviewCues);
+    const duration = policy === 'reduced' ? 80 : 160;
+    const selectionCue = (target: string) => ({ target, frames: [{ opacity: .9 }, { opacity: 1 }], duration });
+
+    try {
+      await page.goto('/');
+      expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+      await expect(signature.getByText('Checkout totals now include item quantity. Existing callers keep the same total(items) signature.', { exact: true })).toBeVisible();
+      await expect(empty.getByText('An empty basket returns zero without throwing.', { exact: true })).toBeVisible();
+      const originalComment = await comment.elementHandle();
+      const originalSend = await send.elementHandle();
+      expect(await readCues()).toEqual([]);
+
+      await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
+      await comment.fill('   ');
+      await expect(queue.getByText('0 of 2 reviewed', { exact: true })).toBeVisible();
+      await send.press('Enter');
+      await expect(queue.getByText('Choose a decision for every item before sending the review.', { exact: true })).toBeVisible();
+      await expect(footer).toHaveCount(0);
+      expect(submitCommands()).toEqual([]);
+
+      await inspector.getByRole('button', { name: 'Next item', exact: true }).press('Enter');
+      await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+      await inspector.getByRole('radio', { name: 'Accept', exact: true }).check();
+      await expect(queue.getByText('1 of 2 reviewed', { exact: true })).toBeVisible();
+      await expect(signature.getByText('Comment needed', { exact: true })).toBeVisible();
+      await expect(footer).toHaveCount(1);
+      await expect(footer).toBeVisible();
+      await expect(comment).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(send).toBeEnabled();
+      await expect(send).toHaveAccessibleDescription(requirement);
+
+      await send.press('Enter');
+      await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
+      await expect(comment).toBeFocused();
+      await expect(comment).toHaveValue('   ');
+      await expect(comment).toHaveAttribute('aria-invalid', 'true');
+      await expect(comment).toHaveAttribute('aria-required', 'true');
+      await expect(comment).toHaveAccessibleDescription(requirement);
+      const footerId = await footer.getAttribute('id');
+      expect(footerId).toBeTruthy();
+      await expect(comment).toHaveAttribute('aria-describedby', footerId!);
+      expect(await comment.evaluate((node, original) => node === original, originalComment)).toBe(true);
+      expect(await send.evaluate((node, original) => node === original, originalSend)).toBe(true);
+      await expect(footer).toHaveCount(1);
+      await expect(queue.getByText('Add a comment explaining the requested changes.', { exact: true })).toHaveCount(0);
+      const selectionCues = policy === 'off' ? [] : [selectionCue('Empty basket'), selectionCue('Public signature')];
+      expect(await readCues()).toEqual(selectionCues);
+
+      await send.press('Enter');
+      await expect(comment).toBeFocused();
+      expect(await readCues()).toEqual(selectionCues);
+      expect(submitCommands()).toEqual([]);
+
+      const corrected = '  State which argument remains compatible.  ';
+      await comment.fill(corrected);
+      await expect(comment).toBeFocused();
+      await expect(comment).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(footer).toHaveCount(0);
+      await expect(signature.getByText('Changes requested', { exact: true })).toBeVisible();
+      await expect(queue.getByText('2 of 2 reviewed', { exact: true })).toBeVisible();
+      await expect(queue.getByText('Ready to send 2 decisions.', { exact: true })).toBeVisible();
+
+      await send.press('Enter');
+      const sending = button('Sending…');
+      await expect(sending).toBeFocused();
+      await expect(sending).toBeDisabled();
+      expect(await sending.evaluate((node, original) => node === original, originalSend)).toBe(true);
+      const expected = [{
+        actionId: 'sendReview',
+        payload: { reviews: [
+          { itemId: 'signature', decision: 'revise', comment: corrected },
+          { itemId: 'empty', decision: 'approve', comment: '' },
+        ] },
+        dataRevisions: { 'input-passages': 1 },
+      }];
+      await expect.poll(submitCommands).toEqual(expected);
+      await sending.press('Enter');
+      release();
+
+      const sent = button('Review sent');
+      const status = '2 decisions sent for review';
+      await expect(sent).toBeFocused();
+      await expect(sent).toBeDisabled();
+      expect(await sent.evaluate((node, original) => node === original, originalSend)).toBe(true);
+      await expect(queue.getByRole('status').filter({ hasText: status })).toHaveText(status);
+      const receiptFrames = policy === 'full'
+        ? [{ opacity: .48, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }]
+        : [{ opacity: .48 }, { opacity: 1 }];
+      const expectedCues = policy === 'off' ? [] : [...selectionCues, { target: status, frames: receiptFrames, duration }];
+      expect(await readCues()).toEqual(expectedCues);
+      await sent.press('Enter');
+      expect(submitCommands()).toEqual(expected);
+
+      await host.publish();
+      await expect(sent).toBeFocused();
+      expect(await readCues()).toEqual(expectedCues);
+    } finally {
+      release();
+    }
+  });
+}
+
+test('desktop passive copy review keeps local decisions and the original count', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const scene = taskDesignScenes().find(entry => entry.id === 'review-copy')!;
+  const props = scene.spec.elements[scene.spec.root].props;
+  delete props.actionId;
+  const host = await serveTaskFixture(page, taskFixture(scene.spec, scene.inputs, scene.values));
+  await page.goto('/');
+  const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
+  const inspector = queue.getByRole('region', { name: 'Review decision', exact: true });
+  const signature = queue.getByRole('article', { name: 'Public signature', exact: true });
+  const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
+
+  await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
+  await expect(queue.getByText('1 of 2 reviewed', { exact: true })).toBeVisible();
+  await expect(signature.getByText('Changes requested', { exact: true })).toBeVisible();
+  await expect(comment).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(queue.getByRole('button', { name: 'Send review', exact: true })).toHaveCount(0);
+  await expect(queue.getByText('Add a comment for Public signature.', { exact: true })).toHaveCount(0);
+  await expect.poll(() => host.snapshot.userStates[0].values.copyReview).toMatchObject({
+    selectedId: 'signature', items: { signature: { decision: 'revise', comment: '' } },
+  });
+  expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
+});
+
+test('desktop restored copy review routes successive blockers in source order', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const scene = taskDesignScenes().find(entry => entry.id === 'review-copy')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, {
+    copyReview: { selectedId: 'empty', items: {
+      empty: { decision: 'revise', comment: '   ' },
+      signature: { decision: 'revise', comment: '' },
+    } },
+  });
+  snapshot.artifacts[0].actions.sendReview = { kind: 'agent' };
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
+  const inspector = queue.getByRole('region', { name: 'Review decision', exact: true });
+  const send = queue.getByRole('button', { name: 'Send review', exact: true });
+  const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
+
+  await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+  await expect(queue.getByText('0 of 2 reviewed', { exact: true })).toBeVisible();
+  await expect(queue.getByText('Comment needed', { exact: true })).toHaveCount(2);
+  await expect(send).toHaveAccessibleDescription('Add a comment for Public signature.');
+  await send.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
+  await expect(comment).toBeFocused();
+  await expect(comment).toHaveAccessibleDescription('Add a comment for Public signature.');
+
+  await comment.fill('Name the supported argument.');
+  await expect(queue.getByText('1 of 2 reviewed', { exact: true })).toBeVisible();
+  await expect(send).toHaveAccessibleDescription('Add a comment for Empty basket.');
+  await expect(comment).toBeFocused();
+  await send.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+  await expect(comment).toBeFocused();
+  await expect(comment).toHaveValue('   ');
+  await expect(comment).toHaveAccessibleDescription('Add a comment for Empty basket.');
+  expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
+});
+
 test('desktop long copy review keeps the chosen wording beside decisions through navigation and reload', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   const items = Array.from({ length: 6 }, (_, index) => ({

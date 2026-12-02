@@ -1,4 +1,4 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
@@ -20,6 +20,9 @@ type Review={decision:ReviewDecision;comment:string};
 const decision=(raw:unknown):ReviewDecision=>typeof raw==='string'&&['approve','revise','defer'].includes(raw)?raw as Exclude<ReviewDecision,null>:null;
 function reviewValue(raw:unknown):Review{const record=object(raw);return {decision:decision(record.decision),comment:typeof record.comment==='string'?record.comment:''};}
 const decisionName=(value:ReviewDecision)=>value==='approve'?'Accepted':value==='revise'?'Changes requested':value==='defer'?'Deferred':'Not reviewed';
+const REVIEW_COMMENT_LIMIT=2000;
+const needsReviewComment=(review:Review)=>review.decision==='revise'&&!review.comment.trim();
+const reviewCommentTooLong=(review:Review)=>review.comment.length>REVIEW_COMMENT_LIMIT;
 type ReviewItem = ReviewQueueData['items'][number];
 const reviewEntries=(items:readonly ReviewItem[],reviews:Record<string,unknown>)=>items.map(item=>({itemId:item.id,...reviewValue(reviews[item.id])}));
 
@@ -55,7 +58,8 @@ function ReviewPatch({ item, compact }: { item: ReviewItem; compact: boolean }) 
   </div>;
 }
 
-function ReviewEditor({ value, group, update }: { value: Review; group: string; update: (patch: Partial<Review>) => void }) {
+type ReviewCommentField = {ref:RefObject<HTMLTextAreaElement|null>;required:boolean;invalid:boolean;descriptionId?:string};
+function ReviewEditor({ value, group, update, commentField }: { value: Review; group: string; update: (patch: Partial<Review>) => void; commentField?:ReviewCommentField }) {
   return <>
     <fieldset className="review-decisions">
       <legend>Your decision</legend>
@@ -68,7 +72,8 @@ function ReviewEditor({ value, group, update }: { value: Review; group: string; 
     </fieldset>
     <label className="interaction-field review-comment">
       <span>Review comment<small>{value.decision === 'revise' ? 'Required' : 'Optional'}</small></span>
-      <textarea aria-label="Review comment" value={value.comment} maxLength={2000} rows={2} placeholder={value.decision === 'revise' ? 'What should change?' : 'Add a comment'} onChange={event => update({ comment: event.target.value })}/>
+      <textarea ref={commentField?.ref} aria-label="Review comment" aria-required={commentField?.required||undefined} aria-invalid={commentField?.invalid||undefined}
+        aria-describedby={commentField?.descriptionId} value={value.comment} maxLength={REVIEW_COMMENT_LIMIT} rows={2} placeholder={value.decision === 'revise' ? 'What should change?' : 'Add a comment'} onChange={event => update({ comment: event.target.value })}/>
     </label>
   </>;
 }
@@ -77,8 +82,8 @@ function ReviewMark({ value }: { value: ReviewDecision }) {
   return <span className="review-item-marker" aria-hidden="true">{value === 'approve' ? <Check size={14}/> : value === 'revise' ? <MessageSquare size={13}/> : value === 'defer' ? <Pause size={13}/> : <Circle size={13}/>}</span>;
 }
 
-function ReviewDecisionPanel({ item, value, group, update, pagination, submission }: {
-  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode; submission?: ReactNode;
+function ReviewDecisionPanel({ item, value, group, update, pagination, submission, commentField }: {
+  item: ReviewItem; value: Review; group: string; update: (patch: Partial<Review>) => void; pagination: ReactNode; submission?: ReactNode; commentField?:ReviewCommentField;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(item.id);
@@ -90,7 +95,7 @@ function ReviewDecisionPanel({ item, value, group, update, pagination, submissio
   }, [item.id]);
   return <section className="review-decision-panel" aria-label="Review decision">
     <h4 ref={heading}>{item.label}</h4>
-    <ReviewEditor value={value} group={group} update={update}/>
+    <ReviewEditor value={value} group={group} update={update} commentField={commentField}/>
     {pagination}
     {submission}
   </section>;
@@ -128,12 +133,14 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const [error,setError]=useState('');
  const [receipt,setReceipt]=useState<{source:string;draft:string}|null>(null);
  const receiptNote=useRef<HTMLSpanElement>(null),cue=useRef<string|null>(null);
+ const commentRef=useRef<HTMLTextAreaElement>(null),pendingCommentFocus=useRef<{source:string;itemId:string}|null>(null);
  const passagePane = useRef<HTMLDivElement>(null);
  const viewedPassage = useRef<string | undefined>(undefined);
  const reviewPath=statePath(p.stateKey),saved=object(store.get(reviewPath)),reviews=object(saved.items);
  const entries=reviewEntries(data?.items??[],reviews),draft=JSON.stringify(entries);
  const acknowledged=receipt!==null&&receipt.source===source&&receipt.draft===draft;
  const passages = p.presentation === 'passages', patchNotes = p.presentation === 'patch-notes';
+ const actionablePassages=passages&&Boolean(p.actionId);
  const compactPatch = patchNotes && Boolean(p.actionId) && data?.items.length === 2
   && Boolean(data.items[0].patch) !== Boolean(data.items[1].patch)
   && data.items[0].label.toLowerCase() !== data.items[1].label.toLowerCase();
@@ -152,6 +159,12 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   pane.scrollTo({ top: pane.scrollTop + material.top - bounds.top, behavior: 'instant' });
  }, [passages, selected?.id, source]);
  useLayoutEffect(()=>{
+  const pending=pendingCommentFocus.current;
+  if(!pending)return;
+  pendingCommentFocus.current=null;
+  if(pending.source===source&&pending.itemId===selected?.id)commentRef.current?.focus({preventScroll:true});
+ },[selected?.id,source]);
+ useLayoutEffect(()=>{
   cue.current=null;
   setReceipt(null);
   setError('');
@@ -167,7 +180,11 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  },[acknowledged,draft,compactPatch]);
  if(!data||!selected||source===null)return <p className="interaction-unavailable" role="status">Review items are unavailable from the connected source.</p>;
  const index=data.items.indexOf(selected),current=reviewValue(reviews[selected.id]);
- const completed=entries.filter(item=>item.decision!==null).length,remaining=data.items.length-completed,needsComment=entries.some(item=>item.decision==='revise'&&!item.comment.trim());
+ const remaining=entries.filter(item=>item.decision===null).length;
+ const completed=actionablePassages?entries.filter(item=>item.decision!==null&&!needsReviewComment(item)&&!reviewCommentTooLong(item)).length:entries.length-remaining;
+ const missingComment=entries.find(needsReviewComment);
+ const commentBlocker=actionablePassages?(missingComment??entries.find(reviewCommentTooLong)):undefined;
+ const blockedPassage=commentBlocker&&data.items.find(item=>item.id===commentBlocker.itemId);
  const phase=action.busy?'sending':acknowledged?'sent':'ready';
  const labels={ready:p.actionLabel??'Send review',sending:'Sending…',sent:'Review sent'};
  const unavailable=phase!=='ready';
@@ -179,9 +196,18 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   const submitted=currentReviews(),submittedDraft=JSON.stringify(submitted);
   if(receipt?.source===source&&receipt.draft===submittedDraft)return;
   if(submitted.some(item=>item.decision===null)){setError('Choose a decision for every item before sending the review.');return;}
-  const incomplete=submitted.find(item=>item.decision==='revise'&&!item.comment.trim());
-  if(incomplete){select(incomplete.itemId);setError('Add a comment explaining the requested changes.');return;}
-  if(submitted.some(item=>item.comment.length>2000)){setError('Keep each comment within 2,000 characters.');return;}
+  const missing=submitted.find(needsReviewComment);
+  const incomplete=missing??submitted.find(reviewCommentTooLong);
+  if(incomplete){
+   if(actionablePassages){
+    if(incomplete.itemId===selected.id){setError('');commentRef.current?.focus({preventScroll:true});}
+    else{pendingCommentFocus.current={source,itemId:incomplete.itemId};select(incomplete.itemId);}
+   }else{
+    if(missing)select(missing.itemId);
+    setError(missing?'Add a comment explaining the requested changes.':'Keep each comment within 2,000 characters.');
+   }
+   return;
+  }
   setError('');
   if(await action.run(p.actionId,{reviews:submitted})){
    cue.current=JSON.stringify(currentReviews())===submittedDraft?submittedDraft:null;
@@ -189,12 +215,17 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
   }
  };
  const requirementsId=`${group}-requirements`;
- const explainChanges=!acknowledged&&remaining===0&&needsComment;
+ const explainChanges=!acknowledged&&remaining===0&&Boolean(missingComment);
  const commentGuidance='Explain the requested changes before sending.';
+ const commentRequirement=blockedPassage&&(missingComment?`Add a comment for ${blockedPassage.label}.`:
+  `Shorten the comment for ${blockedPassage.label} to 2,000 characters.`);
+ const commentField=actionablePassages?{ref:commentRef,required:current.decision==='revise',invalid:needsReviewComment(current)||reviewCommentTooLong(current),
+  descriptionId:!acknowledged&&remaining===0&&blockedPassage?.id===selected.id?requirementsId:undefined}:undefined;
  const receiptText=`${data.items.length} ${data.items.length===1?'decision':'decisions'} sent for review`;
  const submission=p.actionId&&<div className={`interaction-footer${compactPatch?' review-compact-submission':''}`}>
-   {!compactPatch&&<span id={requirementsId} className="interaction-note review-readiness">
-    {!acknowledged&&(remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?commentGuidance:`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`)}
+   {!compactPatch&&<span id={requirementsId} className="interaction-note review-readiness" style={commentRequirement?{overflowWrap:'anywhere'}:undefined}>
+    {!acknowledged&&(remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:
+     commentRequirement||(missingComment?commentGuidance:`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`))}
     <span role="status">{acknowledged&&<span className="review-submission-receipt" ref={receiptNote}><Check size={13} aria-hidden="true"/>{receiptText}</span>}</span>
    </span>}
    <button type="button" className="primary review-submit-action" aria-describedby={!compactPatch||explainChanges?requirementsId:undefined}
@@ -224,12 +255,14 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
         {patchNotes && <ReviewPatch item={selected} compact={compactPatch}/>}
         {data.items.map(item => {
           const active = item.id === selected.id, value = reviewValue(reviews[item.id]);
+          const commentStatus=actionablePassages?(needsReviewComment(value)?'Comment needed':reviewCommentTooLong(value)?'Comment too long':undefined):undefined;
+          const statusId=commentStatus?`${group}-item-${item.id}-status`:undefined;
           return <article className="review-evidence-item" data-selected={active} key={item.id} aria-labelledby={`${group}-item-${item.id}`}>
             <header className="review-evidence-heading">
               <h4 id={`${group}-item-${item.id}`} className={compactPatch&&active?'sr-only':undefined}>{item.label}</h4>
-              <button type="button" className={`quiet review-evidence-selection decision-${value.decision ?? 'none'}`} aria-label={`Review ${item.label}`} aria-current={active ? 'step' : undefined} onClick={() => select(item.id)}>
+              <button type="button" className={`quiet review-evidence-selection decision-${value.decision ?? 'none'}`} aria-label={`Review ${item.label}`} aria-describedby={statusId} aria-current={active ? 'step' : undefined} onClick={() => select(item.id)}>
                 <ReviewMark value={value.decision}/>
-                <span>{value.decision ? decisionName(value.decision) : active ? 'Reviewing' : 'Review'}</span>
+                <span id={statusId}>{commentStatus??(value.decision ? decisionName(value.decision) : active ? 'Reviewing' : 'Review')}</span>
               </button>
             </header>
             {active && p.presentation === 'patch-notes' && !item.patch && <p className="interaction-note review-evidence-context">No code hunk supplied for this item.</p>}
@@ -239,7 +272,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
           </article>;
         })}
       </div>
-      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination}
+      <ReviewDecisionPanel item={selected} value={current} group={group} update={update} pagination={pagination} commentField={commentField}
         submission={patchNotes?<>{submission}{submissionError}</>:undefined}/>
     </div>
   </> : <div className="review-queue-layout">
