@@ -35,7 +35,7 @@ async function fixture(page: Page) {
       await expect(page.getByRole('searchbox', { name: 'Search all settings', exact: true })).toBeVisible();
       const section = page.getByRole('combobox', { name: 'Settings section', exact: true });
       if (await section.isVisible()) { await section.click(); await page.getByRole('option', { name: 'Skills & Integrations', exact: true }).click(); }
-      else await page.getByRole('button', { name: 'Skills & Integrations', exact: true }).click();
+      else await page.getByRole('tab', { name: 'Skills & Integrations', exact: true }).click();
       return page.getByRole('region', { name: 'Secret references', exact: true });
     },
   };
