@@ -182,7 +182,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       if(launched){
         const result=await runToCompletion(launcherPath,cleanupArgs(),60_000);
         if(result.exitCode!==0||!result.text.includes('GEN_APPC_CLEANUP_OK '))
-          backendError('CLEANUP_FAILED','AppContainer ACL/profile cleanup could not be confirmed.',{profile});
+          backendError('CLEANUP_FAILED',`AppContainer ACL/profile cleanup could not be confirmed. ${result.text.split(/\r?\n/).filter(line=>line.startsWith('GEN_APPC_CLEANUP_FAILURE')).join(' ').slice(0,600)}`.trim(),{profile});
         launched=false;
       }
       if(stagingOwned){

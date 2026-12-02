@@ -74,7 +74,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const f=await nativeFixture('confine');
     await writeFile(join(f.workspace,'p.js'),"const fs=require('fs');fs.writeFileSync('in.txt','ok');let r;try{fs.readFileSync(process.argv[2]);r='READ'}catch(e){r=e.code}let w;try{fs.writeFileSync(process.argv[3],'x');w='WROTE'}catch(e){w=e.code}console.log('RESULT',r,w)");
     const {spawnSync}=await import('node:child_process');
-    const dacl=(path:string)=>spawnSync('icacls',[path],{encoding:'utf8',windowsHide:true}).stdout;
+    const dacl=(path:string)=>spawnSync('powershell',['-NoProfile','-NonInteractive','-Command','(Get-Acl -LiteralPath $env:M03_ACL_PATH).Sddl'],{encoding:'utf8',windowsHide:true,env:{...process.env,M03_ACL_PATH:path}}).stdout.trim();
     const beforeRoot=dacl(f.workspace),beforeFile=dacl(join(f.workspace,'p.js'));
     const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','p.js',join(f.outside,'secret.txt'),join(f.outside,'escape.txt')],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
     expect(launched.identityToken).toMatch(/^windows-appcontainer:S-1-15-2-/);

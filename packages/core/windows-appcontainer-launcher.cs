@@ -177,6 +177,26 @@ static class Program {
     }
     File.WriteAllLines(AclPath(o), lines.ToArray(), new UTF8Encoding(false));
   }
+  static string DaclSddl(string path) {
+    bool directory = Directory.Exists(path);
+    FileSystemSecurity acl = directory ? (FileSystemSecurity)new DirectorySecurity(path, AccessControlSections.Access) : new FileSecurity(path, AccessControlSections.Access);
+    return acl.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+  }
+  // SetFileSecurityW does not round-trip every DACL control combination (it may
+  // drop SE_DACL_AUTO_INHERITED, or with SE_DACL_AUTO_INHERIT_REQ fold explicit
+  // ACEs into recomputed inherited ones), so each restore is read back and must
+  // equal the recorded DACL exactly; otherwise cleanup fails closed.
+  static void RestoreOne(string target, byte[] recorded, List<string> failures) {
+    string expected = new RawSecurityDescriptor(recorded, 0).GetSddlForm(AccessControlSections.Access);
+    int control = recorded[2] | (recorded[3] << 8);
+    var attempts = new List<byte[]> { recorded };
+    if ((control & 0x0400) != 0) { var requested = (byte[])recorded.Clone(); control |= 0x0100; requested[2] = (byte)control; requested[3] = (byte)(control >> 8); attempts.Add(requested); }
+    foreach (var descriptor in attempts) {
+      if (!Native.SetFileSecurityW(target, DACL_SECURITY_INFORMATION, descriptor)) { failures.Add(target + ": restore failed: " + new Win32Exception(Marshal.GetLastWin32Error()).Message); return; }
+      if (DaclSddl(target) == expected) return;
+    }
+    failures.Add(target + ": DACL could not be restored byte-exactly (expected " + expected + ", found " + DaclSddl(target) + ")");
+  }
   static void RestoreSnapshot(Options o, List<string> failures) {
     var path = AclPath(o); if (!File.Exists(path)) { failures.Add("DACL snapshot missing for " + o.Profile); return; }
     foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
@@ -184,13 +204,7 @@ static class Program {
       string target = line.Substring(split + 1);
       if (!File.Exists(target) && !Directory.Exists(target)) continue;
       if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0) { failures.Add(target + ": became a reparse point; DACL not restored"); continue; }
-      var descriptor = Convert.FromBase64String(line.Substring(0, split));
-      // SetFileSecurityW drops SE_DACL_AUTO_INHERITED unless SE_DACL_AUTO_INHERIT_REQ
-      // is also set; parents are restored before children, so the recomputed
-      // inherited ACEs equal the recorded ones.
-      int control = descriptor[2] | (descriptor[3] << 8);
-      if ((control & 0x0400) != 0) { control |= 0x0100; descriptor[2] = (byte)control; descriptor[3] = (byte)(control >> 8); }
-      if (!Native.SetFileSecurityW(target, DACL_SECURITY_INFORMATION, descriptor)) failures.Add(target + ": restore failed: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
+      RestoreOne(target, Convert.FromBase64String(line.Substring(0, split)), failures);
     }
   }
 
