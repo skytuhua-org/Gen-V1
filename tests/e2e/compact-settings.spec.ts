@@ -66,6 +66,37 @@ test('populated archive keeps the complete list next to its row and can restore 
   await expect(records.getByRole('button',{name:'Restore thread'})).toHaveCount(124);
   await expect(host.dialog.getByText('124 archived',{exact:true})).toBeVisible();
 });
+test('project records stay attached to their rows in DOM and keyboard order', async ({page}) => {
+  const run = async (testPage: Page, viewport: {width: number; height: number}) => {
+    await testPage.setViewportSize(viewport);
+    const host = await setup(testPage); await host.open();
+    if (viewport.width <= 700) {
+      await host.dialog.getByRole('combobox', {name: 'Settings section', exact: true}).click();
+      await testPage.getByRole('option', {name: 'Projects & Working Copies', exact: true}).click();
+    } else await host.nav.getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
+    await expect(host.dialog.locator('[data-setting-id="project-overview"] + .settings-records').getByText('Exact grant 0', {exact: true})).toBeVisible();
+    await expect(host.dialog.locator('[data-setting-id="project-model-defaults"] + .settings-records').getByText('No project defaults yet.', {exact: true})).toBeVisible();
+    const order = await host.dialog.evaluate(() => {
+      const before = (left: Element | null, right: Element | null) => Boolean(left && right && left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const grants = document.querySelector('[data-setting-id="project-overview"] + .settings-records');
+      const defaultsRow = document.querySelector('[data-setting-id="project-model-defaults"]');
+      const defaults = document.querySelector('[data-setting-id="project-model-defaults"] + .settings-records');
+      const protection = document.querySelector('[data-setting-id="agent-file-protection"]');
+      return {grantsBeforeDefaults: before(grants, defaultsRow), defaultsBeforeProtection: before(defaults, protection)};
+    });
+    expect(order).toEqual({grantsBeforeDefaults: true, defaultsBeforeProtection: true});
+    await host.dialog.getByRole('button', {name: 'Add resource', exact: true}).focus();
+    await testPage.keyboard.press('Tab');
+    await expect(host.dialog.getByRole('button', {name: 'Exact grant 0 options', exact: true})).toBeFocused();
+    const overflowing = await host.dialog.evaluate(() => [...document.querySelectorAll('.settings-content button, .settings-content textarea, .settings-content select')].filter(element => element.getClientRects().length).map(element => element.getBoundingClientRect()).filter(box => box.x < 0 || box.right > innerWidth || box.width <= 0 || box.height <= 0));
+    expect(overflowing).toEqual([]);
+  };
+  await run(page, {width: 1280, height: 800});
+  const narrow = await page.context().newPage();
+  await run(narrow, {width: 520, height: 720});
+  await narrow.close();
+});
+
 test('desktop Settings rail keeps one tab stop and selects the section moved to with the keyboard', async ({page}) => {
   const host = await setup(page);
   await host.open();
