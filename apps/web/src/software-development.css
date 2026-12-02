@@ -37,6 +37,18 @@
   .software-investigation .software-check-inventory button { grid-template-columns:minmax(0,1fr); gap:3px; }
   .software-investigation .software-item-meta { padding-left:22px; }
 }
+.software-diagnostics[data-compact-diagnostics]>.software-heading { min-height:0; margin-bottom:8px; }
+.software-investigation[data-compact-diagnostics] { display:flex; flex-direction:column; gap:8px; align-items:stretch; }
+.software-investigation[data-compact-diagnostics] .software-check-inventory { display:flex; gap:6px; margin:0; padding:0; border:0; }
+.software-investigation[data-compact-diagnostics] .software-check-inventory button { display:flex; flex:1 1 150px; flex-direction:row; align-items:center; justify-content:space-between; column-gap:8px; min-height:40px; padding:7px 9px; }
+.software-investigation[data-compact-diagnostics] .software-item-meta { flex:none; padding-left:0; }
+.software-investigation[data-compact-diagnostics] .software-detail { padding:8px 0 0; border:0; border-top:1px solid var(--border); border-radius:0; }
+.software-investigation[data-compact-diagnostics] .software-detail:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:3px; }
+.software-investigation[data-compact-diagnostics] .software-assertion { grid-template-columns:minmax(0,max-content) 18px minmax(0,max-content); justify-content:start; padding-block:0 8px; border-top:0; }
+.software-investigation[data-compact-diagnostics] .software-assertion pre { margin-top:4px; }
+.software-investigation[data-compact-diagnostics] .software-file-location { margin-bottom:5px; }
+.software-investigation[data-compact-diagnostics] .software-code { margin-top:8px; }
+.software-investigation[data-compact-diagnostics] .software-code figcaption { margin-bottom:5px; }
 .software-file-review .software-list { padding-bottom:3px; }
 .software-file-review .software-list button { min-height:40px; }
 .software-contract .software-list { gap:0; padding-bottom:2px; border-bottom:1px solid var(--border); }

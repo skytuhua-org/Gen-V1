@@ -13,6 +13,7 @@ async function open(page:Page,name:SoftwareFixtureName,input:unknown=structuredC
 }
 
 test('the selected assertion stays beside the check inventory as supplied results arrive',async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
   const host=await open(page,'Diagnostics');
   const comparison=page.getByRole('region',{name:'Assertion comparison',exact:true});
   const checks=page.getByRole('tablist',{name:'Diagnostics',exact:true});
@@ -33,6 +34,191 @@ test('the selected assertion stays beside the check inventory as supplied result
   await expect.poll(()=>host.snapshot.userStates[0].values.selection).toBe('rounding');
   await page.reload();await expect(page.getByRole('tab',{name:'rounds the final total',exact:true})).toHaveAttribute('aria-selected','true');
   expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  await page.getByRole('button',{name:'Investigate failure',exact:true}).click();
+  await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(command=>{
+    const {actionId,payload}=command.payload;
+    return {actionId,payload};
+  })).toEqual([{actionId:'inspect',payload:{diagnosticId:'rounding',file:'total.test.mjs',line:14,status:'passed'}}]);
+});
+
+test.describe('native passive failed assertion',()=>{
+  test.use({viewport:{width:1920,height:1080},deviceScaleFactor:1});
+
+  type DiagnosticFixture=ReturnType<typeof SOFTWARE_DATA_SCHEMAS.Diagnostics.parse>;
+  async function openAssertion(page:Page,failures?:DiagnosticFixture){
+    const scene=taskDesignScenes().find(candidate=>candidate.id==='investigation-failure')!;
+    const snapshot=taskFixture(scene.spec,{...scene.inputs,...(failures?{failures}:{})},scene.values);
+    snapshot.artifacts[0].title=scene.title;
+    snapshot.messages[0].role='user';
+    snapshot.messages[0].content=scene.request;
+    snapshot.threads[0].title=scene.threadTitle??'Checkout tests';
+    snapshot.threads[0].projectName='Task-specific interface review';
+    snapshot.settings.theme='dark';
+    snapshot.settings.preferences={motion:'system'};
+    const host=await serveTaskFixture(page,snapshot);
+    await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+    await page.goto('/');
+    return host;
+  }
+
+  test('the passive selected assertion follows a compact check strip at full width',async({page})=>{
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.addInitScript(()=>{
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        const tab=this.closest('button[role="tab"]');
+        const name=tab?.getAttribute('aria-label');
+        const target=name??(this.matches('.software-investigation .software-detail')?'selected evidence':null);
+        if(target&&this.closest('.software-investigation')){
+          const root=document.documentElement;
+          const cues=JSON.parse(root.dataset.diagnosticCues??'[]') as object[];
+          cues.push({
+            target,duration:typeof options==='number'?options:options?.duration,
+            moved:Array.isArray(frames)&&frames.some(frame=>frame.transform!==undefined),
+            brightened:Array.isArray(frames)&&frames.some(frame=>frame.filter!==undefined),
+          });
+          root.dataset.diagnosticCues=JSON.stringify(cues);
+        }
+        return animate.call(this,frames,options);
+      };
+    });
+    const host=await openAssertion(page);
+    expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+    const surface=page.getByRole('region',{name:'Test failures',exact:true});
+    const checks=surface.getByRole('tablist',{name:'Diagnostics',exact:true});
+    const comparison=surface.getByRole('region',{name:'Assertion comparison',exact:true});
+    const failing=checks.getByRole('tab',{name:'includes item quantity',exact:true});
+    const empty=checks.getByRole('tab',{name:'empty basket returns zero',exact:true});
+    const rounding=checks.getByRole('tab',{name:'rounds the final total',exact:true});
+    const evidence=surface.getByRole('tabpanel',{name:'includes item quantity',exact:true});
+    const cueRoot=page.locator('html');
+    const cues=()=>cueRoot.evaluate(node=>JSON.parse((node as HTMLElement).dataset.diagnosticCues??'[]') as {
+      target:string;duration:number;moved:boolean;brightened:boolean;
+    }[]);
+    const resetCues=()=>cueRoot.evaluate(node=>delete (node as HTMLElement).dataset.diagnosticCues);
+
+    await expect(comparison.locator('code')).toHaveText(['12','3']);
+    await expect(checks.getByRole('tab')).toHaveCount(3);
+    const [surfaceBox,checkBox,comparisonBox]=await Promise.all([surface.boundingBox(),checks.boundingBox(),comparison.boundingBox()]);
+    expect(checkBox!.y+checkBox!.height,'checks precede the full-width assertion').toBeLessThan(comparisonBox!.y);
+    expect(comparisonBox!.width/surfaceBox!.width).toBeGreaterThan(.9);
+    await expect(surface.getByRole('heading',{name:'Test failures',exact:true})).toBeVisible();
+    await expect(surface.getByLabel('Recorded results')).toHaveCount(0);
+    await expect(evidence.locator('.software-detail-heading,.software-check-state')).toHaveCount(0);
+    const location=await evidence.locator('.software-file-location').boundingBox();
+    expect(comparisonBox!.y+comparisonBox!.height,'assertion comes before file and duration').toBeLessThanOrEqual(location!.y);
+    for(const [tab,title,status] of [
+      [failing,'includes item quantity','Failed'],
+      [empty,'empty basket returns zero','Passed'],
+      [rounding,'rounds the final total','Not run'],
+    ] as const){
+      await expect(tab.locator('.software-item-copy')).toHaveText(title);
+      await expect(tab.locator('.software-item-meta')).toHaveText(status);
+    }
+    await expect(surface.getByText('Failure details',{exact:true})).toHaveCount(0);
+    await expect(failing).toHaveAccessibleDescription(/Failed.*quantity\.test\.mjs:4/i);
+    await expect(failing.locator('.software-item-meta').getByText('quantity.test.mjs:4',{exact:true})).toHaveCount(0);
+    await expect(evidence.getByText('quantity.test.mjs:4',{exact:true})).toBeVisible();
+    await expect(evidence.getByText('8ms',{exact:true})).toBeVisible();
+    await expect.poll(()=>evidence.locator('pre[aria-label="Source context"] code').textContent()).toBe(
+      'assert.equal(total([{price:3, quantity:4}]), 12);',
+    );
+    const originalEvidence=await evidence.elementHandle();
+
+    await failing.press('ArrowRight');
+    await expect(empty).toBeFocused();
+    await expect(empty).toHaveAttribute('aria-selected','true');
+    await expect.poll(async()=>((await cues()).some(cue=>cue.target==='selected evidence'&&cue.moved))).toBe(true);
+    await empty.press('ArrowLeft');
+    await expect(failing).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(evidence).toBeFocused();
+    expect(await evidence.evaluate((node,previous)=>node===previous,originalEvidence)).toBe(true);
+
+    const source=surface.locator('details.software-source');
+    await expect(source.getByText('Expected 12, received 3',{exact:true})).toBeHidden();
+    await source.getByText('Source',{exact:true}).click();
+    const originalMessage=source.getByText('Expected 12, received 3',{exact:true});
+    await expect(originalMessage).toBeVisible();
+    expect(await originalMessage.textContent()).toBe('Expected 12, received 3');
+    await expect(source.getByText('Supplied test output and source files',{exact:true})).toBeVisible();
+    await source.getByText('Source',{exact:true}).click();
+
+    const accepted=SOFTWARE_DATA_SCHEMAS.Diagnostics.parse(SOFTWARE_FIXTURE_DATA.Diagnostics);
+    accepted.items[2]={id:'rounding',title:'rounds the final total',status:'passed',durationMs:23};
+    await failing.focus();
+    await resetCues();
+    host.setInput('failures',accepted);await host.publish();
+    await expect(rounding).toHaveText(/Passed/);
+    await expect.poll(cues).toEqual([{target:'rounds the final total',duration:240,moved:false,brightened:true}]);
+    await expect(failing).toBeFocused();
+    await expect(failing).toHaveAttribute('aria-selected','true');
+    await expect(comparison.locator('code')).toHaveText(['12','3']);
+    expect(await evidence.evaluate((node,previous)=>node===previous,originalEvidence)).toBe(true);
+    await expect.poll(()=>host.snapshot.userStates[0].values.failure).toBe('quantity');
+
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await resetCues();
+    const later=SOFTWARE_DATA_SCHEMAS.Diagnostics.parse(accepted);
+    later.items[1].status='failed';
+    host.setInput('failures',later);await host.publish();
+    await expect(empty).toHaveText(/Failed/);
+    await expect.poll(cues).toMatchObject([{target:'empty basket returns zero',moved:false,brightened:false}]);
+    expect(await cues()).toHaveLength(1);
+    expect((await cues())[0].duration).toBeGreaterThan(0);
+    expect((await cues())[0].duration).toBeLessThanOrEqual(80);
+    await expect(failing).toBeFocused();
+    await expect(failing).toHaveAttribute('aria-selected','true');
+    await failing.press('End');
+    await expect(rounding).toBeFocused();
+    await expect(rounding).toHaveAttribute('aria-selected','true');
+    const fileless=surface.getByRole('tabpanel',{name:'rounds the final total',exact:true});
+    await expect(fileless.getByText('23ms',{exact:true})).toBeVisible();
+    await expect(fileless).toContainText('Duration');
+    await expect.poll(()=>host.snapshot.userStates[0].values.failure).toBe('rounding');
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('the passive selected assertion keeps distinct recorded output after a later status',async({page})=>{
+    const host=await openAssertion(page);
+    const surface=page.getByRole('region',{name:'Test failures',exact:true});
+    const check=surface.getByRole('tab',{name:'includes item quantity',exact:true});
+    await expect(check).toHaveAttribute('aria-selected','true');
+    const source=SOFTWARE_DATA_SCHEMAS.Diagnostics.parse(SOFTWARE_FIXTURE_DATA.Diagnostics);
+    const original='Expected 12, received 3. Earlier fixture output.';
+    source.items[0].message=original;
+    source.items[0].status='passed';
+    host.setInput('failures',source);
+    await host.publish();
+    await expect(check).toHaveAttribute('aria-selected','true');
+    const selected=surface.getByRole('tabpanel',{name:'includes item quantity',exact:true});
+    await expect(check.locator('.software-item-meta')).toHaveText('Passed');
+    await expect(check).toHaveAccessibleDescription(/Passed.*quantity\.test\.mjs:4/i);
+    await expect(selected.getByRole('region',{name:'Assertion comparison',exact:true}).locator('code')).toHaveText(['12','3']);
+    await expect(selected.getByText('Failure details',{exact:true})).toHaveCount(0);
+    await selected.getByText('Recorded output',{exact:true}).click();
+    const evidence=selected.getByText(original,{exact:true});
+    await expect(evidence).toBeVisible();
+    expect(await evidence.textContent()).toBe(original);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('the passive selected assertion retains the side inventory for five supplied checks',async({page})=>{
+    const source=SOFTWARE_DATA_SCHEMAS.Diagnostics.parse(SOFTWARE_FIXTURE_DATA.Diagnostics);
+    source.items.push(
+      {id:'tall-quantity',title:'handles a larger quantity',status:'passed'},
+      {id:'empty-price',title:'checks an empty price field',status:'not-run'},
+    );
+    const host=await openAssertion(page,source);
+    const surface=page.getByRole('region',{name:'Test failures',exact:true});
+    const checks=surface.getByRole('tablist',{name:'Diagnostics',exact:true});
+    const comparison=surface.getByRole('region',{name:'Assertion comparison',exact:true});
+    await expect(checks.getByRole('tab')).toHaveCount(5);
+    await expect(comparison.locator('code')).toHaveText(['12','3']);
+    const [checkBox,comparisonBox]=await Promise.all([checks.boundingBox(),comparison.boundingBox()]);
+    expect(checkBox!.x+checkBox!.width).toBeLessThan(comparisonBox!.x);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
 });
 
 test.describe('native release blocker',()=>{

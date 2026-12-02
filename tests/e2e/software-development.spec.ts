@@ -16,7 +16,11 @@ async function trackSoftwareMotion(page:Page){
     Object.assign(window,{softwareMotion:[] as {target:string;frames:Keyframe[]}[]});
     Element.prototype.animate=function(frames,options){
       const target=this.getAttribute('class')??'';
-      if(target.includes('software-'))(window as unknown as {softwareMotion:unknown[]}).softwareMotion.push({target,frames});
+      if(target.includes('software-')){
+        const diagnosticTab=this.matches('.software-check-inventory .software-item-meta > span[class*="software-state-"]')
+          ?this.closest('[role="tab"]')?.getAttribute('aria-label'):undefined;
+        (window as unknown as {softwareMotion:unknown[]}).softwareMotion.push({target,frames,diagnosticTab});
+      }
       return original.call(this,frames,options);
     };
   });
@@ -24,18 +28,25 @@ async function trackSoftwareMotion(page:Page){
 
 test('accepted check results receive finite feedback without replaying on snapshot or theme updates',async({page})=>{
   await trackSoftwareMotion(page);const host=await open(page,'Diagnostics');
-  const state=page.locator('.software-check-state');const identity=await state.elementHandle();
-  const calls=()=>page.evaluate(()=>(window as unknown as {softwareMotion:{target:string}[]}).softwareMotion.filter(row=>row.target.includes('software-check-state')).length);
+  const name='includes item quantity';
+  const tab=page.getByRole('tab',{name,exact:true});
+  const state=tab.locator('.software-item-meta > span[class*="software-state-"]');
+  const comparison=page.getByRole('tabpanel',{name,exact:true}).locator('.software-assertion code');
+  await expect(state).toHaveText('Failed');
+  await expect(page.locator('.software-diagnostics .software-check-state')).toHaveCount(0);
+  await expect(comparison).toHaveText(['12','3']);
+  const identity=await state.elementHandle();
+  const calls=()=>page.evaluate(check=>(window as unknown as {softwareMotion:{diagnosticTab?:string}[]}).softwareMotion.filter(row=>row.diagnosticTab===check).length,name);
   expect(await calls()).toBe(0);
   const data=SOFTWARE_DATA_SCHEMAS.Diagnostics.parse(structuredClone(SOFTWARE_FIXTURE_DATA.Diagnostics));data.items[0]={...data.items[0],status:'passed',actual:'12'};
   host.setInput('software',data);await host.publish();
   await expect(state).toHaveText('Passed');await expect.poll(calls).toBe(1);
   expect(await state.evaluate((node,previous)=>node===previous,identity)).toBe(true);
-  await expect(page.locator('.software-assertion>div:last-child code')).toHaveText('12');
+  await expect(comparison).toHaveText(['12','12']);
   host.setInput('software',structuredClone(data));host.snapshot.settings.theme='dark';await host.publish();
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');expect(await calls()).toBe(1);
   await expect.poll(()=>state.evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
-  await page.reload();await expect(state).toHaveText('Passed');expect(await calls()).toBe(0);
+  await page.reload();await expect(state).toHaveText('Passed');await expect(comparison).toHaveText(['12','12']);expect(await calls()).toBe(0);
 });
 
 test('API response transitions retain panel identity and keyboard focus with bounded interruption',async({page})=>{

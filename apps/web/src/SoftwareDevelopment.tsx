@@ -52,11 +52,21 @@ function useDetailMotion<T extends HTMLElement=HTMLDivElement>(selected:string|u
   },[]);return ref;
 }
 function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return <header className="software-heading">{title&&title!==outer&&<h4>{title}</h4>}{children}</header>;}
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="software-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
+function Source({text,children}:{text?:string;children?:ReactNode}){
+  const source=artifactSourceContent(text);
+  if(!source&&!children)return null;
+  return <details className="software-source"><summary>Source</summary>
+    {source&&(source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>)}
+    {children}
+  </details>;
+}
 function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable. Ask the agent to refresh its source.</p>;}
-type ListItem={id:string;label:string;ariaLabel?:string;meta?:ReactNode;icon?:ReactNode};
+type ListItem={id:string;label:string;ariaLabel?:string;description?:string;meta?:ReactNode;icon?:ReactNode};
 function SelectList({items,selected,select,label,panelId,className=''}:{items:ListItem[];selected?:string;select:(id:string)=>void;label:string;panelId:string;className?:string}){
-  return <div className={`software-list ${className}`} role="tablist" aria-label={label} aria-orientation="horizontal">{items.map((item,index)=><button key={item.id} type="button" role="tab" aria-label={item.ariaLabel??item.label} aria-selected={item.id===selected} tabIndex={item.id===selected?0:-1} aria-controls={panelId} onClick={()=>select(item.id)} onKeyDown={event=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+items.length)%items.length;select(items[next].id);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();}}><span className="software-item-copy">{item.icon}<span>{item.label}</span></span>{Boolean(item.meta)&&<span className="software-item-meta">{item.meta}</span>}</button>)}</div>;
+  return <div className={`software-list ${className}`} role="tablist" aria-label={label} aria-orientation="horizontal">{items.map((item,index)=><button key={item.id} type="button" role="tab" aria-label={item.ariaLabel??item.label} aria-description={item.description} aria-selected={item.id===selected} tabIndex={item.id===selected?0:-1} aria-controls={panelId} onClick={()=>select(item.id)} onKeyDown={event=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+items.length)%items.length;select(items[next].id);(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus();}}>
+    <span className="software-item-copy">{item.icon}<span>{item.label}</span></span>
+    {Boolean(item.meta)&&<span className="software-item-meta">{item.meta}</span>}
+  </button>)}</div>;
 }
 function Action({props,payload,fallback,unavailable}:{props:SoftwareProps;payload:Record<string,unknown>;fallback:string;unavailable?:string}){
   const action=useTaskAction();
@@ -69,27 +79,47 @@ function Counts({items}:{items:{status:CheckStatus}[]}){
   return <div className="software-counts" aria-label="Recorded results">{items.length?order.map(status=>{const count=items.filter(item=>item.status===status).length;return count?<span key={status} className={`software-state-${status}`}><i aria-hidden="true"/>{count} {statusLabel[status].toLowerCase()}</span>:null;}):<span>No checks</span>}</div>;
 }
 
+function diagnosticLocation(item:{file?:string;line?:number;column?:number}|undefined){
+  if(!item?.file)return '';
+  return item.file+(item.line!==undefined?`:${item.line}${item.column!==undefined?`:${item.column}`:''}`:'');
+}
+
 export function Diagnostics({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Diagnostics.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {items?:unknown}).items)&&(raw as {items:unknown[]}).items.length<=100?SOFTWARE_DATA_SCHEMAS.Diagnostics.safeParse(raw):null,[raw]);
   const items=parsed?.success?parsed.data.items:[],{selected,select}=useSelected(items,p.stateKey,items.find(item=>item.status==='failed')?.id),detail=useDetailMotion(selected?.id),panelId=useId();
   if(!parsed?.success)return <Unavailable name="Diagnostic"/>;
+  const compact=!p.actionId&&items.length>0&&items.length<=4;
   const comparison=selected&&(selected.expected!==undefined||selected.actual!==undefined);
-  return <section className="software-surface software-diagnostics" aria-label={parsed.data.title??'Diagnostics'}>
-    <Title title={parsed.data.title}><Counts items={items}/></Title>
-    {selected?<div className="software-inspector software-investigation">
-      <div ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={selected.title}>
-        <div className="software-detail-heading"><h4>{selected.title}</h4><CheckState status={selected.status}/></div>
-        {selected.file&&<p className="software-file-location"><FileCode2 size={13}/><code>{selected.file}{selected.line?`:${selected.line}${selected.column?`:${selected.column}`:''}`:''}</code>{selected.durationMs!==undefined&&<span>Duration<strong>{duration(selected.durationMs)}</strong></span>}</p>}
-        {comparison&&<section className="software-assertion" data-status={selected.status} aria-label="Assertion comparison"><div><span>Expected</span><pre><code>{selected.expected??'Not supplied'}</code></pre></div><ArrowRight size={16} aria-hidden="true"/><div><span>Received</span><pre><code>{selected.actual??'Not supplied'}</code></pre></div></section>}
-        {selected.message&&(comparison?<details className="software-diagnostic-details"><summary>Failure details</summary><p className="software-diagnostic-message">{selected.message}</p></details>:<p className="software-diagnostic-message">{selected.message}</p>)}
-        {selected.code&&<CodeBlock text={selected.code} label="Source context"/>}
-        {!comparison&&!selected.message&&!selected.code&&<p className="software-empty">{selected.status==='not-run'?'This check has no recorded result yet.':'No additional details were supplied for this check.'}</p>}
-        <Action props={p} payload={{diagnosticId:selected.id,file:selected.file,line:selected.line,status:selected.status}} fallback="Investigate"/>
-      </div>
-      <SelectList className="software-check-inventory" items={items.map(item=>({id:item.id,label:item.title,icon:<span className={`software-diagnostic-node software-state-${item.status}`}><StatusIcon status={statusKind[item.status]}/></span>,meta:<><span>{item.file}{item.line?`:${item.line}`:''}</span><DiagnosticStatus status={item.status}/></>}))} selected={selected.id} select={select} label="Diagnostics" panelId={panelId}/>
+  const location=diagnosticLocation(selected);
+  const title=compact&&items.some(item=>item.title===parsed.data.title)?undefined:parsed.data.title;
+  const repeatedOutput=compact&&selected?.expected!==undefined&&selected.actual!==undefined&&
+    selected.message===`Expected ${selected.expected}, received ${selected.actual}`;
+  const inventory=<SelectList key="checks" className="software-check-inventory" items={items.map(item=>{
+    const file=diagnosticLocation(item);
+    return {id:item.id,label:item.title,description:compact?`${statusLabel[item.status]}.${file?` Source ${file}.`:''}`:undefined,
+      icon:<span className={`software-diagnostic-node software-state-${item.status}`}><StatusIcon status={statusKind[item.status]}/></span>,
+      meta:<>{!compact&&<span>{item.file}{item.line?`:${item.line}`:''}</span>}<DiagnosticStatus status={item.status}/></>};
+  })} selected={selected?.id} select={select} label="Diagnostics" panelId={panelId}/>;
+  const assertion=comparison&&<section key="assertion" className="software-assertion" data-status={selected.status} aria-label="Assertion comparison"><div><span>Expected</span><pre><code>{selected.expected??'Not supplied'}</code></pre></div><ArrowRight size={16} aria-hidden="true"/><div><span>Received</span><pre><code>{selected.actual??'Not supplied'}</code></pre></div></section>;
+  const metadata=selected&&(location||selected.durationMs!==undefined)&&<p key="location" className="software-file-location">
+    {location&&<><FileCode2 size={13} aria-hidden="true"/><code>{location}</code></>}
+    {selected.durationMs!==undefined&&<span>Duration<strong>{duration(selected.durationMs)}</strong></span>}
+  </p>;
+  const evidence=selected&&<div key="evidence" ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={selected.title} tabIndex={compact?0:undefined}>
+    {!compact&&<div className="software-detail-heading"><h4>{selected.title}</h4><CheckState status={selected.status}/></div>}
+    {compact?[assertion,metadata]:[metadata,assertion]}
+    {selected.message&&!repeatedOutput&&(comparison?<details className="software-diagnostic-details"><summary>Recorded output</summary><p className="software-diagnostic-message">{selected.message}</p></details>:<p className="software-diagnostic-message">{selected.message}</p>)}
+    {selected.code&&<CodeBlock text={selected.code} label="Source context"/>}
+    {!comparison&&!selected.message&&!selected.code&&<p className="software-empty">{selected.status==='not-run'?'This check has no recorded result yet.':'No additional details were supplied for this check.'}</p>}
+    {p.actionId&&<Action props={p} payload={{diagnosticId:selected.id,file:selected.file,line:selected.line,status:selected.status}} fallback="Investigate"/>}
+  </div>;
+  return <section className="software-surface software-diagnostics" data-compact-diagnostics={compact||undefined} aria-label={parsed.data.title??'Diagnostics'}>
+    <Title title={title}>{!compact&&<Counts items={items}/>}</Title>
+    {selected?<div className="software-inspector software-investigation" data-compact-diagnostics={compact||undefined}>
+      {compact?[inventory,evidence]:[evidence,inventory]}
     </div>:<p className="software-empty">No diagnostics reported.</p>}
-    <Source text={parsed.data.source}/>
+    <Source text={parsed.data.source}>{repeatedOutput&&<p>{selected?.message}</p>}</Source>
   </section>;
 }
 
