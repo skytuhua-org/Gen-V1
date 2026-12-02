@@ -146,6 +146,39 @@ describe('operationExecutionReviewSchema', () => {
     }).success).toBe(true);
   });
 
+  it('accepts every documented current-state, runner and advice-reason variant', () => {
+    for (const operationStatus of ['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown'] as const) {
+      expect(operationExecutionReviewSchema.safeParse({
+        ...review,
+        current: {...review.current, operationStatus},
+      }).success).toBe(true);
+    }
+    for (const threadMode of ['plan', 'build'] as const) {
+      expect(operationExecutionReviewSchema.safeParse({
+        ...review,
+        current: {...review.current, threadMode},
+      }).success).toBe(true);
+    }
+    for (const runner of ['repository-test', 'context7-stdio'] as const) {
+      expect(operationExecutionReviewSchema.safeParse({
+        ...review,
+        execution: {...review.execution, runner},
+      }).success).toBe(true);
+    }
+    for (const reason of ['OWNER_CHANGED', 'ACTION_CHANGED', 'STATE_CHANGED', 'TRUST_CHANGED', 'SOURCE_UNAVAILABLE'] as const) {
+      expect(operationExecutionReviewSchema.safeParse({
+        ...review,
+        advice: {...review.advice, state: 'STALE', reason},
+      }).success).toBe(true);
+    }
+    for (const reason of ['NOT_RECORDED', 'INVALID_RECORD', 'COMPUTATION_FAILED'] as const) {
+      expect(operationExecutionReviewSchema.safeParse({
+        ...review,
+        advice: {state: 'UNAVAILABLE', reason},
+      }).success).toBe(true);
+    }
+  });
+
   it('requires the current owner thread to match the requested thread', () => {
     const mismatched = {
       ...review,
