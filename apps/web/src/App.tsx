@@ -317,10 +317,13 @@ function Composer({ modelPickerRequest, onModelPickerOpened, sharedComposers, on
     const resize = () => {
       textarea.style.height = 'auto';
       const limit = Number.parseFloat(getComputedStyle(textarea).maxHeight) || 220;
+      if (ghost.current) ghost.current.hidden = false;
       const previewHeight = ghost.current?.scrollHeight ?? 0;
+      const oversizedPreview = previewHeight > limit;
       // A whole-message preview must be fully visible before it can be accepted.
-      if (previewHeight > limit) { if (ghost.current) ghost.current.hidden = true; prediction.dismiss(); }
-      textarea.style.height = `${Math.min(limit, Math.max(textarea.scrollHeight, previewHeight > limit ? 0 : previewHeight))}px`;
+      if (ghost.current) ghost.current.hidden = oversizedPreview;
+      if (oversizedPreview) prediction.dismiss();
+      textarea.style.height = `${Math.min(limit, Math.max(textarea.scrollHeight, oversizedPreview ? 0 : previewHeight))}px`;
     };
     resize(); const observer = new ResizeObserver(resize); observer.observe(textarea.parentElement!); if (ghost.current) observer.observe(ghost.current);
     return () => observer.disconnect();
@@ -481,7 +484,7 @@ function Composer({ modelPickerRequest, onModelPickerOpened, sharedComposers, on
         trailing={working?<>{workbench?.enabled&&workbench.draft?.sendMode==='AFTER_CURRENT'&&<button type="button" className="secondary" disabled={busy||!retry&&preparedMemory.blocked||!ready||!draft.trim()} onClick={()=>void send()}>Queue after current</button>}{/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim())&&<button type="button" className="send-button" aria-label="Send side question" disabled={busy||!ready} onClick={()=>void send()}><ArrowUp size={17}/></button>}<button type="button" className="send-button stop-button" aria-label="Stop agent" disabled={shared && sharedState.stopping} onClick={()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}}><CircleStop size={20}/></button></>:<><button className="send-button" aria-label={retry ? "Retry send" : "Send message"} disabled={busy||!retry&&preparedMemory.blocked||!skillsReady||unavailable||!draft.trim() && !excerpts.length && !retry||!ready||!shared&&!excerptsReady} title={unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} aria-keyshortcuts={preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} aria-describedby={unavailable?sendReasonId:undefined}>{busy?<LoaderCircle size={17} className="spinning"/>:<ArrowUp size={19}/>}</button>{unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}</>}
       />
     </ComposerView>
-    <div className="composer-caption">{prediction.candidate ? <span className="composer-prediction-controls"><span className="composer-prediction-keyboard" aria-hidden="true">Tab to accept · Esc to dismiss</span><button type="button" className="composer-prediction-use" onPointerDown={event => event.preventDefault()} onClick={acceptPrediction}>Use suggestion</button></span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : null}</div>
+    <div className={`composer-caption${preferences.composerPredictions ? ' composer-caption-reserved' : ''}`}>{prediction.candidate ? <span className="composer-prediction-controls"><span className="composer-prediction-keyboard" aria-hidden="true">Tab to accept · Esc to dismiss</span><button type="button" className="composer-prediction-use" onPointerDown={event => event.preventDefault()} onClick={acceptPrediction}>Use suggestion</button></span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : null}</div>
   </div>;
 }
 
