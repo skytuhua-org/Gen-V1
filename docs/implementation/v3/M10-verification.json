@@ -1031,8 +1031,8 @@
         },
         {
           "id": "pnpm test",
-          "status": "FAIL",
-          "evidence": "m10-full-test.log (2026-12-01 clean candidate rerun: 52 failed / 9027 passed / 102 skipped; no M10-scoped file among failing files)"
+          "status": "PASS",
+          "evidence": "m10-full-test-windows-after-pr3185.log (fresh exact-main Windows run at merge commit 0f0dc7451e609293faaba32b0d98fdc3c0798cd3: 771 files passed / 5 skipped; 9,492 tests passed / 103 skipped; exit 0)"
         },
         {
           "id": "pnpm build",
@@ -1376,6 +1376,21 @@
           "status": "FAIL",
           "boundedLogRef": "logs/m10-current/m10-full-test.log",
           "logDigest": "d3a738eb795e1e9ff652ddcc71cd7b6bdc431f77afd7728556fb91c0cd0bacff"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "pnpm 10.30.3 on Node.js v24.22.2 (Windows x64)",
+          "startedAt": "2026-12-02T06:47:40Z",
+          "endedAt": "2026-12-02T07:10:19Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M10/logs/m10-full-test-windows-after-pr3185.log",
+          "logDigest": "ee19e7e7bff37cba65805c6d3f3b6c265bb03aafb094f8fca22923d6265aa5d4"
         }
       ],
       "artifactRefs": [
@@ -1384,7 +1399,8 @@
         "docs/implementation/v6/M10/logs/outcome-comparison.json",
         "logs/m10-current/m10-full-test.exit",
         "logs/m10-current/m10-full-test.log",
-        "logs/m10-current/m10-full-test.times"
+        "logs/m10-current/m10-full-test.times",
+        "docs/implementation/v6/M10/logs/m10-full-test-windows-after-pr3185.log"
       ]
     },
     {
@@ -2819,7 +2835,7 @@
     },
     {
       "id": "m10.issue-2048-t05-r10-human-response-partial",
-      "status": "FAIL",
+      "status": "BLOCKED",
       "requiredCases": [
         {
           "id": "R10-M10-05 composition Enter/Escape do not submit before composition end; post-composition Enter submits exact committed text once",
@@ -3694,7 +3710,7 @@
     "HOLD_SUPERVISOR: APPROVED_SERVICE lifetime unavailable; no installed supervisor with target-platform PASS evidence.",
     "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody passes on the merged cut (242/242 focused tests), and production idle review admits only finite registered read-only repository/import tools under exact authority/grant revalidation; no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance.",
     "HOLD_EXECUTION_PROFILE: production command launch requires an operator-approved M03 profile, trust and installed backend; none is configured on this host.",
-    "Full pnpm test on the merged cut: 304 failed / 4115 passed / 62 skipped (4481) vs same-base baseline at 56749856: 306 failed / 4053 passed / 62 skipped (4421). All 304 candidate failure identities are shared with the baseline run â€” zero candidate-only failures; the 60-test delta is the new M10 suites, all passing. The 2 baseline-only identities (desktop-host startup collision, dev-plugin-runtime) are the same environmental/flaky class as the prior cut. Dominant causes unchanged: python3.14 absent (Hermes source worker), linux-path-guard denials, native/platform-specific suites.",
+    "Fresh exact-main Windows full `pnpm test` PASS after PR #3185 on merge commit 0f0dc7451e609293faaba32b0d98fdc3c0798cd3: 771 files passed / 5 skipped; 9,492 tests passed / 103 skipped; exit 0. Earlier full-suite failure records are superseded by the merged synchronization calibrations and remain in prior evidence/history.",
     "Full pnpm test:browser on the merged cut: terminal FAIL exit 1 at 19:41Z (tbf receipt, ~1.9h wall, 29.7k-line log). 68/78 suite groups failed â€” dominant class is environmental: 545x browserType.launch 'msedge' channel absent at /opt/microsoft/msedge, 24x ERR_CONNECTION_REFUSED fixture servers, 4x page.goto fixture timeouts. The M10-scoped suite failed 2/9 in-run â€” both page.goto 30s timeouts to the fixed-port 127.0.0.1:5821 fixture (fixture-server collision under the full suite), while the focused receipt pnpm test:browser --suite background-work exits 0 (11/11) on this cut and 12/12 on Windows ff38c62c. Missing Edge channel and shared-host fixture-port collisions are recorded, not waived; a green whole-repo browser run remains an unmet gate on this host.",
     "HOLD_SOURCE_DRIFT resolved in session 4: the conflicted join with origin/main (then 33639138, re-captured as 567498568611bc33379b31a0630dfaf3691b339f after further main drift) was resolved under explicit user authorization. Resolution kept both integrations â€” M15/M04 flag keys beside the four M10 keys, main's customDock/onActiveViewsChange split-root plus background-work wiring, main's CRLF server.ts plus both route registrations â€” no blanket ours/theirs. The earlier abort-and-hold record stays in the v6 handoff.",
     "Session-3 re-verification on the pre-merge cut (merge abort had restored a byte-identical tree): pnpm build:widgets, the four targeted suites (60/60 tests), pnpm typecheck, pnpm lint and pnpm build all exit 0; separate ledger receipts-r3.jsonl. Session-4 re-ran the full gate sequence on the merged cut with -final receipts; the pre-merge -final rows are preserved in receipts-final-archived.jsonl and git history.",
