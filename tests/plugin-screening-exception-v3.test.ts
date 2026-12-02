@@ -65,6 +65,7 @@ describe('M03 authenticated durable screening exceptions', () => {
       expect(installed.screening).toMatchObject({ status: 'UNAVAILABLE', decision: 'OPERATOR_EXCEPTION' });
       expect(await readPluginIndex(fix.destination)).toEqual([{ id: fix.pkg.name, version: fix.pkg.version, digest: fix.digest }]);
       expect(authority.audits().map(row => row.event)).toEqual(['ISSUED', 'CONSUMED']);
+      expect(authority.audits()[1].screeningRecord).toMatchObject({ status: 'UNAVAILABLE', decision: 'OPERATOR_EXCEPTION', pkg: fix.pkg });
 
       const replay = await fixture(join(root, 'replay'));
       await expect(installWithGrant(replay, authority, grant.grantId)).rejects.toThrow(/expired, revoked or already consumed/i);
@@ -200,6 +201,19 @@ describe('M03 authenticated durable screening exceptions', () => {
       expect(await readPluginIndex(fix.destination)).toEqual([]);
       store.put = original;
       expect((store.get<{ state: string }>('pluginScreeningExceptionGrant', grant.grantId))?.state).toBe('ACTIVE');
+      store.close();
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
+  });
+
+  it('rejects consumption when the unavailable screening uses a different advisory database', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gen-exception-database-'));
+    try {
+      const fix = await fixture(root), { store, authority } = authorityFixture(root);
+      const grant = issue(authority, fix.pkg);
+      const other: AdvisoryDatabase = { database: 'other-db', query: async () => ({ status: 'UNAVAILABLE' }) };
+      await expect(installWithGrant(fix, authority, grant.grantId, other)).rejects.toThrow(/different advisory database/i);
+      expect(await readPluginIndex(fix.destination)).toEqual([]);
+      expect(authority.audits().map(row => row.event)).toEqual(['ISSUED']);
       store.close();
     } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
   });

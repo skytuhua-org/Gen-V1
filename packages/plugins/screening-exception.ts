@@ -4,7 +4,7 @@ import { HarnessError } from '../contracts/index.ts';
 import { sha256HexSchema } from '../contracts/execution-profile.ts';
 import type { EffectAuthenticator } from '../core/host-effect-authenticator.ts';
 import type { PackageIdentity, OperatorException } from '../core/package-screening.ts';
-import type { PackageScreeningV1 } from '../contracts/execution-profile.ts';
+import { packageScreeningV1Schema, type PackageScreeningV1 } from '../contracts/execution-profile.ts';
 import type { Store } from '../storage/store.ts';
 
 /** Authenticated durable plug-in screening exception authority. A grant is
@@ -62,6 +62,8 @@ const auditSchema = z.strictObject({
   advisory: advisoryBindingSchema,
   operator: operatorDecisionSchema,
   screeningId: z.string().min(1).max(128).nullable(),
+  /** Immutable copy of the original screening record that justified admission. */
+  screeningRecord: packageScreeningV1Schema.nullable(),
 });
 
 export type PluginScreeningExceptionGrant = z.infer<typeof exceptionGrantSchema>;
@@ -95,7 +97,7 @@ export class PluginScreeningExceptionAuthority {
   constructor(private readonly store: Store, private readonly authenticator: EffectAuthenticator, private readonly deps: { now?: () => number; account?: () => string } = {}) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
 
-  private audit(grant: PluginScreeningExceptionGrant, event: PluginScreeningExceptionAudit['event'], at: string, screeningId: string | null = null): PluginScreeningExceptionAudit {
+  private audit(grant: PluginScreeningExceptionGrant, event: PluginScreeningExceptionAudit['event'], at: string, screeningId: string | null = null, screeningRecord: PackageScreeningV1 | null = null): PluginScreeningExceptionAudit {
     return auditSchema.parse({
       version: 1,
       auditId: `pea-${randomUUID()}`,
@@ -106,6 +108,7 @@ export class PluginScreeningExceptionAuthority {
       advisory: grant.advisory,
       operator: grant.operator,
       screeningId,
+      screeningRecord,
     });
   }
 
@@ -205,7 +208,8 @@ export class PluginScreeningExceptionAuthority {
       }
       const consumedAt = isoAt(this.now());
       const consumed = exceptionGrantSchema.parse({ ...grant, state: 'CONSUMED', consumedAt });
-      const audit = this.audit(grant, 'CONSUMED', consumedAt, screening.screeningId);
+      if (grant.advisory.database !== screening.advisory.database || grant.advisory.database !== screening.source.locator) throw denied('The screening exception binds a different advisory database.');
+      const audit = this.audit(grant, 'CONSUMED', consumedAt, screening.screeningId, screening);
       this.store.put(GRANT_KIND, grant.grantId, null, consumed);
       this.store.put(AUDIT_KIND, audit.auditId, null, audit);
     });
