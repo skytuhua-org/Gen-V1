@@ -1,4 +1,6 @@
 import { createContext, createElement, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { readVisualSignature } from '../../../packages/ui-catalog/signature-data';
+import type { DocumentEvidence } from './document-evidence';
 
 export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
@@ -18,7 +20,23 @@ export const ReleaseInspectionContext = createContext<{
   requestFocus: (stageId: string) => void;
   clearFocus: (focus: ReleaseFocus) => void;
 } | null>(null);
-export const ArtifactActions = createContext<(actionId: string, payload?: unknown) => Promise<void>>(async () => {});
+export type SigningDocument = {
+  stepStateKey: string; signatureStateKey: string; confirmationStateKey: string;
+  signatureIndex: number; reviewIndex: number; reviewId: string; actionId: string; formChildren: string[];
+};
+export const SigningDocumentContext = createContext<SigningDocument | null>(null);
+export const SigningReviewContext = createContext<{
+  binding: SigningDocument; isCurrent: () => boolean; openSignature: () => void;
+} | null>(null);
+export function committedVisualSignature(value: unknown, evidence: DocumentEvidence | null) {
+  try {
+    const mark = readVisualSignature(value);
+    if (mark?.kind === 'image' && !evidence?.resources.some(resource => resource.id === mark.resourceId && resource.threadId === evidence.threadId)) return null;
+    return mark;
+  } catch { return null; }
+}
+export type ActionStatePreflight = (values: unknown) => void;
+export const ArtifactActions = createContext<(actionId: string, payload?: unknown, preflight?: ActionStatePreflight) => Promise<void>>(async () => {});
 const escapeKey = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
 export const statePath = (key: unknown) => `/values/${escapeKey(String(key))}`;
 export const inputPath = (key: string) => `/inputs/${escapeKey(key)}`;
@@ -102,11 +120,11 @@ export function useTaskAction(ownerIdentity?: string | null) {
       pending.current = false;
     };
   }, [guarded]);
-  const run = async (actionId: string, payload: unknown) => {
+  const run = async (actionId: string, payload: unknown, preflight?: ActionStatePreflight) => {
     if (ownerIdentity === null || pending.current) return false;
     pending.current = true; setBusy(true); setError('');
     if (!guarded) {
-      try { await action(actionId, payload); return true; }
+      try { await action(actionId, payload, preflight); return true; }
       catch (error) { setError(error instanceof Error ? error.message : 'The request failed. Try again.'); return false; }
       finally { pending.current = false; setBusy(false); }
     }
@@ -114,7 +132,7 @@ export function useTaskAction(ownerIdentity?: string | null) {
     request.current = token;
     const current = () => mounted.current && owner.current === ownerIdentity && generation.current === generationAtStart && request.current === token;
     try {
-      await action(actionId, payload);
+      await action(actionId, payload, preflight);
       return current();
     } catch (error) {
       if (current()) setError(error instanceof Error ? error.message : 'The request failed. Try again.');

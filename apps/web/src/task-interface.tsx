@@ -1,4 +1,4 @@
-import { Children, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Children, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { operationStatusData, statusData, WORKFLOW_SCHEMAS } from '../../../packages/ui-catalog/workflow';
@@ -6,8 +6,9 @@ import './task-interface.css';
 
 export { ArtifactTitle } from './task-context';
 export { RelationshipGraph } from './RelationshipGraph';
-import { inputPath, statePath, useChoiceValidation } from './task-context';
+import { committedVisualSignature, inputPath, SigningDocumentContext, SigningReviewContext, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
+import { useDocumentEvidence } from './document-evidence';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
@@ -123,9 +124,11 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   </fieldset>;
 }
 
-export function Steps({ element: { props }, children }: ComponentRenderProps) {
-  const { stateKey, steps, defaultStep, presentation } = WORKFLOW_SCHEMAS.Steps.parse(props);
+export function Steps({ element, children }: ComponentRenderProps) {
+  const { stateKey, steps, defaultStep, presentation } = WORKFLOW_SCHEMAS.Steps.parse(element.props);
   const fieldRail = presentation === 'field-rail';
+  const linked = useContext(SigningDocumentContext), documentEvidence = useDocumentEvidence();
+  const signing = fieldRail && linked?.stepStateKey === stateKey && element.children?.[linked.reviewIndex] === linked.reviewId ? linked : null;
   const store = useStateStore();
   const value = store.get(statePath(stateKey));
   const current = Math.max(0, steps.findIndex(step => step.key === (value ?? defaultStep)));
@@ -179,9 +182,21 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     }
     go(index);
   };
-  const fieldStates = fieldRail ? steps.map(step => {
+  const reviewStep = signing ? steps[signing.reviewIndex].key : undefined;
+  const isReviewCurrent = () => (store.get(statePath(stateKey)) ?? initialStep) === reviewStep;
+  const review = signing && {
+    binding: signing,
+    isCurrent: isReviewCurrent,
+    openSignature: () => {
+      if (!isReviewCurrent()) return;
+      rail.current?.querySelectorAll('button')[signing.signatureIndex]?.focus({ preventScroll: true });
+      go(signing.signatureIndex);
+    },
+  };
+  const fieldStates = fieldRail ? steps.map((step, index) => {
     if (!step.valueStateKey) return null;
     const field = store.get(statePath(step.valueStateKey));
+    if (signing?.signatureIndex === index) return Boolean(committedVisualSignature(field, documentEvidence));
     return typeof field === 'string' ? field.trim().length > 0 : field != null && field !== false;
   }) : [];
   const fieldCount = fieldStates.filter(state => state !== null).length;
@@ -203,7 +218,7 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
       </ol>
     </nav> : <div className="task-step-label" id={`${id}-label`}>{steps[current].label}<span>{current + 1} of {steps.length}</span></div>}
     {steps[current].description && <p className="task-step-description">{steps[current].description}</p>}
-    <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{panel}</div>)}</div>
+    <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{review && signing?.reviewIndex === i ? <SigningReviewContext value={review}>{panel}</SigningReviewContext> : panel}</div>)}</div>
     <nav className="task-step-navigation" aria-label="Task steps">
       <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={event => goFromPager(current - 1, event.currentTarget)}><ArrowLeft size={13} />Back</button>
       {!fieldRail && <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>}

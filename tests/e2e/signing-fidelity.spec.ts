@@ -421,7 +421,7 @@ function activeSignatureBox(preview:Locator){
  });
 }
 
-async function agreementFixture(page:Page,motion:Motion){
+async function agreementFixture(page:Page,motion:Motion,configure?:(snapshot:Snapshot)=>void,previewState:'ready'|'error'='ready'){
  const scene=taskDesignScenes().find(item=>item.id==='document')!;
  const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
  snapshot.artifacts[0].title=scene.title;
@@ -433,6 +433,7 @@ async function agreementFixture(page:Page,motion:Motion){
  snapshot.settings.theme=motion==='reduced'?'light':'dark';
  if(motion==='off')snapshot.settings.preferences={motion:'off'};
  snapshot.resources.push({id:'agreement',threadId:'task-thread',kind:'attachment',path:'C:/synthetic-recording/agreement',label:'agreement.pdf',writable:false,createdAt:'2026-11-01T00:00:00Z'});
+ configure?.(snapshot);
  const host=await signingFixture(page,undefined,{}, {snapshot,pages:2});
  await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
  await page.setViewportSize({width:1920,height:1080});
@@ -440,7 +441,7 @@ async function agreementFixture(page:Page,motion:Motion){
  await page.goto('/');
  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
  const preview=page.locator('.document-preview');
- await expect(preview).toHaveAttribute('data-preview-state','ready',{timeout:20000});
+ await expect(preview).toHaveAttribute('data-preview-state',previewState,{timeout:20000});
  return {host,pngs:host.images,preview,pdfReads:host.downloads};
 }
 
@@ -592,6 +593,208 @@ for(const motion of ['full','reduced','off'] as const)test(`desktop saved agreem
  const after=await preview.boundingBox();
  expect({w:after!.width,h:after!.height}).toEqual({w:dimensions!.width,h:dimensions!.height});
  expect(pdfReads()).toBe(1);
+});
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop saved agreement routes an unsigned Review to Signature (${motion})`,async({page})=>{
+ await page.addInitScript(()=>{
+  const cues:StepCue[]=[];
+  Object.assign(window,{redirectStepCues:cues});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.matches('.task-step-content > [role=group][aria-label="Signature"]')&&Array.isArray(frames)){
+    cues.push({duration:Number(animation.effect?.getTiming().duration),properties:[...new Set(frames.flatMap(frame=>Object.keys(frame)))]});
+   }
+   return animation;
+  };
+ });
+ const {host,preview,pdfReads,pngs}=await agreementFixture(page,motion);
+ const rail=page.getByRole('navigation',{name:'Document fields',exact:true});
+ const signature=rail.getByRole('button',{name:'Go to Signature',exact:true});
+ const review=rail.getByRole('button',{name:'Go to Review',exact:true});
+ const form=page.locator('.task-step-content > [aria-label="Review"] form');
+ const checked=form.getByRole('checkbox',{name:'I have reviewed these details',exact:true});
+ const action=form.getByRole('button');
+ const well=page.getByRole('region',{name:'Add your signature',exact:true});
+ const signCommands=()=>host.commands.filter(command=>command.type==='action.submit');
+ const canvas=await preview.locator('canvas').elementHandle();
+ const dimensions=await preview.boundingBox();
+ const cues=()=>page.evaluate(()=>(window as unknown as {redirectStepCues:StepCue[]}).redirectStepCues);
+ const focusSignature=async()=>{
+  await expect(signature).toHaveAttribute('aria-current','step');
+  await expect(signature).toBeFocused();
+  await expect(well).toBeVisible();
+  await expect.poll(()=>activeSignatureBox(preview)).toEqual({width:490,height:76});
+  await expect(preview.getByRole('button',{name:'Focus active PDF field',exact:true})).toHaveAttribute('aria-pressed','true');
+ };
+ const requestSubmit=()=>form.evaluate(node=>(node as HTMLFormElement).requestSubmit());
+
+ await review.press('Enter');
+ await expect(review).toHaveAttribute('aria-current','step');
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ await expect(checked).not.toBeChecked();
+ await expect(action).toHaveCount(1);
+ await expect(action).toHaveAccessibleName('Add signature');
+ await expect(action).toBeEnabled();
+ await expect(form.locator('.form-submit-hint')).toBeHidden();
+ const original=await action.elementHandle();
+ const actionPosition=()=>action.evaluate(node=>{
+  const box=node.getBoundingClientRect(),parent=node.closest('form')!.getBoundingClientRect();
+  return [box.x-parent.x,box.y-parent.y];
+ });
+ const position=await actionPosition();
+
+ await action.press('Enter');
+ await focusSignature();
+ await expect(well.getByRole('img',{name:'Selected visual signature',exact:true})).toBeVisible();
+ await expect(well.getByRole('button',{name:'Use this signature',exact:true})).toBeEnabled();
+ expect(host.snapshot.userStates[0].values.signature).toBeUndefined();
+ expect(pngs.size).toBe(0);
+ expect(signCommands()).toHaveLength(0);
+ if(motion==='full')expect(await cues()).toContainEqual({duration:expect.any(Number),properties:['opacity','transform']});
+ else expect(await cues()).toEqual([]);
+
+ await review.press('Enter');
+ await expect(checked).not.toBeChecked();
+ await checked.check();
+ await expect(action).toHaveAccessibleName('Add signature');
+ await expect(action).toBeEnabled();
+ expect(await action.evaluate((node,previous)=>node===previous,original)).toBe(true);
+ await requestSubmit();
+ await focusSignature();
+ expect(signCommands()).toHaveLength(0);
+
+ await well.getByRole('button',{name:'Draw',exact:true}).press('Enter');
+ const draw=well.getByRole('application',{name:'Draw visual signature',exact:true});
+ await draw.press('Enter');
+ await draw.press('Shift+ArrowRight');
+ await draw.press('Shift+ArrowDown');
+ await draw.press('Enter');
+ await expect(signature).toHaveAccessibleDescription('Filled');
+ await expect.poll(()=>host.snapshot.userStates[0].values.signature).toMatchObject({kind:'drawn',points:[{x:.2,y:.5},{x:.2,y:.5},{x:.25,y:.5},{x:.25,y:.55}]});
+ const mark=host.snapshot.userStates[0].values.signature as {kind:string;points:{x:number;y:number}[]};
+ expect(mark.points.length).toBeGreaterThan(2);
+ expect(mark.points.every(point=>point.x>=0&&point.x<=1&&point.y>=0&&point.y<=1)).toBe(true);
+
+ await requestSubmit();
+ await expect(signature).toHaveAttribute('aria-current','step');
+ expect(signCommands()).toHaveLength(0);
+ await review.press('Enter');
+ await expect(checked).toBeChecked();
+ await expect(action).toHaveAccessibleName('Sign & prepare export');
+ await expect(action).toBeEnabled();
+ expect(await action.evaluate((node,previous)=>node===previous,original)).toBe(true);
+ const readyPosition=await actionPosition();
+ expect(Math.abs(readyPosition[0]-position[0])).toBeLessThanOrEqual(1);
+ expect(Math.abs(readyPosition[1]-position[1])).toBeLessThanOrEqual(1);
+ await action.press('Enter');
+ await expect.poll(()=>signCommands().map(({payload})=>({
+  actionId:payload.actionId,payload:payload.payload,dataRevisions:payload.dataRevisions,
+ }))).toEqual([{actionId:'sign',payload:{name:'Alex Morgan',email:'alex@studio.example',signature:mark,accepted:true},dataRevisions:{}}]);
+
+ await signature.press('Enter');
+ await well.getByRole('button',{name:'Clear',exact:true}).press('Enter');
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ await expect.poll(()=>host.snapshot.userStates[0].values.signature).toBeNull();
+ await review.press('Enter');
+ await expect(checked).toBeChecked();
+ await expect(action).toHaveAccessibleName('Add signature');
+ await expect(action).toBeEnabled();
+ expect(await action.evaluate((node,previous)=>node===previous,original)).toBe(true);
+ await action.press('Enter');
+ await focusSignature();
+ expect(signCommands()).toHaveLength(1);
+ await expect(preview).toHaveAttribute('data-preview-state','ready');
+ expect(await preview.locator('canvas').evaluate((node,previous)=>node===previous,canvas)).toBe(true);
+ const finalDimensions=await preview.boundingBox();
+ expect([finalDimensions!.width,finalDimensions!.height]).toEqual([dimensions!.width,dimensions!.height]);
+ expect(pdfReads()).toBe(1);
+ expect(pngs.size).toBe(0);
+});
+
+test('desktop saved agreement keeps a malformed restored mark out of the signing action',async({page})=>{
+ const {host}=await agreementFixture(page,'off',snapshot=>{
+  Object.assign(snapshot.userStates[0].values,{step:'review',accepted:true,signature:{kind:'drawn',points:[{x:1.1,y:.3},{x:.7,y:.6}]}});
+ },'error');
+ const rail=page.getByRole('navigation',{name:'Document fields',exact:true});
+ const signature=rail.getByRole('button',{name:'Go to Signature',exact:true});
+ const action=page.getByRole('button',{name:'Add signature',exact:true});
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ await expect(rail).toHaveAccessibleDescription('2 of 3 filled');
+ await expect(action).toBeEnabled();
+ await action.press('Enter');
+ await expect(signature).toHaveAttribute('aria-current','step');
+ await expect(signature).toBeFocused();
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
+test('desktop nonmatching agreement keeps the authored form behavior',async({page})=>{
+ const {host}=await agreementFixture(page,'off',snapshot=>{
+  const preview=snapshot.artifacts[0].spec!.elements.pdf;
+  preview.props.activeFieldStateKey='independentStep';
+  snapshot.userStates[0].values.step='review';
+ });
+ const form=page.getByRole('group',{name:'Review',exact:true}).locator('form');
+ const checked=form.getByRole('checkbox',{name:'I have reviewed these details',exact:true});
+ const action=form.getByRole('button',{name:'Sign & prepare export',exact:true});
+ await expect(form.getByRole('button',{name:'Add signature',exact:true})).toHaveCount(0);
+ await expect(action).toBeDisabled();
+ await checked.check();
+ await expect(action).toBeEnabled();
+ await action.press('Enter');
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>payload.payload))
+  .toEqual([{name:'Alex Morgan',email:'alex@studio.example',accepted:true}]);
+});
+
+test('desktop saved agreement prevents signing if the mark clears while its journal flush waits',async({page})=>{
+ const initialMark={kind:'drawn',points:[{x:.2,y:.4},{x:.7,y:.6}]};
+ const {host}=await agreementFixture(page,'off',snapshot=>{
+  Object.assign(snapshot.userStates[0].values,{step:'review',signature:initialMark});
+ });
+ let release!:()=>void;
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ let waiting=false;
+ await page.route('**/api/commands',async route=>{
+  const {type,payload}=route.request().postDataJSON();
+  if(!waiting&&type==='state.save'&&payload.values.accepted===true&&payload.values.signature?.kind==='drawn'){
+   waiting=true;
+   await gate;
+  }
+  return route.fallback();
+ });
+ const rail=page.getByRole('navigation',{name:'Document fields',exact:true});
+ const signature=rail.getByRole('button',{name:'Go to Signature',exact:true});
+ const review=rail.getByRole('button',{name:'Go to Review',exact:true});
+ const form=page.locator('.task-step-content > [aria-label="Review"] form');
+ const checked=form.getByRole('checkbox',{name:'I have reviewed these details',exact:true});
+ const action=form.getByRole('button');
+ const well=page.getByRole('region',{name:'Add your signature',exact:true});
+ const signCommands=()=>host.commands.filter(command=>command.type==='action.submit');
+ try{
+  await checked.check();
+  await expect(action).toHaveAccessibleName('Sign & prepare export');
+  await expect(action).toBeEnabled();
+  await action.press('Enter');
+  await expect(form).toHaveAttribute('aria-busy','true');
+  await expect.poll(()=>waiting).toBe(true);
+  await signature.press('Enter');
+  await well.getByRole('button',{name:'Draw',exact:true}).press('Enter');
+  await well.getByRole('button',{name:'Clear',exact:true}).press('Enter');
+  await expect(signature).toHaveAccessibleDescription('Needs input');
+  expect(signCommands()).toHaveLength(0);
+  await review.press('Enter');
+  await expect(review).toHaveAttribute('aria-current','step');
+  release();
+  await expect(form).toHaveAttribute('aria-busy','false');
+  await expect.poll(()=>host.snapshot.userStates[0].values.signature).toBeNull();
+  expect(signCommands()).toHaveLength(0);
+  await expect(checked).toBeChecked();
+  const error=form.getByRole('alert');
+  await expect(error).toHaveText('The signature or review changed. Review the current details and try again.');
+  await expect(error).toBeFocused();
+  await expect(action).toHaveAccessibleName('Add signature');
+  await expect(action).toBeEnabled();
+ }finally{release();}
 });
 
 test('desktop saved agreement retains signature focus when a pending PDF edit commits with motion off',async({page})=>{

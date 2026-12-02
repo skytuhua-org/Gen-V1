@@ -6,7 +6,9 @@ import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCir
 import { Markdown } from './Markdown';
 import { ArtifactTitle, ChoiceList, RelationshipGraph, Status, Steps } from './task-interface';
 export { ArtifactTitle } from './task-interface';
-import type { DocumentPreviewProps, SignaturePadProps } from '../../../packages/ui-catalog/documents';
+import { DOCUMENT_SCHEMAS, type DocumentPreviewProps, type SignaturePadProps } from '../../../packages/ui-catalog/documents';
+import { useSecureArtifact } from './secure-artifact-context';
+import { useDocumentEvidence } from './document-evidence';
 
 // Load task families on first use, rather than paying for every possible
 // interaction before the conversation and composer can become usable.
@@ -27,7 +29,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowArchitecture, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, statePath, useChoiceValidation, useTaskAction, type ReleaseFocus } from './task-context';
+import { committedVisualSignature, inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowArchitecture, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, SigningDocumentContext, SigningReviewContext, statePath, useChoiceValidation, useTaskAction, type ActionStatePreflight, type ReleaseFocus, type SigningDocument } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -35,7 +37,7 @@ import { TaskHistory } from './TaskHistory';
 import { QuestionNavigation } from './QuestionNavigation';
 import { animateTask, reducedMotion } from './task-motion';
 import type { SurfaceSpec } from '../../../packages/contracts';
-import { mapData, tabStateData } from '../../../packages/ui-catalog/workflow';
+import { mapData, tabStateData, WORKFLOW_SCHEMAS } from '../../../packages/ui-catalog/workflow';
 import { boundedEverydayData, EVERYDAY_DATA_SCHEMAS } from '../../../packages/ui-catalog/everyday';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
@@ -312,8 +314,34 @@ function PlaceComparisonPair({ placesBinding, factsBinding, columns, children }:
     <div className="surface-split" data-linked-place-comparison={linked || undefined} style={{ gridTemplateColumns: columns }}>{children}</div>
   </LinkedPlaceComparison>;
 }
+function linkedSigningDocument(element: ComponentRenderProps['element'], elements: SurfaceSpec['elements'], agentActions: readonly string[] | undefined): SigningDocument | null {
+  if (element.children?.length !== 2 || !agentActions?.length) return null;
+  const pair = element.children.map(id => elements[id]);
+  const pdf = pair.find(child => child?.type === 'DocumentPreview');
+  const rail = pair.find(child => child?.type === 'Steps');
+  if (!pdf || !rail?.children || pdf.children?.length) return null;
+  const preview = DOCUMENT_SCHEMAS.DocumentPreview.safeParse(pdf.props).data;
+  const steps = WORKFLOW_SCHEMAS.Steps.safeParse(rail.props).data;
+  const signatureStateKey = preview?.signatureStateKey;
+  if (!signatureStateKey || !preview?.signatureBox || preview.exportOperationId || steps?.presentation !== 'field-rail' ||
+      preview.activeFieldStateKey !== steps.stateKey || steps.stateKey === signatureStateKey || rail.children.length !== steps.steps.length) return null;
+  const signatureIndex = steps.steps.findIndex(step => step.key === signatureStateKey && step.valueStateKey === signatureStateKey);
+  const reviewIndex = steps.steps.length - 1;
+  if (signatureIndex < 0 || signatureIndex >= reviewIndex || steps.steps[reviewIndex].valueStateKey) return null;
+  const pad = elements[rail.children[signatureIndex]], reviewId = rail.children[reviewIndex], review = elements[reviewId];
+  if (pad?.type !== 'SignaturePad' || pad.children?.length || DOCUMENT_SCHEMAS.SignaturePad.safeParse(pad.props).data?.stateKey !== signatureStateKey ||
+      review?.type !== 'Form' || review.children?.length !== 1 || review.props.documentDraft) return null;
+  const confirm = elements[review.children[0]], confirmationStateKey = confirm?.props.stateKey, actionId = review.props.actionId;
+  const payloadBindings = Object.values(obj(review.props.payloadFromState));
+  if ((confirm?.type !== 'Toggle' && confirm?.type !== 'Checkbox') || confirm.children?.length || confirm.props.required !== true ||
+      confirm.props.disabled === true || typeof confirmationStateKey !== 'string' || [signatureStateKey, steps.stateKey].includes(confirmationStateKey) ||
+      typeof actionId !== 'string' || !agentActions.includes(actionId) || !payloadBindings.includes(confirmationStateKey) ||
+      !payloadBindings.includes(signatureStateKey)) return null;
+  return {stepStateKey: steps.stateKey, signatureStateKey, confirmationStateKey, signatureIndex, reviewIndex, reviewId, actionId, formChildren: review.children};
+}
 function Split({ element, children }: ComponentRenderProps) {
   const elements = useContext(ArtifactElements), types = childTypes(element, elements, children);
+  const agentActions = useSecureArtifact()?.agentActionIds;
   const migrationGraph = useContext(SavedMigrationGraph);
   // Older saved reviews paired their records with a read-only query in a
   // Split. Keep the evidence accessible without reserving an empty column.
@@ -353,9 +381,11 @@ function Split({ element, children }: ComponentRenderProps) {
   if (delivery) return <DeliveryHandoffContext value={delivery}>
     <div className="surface-split" data-delivery-handoff style={{ gridTemplateColumns: columns }}>{children}</div>
   </DeliveryHandoffContext>;
-  return types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1
-    ? <DocumentPair columns={columns} split>{children}</DocumentPair>
-    : <div className="surface-split" style={{ gridTemplateColumns: columns, gap: recordsAndSource ? 8 : undefined }}>{children}</div>;
+  if (types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1) {
+    const signing = linkedSigningDocument(element, elements, agentActions);
+    return <DocumentPair columns={columns} split>{signing ? <SigningDocumentContext value={signing}>{children}</SigningDocumentContext> : children}</DocumentPair>;
+  }
+  return <div className="surface-split" style={{ gridTemplateColumns: columns, gap: recordsAndSource ? 8 : undefined }}>{children}</div>;
 }
 function SignatureLoading({ label = 'Your signature' }: SignaturePadProps) {
   // Reuse the control's shell geometry while its independently lazy logic loads.
@@ -557,7 +587,12 @@ function Form({ element, children }: ComponentRenderProps) {
   const { props } = element;
   const handoff = useContext(DeliveryHandoffContext);
   const deliveryFields = handoff && sameChildren(element.children, handoff.formChildren) ? handoff : null;
+  const signing = useContext(SigningReviewContext);
+  const signingReview = signing && signing.binding.actionId === props.actionId && sameChildren(element.children, signing.binding.formChildren) ? signing : null;
   const action = useTaskAction(), store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false), choices = useChoiceValidation();
+  const documentEvidence = useDocumentEvidence(), currentDocumentEvidence = useRef(documentEvidence);
+  currentDocumentEvidence.current = documentEvidence;
+  const needsSignature = signingReview !== null && !committedVisualSignature(store.get(statePath(signingReview.binding.signatureStateKey)), documentEvidence);
   const form = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
@@ -590,12 +625,29 @@ function Form({ element, children }: ComponentRenderProps) {
     restoreFocus.current = null;
     if (target?.isConnected && node?.contains(target) && (active === node.ownerDocument.body || active && node.contains(active))) target.focus();
   }, [action.busy, action.error]);
+  const showUnmet = !needsSignature && Boolean(unmet);
+  const submitLabel = needsSignature ? 'Add signature' : string(props.submitLabel, 'Submit');
+  const submitDisabled = action.busy || !props.actionId || showUnmet;
   return <form ref={form} className="surface-form" aria-busy={action.busy} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onClickCapture={syncChoices} onKeyDownCapture={event => { if (event.key === 'Enter') syncChoices(); }} onInvalidCapture={event => { if (form.current && event.target instanceof HTMLElement && event.target.closest('.task-choices')) choices?.validate({ form: form.current, mappedKeys }); }} onKeyDown={event => { if (event.key !== 'Enter') return; if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.preventDefault(); return; } const target = event.target; if (!(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLButtonElement)) { event.preventDefault(); event.currentTarget.requestSubmit(); } }} onSubmit={event => {
-    event.preventDefault(); if (!props.actionId || composing.current || action.busy) return;
+    event.preventDefault(); if (!props.actionId || composing.current || action.busy || (signingReview && !signingReview.isCurrent())) return;
     const active = event.currentTarget.ownerDocument.activeElement;
     restoreFocus.current = active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
     if (form.current && choices && !choices.validate({ form: form.current, mappedKeys }).valid) return;
     const submitted = { ...obj(store.getSnapshot().values) };
+    let preflight: ActionStatePreflight | undefined;
+    if (signingReview) {
+      const {signatureStateKey, confirmationStateKey} = signingReview.binding;
+      const mark = committedVisualSignature(submitted[signatureStateKey], currentDocumentEvidence.current);
+      if (!mark) { signingReview.openSignature(); return; }
+      if (submitted[confirmationStateKey] !== true) return;
+      const markIdentity = JSON.stringify(mark);
+      preflight = values => {
+        const current = obj(values);
+        if (current[confirmationStateKey] !== true || JSON.stringify(committedVisualSignature(current[signatureStateKey], currentDocumentEvidence.current)) !== markIdentity) {
+          throw new Error('The signature or review changed. Review the current details and try again.');
+        }
+      };
+    }
     setDraftError('');
     const payload = mapActionPayload(props, submitted);
     const document = obj(props.documentDraft);
@@ -607,10 +659,10 @@ function Form({ element, children }: ComponentRenderProps) {
         return;
       }
     }
-    void action.run(string(props.actionId), payload).then(accepted => {
+    void action.run(string(props.actionId), payload, preflight).then(accepted => {
       if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}><DeliveryFieldsContext value={deliveryFields}>{children}</DeliveryFieldsContext></FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}><DeliveryFieldsContext value={deliveryFields}>{children}</DeliveryFieldsContext></FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type={needsSignature ? "button" : "submit"} className="primary" data-signature-needed={needsSignature || undefined} title={submitLabel} disabled={submitDisabled} aria-disabled={submitDisabled} aria-describedby={showUnmet ? hintId : undefined} onClick={needsSignature ? signingReview?.openSignature : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : submitLabel}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{showUnmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) {
