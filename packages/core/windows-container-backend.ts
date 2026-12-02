@@ -225,7 +225,7 @@ export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBac
   return{installed:complete&&image.exitCode===0&&info.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,daemonId:info.exitCode===0?text(info.stdout):null,dockerCliSha256};
 }
 
-export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend{
+export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend&InteractiveExecutionBackend{
   const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   if(options.backendId!=='windows-docker-container-v1')backendError('INVALID_INPUT','The backend id must exactly name the Windows Docker container backend.');
@@ -504,10 +504,20 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     // `docker start --attach --interactive` owns the confined container's
     // byte-pipe endpoint. It is not a shell and receives no host working
     // directory, environment or account handle. The CLI endpoint itself is
-    // re-pinned immediately after startup evidence is observed.
-    await assertObservedConfiguration();
-    const attach=prepared.interactiveProcess;
-    if(!attach?.stdin||!attach.stdout||!attach.stderr)backendError('VERIFICATION_BACKEND_FAILED','Docker did not expose interactive container pipes.');
+    // re-pinned immediately after startup evidence is observed. Post-start
+    // validation happens before ownership crosses the API boundary, so a
+    // mismatch or missing pipe must still tear down the confined container.
+    let attach:ChildProcess|undefined;
+    try{
+      await assertObservedConfiguration();
+      attach=prepared.interactiveProcess;
+      if(!attach?.stdin||!attach.stdout||!attach.stderr)backendError('VERIFICATION_BACKEND_FAILED','Docker did not expose interactive container pipes.');
+    }catch(error){
+      let cleanupFailure:unknown=null;
+      try{await prepared.cleanup();}catch(failure){cleanupFailure=failure;}
+      if(cleanupFailure)throw new HarnessError('CLEANUP_FAILED','Docker container cleanup could not be confirmed after interactive launch validation failed.',{launchErrorCode:error instanceof HarnessError?error.code:'UNKNOWN'});
+      throw error;
+    }
     const stdin=attach.stdin,stdout=attach.stdout,stderr=attach.stderr;
     stderr.on('data',()=>{});
     const exitHandlers:((exit:{code:number|null;signal:string|null})=>void)[]=[];
