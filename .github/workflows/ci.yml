@@ -240,7 +240,7 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
 
       - name: Preserve per-file test durations
         if: always()
@@ -250,6 +250,16 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-1-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   test-2:
     name: Tests (shard 2/4)
@@ -276,7 +286,7 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
 
       - name: Preserve per-file test durations
         if: always()
@@ -286,6 +296,16 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-2-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   test-3:
     name: Tests (shard 3/4)
@@ -312,7 +332,7 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
 
       - name: Preserve per-file test durations
         if: always()
@@ -322,6 +342,16 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-3-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   test-4:
     name: Tests (shard 4/4)
@@ -348,7 +378,7 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
 
       - name: Preserve per-file test durations
         if: always()
@@ -358,6 +388,16 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-4-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   browser-paths:
     name: Detect Browser test paths
