@@ -1063,6 +1063,220 @@ test('desktop linked agreement keeps the local image pending from upload receipt
  }finally{releaseReceipt();releaseImage();}
 });
 
+async function signatureRecoveryFixture(page:Page,motion:Motion='off',name='Alex Morgan'){
+ const png=Buffer.from(await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=16;canvas.height=8;
+  const context=canvas.getContext('2d')!;
+  context.fillStyle='#1e5c8c';context.fillRect(0,0,8,4);context.fillRect(8,4,8,4);
+  return canvas.toDataURL('image/png').split(',')[1];
+ }),'base64');
+ const snapshot=agreementSnapshot(motion);
+ const resourceId='fixture-recovery-mark',mark={kind:'image',resourceId};
+ const grant={id:resourceId,threadId:'task-thread',kind:'attachment' as const,path:'C:/synthetic-recording/recovery-mark.png',label:'recovery-mark.png',writable:false,createdAt:'2026-11-01T00:00:00Z',identity:{dev:'1',ino:'20'}};
+ Object.assign(snapshot.userStates[0].values,{step:'review',name,accepted:true,signature:mark});
+ snapshot.resources.push(grant);
+ const host=await signingFixture(page,undefined,{}, {snapshot,pages:2});
+ host.images.set(resourceId,png);
+ const uploads:Buffer[]=[];
+ const replacement={...grant,id:'fixture-replacement-mark',path:'C:/synthetic-recording/replacement.png',label:'replacement.png',identity:{dev:'1',ino:'21'}};
+ await page.route('**/api/commands',route=>{
+  const {id,type,payload}=route.request().postDataJSON();
+  if(type!=='resource.upload')return route.fallback();
+  const image=Buffer.from(payload.base64,'base64');
+  uploads.push(image);
+  host.images.set(replacement.id,image);
+  snapshot.resources.push(replacement);
+  return route.fulfill({json:{commandId:id,seq:snapshot.seq,result:replacement}});
+ });
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ await page.route('**/api/resources/fixture-recovery-mark/content*',route=>snapshot.resources.some(resource=>resource.id===resourceId)
+  ?route.fallback():route.fulfill({status:403}));
+ await page.setViewportSize({width:1920,height:1080});
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ await page.goto('/');
+ expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+ const preview=page.locator('.document-preview');
+ await expect(preview).toHaveAttribute('data-preview-state','ready');
+ const canvas=await preview.locator('canvas').elementHandle();
+ const signature=page.getByRole('button',{name:'Go to Signature',exact:true});
+ await expect(signature).toHaveAccessibleDescription('Filled');
+ snapshot.resources=snapshot.resources.filter(resource=>resource.id!==resourceId);
+ await host.publish();
+ await page.getByRole('button',{name:'Add signature',exact:true}).press('Enter');
+ await expect(signature).toBeFocused();
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ const well=page.getByRole('region',{name:'Add your signature',exact:true});
+ await expect(well.getByText('Saved signature unavailable.',{exact:true})).toBeVisible();
+ await page.evaluate(()=>document.fonts.ready);
+ return {host,preview,canvas,signature,well,snapshot,grant,mark,uploads,replacement};
+}
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop linked agreement opens a replacement signature from compact recovery (${motion})`,async({page})=>{
+ await page.addInitScript(()=>{
+  const reveals:StepCue[]=[];
+  Object.assign(window,{recoveryReveals:reveals});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.matches('.signature-image-preview')&&Array.isArray(frames))reveals.push({
+    duration:Number(animation.effect?.getTiming().duration),properties:[...new Set(frames.flatMap(frame=>Object.keys(frame)))],
+   });
+   return animation;
+  };
+ });
+ const {host,preview,canvas,signature,well,snapshot,mark,grant,uploads,replacement}=await signatureRecoveryFixture(page,motion);
+ const choices=well.getByRole('group',{name:'Signature input method',exact:true});
+ const status=well.getByRole('status');
+ await expect(status).toHaveText('Saved signature unavailable.');
+ await expect(choices.getByRole('button')).toHaveText(['Generate','Draw','Upload PNG']);
+ await expect(choices.getByRole('button',{pressed:true})).toHaveCount(0);
+ await expect(well.locator('.signature-well')).toBeHidden();
+ await expect(well.getByRole('button',{name:'Another style',exact:true})).toHaveCount(0);
+ await expect(well.getByRole('button',{name:'Edit name',exact:true})).toHaveCount(0);
+ await expect(well.getByText('Signature help',{exact:true})).toHaveCount(0);
+ const compact=(await well.boundingBox())!;
+ expect(compact.height).toBeLessThanOrEqual(125);
+ expect((await status.boundingBox())!.y).toBeLessThan((await choices.boundingBox())!.y);
+ const stage=page.locator('.task-step-content');
+ await expect(stage).toHaveAttribute('data-height-phase','settled');
+
+ const generate=choices.getByRole('button',{name:'Generate',exact:true});
+ await expect(generate).toBeEnabled();
+ await generate.press('Enter');
+ const image=well.getByRole('img',{name:'Selected visual signature',exact:true});
+ const use=well.getByRole('button',{name:'Use this signature',exact:true});
+ await expect(image).toBeVisible();
+ await expect(use).toBeFocused();
+ await expect(signature).toHaveAttribute('aria-current','step');
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ await expect(stage).toHaveAttribute('data-height-phase','settled');
+ expect((await well.boundingBox())!.height).toBeGreaterThan(compact.height);
+ await expect.poll(()=>activeSignatureBox(preview)).toEqual({width:490,height:76});
+ const readDecodedImage=()=>image.evaluate(node=>
+  node instanceof HTMLImageElement&&node.complete&&node.naturalWidth>0?node.getAttribute('src'):null);
+ await expect.poll(readDecodedImage).not.toBeNull();
+ const originalPreview=await readDecodedImage();
+ const reveals=()=>page.evaluate(()=>(window as unknown as {recoveryReveals:StepCue[]}).recoveryReveals);
+ if(motion==='full'){
+  await expect.poll(reveals).toEqual([{duration:550,properties:['clipPath','opacity','offset']}]);
+ }else expect(await reveals()).toEqual([]);
+ expect(snapshot.userStates[0].values.signature).toEqual(mark);
+ expect(uploads).toHaveLength(0);
+
+ await well.getByRole('button',{name:'Another style',exact:true}).press('Enter');
+ await expect.poll(async()=>{
+  const current=await readDecodedImage();
+  return current!==null&&current!==originalPreview;
+ }).toBe(true);
+ const restyled=await readDecodedImage();
+ await well.getByRole('button',{name:'Edit name',exact:true}).press('Enter');
+ await well.getByRole('textbox',{name:'Type your name',exact:true}).fill('Alex Example');
+ await expect.poll(async()=>{
+  const current=await readDecodedImage();
+  return current!==null&&current!==restyled;
+ }).toBe(true);
+ await use.focus();
+ const candidate=(await readDecodedImage())!;
+ expect(snapshot.userStates[0].values.signature).toEqual(mark);
+ expect(uploads).toHaveLength(0);
+
+ await well.evaluate((node,expected)=>{
+  const result={changed:false};
+  Object.assign(window,{recoveryCandidateTrail:result});
+  new MutationObserver(()=>{
+   if(node.querySelector('img[alt="Selected visual signature"]')?.getAttribute('src')!==expected)result.changed=true;
+  }).observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
+ },candidate);
+ snapshot.resources.push({...grant});
+ await host.publish();
+ await expect(signature).toHaveAccessibleDescription('Filled');
+ await expect(use).toBeFocused();
+ // The authorized old mark has repainted in the document, but the Pad still displays the candidate.
+ await expect.poll(()=>preview.locator('canvas').evaluate((node:HTMLCanvasElement)=>{
+  const pixels=node.getContext('2d')!.getImageData(0,0,node.width,node.height).data;
+  let original=0;
+  for(let i=0;i<pixels.length;i+=4)if(pixels[i]>23&&pixels[i]<40&&pixels[i+1]>80&&pixels[i+1]<105&&pixels[i+2]>120&&pixels[i+2]<155)original++;
+  return original;
+ })).toBeGreaterThan(100);
+ await expect(preview).toHaveAttribute('data-preview-state','ready');
+ expect(await image.evaluate((node,expected)=>node.getAttribute('src')===expected,candidate)).toBe(true);
+ expect(await page.evaluate(()=>(window as unknown as {recoveryCandidateTrail:{changed:boolean}}).recoveryCandidateTrail.changed)).toBe(false);
+ expect(snapshot.userStates[0].values.signature).toEqual(mark);
+ expect(uploads).toHaveLength(0);
+
+ await use.press('Enter');
+ await expect.poll(()=>uploads.length).toBe(1);
+ expect(uploads[0].equals(Buffer.from(candidate.split(',')[1],'base64'))).toBe(true);
+ await expect.poll(()=>snapshot.userStates[0].values.signature).toEqual({kind:'image',resourceId:replacement.id});
+ await expect(use).toHaveCount(0);
+ await expect(generate).toBeFocused();
+ await expect(preview).toHaveAttribute('data-preview-state','ready');
+ await expect.poll(()=>activeSignatureBox(preview)).toEqual({width:490,height:76});
+ if(motion==='off'){
+  await expect(signature).toHaveAccessibleDescription('Filled');
+  snapshot.resources=snapshot.resources.filter(resource=>resource.id!==replacement.id);
+  await host.publish();
+  await expect(status).toHaveText('Saved signature unavailable.');
+  await expect(signature).toHaveAccessibleDescription('Needs input');
+  await expect(well.locator('.signature-well')).toBeHidden();
+  await expect(choices.getByRole('button',{pressed:true})).toHaveCount(0);
+  expect((await well.boundingBox())!.height).toBeLessThanOrEqual(125);
+  expect(snapshot.userStates[0].values.signature).toEqual({kind:'image',resourceId:replacement.id});
+  expect(uploads).toHaveLength(1);
+ }
+ expect(await preview.locator('canvas').evaluate((node,prior)=>node===prior,canvas)).toBe(true);
+ expect(host.downloads()).toBe(1);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+});
+
+for(const method of ['Draw','Upload PNG'] as const)test(`desktop linked signature recovery focuses the existing ${method} editor`,async({page})=>{
+ const {host,preview,canvas,signature,well,snapshot,mark,uploads,grant}=await signatureRecoveryFixture(page);
+ const choices=well.getByRole('group',{name:'Signature input method',exact:true});
+ await choices.getByRole('button',{name:method,exact:true}).press('Enter');
+ const editor=method==='Draw'?well.getByRole('application',{name:'Draw visual signature',exact:true}):well.getByLabel('Upload PNG signature',{exact:true});
+ await expect(editor).toBeFocused();
+ await expect(well.getByRole('img',{name:'Selected visual signature',exact:true})).toHaveCount(0);
+ await expect(signature).toHaveAttribute('aria-current','step');
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ if(method==='Draw'){
+  snapshot.resources.push({...grant});
+  await host.publish();
+  await expect(signature).toHaveAccessibleDescription('Filled');
+  await expect(editor).toBeFocused();
+  const generate=choices.getByRole('button',{name:'Generate',exact:true});
+  await expect(generate).toBeEnabled();
+  await generate.press('Enter');
+  await expect(well.getByRole('button',{name:'Use this signature',exact:true})).toBeFocused();
+  await expect(well.getByRole('img',{name:'Selected visual signature',exact:true})).toBeVisible();
+ }
+ expect(snapshot.userStates[0].values.signature).toEqual(mark);
+ expect(uploads).toHaveLength(0);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ expect(await preview.locator('canvas').evaluate((node,prior)=>node===prior,canvas)).toBe(true);
+ expect(host.downloads()).toBe(1);
+});
+
+test('desktop linked signature recovery focuses the blank name before generating a local preview',async({page})=>{
+ const {host,preview,canvas,signature,well,snapshot,mark,uploads}=await signatureRecoveryFixture(page,'off','');
+ const generate=well.getByRole('button',{name:'Generate',exact:true});
+ await expect(generate).toBeEnabled();
+ await generate.press('Enter');
+ const name=well.getByRole('textbox',{name:'Type your name',exact:true});
+ const use=well.getByRole('button',{name:'Use this signature',exact:true});
+ await expect(name).toBeFocused();
+ await expect(name).toHaveValue('');
+ await expect(use).toHaveCount(0);
+ await name.fill('Alex Example');
+ await expect(use).toBeEnabled();
+ await expect(well.getByRole('img',{name:'Selected visual signature',exact:true})).toBeVisible();
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ expect(snapshot.userStates[0].values.signature).toEqual(mark);
+ expect(uploads).toHaveLength(0);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ expect(await preview.locator('canvas').evaluate((node,prior)=>node===prior,canvas)).toBe(true);
+ expect(host.downloads()).toBe(1);
+});
+
 test('desktop saved agreement retains signature focus when a pending PDF edit commits with motion off',async({page})=>{
  const draft=await holdAgreementDraft(page);
  const {host,preview,pdfReads}=await agreementFixture(page,'off');
