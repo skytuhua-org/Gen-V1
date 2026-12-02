@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 import {taskDesignScenes} from '../../scripts/task-design-scenes';
 import {SOFTWARE_DATA_SCHEMAS,type PipelineData} from '../../packages/ui-catalog/software-development';
@@ -235,11 +235,19 @@ test.describe('native release blocker',()=>{
     stage?:string;
     api?:ReturnType<typeof SOFTWARE_DATA_SCHEMAS.ApiExplorer.parse>;
     reviewEndpoint?:boolean;
+    ratio?:number;
+    motion?:'system'|'off';
   };
 
-  async function openRelease(page:Page,{pipeline,stage='types',api,reviewEndpoint=false}:ReleaseFixture={}){
+  async function openRelease(page:Page,{pipeline,stage='types',api,reviewEndpoint=false,ratio,motion='system'}:ReleaseFixture={}){
     const scene=taskDesignScenes().find(candidate=>candidate.id==='software-release')!;
     if(reviewEndpoint)scene.spec.elements.api.props.actionId='reviewEndpoint';
+    if(ratio!==undefined){
+      const release=scene.spec.root;
+      scene.spec.root='embeddedRelease';
+      scene.spec.elements.embeddedRelease={type:'Split',props:{ratio},children:[release,'releaseContext']};
+      scene.spec.elements.releaseContext={type:'Text',props:{text:'Checkout release evidence'}};
+    }
     const snapshot=taskFixture(scene.spec,{
       ...scene.inputs,...(pipeline?{pipeline}:{}),...(api?{api}:{}),
     },{releaseView:'Changes',stage});
@@ -250,7 +258,7 @@ test.describe('native release blocker',()=>{
     snapshot.threads[0].title=scene.threadTitle??'Checkout rollout';
     snapshot.threads[0].projectName='Task-specific interface review';
     snapshot.settings.theme='dark';
-    snapshot.settings.preferences={motion:'system'};
+    snapshot.settings.preferences={motion};
     const host=await serveTaskFixture(page,snapshot);
     await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
     await page.goto('/');
@@ -259,6 +267,142 @@ test.describe('native release blocker',()=>{
 
   const stageGraph=(page:Page)=>page.getByRole('group',{name:'Pipeline stages',exact:true});
   const prerequisite=(page:Page)=>page.getByRole('button',{name:'Inspect Typecheck prerequisite',exact:true});
+
+
+  const stageText=(part:Locator)=>part.evaluate(node=>{
+    const range=document.createRange();
+    range.selectNodeContents(node);
+    return Array.from(range.getClientRects()).map(rect=>({top:rect.top,bottom:rect.bottom,left:rect.left,right:rect.right}));
+  });
+
+  const splitCases=[
+    {ratio:.86,motion:'full'},{ratio:.88,motion:'full'},
+    {ratio:.86,motion:'reduced'},{ratio:.88,motion:'off'},
+  ] as const;
+  for(const {ratio,motion} of splitCases)test(`desktop linked release keeps stage words whole in split ${ratio} (${motion})`,async({page})=>{
+    await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+    await page.addInitScript(()=>{
+      const animate=Element.prototype.animate;
+      const cues:number[]=[];
+      Object.assign(window,{releaseSplitCues:cues});
+      Element.prototype.animate=function(frames,options){
+        const animation=animate.call(this,frames,options);
+        if(this.matches('.task-tab-panel'))cues.push(Number(animation.effect?.getTiming().duration));
+        return animation;
+      };
+    });
+    const cues=()=>page.evaluate(()=>(window as unknown as {releaseSplitCues:number[]}).releaseSplitCues);
+    const host=await openRelease(page,{ratio,motion:motion==='off'?'off':'system'});
+    expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+    const rail=stageGraph(page),overview=rail.locator('xpath=ancestor::section[1]'),inspect=prerequisite(page);
+    const stage=rail.getByRole('button',{name:'Typecheck',exact:true});
+    const stageName=stage.getByText('Typecheck',{exact:true});
+    const status=stage.getByText('Failed',{exact:true});
+    const duration=stage.getByText('860ms',{exact:true});
+    await expect(rail).toHaveAttribute('data-release-linear','true');
+    await expect(stage).toHaveAttribute('aria-pressed','true');
+    await expect(stage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
+    await expect(rail.locator('path[data-from="test"][data-to="types"]')).toHaveCount(1);
+    await expect(rail.locator('path[data-from="types"][data-to="build"]')).toHaveCount(1);
+    await page.evaluate(()=>document.fonts.ready);
+    const railBox=(await rail.boundingBox())!;
+    expect(railBox.width).toBeGreaterThanOrEqual(ratio===.86?605:620);
+    expect(railBox.width).toBeLessThan(ratio===.86?620:640);
+    const [nameLines,statusLines,durationLines]=await Promise.all([stageText(stageName),stageText(status),stageText(duration)]);
+    expect(nameLines,'Typecheck stays whole in this desktop rail').toHaveLength(1);
+    expect(statusLines,'Failed stays whole in this desktop rail').toHaveLength(1);
+    expect(durationLines).toHaveLength(1);
+    expect(nameLines[0]!.bottom).toBeLessThanOrEqual(statusLines[0]!.top+1);
+    expect(statusLines[0]!.right).toBeLessThanOrEqual(durationLines[0]!.left+1);
+    expect(Math.abs(statusLines[0]!.top-durationLines[0]!.top),'Status and duration use a clear second line').toBeLessThanOrEqual(2);
+    const dependency=stage.locator('.software-stage-after');
+    if(ratio===.86){
+      await expect(dependency).toBeVisible();
+      await expect(dependency).toHaveText('After Tests');
+      expect((await stageText(dependency))[0]!.top).toBeGreaterThanOrEqual(statusLines[0]!.bottom-1);
+      await expect(rail.getByRole('button',{name:'Tests',exact:true}).locator('.software-stage-after')).toBeHidden();
+    }else{
+      await expect(dependency).toBeHidden();
+    }
+
+    const mounted=await Promise.all([rail,stage,inspect].map(locator=>locator.elementHandle()));
+    await inspect.press('Enter');
+    const details=page.getByRole('region',{name:'Typecheck',exact:true});
+    await expect(details.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
+    await expect(details.locator('.software-command code')).toHaveText('pnpm typecheck');
+    await expect(details.locator('.software-log code')).toHaveText('src/orders.ts:42: Type number is not assignable to type string.');
+    const expectedCues=motion==='full'?[140]:[];
+    await expect.poll(cues).toEqual(expectedCues);
+
+    await stage.press('ArrowRight');
+    const build=rail.getByRole('button',{name:'Build',exact:true});
+    await expect(build).toBeFocused();
+    await expect(build).toHaveAttribute('aria-pressed','true');
+    await expect(page.getByRole('region',{name:'Build',exact:true}).locator('.software-command code')).toHaveText('pnpm build');
+    await inspect.press('Enter');
+    await expect(details.getByRole('heading',{name:'Typecheck',exact:true})).toBeFocused();
+    await expect(stage).toHaveAttribute('aria-pressed','true');
+    expect(await cues()).toEqual(expectedCues);
+    expect(await rail.boundingBox()).toEqual(railBox);
+    const source=overview.locator('.software-source > summary');
+    await source.press('Enter');
+    await expect(source).toBeFocused();
+    await expect(overview.getByText('Supplied CI log. Build and release executors are not connected',{exact:true})).toBeVisible();
+    const sameNodes=await Promise.all([rail,stage,inspect].map((locator,index)=>locator.evaluate((node,original)=>node===original,mounted[index])));
+    expect(sameNodes).toEqual([true,true,true]);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('desktop linked split grows safely for supplied maximum stage and parent names',async({page})=>{
+    const pipeline=SOFTWARE_DATA_SCHEMAS.Pipeline.parse(SOFTWARE_FIXTURE_DATA.Pipeline);
+    const parentName='Tests'+('Workspace'.repeat(33)).slice(0,295);
+    const stageName='Typecheck '+('declarations and output '.repeat(13)).slice(0,290);
+    pipeline.stages.find(stage=>stage.id==='test')!.name=parentName;
+    const selected=pipeline.stages.find(stage=>stage.id==='types')!;
+    selected.name=stageName;
+    selected.durationMs=86_400_000;
+    const host=await openRelease(page,{pipeline,ratio:.86,motion:'off'});
+    const rail=stageGraph(page),stage=rail.getByRole('button',{name:stageName,exact:true});
+    await expect(stage).toHaveAccessibleDescription(`Failed. After ${parentName}. 86400s.`);
+    const dependency=stage.locator('.software-stage-after');
+    await expect(dependency).toHaveText(`After ${parentName}`);
+    const [names,parents,status,duration]=await Promise.all([
+      stageText(stage.getByText(stageName,{exact:true})),stageText(dependency),
+      stageText(stage.getByText('Failed',{exact:true})),stageText(stage.getByText('86400s',{exact:true})),
+    ]);
+    expect(names.length).toBeGreaterThan(1);
+    expect(parents.length).toBeGreaterThan(1);
+    expect(status).toHaveLength(1);
+    expect(duration).toHaveLength(1);
+    const tile=(await stage.boundingBox())!,graph=(await rail.boundingBox())!;
+    expect(tile.height).toBeGreaterThan(80);
+    expect(tile.y+tile.height).toBeLessThanOrEqual(graph.y+graph.height+1);
+    const withinTile=[...names,...parents,...status,...duration].every(line=>line.left>=tile.x-1&&line.right<=tile.x+tile.width+1&&
+      line.top>=tile.y-1&&line.bottom<=tile.y+tile.height+1);
+    expect(withinTile).toBe(true);
+    const connections=(await rail.locator('.software-stage-connections').boundingBox())!;
+    expect(connections.height,'Dependency arrows have their own bounded viewport on a tall rail').toBeLessThanOrEqual(80);
+    expect(connections.height).toBeGreaterThanOrEqual(64);
+    const railCenter=connections.y+connections.height/2;
+    const stageCenters=await rail.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
+      const box=button.getBoundingClientRect();
+      return box.y+box.height/2;
+    }));
+    expect(stageCenters).toHaveLength(4);
+    expect(Math.max(...stageCenters.map(center=>Math.abs(center-railCenter)))).toBeLessThanOrEqual(1);
+    expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+  });
+
+  test('desktop linked release keeps the narrower stacked rail',async({page})=>{
+    await openRelease(page,{ratio:.72});
+    const rail=stageGraph(page);
+    await expect(rail).toHaveCSS('flex-direction','column');
+    expect((await rail.boundingBox())!.width).toBeLessThanOrEqual(540);
+    const stage=rail.getByRole('button',{name:'Typecheck',exact:true});
+    await expect(stage.getByText('After Tests',{exact:true})).toBeVisible();
+    const [name,status]=await Promise.all([stageText(stage.getByText('Typecheck',{exact:true})),stageText(stage.getByText('Failed',{exact:true}))]);
+    expect(Math.abs((name[0]!.top+name[0]!.bottom-status[0]!.top-status[0]!.bottom)/2)).toBeLessThanOrEqual(2);
+  });
 
   test('release dependencies remain mounted while inspecting the blocker from every view',async({page})=>{
     await page.emulateMedia({reducedMotion:'no-preference'});
@@ -316,6 +460,10 @@ test.describe('native release blocker',()=>{
     expect(inspectBox!.y+inspectBox!.height).toBeLessThanOrEqual(graphBox!.y);
     await expect(testStage).toHaveAccessibleDescription(/Passed.*184\s*ms/i);
     await expect(typeStage).toHaveAccessibleDescription(/Failed.*After Tests.*860\s*ms/i);
+    const [wideName,wideStatus]=await Promise.all([
+      stageText(typeStage.getByText('Typecheck',{exact:true})),stageText(typeStage.getByText('Failed',{exact:true})),
+    ]);
+    expect(Math.abs((wideName[0]!.top+wideName[0]!.bottom-wideStatus[0]!.top-wideStatus[0]!.bottom)/2)).toBeLessThanOrEqual(2);
     await expect(buildStage).toHaveAccessibleDescription(/Blocked.*After Typecheck/i);
     await expect(publishStage).toHaveAccessibleDescription(/Not run.*After Build/i);
     await expect(gate.locator('.software-stage-after').filter({visible:true})).toHaveCount(0);
