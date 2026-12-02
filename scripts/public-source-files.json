@@ -3318,6 +3318,7 @@
     "packages/plugins/lifecycle.ts",
     "packages/plugins/osv-advisory.ts",
     "packages/plugins/screening-cache.ts",
+    "packages/plugins/screening-exception.ts",
     "packages/plugins/worker-entry.ts",
     "packages/research/capture.ts",
     "packages/research/repository.ts",

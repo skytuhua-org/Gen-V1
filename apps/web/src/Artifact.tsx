@@ -6,7 +6,7 @@ import {ArtifactPresentation} from './ArtifactPresentation';
 import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
-import { command } from './api';
+import { ApiError, command } from './api';
 import { useArtifactState } from './artifact-state';
 import { createArtifactInputResolver } from './artifact-inputs';
 import { ArtifactActions, ArtifactTitle } from './registry';
@@ -16,6 +16,7 @@ import { useWorkspace } from './workspace-context';
 import { DocumentAssetProvider, hasPendingDocumentAssets } from './signature-assets';
 import { DocumentEvidenceProvider, type DocumentHandoffState } from './document-evidence';
 import { animateTask, useArtifactEntrance } from './task-motion';
+import { readMotionPolicy } from './motion-policy';
 import { PendingStatus } from './LoadingState';
 import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
 import {journalFlush} from './journal';
@@ -27,7 +28,47 @@ class ArtifactBoundary extends Component<{ children: ReactNode; resetKey: string
   componentDidUpdate(previous: { resetKey: string }) { if (previous.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: '' }); }
   render() { return this.state.error ? <div className="notice" role="alert">This artifact could not be displayed. Your conversation and saved state are retained.<details><summary>Error details</summary>{this.state.error}</details><button className="secondary" onClick={() => this.setState({ error: '' })}><RotateCcw size={14} />Retry rendering</button></div> : this.props.children; }
 }
-export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirtyWidget, animateEntry = false,active=true,suspended=false,embedded=false }: { artifact: ArtifactRecord; snapshot: Snapshot; theme: 'light' | 'dark'; refresh: (snapshot?: Snapshot) => Promise<void>; onDirtyWidget?: (id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => void; animateEntry?: boolean;active?:boolean;suspended?:boolean;embedded?:boolean }) {
+export function ArtifactUndoRow({ artifact, focusUndo, refresh, onRestored, onExpired, announce }: { artifact: ArtifactRecord; focusUndo: boolean; refresh: (snapshot?: Snapshot) => Promise<void>; onRestored: (artifactId: string) => void; onExpired: (artifactId: string) => void; announce: (text: string) => void }) {
+ const row = useRef<HTMLDivElement>(null), undo = useRef<HTMLButtonElement>(null), expired = useRef(false);
+ const [leaving, setLeaving] = useState(false), [pending, setPending] = useState(false), [failure, setFailure] = useState<'retry' | 'missing' | ''>('');
+ const finish = () => { if (!expired.current) { expired.current = true; onExpired(artifact.id); } };
+ useLayoutEffect(() => {
+  const animation = animateTask(row.current, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], 160);
+  if (focusUndo) undo.current?.focus({ preventScroll: true });
+  return () => animation?.cancel();
+ }, []);
+ useEffect(() => {
+  const exitTimer = window.setTimeout(() => setLeaving(true), 8000);
+  return () => window.clearTimeout(exitTimer);
+ }, []);
+ useEffect(() => {
+  if (!leaving) return;
+  const policy = readMotionPolicy(), duration = policy === 'off' ? 0 : policy === 'reduced' ? 1 : 140;
+  const removeTimer = window.setTimeout(finish, duration);
+  return () => window.clearTimeout(removeTimer);
+ }, [leaving]);
+ const restore = async () => {
+  if (pending || leaving) return;
+  setPending(true); setFailure('');
+  try {
+   await command('artifact.restore', { artifactId: artifact.id }, artifact.threadId);
+   await refresh();
+   announce(`${artifact.title} restored.`);
+   onRestored(artifact.id);
+  } catch (error) {
+   await refresh().catch(() => {});
+   if (error instanceof ApiError && error.code === 'INVALID_INPUT') { onRestored(artifact.id); return; }
+   setFailure(error instanceof ApiError && error.code === 'NOT_FOUND' ? 'missing' : 'retry');
+  } finally { setPending(false); }
+ };
+ return <div ref={row} className={`artifact-undo artifact-width-${artifact.presentation?.width ?? 'standard'}`} role="status" aria-live="polite" data-leaving={leaving || undefined} data-artifact-undo={artifact.id}>
+  <Archive size={14} aria-hidden="true" />
+  <span className="artifact-undo-message">{artifact.title} archived.</span>
+  {failure && <span className="artifact-undo-error" role="alert">{failure === 'missing' ? 'The artifact is no longer available.' : 'The artifact could not be restored. Try again.'}</span>}
+  {failure !== 'missing' && <button ref={undo} className="artifact-undo-button" disabled={pending || leaving} aria-label={failure ? 'Retry' : `Undo archiving ${artifact.title}`} onClick={() => void restore()}>{pending ? 'Restoring…' : failure ? 'Retry' : 'Undo'}</button>}
+ </div>;
+}
+export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirtyWidget, animateEntry = false,active=true,suspended=false,embedded=false,onArchived }: { artifact: ArtifactRecord; snapshot: Snapshot; theme: 'light' | 'dark'; refresh: (snapshot?: Snapshot) => Promise<void>; onDirtyWidget?: (id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => void; animateEntry?: boolean;active?:boolean;suspended?:boolean;embedded?:boolean;onArchived?: (artifact: ArtifactRecord, focusUndo: boolean) => void }) {
   const workspace = useWorkspace();
   const desktop=useDesktop(),surface={kind:'artifact' as const,threadId:incoming.threadId,artifactId:incoming.id};
   const detached=useDetachedSurface(surface),pendingDesktop=usePendingSurface(surface),editorHeld=Boolean(detached||pendingDesktop||suspended||desktop?.closing);
@@ -121,7 +162,8 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const act = async (type: string, payload: Record<string, unknown>) => {
     if (type === 'artifact.expand' && payload.expanded) expandButton.current = section.current?.querySelector<HTMLElement>('[aria-label="Expand artifact"]') ?? null;
     if (type === 'artifact.archive' && widgetDirty) { setArchiveGuard(true); return; }
-    try { setError(''); await command(type, { artifactId: artifact.id, ...payload }, artifact.threadId); await refresh(); } catch (error) { setError(error instanceof Error ? error.message : 'Action failed'); }
+    const focusUndo = type === 'artifact.archive' && Boolean(section.current?.contains(document.activeElement));
+    try { setError(''); await command(type, { artifactId: artifact.id, ...payload }, artifact.threadId); await refresh(); if (type === 'artifact.archive') onArchived?.(artifact, focusUndo); } catch (error) { setError(error instanceof Error ? error.message : 'Action failed'); }
   };
   useModalRegion(section, expanded && restored, () => { void act('artifact.expand', { expanded: false }); }, '[aria-label="Collapse artifact"]');
   useLayoutEffect(() => {
@@ -157,8 +199,9 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     try {
       if (!widget.current) throw new Error('Keep this artifact open until its edit lease can be released.');
       await widget.current.releaseLease();
+      const focusUndo = Boolean(section.current?.contains(document.activeElement));
       await command('artifact.archive', { artifactId: artifact.id }, artifact.threadId);
-      dirtyChanged(false); setArchiveGuard(false); await refresh();
+      dirtyChanged(false); setArchiveGuard(false); await refresh(); onArchived?.(artifact, focusUndo);
     } catch (error) { setError(error instanceof Error ? error.message : 'Archive failed'); } finally { setArchiving(false); }
   };
   const effectiveRecord = widgetRecord && widgetRecord.revision > (record?.revision ?? -1) ? widgetRecord : record;
