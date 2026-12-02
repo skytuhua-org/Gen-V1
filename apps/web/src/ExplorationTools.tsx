@@ -401,7 +401,7 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
    {!inline&&<button type="button" className="quiet" aria-pressed={follow} onClick={()=>save({followTail:!follow})}><ArrowDown size={13}/>{follow?'Following':'Follow latest'}</button>}
   </div>
   <fieldset className="log-levels"><legend><Filter size={12}/>Levels</legend>{levels.map(level=><label key={level} className={`log-level is-${level}`}><input type="checkbox" checked={activeLevels.includes(level)} onChange={()=>save({levels:activeLevels.includes(level)?activeLevels.filter(item=>item!==level):[...activeLevels,level]})}/>{level[0].toUpperCase()+level.slice(1)}</label>)}</fieldset>
-  <div className="log-content">{incident?<><div className="log-incident-history">
+  <div className="log-content" data-compact-empty={compactEmpty||undefined}>{incident?<><div className="log-incident-history">
    {history}{compactIncident?<div className="log-incident-related">
     <div className="log-incident-related-bar">
      {selected&&<button type="button" className="log-incident-related-toggle" aria-label="Correlated events" aria-describedby={relatedCountId}

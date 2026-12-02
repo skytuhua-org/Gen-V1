@@ -100,22 +100,30 @@ async function trackCompactIncidentCues(page:Page){
  return ()=>page.evaluate(()=>(window as unknown as {compactIncidentCues:unknown[]}).compactIncidentCues);
 }
 
-test('desktop compact checkout incident follows filters before an event is chosen',async({page})=>{
- await page.emulateMedia({reducedMotion:'no-preference'});
+for(const policy of ['full','reduced','off'] as const)test(`desktop compact checkout incident follows filters before an event is chosen (${policy})`,async({page})=>{
+ await page.emulateMedia({reducedMotion:policy==='reduced'?'reduce':'no-preference'});
  const cues=await trackCompactIncidentCues(page);
- const host=await serveTaskFixture(page,authoredIncidentSnapshot());
+ const snapshot=authoredIncidentSnapshot();
+ if(policy==='off')snapshot.settings.preferences={motion:'off'};
+ const host=await serveTaskFixture(page,snapshot);
  const incident=await openDesktopIncident(page);
  const timeline=incident.getByRole('listbox',{name:'Log events',exact:true});
  const evidence=incident.getByRole('region',{name:'Selected event evidence',exact:true});
  const action=incident.locator('.log-incident-action');
+ const content=incident.locator('.log-content');
+ const inspector=incident.locator('.log-incident-inspector');
+ const source=incident.locator('.exploration-source > summary');
  const search=incident.getByRole('searchbox',{name:'Search logs',exact:true});
  const selected=timeline.getByRole('option',{selected:true});
  const related=incident.getByRole('button',{name:'Correlated events',exact:true});
  const heading=(name:string)=>evidence.getByRole('heading',{name,exact:true});
  const journal=()=>host.snapshot.userStates[0].values.incidentLog;
  const noMatch='no matching checkout event';
- const actionNode=await action.elementHandle();
+ const [actionNode,searchNode,timelineNode,sourceNode]=await Promise.all([
+  action.elementHandle(),search.elementHandle(),timeline.elementHandle(),source.elementHandle(),
+ ]);
  await expect(heading('Checkout request accepted')).toBeVisible();
+ const readyTimeline=(await timeline.boundingBox())!;
  await expect(selected).toHaveAccessibleName('info: Checkout request accepted');
  await search.fill('quantity');
  await expect(search).toBeFocused();
@@ -135,33 +143,75 @@ test('desktop compact checkout incident follows filters before an event is chose
  await search.fill(noMatch);
  await expect(search).toBeFocused();
  await expect(timeline.getByRole('option')).toHaveCount(0);
- await expect(incident.getByText('No events match these filters.',{exact:true})).toHaveCount(1);
- await expect(evidence.getByRole('heading')).toHaveCount(0);
+ const empty=incident.getByText('No events match these filters.',{exact:true});
+ await expect(empty).toHaveCount(1);
+ await expect(evidence).toHaveCount(0);
  await expect(evidence.getByText('Select a supplied event to inspect its evidence.',{exact:true})).toHaveCount(0);
  await expect(related).toHaveCount(0);
  await expect(action).toBeDisabled();
  await expect(action).toHaveAccessibleDescription('No events match these filters.');
+ const [contentBox,emptyBox,inspectorBox,sourceBox,actionBox]=await Promise.all([
+  content.boundingBox(),empty.boundingBox(),inspector.boundingBox(),source.boundingBox(),action.boundingBox(),
+ ]);
+ const center=(box:{y:number;height:number})=>box.y+box.height/2;
+ expect(emptyBox!.width/contentBox!.width,'The no-match message has most of the content width').toBeGreaterThanOrEqual(.6);
+ expect(inspectorBox!.width-actionBox!.width,'Only the actual disabled button occupies the inspector track').toBeLessThanOrEqual(2);
+ expect(Math.abs(center(sourceBox!)-center(actionBox!)),'Source and disabled action share the empty row').toBeLessThanOrEqual(2);
+ expect(Math.abs(center(emptyBox!)-center(actionBox!))).toBeLessThanOrEqual(2);
+ expect(contentBox!.height,'No-match controls and explanation fit on one row').toBeLessThanOrEqual(60);
+ expect(sourceBox!.x+sourceBox!.width).toBeLessThanOrEqual(actionBox!.x);
+ expect(await inspector.evaluate(node=>getComputedStyle(node).borderInlineStartWidth)).toBe('0px');
  expect(await action.evaluate((node,prior)=>node===prior,actionNode)).toBe(true);
  await expect.poll(journal).toEqual({query:noMatch});
+ expect(await action.evaluate(node=>(node as HTMLButtonElement).disabled)).toBe(false);
+ await source.press('Enter');
+ await expect(source).toBeFocused();
+ const sourceText=incident.getByText('Supplied illustrative diagnostic records; no terminal or service is connected.',{exact:true});
+ await expect(sourceText).toBeVisible();
+ expect(await sourceText.evaluate(node=>{
+  const bounds=node.closest('.log-content')!.getBoundingClientRect();
+  const text=document.createRange();
+  text.selectNodeContents(node);
+  return Array.from(text.getClientRects()).every(rect=>rect.left>=bounds.left-1&&rect.right<=bounds.right+1);
+ })).toBe(true);
+ await page.keyboard.press('Tab');
+ await expect(action).toBeFocused();
  const unexpected=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/api/commands'&&
   request.postDataJSON().type==='action.submit',{timeout:750}).catch(()=>null);
- await action.press('Enter');
+ await page.keyboard.press('Enter');
+ await page.keyboard.press('Space');
  expect(await unexpected).toBeNull();
+ await expect(action).toBeFocused();
  expect(await cues()).toEqual([]);
+ await source.press('Enter');
+ await expect(source).toBeFocused();
+ await expect(sourceText).toBeHidden();
 
  await search.clear();
+ await expect(search).toBeFocused();
  const first=timeline.getByRole('option',{name:'info: Checkout request accepted',exact:true});
+ await expect(first).toHaveAttribute('aria-selected','true');
+ await expect(heading('Checkout request accepted')).toBeVisible();
+ await expect(action).toBeEnabled();
+ await expect(action).toHaveAccessibleDescription('Checkout request accepted');
+ expect((await timeline.boundingBox())!.width).toBe(readyTimeline.width);
+ for(const [target,node] of [[search,searchNode],[timeline,timelineNode],[source,sourceNode],[action,actionNode]] as const){
+  expect(await target.evaluate((current,prior)=>current===prior,node)).toBe(true);
+ }
  await first.press('End');
  const unknown=timeline.getByRole('option',{name:'unknown: Imported diagnostic note',exact:true});
  await expect(unknown).toBeFocused();
  await expect(unknown).toHaveAttribute('aria-selected','true');
  await expect(heading('Imported diagnostic note')).toBeVisible();
- await expect.poll(cues).toEqual([{target:'evidence',duration:160}]);
+ const expectedCues=policy==='full'?[{target:'evidence',duration:160}]:[];
+ await expect.poll(cues).toEqual(expectedCues);
  await search.fill(noMatch);
  await expect(timeline.getByRole('option')).toHaveCount(0);
  await expect(heading('Imported diagnostic note')).toBeVisible();
  await expect(evidence.getByText('Selected event is outside the current filters.',{exact:true})).toBeVisible();
  await expect(action).toBeEnabled();
+ expect((await timeline.boundingBox())!.width).toBe(readyTimeline.width);
+ expect(await action.evaluate((current,prior)=>current===prior,actionNode)).toBe(true);
  await expect.poll(journal).toMatchObject({query:noMatch,selectedId:'unknown'});
  await search.fill('quantity');
  const input=host.snapshot.data.find(row=>row.id==='input-logs')!.value as LogData;
@@ -170,7 +220,50 @@ test('desktop compact checkout incident follows filters before an event is chose
  await expect(evidence.getByText('The selected event is no longer supplied.',{exact:true})).toBeVisible();
  await expect(timeline.getByRole('option',{name:'error: Quantity assertion failed',exact:true})).toHaveAttribute('aria-selected','false');
  await expect(action).toBeDisabled();
- expect(await cues()).toEqual([{target:'evidence',duration:160}]);
+ expect(await cues()).toEqual(expectedCues);
+ expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+});
+
+test('desktop compact checkout incident reserves no source slot when no source was supplied',async({page})=>{
+ const snapshot=authoredIncidentSnapshot();
+ const input=snapshot.data.find(row=>row.id==='input-logs')!;
+ const logs=structuredClone(input.value) as LogData;
+ delete logs.source;
+ input.value=logs;
+ const host=await serveTaskFixture(page,snapshot);
+ const incident=await openDesktopIncident(page);
+ await incident.getByRole('searchbox',{name:'Search logs',exact:true}).fill('no checkout match');
+ const empty=incident.getByText('No events match these filters.',{exact:true});
+ const action=incident.getByRole('button',{name:'Investigate event',exact:true});
+ await expect(empty).toBeVisible();
+ await expect(action).toBeDisabled();
+ await expect(action).toHaveAccessibleDescription('No events match these filters.');
+ await expect(incident.locator('.exploration-source')).toHaveCount(0);
+ const [emptyBox,actionBox,contentBox]=await Promise.all([empty.boundingBox(),action.boundingBox(),incident.locator('.log-content').boundingBox()]);
+ expect(actionBox!.x-emptyBox!.x-emptyBox!.width).toBeLessThanOrEqual(24);
+ expect(emptyBox!.width+actionBox!.width).toBeGreaterThanOrEqual(contentBox!.width-24);
+ expect(contentBox!.height).toBeLessThanOrEqual(60);
+
+ const longSource=Array.from({length:100},(_,index)=>`Supplied diagnostic source line ${index+1}.`).join('\n');
+ host.setInput('logs',{...logs,source:longSource});
+ await host.publish();
+ const summary=incident.locator('.exploration-source > summary');
+ const sourceText=incident.locator('.exploration-source > p');
+ await summary.press('Enter');
+ await expect(summary).toBeFocused();
+ await expect(sourceText).toHaveText(longSource);
+ const dimensions=await sourceText.evaluate(node=>({visible:node.clientHeight,scroll:node.scrollHeight}));
+ expect(dimensions.visible,'Long supplied text stays in a bounded source body').toBeLessThanOrEqual(240);
+ expect(dimensions.scroll).toBeGreaterThan(dimensions.visible);
+ await expect(summary).toBeInViewport({ratio:1});
+ await expect(action).toBeInViewport({ratio:1});
+ await page.keyboard.press('Tab');
+ await expect(sourceText).toBeFocused();
+ await page.keyboard.press('PageDown');
+ await expect.poll(()=>sourceText.evaluate(node=>node.scrollTop)).toBeGreaterThan(0);
+ await page.keyboard.press('Tab');
+ await expect(action).toBeFocused();
+ await expect(action).toBeInViewport({ratio:1});
  expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
 });
 

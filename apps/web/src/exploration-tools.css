@@ -243,6 +243,17 @@
 
 @container exploration (min-width:590px) {
  .log-explorer[data-compact-incident] .log-content {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .log-explorer[data-compact-incident] .log-content[data-compact-empty] {display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px;}
+ .log-content[data-compact-empty] > .log-incident-history {display:contents;}
+ .log-content[data-compact-empty] .log-events {flex:1 1 11rem;padding:0;}
+ .log-content[data-compact-empty] .log-events > .exploration-empty {margin:0;padding:8px 0;}
+ .log-content[data-compact-empty] :is(.log-incident-related,.log-incident-inspector) {border:0;}
+ .log-content[data-compact-empty] .log-incident-related {max-inline-size:35%;}
+ .log-content[data-compact-empty] .log-incident-related:not(:has(.exploration-source)) {display:none;}
+ .log-content[data-compact-empty] .log-incident-related-bar {display:block;}
+ .log-content[data-compact-empty] .exploration-source > :is(p,a) {max-block-size:240px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+ .log-content[data-compact-empty] > .log-incident-inspector {max-inline-size:40%;padding:0;}
+ .log-content[data-compact-empty] .log-incident-inspector > .log-action {margin:0;}
  .log-explorer[data-compact-incident] .log-event {grid-template-columns:7px minmax(54px,max-content) minmax(0,1fr) 76px;}
 }
 @container exploration (max-width:420px) {

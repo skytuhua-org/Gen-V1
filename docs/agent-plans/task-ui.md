@@ -675,3 +675,16 @@ Continue draft #3087 from `607cc297a7b14ec0505782108afb914586c734d9`. The native
 | T211 | Own canonical plan/index, current draft, exact builds and matched 1920 × 1080 native before/after replay/stills. Verify related paths through Build blocked, Inspect Typecheck and API inspection, actual decode motion and unchanged source, no external operations. Share direct same-conversation media and leave overall review open. |
 
 Design decision. Use the pipeline for the recorded results. Put the primary blocker and its inspection action beside the release title so the next action is visible above the rail.
+
+
+### R56 — Collapse the Checkout incident's empty inspector column
+
+Continue draft #3087 from `7d04c4c8766c4f2461161f2de50b646435280924`. The authored Checkout incident no-match state still reserves about 361 px for an evidence column that contains only an unavailable Investigate event button. At the existing wide incident layout, place the exact no-match message, the source disclosure when supplied and that same button on one line. Record before and after from the exact desktop harness at 1920 × 1080 DPR1.
+
+| Task | Scope and acceptance |
+| --- | --- |
+| T212 | Own `apps/web/src/ExplorationTools.tsx` and `apps/web/src/exploration-tools.css` only. Use the existing `compactEmpty` predicate and 590 px named container cutoff. One wrapping row replaces the empty pair of columns. Keep the exact one message on the left, Source then the same disabled Investigate event on the right in original DOM/keyboard order. Remove the idle divider, inset and source gap when absent. Open existing source contents normally with bounded wrapping. Preserve current search focus, aria-describedby, action guard, explicit/pinned and out-of-filter evidence, real event/source identity, other collection states and existing motion. |
+| T213 | Own `tests/e2e/exploration-ui.spec.ts` only. Native exact :5971 RED proves the unwanted equal-half inspector and separate source row. Candidate verifies observed empty row height, wider empty message and only intrinsic action reservation, no evidence before selection, source expansion and actual source-to-action keyboard order, same mounted search/history/action, no submissions while empty, clear-to-results and existing explicit event/motion/fallback controls. Use desktop 1920 × 1080 DPR1. |
+| T214 | Own canonical plan/index, exact current draft and paired native desktop evidence. Retain the full tracked plan and preserve the earlier continuation links verbatim in the R56 issue comment as the issue description nears its 65536-byte cap. Verify matched before/after videos, stills and actual decoded event motion. Share direct files in the originating conversation. Keep broader review open. |
+
+Design decision. The empty-state message explains the unavailable action. Use the existing Source disclosure and action as compact controls on that line and reopen the full incident layout with real results or deliberately selected evidence.
