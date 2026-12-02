@@ -770,3 +770,23 @@ The native stock fixture continues to supply the same neutral ready sentence aft
 | T230 | Own `apps/web/src/ImageCompare.tsx` and `apps/web/src/image-compare.css` after exact native T231 RED. | Show one correct label and no clipped handle at either settled limit, with no movement of the range. Partial overlay and split show both sources at the existing scale and motion. Authored labels, image loading, original view, feedback and proposal work as before. |
 | T231 | Own `tests/e2e/image-compare.spec.ts` at native 1920×1080 DPR1. | Prove baseline RED, both endpoint pixels and authored labels, interior/near-edge behavior, stable stage/range/image identities and focus, saved mode policy and spring under full, reduced and off. Run relevant desktop companions. |
 | T232 | Canonical plan, existing draft and matched native review assets. | Capture keyboard and pointer limits and the real Side by side transition in the same source-backed harness at 1920×1080. Review both decoded recordings and publish images and MP4s directly in conversation. Broader design review stays open. |
+
+
+### DEC2-TASK-UI-R63 · Keep migration assignments readable during updates
+
+**Baseline.** `codex/task-ui-prototype-rollout` at `c183620f274cd822ef93c29c679a9261d7952fd8`, draft [#3087](https://github.com/skytuhua-org/Gen-V1/pull/3087), and [R62 handoff](#issuecomment-7353507028). Frozen desktop harness `:5987`, HTML SHA256 `d159ece9613f6ff62d7a03ab2a3f98b04322dc784fed564e3fde172c564e35f7`. The native stock first review publication briefly covers the assignment tracker with animated glyphs when its real reviewed count is needed. The next update can replace even a single changed numeral with one of those glyphs.
+
+**Design.** Keep the exact supplied tracker wording, its workspace count, the assignment denominator and the actual reviewed number readable on the first frame of a matching update. Give only the changed number a brief opacity cue through the existing motion policy. Use the two compact migration shapes and the immediate bound stock tracker. Read rendered counts from the authored summary. Use the already linked tab states, table counts and progress to check that it is the supported review state. Keep supplied-record progress separate from assignment progress. Recognize the valid reference-only zero and settled complete phases. Keep the ordinary Markdown behavior for custom copy, unsafe numbers, missing inputs or disagreement. A restored result and a repeated or source-only update do not replay the cue. Preserve R52 tab/table geometry and R61 Migration evidence. No new visible wording or action.
+
+| Task | Scope and dependency | Acceptance |
+|---|---|---|
+| T233 | Own `apps/web/src/registry.tsx`, `apps/web/src/Markdown.tsx` and `apps/web/src/styles.css` after the T234 native RED. | The two exact compact stock layouts retain readable real figures. Only a changed reviewed numerator gets the native opacity cue, with full, reduced and off policy. Authored or mismatched source keeps the normal Markdown path and no invented assignments. |
+| T234 | Own `tests/e2e/migration-redesign.spec.ts` at native 1920×1080 DPR1. | Baseline RED on real animated glyph coverage. Verify published 2 and 4 read immediately, distinct records/assignments, positive, reference-only, repeat, restored and completed cases, fallback and both layouts. Check the original table, disclosure and keyboard motion. |
+| T235 | Canonical plan, existing draft and matched native review media. | Capture real Users and Projects publications, settled and in-motion tracker stills, counts and SQL with the same unchanged authored fixture at 1920×1080. Verify both decoded recordings and share directly in conversation. Broader design review stays open. |
+
+#### Earlier continuation indexes
+
+[R57–R60 continuation plans](#issuecomment-7352265941)
+[R61 continuation plan](#issuecomment-7352822410)
+[R61 terminal-state check](#issuecomment-7353028320)
+[R62 continuation plan](#issuecomment-7353235089)

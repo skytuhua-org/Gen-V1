@@ -63,6 +63,7 @@ export const ArtifactElements = createContext<SurfaceSpec['elements']>({});
 const FormBusy = createContext(false);
 const SavedMigrationGraph = createContext<ReactNode>(null);
 const MigrationReviewSection = createContext<'records' | 'evidence' | null>(null);
+const MigrationSummarySource = createContext<CompactMigrationReview | null>(null);
 const OmitMigrationTotal = createContext(false);
 type DeliverySourcePanel = { children: string[]; fileBinding: string };
 type DeliveryPrepare = { actionId: string; dataBinding: string; payloadKey: string; draftKey: string };
@@ -181,6 +182,8 @@ function compactMigrationReview(
   return { count: count.props, progress: progress.props, records: records.props, chart: chart.props, assignmentLabels };
 }
 
+type CompactMigrationReview = NonNullable<ReturnType<typeof compactMigrationReview>>;
+
 function useMigrationAmount(props: Record<string, unknown>) {
   const source = useData(props);
   return props.rowsBinding === undefined && props.dataBinding === undefined ? props.value : source;
@@ -204,28 +207,27 @@ function stockMigrationReviewPhase(source: MigrationTabState | undefined, labels
   if (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && reviewed === labels.length) return 'success';
 }
 
-function matchesReviewedAssignmentRows(source: MigrationTabState, counts: unknown, assignmentLabels: ReadonlySet<unknown>, supplied: number, reviewed: number) {
-  if (!Array.isArray(counts) || counts.length !== source.items.length) return false;
+function migrationRowTotals(source: MigrationTabState, counts: unknown, assignmentLabels: ReadonlySet<unknown>) {
+  if (!Array.isArray(counts) || counts.length !== source.items.length) return;
   const seen = new Set<string>();
-  let totalRows = 0, reviewedRows = 0, reviewedAssignment = false;
+  let totalRows = 0, reviewedRows = 0, workspaces = 0, assignments = 0, reviewedAssignments = 0;
   for (const row of counts) {
     const { name, value } = obj(row);
     const tab = source.items.find(item => item.label === name);
-    if (!tab || seen.has(tab.label) || typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return false;
+    if (!tab || seen.has(tab.label) || typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return;
     seen.add(tab.label);
     totalRows += value;
-    if (tab.status === 'success') {
-      reviewedRows += value;
-      if (assignmentLabels.has(tab.label) && value > 0) reviewedAssignment = true;
+    if (tab.status === 'success') reviewedRows += value;
+    if (tab.label === 'workspaces') workspaces = value;
+    if (assignmentLabels.has(tab.label)) {
+      assignments += value;
+      if (tab.status === 'success') reviewedAssignments += value;
     }
   }
-  return seen.has('workspaces') && reviewedAssignment && totalRows === supplied && reviewedRows === reviewed;
+  if (seen.has('workspaces')) return { totalRows, reviewedRows, workspaces, assignments, reviewedAssignments };
 }
 
-function MigrationEvidence({ count, progress, records, chart, assignmentLabels, children }: {
-  count: Record<string, unknown>; progress: Record<string, unknown>; records: Record<string, unknown>;
-  chart: Record<string, unknown>; assignmentLabels: ReadonlySet<unknown>; children: ReactNode;
-}) {
+function useMigrationReview({ count, progress, records, chart, assignmentLabels }: CompactMigrationReview) {
   const supplied = useMigrationAmount(count), reviewed = useMigrationAmount(progress);
   const tabState = useTabState(records.statusBinding), counts = useData(chart);
   const omitTotal = count.label === 'Supplied records' && (count.unit === undefined || count.unit === '') &&
@@ -233,9 +235,20 @@ function MigrationEvidence({ count, progress, records, chart, assignmentLabels, 
     supplied > 0 && supplied === progress.max && typeof reviewed === 'number' && Number.isSafeInteger(reviewed) &&
     reviewed >= 0 && reviewed <= supplied;
   const phase = tabState.success ? stockMigrationReviewPhase(tabState.data, list(records.labels)) : undefined;
-  const staleReady = omitTotal && typeof progress.dataBinding === 'string' && reviewed > 0 &&
-    ((phase === 'running' && reviewed < supplied) || (phase === 'success' && reviewed === supplied)) &&
-    tabState.success && matchesReviewedAssignmentRows(tabState.data, counts, assignmentLabels, supplied, reviewed);
+  const phaseMatchesProgress = omitTotal && (
+    (phase === 'neutral' && reviewed === 0) ||
+    (phase === 'running' && reviewed > 0 && reviewed < supplied) ||
+    (phase === 'success' && reviewed === supplied)
+  );
+  const rowTotals = phaseMatchesProgress && typeof progress.dataBinding === 'string' && tabState.success
+    ? migrationRowTotals(tabState.data, counts, assignmentLabels) : undefined;
+  const confirmed = rowTotals?.totalRows === supplied && rowTotals?.reviewedRows === reviewed ? rowTotals : undefined;
+  return { omitTotal, phase, confirmed };
+}
+
+function MigrationEvidence({ children, ...review }: CompactMigrationReview & { children: ReactNode }) {
+  const { omitTotal, phase, confirmed } = useMigrationReview(review);
+  const staleReady = phase !== 'neutral' && (confirmed?.reviewedAssignments ?? 0) > 0;
   return <MigrationReviewSection.Provider value="evidence">
     <OmitMigrationTotal.Provider value={omitTotal}>
       <StaleMigrationReady.Provider value={staleReady}>
@@ -280,6 +293,15 @@ function Layout({ element, children }: ComponentRenderProps) {
   let content = children;
   if (!props.columns && string(props.direction, 'column') === 'column') {
     const types = childTypes(element, elements, children), nodes = Children.toArray(children), grouped: ReactNode[] = [];
+    const linkMigrationSummary = (index: number, review: CompactMigrationReview) => {
+      const id = element.children?.[index - 1];
+      const summary = elements[id ?? ''];
+      const preceding = nodes[index - 1];
+      if (summary?.type === 'Markdown' && summary.props.dataBinding === 'migrationSummary' &&
+        summary.props.text === undefined && !summary.children?.length && preceding && grouped.at(-1) === preceding) {
+        grouped[grouped.length - 1] = <MigrationSummarySource.Provider key={id} value={review}>{preceding}</MigrationSummarySource.Provider>;
+      }
+    };
     for (let index = 0; index < nodes.length; index++) {
       const pair = [types[index], types[index + 1]];
       const [first, second] = (element.children ?? []).slice(index, index + 2).map(id => elements[id]);
@@ -294,6 +316,7 @@ function Layout({ element, children }: ComponentRenderProps) {
         const evidence = elements[element.children?.[index + 3] ?? ''];
         const migration = compactMigrationReview(first, second, next, evidence, elements);
         if (migration) {
+          linkMigrationSummary(index, migration);
           grouped.push(
             <MigrationReviewSection.Provider key={element.children?.[index]} value="records">{nodes[index]}</MigrationReviewSection.Provider>,
             nodes[index + 1], nodes[index + 2],
@@ -334,6 +357,7 @@ function Layout({ element, children }: ComponentRenderProps) {
         if (string(recordsWithSource.code.props.language).toLowerCase() === 'sql') {
           const sql = elements[second?.children?.[1] ?? ''];
           const compact = element.type === 'Stack' && compactMigrationReview(recordsWithSource.records, first, sql, next, elements);
+          if (compact) linkMigrationSummary(index, compact);
           grouped.push(<SavedMigrationGraph.Provider key={element.children?.[index + 1]} value={nodes[index]}>{compact ?
             <MigrationReviewSection.Provider value="records">{nodes[index + 1]}</MigrationReviewSection.Provider> : nodes[index + 1]}</SavedMigrationGraph.Provider>);
           if (compact) {
@@ -823,7 +847,48 @@ function Form({ element, children }: ComponentRenderProps) {
     {showUnmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}
   </form>;
 }
-function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
+function readMigrationSummary(text: string) {
+  const match = /^\*\*((0|[1-9]\d{0,15}) workspace records)\*\* · \*\*(?:(0|[1-9]\d{0,15}) of )?([1-9]\d{0,15}) assignments (to review|reviewed)\*\*$/.exec(text);
+  if (!match || match[0] !== text) return;
+  const [, workspaceLabel, workspaces, reviewed, total, wording] = match;
+  if (!workspaceLabel || !total || (reviewed === undefined) !== (wording === 'to review') ||
+    ![workspaces, total, reviewed ?? '0'].every(value => Number.isSafeInteger(Number(value)))) return;
+  return { workspaceLabel, workspaces: Number(workspaces), total, reviewed: reviewed ?? null };
+}
+
+function MigrationSummary({ text, review }: { text: string; review: CompactMigrationReview }) {
+  const { phase, confirmed } = useMigrationReview(review);
+  const parsed = readMigrationSummary(text);
+  // The authored line supplies every displayed number. Record counts corroborate
+  // this review phase and include workspace records alongside assignments.
+  const tracker = parsed && confirmed && parsed.workspaces === confirmed.workspaces &&
+    Number(parsed.total) === confirmed.assignments && confirmed.totalRows === confirmed.workspaces + confirmed.assignments &&
+    (parsed.reviewed === null ? phase === 'neutral' : phase !== 'neutral' && Number(parsed.reviewed) === confirmed.reviewedAssignments)
+    ? parsed : undefined;
+  const { workspaceLabel, total, reviewed } = tracker ?? {};
+  const previous = useRef({ workspaceLabel, total, reviewed }), numeral = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const prior = previous.current;
+    previous.current = { workspaceLabel, total, reviewed };
+    if (!reviewed || prior.workspaceLabel !== workspaceLabel || prior.total !== total ||
+      (prior.reviewed ?? '0') === reviewed || numeral.current?.closest('[data-panel-animations="false"]')) return;
+    const cue = animateTask(numeral.current, [{ opacity: .86 }, { opacity: 1 }], 140);
+    return () => cue?.cancel();
+  }, [workspaceLabel, total, reviewed]);
+
+  return <Markdown text={text} animate={!tracker}>{tracker && <p key="0">
+    <strong>{tracker.workspaceLabel}</strong>{' · '}
+    <strong>{tracker.reviewed === null ? `${tracker.total} assignments to review` : <>
+      <span ref={numeral} data-migration-assignment-count="">{tracker.reviewed}</span>{` of ${tracker.total} assignments reviewed`}
+    </>}</strong>
+  </p>}</Markdown>;
+}
+
+function BoundMarkdown({ element: { props } }: ComponentRenderProps) {
+  const data = useData(props), review = useContext(MigrationSummarySource);
+  const text = string(props.text, string(data));
+  return review ? <MigrationSummary text={text} review={review} /> : <Markdown text={text} animate />;
+}
 function Metric({ element: { props } }: ComponentRenderProps) {
   const data = useData(props), value = data ?? props.value, omitTotal = useContext(OmitMigrationTotal);
   if (omitTotal) return null;

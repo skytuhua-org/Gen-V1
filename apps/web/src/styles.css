@@ -344,6 +344,7 @@ tbody tr:hover { background:var(--subtle); }
 .chart figcaption { margin-bottom:10px; font-size:13px; font-weight:500; }
 .chart svg { display:block; width:100%; height:auto; }
 .chart details { margin-top:10px; font-size:11px; color:var(--muted); }
+[data-migration-assignment-count] { font-variant-numeric:tabular-nums; }
 .migration-evidence { container:migration-evidence / inline-size; }
 .migration-evidence > .disclosure-node[data-answer-state=idle] > .disclosure > .task-motion-region { display:none; }
 .migration-evidence .disclosure-children { gap:7px; }

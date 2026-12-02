@@ -310,6 +310,177 @@ async function openStockMigration(page: Page, motion: 'full' | 'reduced' | 'off'
   return { artifact, tab, panel, publish, host };
 }
 
+type MigrationSummaryCue = {
+  count: string;
+  summary: string;
+  duration: number;
+  opacity: number[];
+  hasTransform: boolean;
+};
+type MigrationSummaryCover = { summary: string; glyphs: string; width: number };
+
+async function watchMigrationSummaryMotion(page: Page) {
+  await page.addInitScript(() => {
+    const covers: MigrationSummaryCover[] = [];
+    const cues: MigrationSummaryCue[] = [];
+    Object.assign(window, { migrationSummaryCovers: covers, migrationSummaryCues: cues });
+    new MutationObserver(records => {
+      for (const { target } of records) {
+        if (!(target instanceof HTMLElement)) continue;
+        const summary = target.closest('.markdown')?.textContent?.trim();
+        const glyphs = target.dataset.glyphs;
+        if (!summary?.startsWith('2 workspace records · ') || !glyphs ||
+            covers.some(item => item.summary === summary)) continue;
+        const width = target.getBoundingClientRect().width;
+        if (width > 0 && getComputedStyle(target, '::before').content !== 'none') covers.push({ summary, glyphs, width });
+      }
+    }).observe(document, { attributes: true, attributeFilter: ['data-glyphs'], subtree: true });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches('[data-migration-assignment-count]') && animation.effect instanceof KeyframeEffect) {
+        const keyframes = animation.effect.getKeyframes();
+        cues.push({ count: this.textContent ?? '', summary: this.closest('p')?.textContent?.trim() ?? '',
+          duration: Number(animation.effect.getTiming().duration),
+          opacity: keyframes.map(keyframe => Number(keyframe.opacity)),
+          hasTransform: keyframes.some(keyframe => keyframe.transform !== undefined) });
+      }
+      return animation;
+    };
+  });
+  return {
+    covers: () => page.evaluate(() =>
+      (window as unknown as { migrationSummaryCovers: MigrationSummaryCover[] }).migrationSummaryCovers),
+    cues: () => page.evaluate(() =>
+      (window as unknown as { migrationSummaryCues: MigrationSummaryCue[] }).migrationSummaryCues),
+  };
+}
+
+const summaryCases = [
+  { motion: 'full', layout: 'records-first' }, { motion: 'reduced', layout: 'records-first' },
+  { motion: 'off', layout: 'records-first' }, { motion: 'full', layout: 'schema-first' },
+] as const;
+for (const { motion, layout } of summaryCases) test(`desktop migration summary keeps published review numbers readable (${motion}, ${layout})`, async ({ page }) => {
+  const capture = await watchMigrationSummaryMotion(page);
+  const { artifact, tab, panel, publish, host } = await openStockMigration(page, motion, { layout });
+  const projects = tab('projects');
+  const table = panel('projects').getByRole('table');
+  const tracker = artifact.getByText('2 workspace records', { exact: true }).locator('..');
+  const numerator = tracker.locator('[data-migration-assignment-count]');
+  const evidence = artifact.locator('.migration-evidence');
+  const disclosure = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  const progress = evidence.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+  await expect(tracker).toHaveText('2 workspace records · 6 assignments to review');
+  await expect(numerator).toHaveCount(0);
+  expect(await capture.cues()).toEqual([]);
+  await projects.focus();
+  const before = await projects.boundingBox();
+  const originalTable = await table.elementHandle();
+  const originalTracker = await tracker.elementHandle();
+  const expected: MigrationSummaryCue[] = [];
+  for (const [tableName, reviewed] of [['users', 2], ['projects', 4], ['workspaces', 4], ['messages', 6]] as const) {
+    await publish(tableName, reviewed);
+    const summary = `2 workspace records · ${reviewed} of 6 assignments reviewed`;
+    await expect(tracker).toHaveText(summary);
+    await expect(numerator).toHaveText(String(reviewed));
+    await expect(numerator).toBeVisible();
+    await expect(tab(tableName)).toHaveAccessibleDescription('Reviewed');
+    await expect(projects).toBeFocused();
+    expect(await projects.boundingBox()).toEqual(before);
+    expect(await table.evaluate((node, prior) => node === prior, originalTable)).toBe(true);
+    expect(await tracker.evaluate((node, prior) => node === prior, originalTracker)).toBe(true);
+    if (motion !== 'off' && tableName !== 'workspaces') expected.push({
+      count: String(reviewed), summary, duration: motion === 'full' ? 140 : 80,
+      opacity: [.86, 1], hasTransform: false,
+    });
+    await expect.poll(capture.cues).toEqual(expected);
+  }
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await disclosure.press('Enter');
+  await expect(disclosure).toBeFocused();
+  await expect(progress).toHaveJSProperty('value', 8);
+  await expect(progress).toHaveJSProperty('max', 8);
+  await expect(tracker).toHaveText('2 workspace records · 6 of 6 assignments reviewed');
+
+  const originalEvents = host.snapshot.data.find(input => input.id === 'input-events')!.value as { title: string; status: string; time: string }[];
+  const sourceEvent = 'Assignment totals confirmed against the published source';
+  host.setInput('events', [...originalEvents, { ...originalEvents[0]!, title: sourceEvent }]);
+  host.setInput('migrationSummary', '**2 workspace records** · **6 of 6 assignments reviewed**');
+  await host.publish();
+  await expect(evidence.getByText(sourceEvent, { exact: true })).toBeVisible();
+  await expect(disclosure).toBeFocused();
+  expect(await capture.cues()).toEqual(expected);
+  expect(await capture.covers(), 'Every coherent publication keeps the complete source sentence readable').toEqual([]);
+
+  await reloadApp(page);
+  await expect(tracker).toHaveText('2 workspace records · 6 of 6 assignments reviewed');
+  await expect(numerator).toHaveText('6');
+  await expect(projects).toHaveAttribute('aria-selected', 'true');
+  expect(await capture.cues()).toEqual([]);
+  expect(await capture.covers()).toEqual([]);
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
+test('desktop migration summary distinguishes reviewed workspace records from assignment zero', async ({ page }) => {
+  const capture = await watchMigrationSummaryMotion(page);
+  const { artifact, tab, publish, host } = await openStockMigration(page, 'full');
+  const tracker = artifact.getByText('2 workspace records', { exact: true }).locator('..');
+  const evidence = artifact.locator('.migration-evidence');
+  const disclosure = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  await disclosure.press('Enter');
+  await expect(disclosure).toBeFocused();
+  await publish('workspaces', 0);
+  await expect(tab('workspaces')).toHaveAccessibleDescription('Reviewed');
+  await expect(tracker).toHaveText('2 workspace records · 0 of 6 assignments reviewed');
+  await expect(evidence.getByRole('progressbar', { name: 'Reviewed records', exact: true })).toHaveJSProperty('value', 2);
+  await expect(disclosure).toBeFocused();
+  expect(await capture.cues()).toEqual([]);
+  expect(await capture.covers()).toEqual([]);
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
+test('desktop migration summary preserves authored Markdown when wording or source differs', async ({ page }) => {
+  const capture = await watchMigrationSummaryMotion(page);
+  const { artifact, tab, publish, host } = await openStockMigration(page, 'full');
+  const tracker = artifact.getByText('2 workspace records', { exact: true }).locator('..');
+  await expect(tracker).toHaveText('2 workspace records · 6 assignments to review');
+  await expect(artifact).not.toHaveAttribute('data-artifact-pending', 'true');
+  const projects = tab('projects');
+  await projects.focus();
+  await expect(projects).toBeFocused();
+  await publish('users', 2);
+  await expect(tracker.locator('[data-migration-assignment-count]')).toHaveText('2');
+  await expect.poll(async () => (await capture.cues()).length).toBe(1);
+  host.setInput('progress', 3);
+  await host.publish();
+  await expect(tracker).toHaveText('2 workspace records · 2 of 6 assignments reviewed');
+  await expect(tracker.locator('[data-migration-assignment-count]')).toHaveCount(0);
+  expect(await capture.covers(), 'A source-only disagreement cannot obscure unchanged authored text').toEqual([]);
+  host.setInput('progress', 2);
+  await host.publish();
+  await expect(tracker.locator('[data-migration-assignment-count]')).toHaveText('2');
+  expect(await capture.covers(), 'Matching source restoration does not reveal the same text again').toEqual([]);
+  expect(await capture.cues()).toHaveLength(1);
+
+  const custom = 'Use the accepted tables to review assignment changes';
+  const mismatch = '3 of 6 assignments reviewed';
+  for (const authored of [custom, mismatch]) {
+    host.setInput('migrationSummary', `**2 workspace records** · **${authored}**`);
+    await host.publish();
+    await expect(tracker).toHaveText(`2 workspace records · ${authored}`);
+    await expect(tracker.getByText(authored, { exact: true })).toBeVisible();
+    await expect(tracker.locator('[data-migration-assignment-count]')).toHaveCount(0);
+    await expect(projects).toBeFocused();
+  }
+  await expect.poll(async () => (await capture.covers()).map(cover => cover.summary))
+    .toContain(`2 workspace records · ${mismatch}`);
+  host.setInput('migrationSummary', '**2 workspace records** · **2 of 6 assignments reviewed**');
+  await host.publish();
+  await expect(tracker.locator('[data-migration-assignment-count]')).toHaveText('2');
+  expect(await capture.cues()).toHaveLength(1);
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
 async function watchMigrationStatusMotion(page: Page) {
   type Cue = { title: string; outgoing: boolean; duration: number; opacity: number[] };
   await page.addInitScript(() => {

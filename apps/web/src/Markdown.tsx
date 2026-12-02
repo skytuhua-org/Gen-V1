@@ -120,9 +120,9 @@ function blocks(text:string,headings?:ReplyHeading[]):ReactNode[]{
   }
   return nodes;
 }
-export const Markdown = memo(function Markdown({ text,animate=false,initialReveal=false }: { text: string;animate?:boolean;initialReveal?:boolean }) {
-  const rendered = useMemo(() => blocks(text), [text]);
-  return <SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{rendered}</SentenceReveal>;
+export const Markdown = memo(function Markdown({ text,children,animate=false,initialReveal=false }: { text: string; children?: ReactNode; animate?:boolean;initialReveal?:boolean }) {
+  const rendered = useMemo(() => children ?? blocks(text), [text,children]);
+  return <SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal} renderRevision={children == null ? undefined : "formatted"}>{rendered}</SentenceReveal>;
 });
 
 /** Main-reply adapter: shares one memoized block walk between the prose and an
