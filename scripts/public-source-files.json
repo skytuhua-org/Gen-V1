@@ -4334,6 +4334,7 @@
     "tests/native-persistence.test.ts",
     "tests/network-proxy-contract.test.ts",
     "tests/network-proxy-inventory.test.ts",
+    "tests/network-proxy-routes.test.ts",
     "tests/network-proxy-settings.test.ts",
     "tests/network-proxy-transport.test.ts",
     "tests/notes-delete-confirm.test.ts",
