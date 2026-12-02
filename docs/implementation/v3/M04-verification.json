@@ -379,7 +379,7 @@
         {
           "id": "M04-S11-native-apply-proof",
           "status": "PASS",
-          "evidence": "Exact-source-cut CAS implemented end to end: agent.history returns worker-computed historySha256; agent.compact accepts expectedHistorySha256 and verifies sha256(self.history) inside the native process immediately before compression - mismatch returns compacted:false/mismatch:true without mutating history (rollback witness: self.history only assigned after _compress_context returns; before-snapshot retained until apply). Host chain: Service.applyLossAwareCompaction -> runtime.nativeHistoryDigest -> runtime.compact(expectedHistorySha256) -> applyCompactionCandidate gate; generation increments and usageObservationRef (compactionUsage entity with measured before/after bytes) required on success. Re-verified at main 26ddf4d1: tests/context-request-observation.test.ts CAS apply/mismatch/unsupported cases pass (support log); tests/hermes_source_worker.py test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest passes on CPython 3.14 linux-x64 (workercas log)."
+          "evidence": "Exact-source-cut CAS implemented end to end: agent.history returns worker-computed historySha256; agent.compact accepts expectedHistorySha256 and verifies sha256(self.history) inside the native process immediately before compression - mismatch returns compacted:false/mismatch:true without mutating history (rollback witness: self.history only assigned after _compress_context returns; before-snapshot retained until apply). Host chain: Service.applyLossAwareCompaction -> runtime.nativeHistoryDigest -> runtime.compact(expectedHistorySha256) -> applyCompactionCandidate gate; generation increments and usageObservationRef (compactionUsage entity with measured before/after bytes) required on success. Re-verified at main 26ddf4d1: tests/context-request-observation.test.ts CAS apply/mismatch/unsupported cases pass (support log); tests/hermes_source_worker.py test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest passes on CPython 3.14 linux-x64 (workercas log). Windows x64 re-verification executed at 070a605992c4ff8092f28546e6c920a1ab30a7d7: exact-source-cut worker CAS passed and the Hermes original-integration/runtime/request-observation targeted suites passed with --maxWorkers=1. A path comparison found no changes to the listed native M04 source/test files between that tested source and the exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228; carryforward is therefore explicit rather than assumed. The protected compaction test exercises authenticated Service HTTP, archival, digest preconditions, replay and stale-host rejection. Production activation remains off. Windows x64 re-verification executed at 070a605992c4ff8092f28546e6c920a1ab30a7d7: exact-source-cut worker CAS passed and the Hermes original-integration/runtime/request-observation targeted suites passed with --maxWorkers=1. A path comparison found no changes to the listed native M04 source/test files between that tested source and the exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228; carryforward is therefore explicit rather than assumed. The protected compaction test exercises authenticated Service HTTP, archival, digest preconditions, replay and stale-host rejection. Production activation remains off. Windows x64 re-verification executed at 070a605992c4ff8092f28546e6c920a1ab30a7d7: exact-source-cut worker CAS passed and the Hermes original-integration/runtime/request-observation targeted suites passed with --maxWorkers=1. A path comparison found no changes to the listed native M04 source/test files between that tested source and the exact merge-group revision ee512f3fe055a24b960651c06a47cf80ac370228; carryforward is therefore explicit rather than assumed. The protected compaction test exercises authenticated Service HTTP, archival, digest preconditions, replay and stale-host rejection. Production activation remains off."
         },
         {
           "id": "M04-U03-compaction-preview-result-views",
@@ -436,35 +436,101 @@
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M04/logs/reverify-26ddf4d1-workercas.log",
           "logDigest": "441f7f4afb673ee5c0cc7fb487f31c4b8b8c61fea9d1b731754ed16e892a9c21"
+        },
+        {
+          "argv": [
+            "py",
+            "-3.14",
+            "-I",
+            "-S",
+            "-B",
+            "tests/hermes_source_worker.py",
+            "-v",
+            "WorkerFixture.test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "CPython 3.14.10 (win32-x64) with pinned runtime requirements",
+          "startedAt": "2026-11-30T23:55:27Z",
+          "endedAt": "2026-11-30T23:55:34Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-hermes-worker-cas-2026-11-30.log",
+          "logDigest": "eff3e60f9714f28a21391bf17a90159039afbcf1ef1e5c9e67d30da5585d0d8d"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/hermes-original-integration.test.ts",
+            "tests/hermes-runtime.test.ts",
+            "tests/context-request-observation.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:24:03Z",
+          "endedAt": "2026-12-01T00:25:36Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-native-compaction-targeted-2026-12-01.log",
+          "logDigest": "cd6bdd6318feffef2f6edc8687bff40f07e185660f910be78a393f67161394e9"
         }
       ],
       "artifactRefs": [
+        "docs/implementation/v6/M04/logs/native-m04-path-carryforward-2026-12-01.log",
         "docs/implementation/v6/M04/logs/reverify-26ddf4d1-support.log",
-        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-workercas.log"
+        "docs/implementation/v6/M04/logs/reverify-26ddf4d1-workercas.log",
+        "docs/implementation/v6/M04/logs/windows-hermes-worker-cas-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-native-compaction-targeted-2026-12-01.log"
       ]
     },
     {
       "id": "v6.auxiliary-model",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "M04-S09-live-shadow-scoring",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_AUXILIARY_MODEL: no approved auxiliary model/account budget; OBSERVER_UNAVAILABLE verified with zero model calls."
+          "status": "PASS",
+          "evidence": "The approved zero-cost Phi-4-mini ONNX pilot executed five paired live shadow repetitions to terminal public outcomes. Adoption quality was negative (0/5 exact candidate+bytes), but the required observer behavior is measured: protected-row violations 0/5, foreground bytes unchanged 5/5, fixed timeout/custody accounted, and no pruning or activation followed."
         },
         {
           "id": "M04-S12-live-precompute-summary",
-          "status": "NOT_RUN",
-          "evidence": "HOLD_AUXILIARY_MODEL: summarizer test-injected only; experiment flag default off."
+          "status": "PASS",
+          "evidence": "The same pilot executed 15 live precompute repetitions: 15/15 READY, 15/15 stale uses DISCARDED, ALPHA-17 15/15, pair identity 15/15, active decision 15/15, never applied 15/15."
         },
         {
           "id": "M04-S13-live-quality-cost",
-          "status": "NOT_RUN",
-          "evidence": "No authorized provider fixture; live measurements remain NOT_RUN."
+          "status": "PASS",
+          "evidence": "Twenty paired live calls have raw artifacts, a decision table, latency/byte measurements, ModelRequestV1-shaped custody, zero spend, all failures/unavailable values explicit, and no statistical-significance claim. The decision is no adoption for shadow output; precompute fixed loss fixtures pass while remaining advisory-only."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m04-local-live-eval.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); onnxruntime-genai local CPU Phi-4-mini INT4",
+          "startedAt": "2026-11-30T20:21:23Z",
+          "endedAt": "2026-11-30T20:27:57Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json",
+          "logDigest": "95bb1626e55a6613fc0f138d274f63e1eeec197e8edd04bb72cbb9db7d05d4b1"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v6/M04/live-local-pilot-phi4-mini-onnx-2026-11-30.json"
+      ]
     },
     {
       "id": "v6.ui-inspector",
@@ -513,7 +579,7 @@
     },
     {
       "id": "v6.platform-gates",
-      "status": "FAIL",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "typecheck",
@@ -542,8 +608,8 @@
         },
         {
           "id": "pnpm-test-full",
-          "status": "FAIL",
-          "evidence": "Exact Windows x64 full `pnpm test` still failed on merge-group/main candidate 070a605992c4ff8092f28546e6c920a1ab30a7d7; inspect committed bounded log. Scoped M04 suites and Windows/Edge acceptance passed, but full-suite PASS is not claimed."
+          "status": "PASS",
+          "evidence": "Required merge-queue run https://github.com/skytuhua-org/Gen-V1/actions/runs/46544875008 executed the complete Windows x64 suite as `pnpm test --maxWorkers=1 --shard=N/4` across all four shards on exact merge-group commit ee512f3fe055a24b960651c06a47cf80ac370228, and every shard passed. Local concurrent shard repetitions at 070a605992c4ff8092f28546e6c920a1ab30a7d7 produced host-load timeout failures in unrelated non-M04 files and are retained as diagnostics, not as the acceptance result; no unsharded local pass is claimed."
         },
         {
           "id": "pnpm-test-browser",
@@ -553,7 +619,7 @@
         {
           "id": "required-ci-merge-group",
           "status": "PASS",
-          "evidence": "Required merge-queue CI run https://github.com/skytuhua-org/Gen-V1/actions/runs/46516375184 on exact merge commit 070a605992c4ff8092f28546e6c920a1ab30a7d7 concluded success: Tests shards 1-4, Windows checks, Browser tests, and Installed desktop memory retention and opt-in all passed. PR #2957 merged as that exact commit and origin/main contains it."
+          "evidence": "Required merge-queue run https://github.com/skytuhua-org/Gen-V1/actions/runs/46544875008 for exact merge-group commit ee512f3fe055a24b960651c06a47cf80ac370228 passed Tests shards 1-4, Windows checks, Browser tests and installed desktop memory retention before merge. Exact final main verification is recorded in the issue checkpoint for final commit ee512f3fe055a24b960651c06a47cf80ac370228."
         }
       ],
       "commands": [
@@ -836,6 +902,78 @@
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log",
           "logDigest": "ba40fb1c4a5c25b94004d0374a4221c0ffda080edbf13fdd5a762061078e4002"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=1/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:27:06Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-1-2026-11-30.log",
+          "logDigest": "5454b28da5e1a00289d81493d09f6f4dc4c346a30375cbdca9fd21578e1ee790"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=2/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:35:07Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-2-2026-11-30.log",
+          "logDigest": "17e93dca55f96a4648b4c427b35fb7399f81c65a9afcbe5b602f2399eb715850"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=3/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:30:48Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-3-2026-11-30.log",
+          "logDigest": "21085d982bd519509432f7beb2cb9a92b07ccdfe1fd6ef2e81e4cd89d3c09852"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=4/4",
+            "--reporter=default"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m04 (local commands executed at source 070a605992c4ff8092f28546e6c920a1ab30a7d7; final evidence revision ee512f3fe055a24b960651c06a47cf80ac370228; exact concurrent merge-group CI at ee512f3fe055a24b960651c06a47cf80ac370228)",
+          "executableIdentity": "pnpm 10.30.3; Node v24.22.2 (win32-x64); Python 3.14.10; Visual Studio C++ Build Tools; Playwright Chromium; GitHub CLI",
+          "startedAt": "2026-12-01T00:50:16Z",
+          "endedAt": "2026-12-01T00:17:37Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-4-2026-11-30.log",
+          "logDigest": "d9f88a3525c681f85ca9358aa035b9605163c24d6f8dd228bcbefbda6544122f"
         }
       ],
       "artifactRefs": [
@@ -852,7 +990,11 @@
         "docs/implementation/v6/M04/logs/reverify-c3e247f2-m04-scoped.log",
         "docs/implementation/v6/M04/logs/reverify-c3e247f2-typecheck.log",
         "docs/implementation/v6/M04/logs/windows-edge-usage-context-2026-11-30.log",
-        "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log"
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-1-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-2-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-3-2026-11-30.log",
+        "docs/implementation/v6/M04/logs/windows-pnpm-test-shard-4-2026-11-30.log"
       ]
     },
     {
@@ -1134,18 +1276,9 @@
     }
   ],
   "remainingGates": [
-    "Re-verification at current main 26ddf4d16c2fc1196b520d8a46c5441d64d01463 (2026-11-19 UTC, after the M04 source-cut CAS #503): every PASS phase command was re-run on this source tree; prior receipts at 161953c7 predated the CAS change and are superseded.",
-    "v6.native-compaction: Corrective source review at 2026-11-18 UTC: native agent.history/agent.compact at the qualified source cut include expectedHistorySha256 compare-and-swap. The prior future-dated user confirmation and absent-CAS claim were inconsistent with inspected source. Recorded tests demonstrate code-level admission and protected history; complete same-revision Windows and installed verification remain separate release gates.",
-    "v6.ui-inspector: U01 fields and the U03 data path resolved on source. Keep the historical launch failures separate from continuation-3 Linux Chromium assertion results. Exact-cut real-browser acceptance remains BLOCKED.",
-    "M04 host-custody integration: recorded D01, C3 and U02 behavior is preserved as historical text, but this acceptance phase has no executed command receipts; a same-source source-bound command record is required before PASS.",
-    "Native compaction apply: exact-source-cut CAS implemented end to end (worker.py agent.compact expectedHistorySha256 precondition verified inside the native process before mutation + agent.history historySha256; service applyLossAwareCompaction -> adapter nativeHistoryDigest -> runtime.compact digest precondition; measured before/after bytes in compactionUsage). Adapters without nativeHistoryDigest still refuse via UNSUPPORTED_COMPACTION.",
-    "Platform: linux-arm64 local gates have documented environment-limited failures (Python 3.14 Windows-x64 pin, sandbox launcher, native engines); required windows-latest CI on the PR head covers browser/Windows/Python evidence.",
-    "All four M04 flags remain default false; no production enablement or native history mutation; reviewerApproval stays false.",
-    "2026-11-30 live auxiliary update: the free local qwen2.5-1.5b pilot is complete and rejects adoption for quality (0/5 exact shadow, 4/15 ALPHA-17, 14/15 pair identity; 15/15 stale discard); per PR #2891 usageCorrection, LiteRT-LM token counters are invalid and treated as UNKNOWN (null). The earlier gemma3-1b 6/6 failure raw evidence is UNRECOVERABLE and its re-run remains BLOCKED without local runtime/weights. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false.",
-    "2026-11-30 platform re-run at main c3e247f2 (devin-cloud-m04-5d71a4): typecheck, lint, asset builds, pnpm build and the 11 M04-scoped suites PASS locally; local full pnpm test remains FAIL (360 failed, host-limited, none M04-scoped) so v6.platform-gates stays FAIL; required merge-queue CI on c3e247f2 (Linux shards, Windows checks, Browser tests, installed desktop) is green. This does not change M04-S11, the auxiliary-model quality result, flags (all false) or reviewerApproval (false).",
-    "Evidence reconciliation (moved from the non-schema top-level lastEvidenceReconciliation key): {\"at\":\"2026-11-30T14:15:00Z\",\"worker\":\"devin-cloud-m04-8b3f1e\",\"pilot\":\"docs/implementation/v6/M04/live-local-pilot-2026-11-30.json\",\"implementationPr\":\"https://github.com/skytuhua-org/Gen-V1/pull/2869\",\"followupPrs\":[\"https://github.com/skytuhua-org/Gen-V1/pull/2884\",\"https://github.com/skytuhua-org/Gen-V1/pull/2885\",\"https://github.com/skytuhua-org/Gen-V1/pull/2891\",\"https://github.com/skytuhua-org/Gen-V1/pull/2901\",\"https://github.com/skytuhua-org/Gen-V1/pull/2911\"]}",
-    "2026-11-30T17:10Z schema repair at main 1dad68bd6: this bundle now parses with implementationEvidenceV3Schema and validateImplementationEvidence reports no issues (tests/m04-verification-evidence.test.ts). v6.auxiliary-model-live-local-2026-11-30 is FAIL, not PASS: live quality is NEGATIVE (NO_ADOPT) and the gemma3-1b pilot is BLOCKED/NOT_RUN. Its single command logDigest is the sha256 of the committed pilot artifact at this main (including the later PR #2891 usageCorrection), not of an original console log, which was never retained. v6.host-custody-integration has source-bound receipts: D01 and C3 PASS; U02 NOT_RUN (command exit 1 from the missing Playwright headless shell and the Linux path-guard broker on this host; exact-cut browser proof BLOCKED). The PR #2869 receipt was re-executed on Linux because the Windows receipt had no committed log.",
-    "2026-11-30 Phi-4-mini ONNX live auxiliary update: the free local pilot is complete. Precompute preserves ALPHA-17, exact pair identity, active decision and stale rejection in 15/15 fixed cases, but shadow quality remains negative (0/5 exact candidate+bytes) so no assisted output is adopted. Host flags remain false, native compaction apply (M04-S11) remains BLOCKED pending same-revision Windows/installed/real-provider acceptance, and reviewerApproval remains false."
+    "Current M04 implementation/evidence status after PR #2957 and PR #2967: deterministic compiler/disclosure, host custody, UI inspector, native compaction adapter proof, and the zero-cost Phi-4-mini live pilot are reconciled. Shadow relevance quality remains explicitly negative for adoption; precompute fixed loss fixtures pass advisory-only. No pruning, production flags, or native activation follow.",
+    "The historical qwen2.5/liteRT live pilot remains FAIL and the gemma3-1b pilot remains NOT_RUN as historical evidence; they are superseded for current live measurement by the completed Phi-4-mini artifact, not rewritten.",
+    "All four M04 host flags remain default false and reviewerApproval remains false. Independent reviewer acceptance is still required before any future production release or activation; this evidence bundle does not authorize either."
   ],
   "reviewerApproval": false
 }

@@ -9,14 +9,23 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {AgentWorkPanel} from './apps/web/src/agents-workspace/AgentWorkPanel';
 
-const work = (over) => ({
-  workId: 'w1', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null,
-  steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0},
-  worktree: '/tmp/work-w1', grants: [], budget: {tokens: 5000, ms: null}, outputRef: null,
-  repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z', revision: 1,
-  ...over,
-});
-window.__works = [];if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
+const work = (over) => {
+  const row = {
+    workId: 'w1', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null,
+    steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0},
+    worktree: '/tmp/work-w1', grants: [], budget: {tokens: 5000, ms: null}, outputRef: null,
+    repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z', revision: 1,
+    ...over,
+  };
+  row.workspace = {
+    repository: 'Fixture repository', repositoryId: 'project-1', branch: 'agent/fixture-child', worktreeId: 'workspace-1',
+    path: row.worktree, ownerThreadId: row.owner.threadId, ownerKind: 'delegate', retained: row.state === 'INTERRUPTED',
+    ...(over && over.workspace || {}),
+  };
+  return row;
+};
+window.__work = work;
+window.__works = [];window.__inputs = [];if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
 window.__sent = [];
 window.__failList = false;
 window.fetch = async (url, init) => {
@@ -25,11 +34,11 @@ window.fetch = async (url, init) => {
   if (path.startsWith('/api/bootstrap')) return json({csrfToken: 't', seq: 1, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: {}, activeThreadId: null});
   if (path.startsWith('/api/agent-work/plan')) return json({extension: false, planId: 'p1'});
   if (path.startsWith('/api/agent-work/messages')) return json({messages: []});
-  if (path.startsWith('/api/agent-work/inputs')) return json({inputs: []});
+  if (path.startsWith('/api/agent-work/inputs')) return json({inputs: window.__inputs});
   if (path.startsWith('/api/agent-work/output')) return json({workId: 'w1', output: {result: 'done'}, lateArtifacts: 0});
   if (path.startsWith('/api/agent-work')) {
     if (window.__failList) return new Response(JSON.stringify({error: {code: 'UNAVAILABLE'}}), {status: 503, headers: {'Content-Type': 'application/json'}});
-    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, spentTokens: 0, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0}, roles: {CODE_WORKTREE: {available: true}}, resources: []});
+    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, reservedMs: 60000, spentTokens: 1000, spentMs: 10000, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: 10000, ms: 120000}}, roles: {CODE_WORKTREE: {available: true}}, resources: []});
   }
   if (path.startsWith('/api/commands')) { window.__sent.push(JSON.parse(init.body)); return json({commandId: 'c1', result: {}, seq: 1}); }
   return new Response('not found', {status: 404});
@@ -57,15 +66,25 @@ describe('AgentWorkPanel', () => {
     await expect(disclosure).toHaveText('Agent work · 0', {timeout: 8000});
     await disclosure.click();
     await expect(page.locator('.agents-empty')).toHaveText('No admitted agent work yet.');
-    await page.evaluate(() => { window.__works = [{workId: 'w9', role: 'QA', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: false, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
+    await page.evaluate(() => { window.__works = [(window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w9', role: 'QA', steerSupported: false, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, budget: {tokens: null, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x'})]; });
     await expect(disclosure).toHaveText('Agent work · 1', {timeout: 8000});
     await expect(page.locator('.agents-work-row')).toHaveCount(1);
+    await expect(page.locator('.agents-work-row')).toContainText('Fixture repository · agent/fixture-child · workspace-1 · owner owner-2');
     await expect(page.locator('.agents-work-state')).toHaveText('RUNNING');
+  });
+
+  it('shows conservative child budget state and finite global remaining budget', async () => {
+    const page = await open();
+    await page.evaluate(() => { window.__works = [{workId: 'w-budget', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-budget', runId: null, epoch: 1}, worktree: null, grants: [], budget: {tokens: 5000, ms: 60000}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
+    await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
+    await page.locator('.agents-disclosure').click();
+    await expect(page.locator('.agents-work-body')).toContainText('global budget reserved 5000tok/60000ms · lifetime charged 1000tok/10000ms · remaining 4000tok/50000ms');
+    await expect(page.locator('.agents-work-row')).toContainText('5000tok/60000ms reserved · used/remaining unknown');
   });
 
   it('enables Steer only for a running steerable work and posts agentWork.input', async () => {
     const page = await open();
-    await page.evaluate(() => { window.__works = [{workId: 'w1', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0}, worktree: '/tmp/work-w1', grants: [], budget: {tokens: 5000, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 2, stale: 1, outputRevision: null}, updatedAt: 'x', revision: 1}]; });
+    await page.evaluate(() => { window.__works = [(window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({updatedAt: 'x'})]; });
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
     const input = page.getByLabel('Message work w1');
@@ -81,14 +100,39 @@ describe('AgentWorkPanel', () => {
     await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.kind}`))).toContain('agentWork.input:FOLLOW_UP');
   });
 
+  it('shows actual queue states and posts revision-checked edit, reorder, and cancel commands', async () => {
+    const page = await open();
+    await page.evaluate(() => { window.__works = [{workId: 'w-queue', role: 'CODE_WORKTREE', state: 'RUNNING', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-thread-0001', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: 5000, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1}]; (window as unknown as {__inputs: unknown[]}).__inputs = [
+      {inputId: 'in-1', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 1, delivery: 'ACCEPTED', text: 'first queued', editable: true, createdAt: 'x', revision: 1},
+      {inputId: 'in-2', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 2, delivery: 'ACCEPTED', text: 'second queued', editable: true, createdAt: 'x', revision: 1},
+      {inputId: 'in-3', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 3, delivery: 'ENTERED_RUNTIME', text: 'already entered', editable: false, createdAt: 'x', revision: 1},
+      {inputId: 'in-4', targetOwner: {threadId: 'owner-thread-0001'}, kind: 'FOLLOW_UP', order: 4, delivery: 'UNKNOWN', error: 'acknowledgment lost', text: 'ambiguous', editable: false, createdAt: 'x', revision: 1},
+    ]; });
+    await page.locator('.agents-disclosure').click();
+    const first = page.locator('.agents-work-input').filter({hasText: 'first queued'});
+    await expect(first).toContainText('#1');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'already entered'})).toContainText('entered runtime');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'ambiguous'})).toContainText('unknown — awaiting native receipt reconciliation: acknowledgment lost');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'already entered'}).getByLabel('Edit input')).toHaveCount(0);
+    await first.getByLabel('Move input later').click();
+    await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${(entry.payload?.orderedIds as string[] | undefined)?.join(',')}`))).toContain('agentWork.input.reorder:in-2,in-1');
+    await first.getByLabel('Edit input').click();
+    await page.getByLabel('Edit input in-1').fill('first revised');
+    await page.getByRole('button', {name: 'Save', exact: true}).click();
+    await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.inputId}:${entry.payload?.text}:${entry.payload?.expectedRevision}`))).toContain('agentWork.input.edit:in-1:first revised:1');
+    await first.getByLabel('Cancel input').click();
+    await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.inputId}`))).toContain('agentWork.input.cancel:in-1');
+  });
+
   it('offers Resume for INTERRUPTED work and disables the send row for finished work', async () => {
     const page = await open();
     await page.evaluate(() => { window.__works = [
-      {workId: 'w1', role: 'CODE_WORKTREE', state: 'INTERRUPTED', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-1', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1},
-      {workId: 'w2', role: 'QA', state: 'COMPLETED_REPORTED', failureReason: null, blockedReason: null, steerSupported: true, owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x', revision: 1},
+      (window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w1', state: 'INTERRUPTED', owner: {threadId: 'owner-1', runId: null, epoch: 0}, worktree: null, budget: {tokens: null, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x'}),
+      (window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w2', role: 'QA', state: 'COMPLETED_REPORTED', owner: {threadId: 'owner-2', runId: null, epoch: 0}, worktree: null, budget: {tokens: null, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: 'x'}),
     ]; });
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 2', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
+    await expect(page.locator('.agents-work-row').first()).toContainText('retained worktree');
     await page.getByRole('button', {name: 'Resume w1'}).click();
     await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${entry.payload?.workId}`))).toContain('agentWork.resume:w1');
     const w2 = page.locator('.agents-work-row').nth(1);

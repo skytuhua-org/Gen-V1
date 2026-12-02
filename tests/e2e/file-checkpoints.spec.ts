@@ -7,7 +7,7 @@ for(const width of [1440,1024,768])test(`History and existing diff review fit ${
  await page.setViewportSize({width,height:1000});await page.goto('/file-checkpoints');
  await expect(page.getByRole('heading',{name:'File checkpoints',exact:true})).toBeVisible();
  await expect(page.locator('time').first()).toHaveAttribute('datetime','2026-11-10T18:42:00Z');
- await expect(page.getByRole('tabpanel')).toContainText('2 files');
+ await expect(page.getByRole('tabpanel')).toContainText('2 captured files');
  await page.screenshot({path:testInfo.outputPath(`5-after-${width}.png`),fullPage:true});
  await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  await expect(page.getByRole('button',{name:'Back to History'})).toBeFocused();
@@ -50,12 +50,15 @@ test('Git history unavailable states are informational while real failures keep 
  await expect(unavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toHaveCount(0);
  failure={code:'HTTP_ERROR',message:'The history service is unavailable.'};
- await page.getByRole('button',{name:'Refresh history',exact:true}).click();
+ await page.reload();await page.getByRole('tab',{name:'Git history',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('The history service is unavailable.');
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+ await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
  failure={code:'LIST_OK',message:''};await page.getByRole('button',{name:'Retry',exact:true}).click();
  const commit=page.getByRole('button',{name:/Open commit Fixture commit/});await expect(commit).toBeVisible();
+ await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
  failure={code:'CAPABILITY_DENIED',message:'Reconnect this project to read its Git history.'};
  await commit.click();
  const detailUnavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
@@ -63,6 +66,13 @@ test('Git history unavailable states are informational while real failures keep 
  await expect(detailUnavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+});
+test('Git history stale errors keep the header refresh available (#3158)',async({page})=>{
+ await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
+ await page.route('**/api/projects/project-one/git/history**',route=>route.fulfill({status:400,json:{error:{code:'HISTORY_CHANGED',message:'History changed.'}}}));
+ await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('History changed. Refresh history to continue.');
+ await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
 });
 test('empty, failed/retry, denied and unavailable are honest read states',async({page})=>{
  await page.goto('/file-checkpoints?state=empty');await expect(page.getByText('No file checkpoints available.',{exact:true})).toBeVisible();

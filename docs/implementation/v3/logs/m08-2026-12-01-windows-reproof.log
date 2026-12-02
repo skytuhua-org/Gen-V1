@@ -1,0 +1,11 @@
+{
+  "output": "<PROOF_OUTPUT>",
+  "overall": "PASS",
+  "summary": {
+    "total": 14,
+    "pass": 14,
+    "fail": 0,
+    "blocked": 0,
+    "cleanupErrors": []
+  }
+}

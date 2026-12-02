@@ -25,7 +25,7 @@ function Fixture() {
   const [rows, setRows] = useState(threads), [generation, setGeneration] = useState(0);
   const [search, setSearch] = useState(''), [request, setRequest] = useState<(() => void) | null>(null);
   const [layout, setLayout] = useState<ShellLayout>({ sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false,
-    rightPanelWidth: 520, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: { settled: true } });
+    rightPanelWidth: 520, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: { settled: true } });
   const requestedSpeed = Number(query.get('speed'));
   const motionSpeed: .75 | 1 | 1.25 = requestedSpeed === .75 ? .75 : requestedSpeed === 1.25 ? 1.25 : 1;
   const preferences = useMemo(() => ({ ...DEFAULT_PREFERENCES, projectGrouping: query.has('grouped'), showWorkingSection: false, motionSpeed,

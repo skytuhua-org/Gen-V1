@@ -93,6 +93,51 @@ test('the Inbox cap footer expands every item for the mount and resets on reload
   await expect(page.getByRole('button', {name: 'Show all 1000 items', exact: true})).toBeAttached();
 });
 
+test('an Inbox action failure reserves space below the list and reader',async({page})=>{
+  await page.setViewportSize({width:1100,height:380});
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?long=1000');
+  await expect(rows(page)).toHaveCount(200);
+  await rows(page).first().click();
+  await page.evaluate(()=>{window.inboxControls.refreshMode='reject';});
+  await page.getByRole('button',{name:'Refresh inbox',exact:true}).click();
+  const error=page.getByRole('alert').filter({hasText:'Refresh failed.'});
+  await expect(error).toHaveAttribute('data-tone','danger');
+  await expect(error).toHaveAttribute('aria-atomic','true');
+  const scroll=page.locator('.inbox-tasks-scroll'),reader=page.locator('.inbox-view-items'),last=rows(page).last();
+  await last.scrollIntoViewIfNeeded();
+  const bottom=async(locator:typeof scroll)=>{const box=await locator.boundingBox();return box!.y+box!.height;};
+  const errorBox=await error.boundingBox();
+  expect(await bottom(scroll)).toBeLessThanOrEqual(errorBox!.y);
+  expect(await bottom(reader)).toBeLessThanOrEqual(errorBox!.y);
+  expect(await last.evaluate(node=>{const {x,y,width,height}=node.getBoundingClientRect();return node.contains(document.elementFromPoint(x+width/2,y+height/2));})).toBe(true);
+});
+
+test('Inbox reconnect is polite and clears when the real client resynchronizes',async({page})=>{
+  await page.addInitScript(()=>{
+    window.EventSource=class extends EventTarget{
+      onopen:()=>void=()=>{};onerror:()=>void=()=>{};
+      constructor(){super();queueMicrotask(()=>this.onopen());window.addEventListener('fixture-disconnect',()=>this.onerror(),{once:true});}
+      close(){}
+    } as unknown as typeof EventSource;
+  });
+  await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture-csrf',widgetOrigin:'http://127.0.0.1:5802'}}));
+  let snapshots=0,release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/api/attention',async route=>{
+    if(++snapshots>1)await gate;
+    return route.fulfill({json:{items:[],unread:0,sequence:snapshots}});
+  });
+  await page.goto('/tests/e2e/fixtures/inbox-controls.html?network');
+  await expect.poll(()=>snapshots).toBe(1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('fixture-disconnect')));
+  const status=page.getByRole('status').filter({hasText:'Inbox is reconnecting…'});
+  try{
+    await expect(status).toHaveAttribute('data-tone','info');
+    await expect(status).toHaveAttribute('aria-atomic','true');
+    await expect.poll(()=>snapshots).toBe(2);
+  }finally{release();}
+  await expect(status).toHaveCount(0);
+});
+
 test('filter keyboard owns its listbox without selecting or reading Inbox rows', async ({page}) => {
   const {requests, errors} = await fixture(page);
   await filter(page).focus(); await page.keyboard.press('Home'); await page.keyboard.press('End');
@@ -115,6 +160,31 @@ test('filter keyboard owns its listbox without selecting or reading Inbox rows',
   await expect(filter(page)).toHaveText('Unread'); await expect(rows(page)).toHaveCount(3);
   await expect(page.locator('.ui-list-row[data-current=true]')).toHaveCount(0);
   expect(await calls(page)).toEqual([]); expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+for (const width of [296, 1100]) test(`filter menu shows complete option labels at ${width} pixels`, async ({page}) => {
+  await page.setViewportSize({width, height: 720});
+  await fixture(page);
+  await filter(page).click();
+  const list = page.getByRole('listbox', {name: 'Inbox filter', exact: true});
+  await expect(list).toBeVisible();
+  const menuBox = await list.boundingBox();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.width).toBeGreaterThanOrEqual(96);
+  expect(menuBox!.width).toBeLessThanOrEqual(200);
+  if (width === 296) {
+    const inboxBox = await page.getByRole('region', {name: 'Agent inbox', exact: true}).boundingBox();
+    expect(inboxBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(inboxBox!.x);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(inboxBox!.x + inboxBox!.width + 1);
+  }
+  for (const label of ['All', 'Needs you', 'Unread', 'Completed']) {
+    const metrics = await list.getByRole('option', {name: label, exact: true}).evaluate(node => {
+      const span = node.querySelector('span')!;
+      return {scroll: span.scrollWidth, client: span.clientWidth};
+    });
+    expect(metrics.scroll, label).toBeLessThanOrEqual(metrics.client);
+  }
 });
 
 test('arrow keys on a row read-toggle continue list navigation instead of trapping focus', async ({page}) => {

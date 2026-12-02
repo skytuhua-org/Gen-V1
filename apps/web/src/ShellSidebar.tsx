@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import {displayThreadTitle} from './thread-title';
+import {threadSearchTitleParts} from './thread-search';
 import {threadNavigationRevision,type ThreadNavigationRow as Thread} from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
@@ -39,13 +40,13 @@ import { projectColor, threadDragPayload } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
 import { useThreadMove } from './sidebar-thread-move';
-import { REORDER_PAUSED, useThreadReorder, type SidebarSection } from './sidebar-reorder';
+import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
 
-const threadAge = (value: string) => {
+const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
   if (!Number.isFinite(date)) return 'Unknown';
-  const minutes = Math.max(0, Math.floor((Date.now() - date) / 60000));
+  const minutes = Math.max(0, Math.floor((now - date) / 60000));
   return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 };
 
@@ -59,7 +60,7 @@ export const threadStatus = (thread: Thread) =>
         : thread.status.charAt(0).toUpperCase() + thread.status.slice(1);
 
 export const threadRowLabel = (thread: Thread) =>
-  `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}`;
+  `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
 export type SidebarGroups = { pinned: Thread[]; working: Thread[]; settled: Thread[]; remaining: Thread[] };
 
@@ -74,7 +75,7 @@ export const sidebarThreadGroups = (
       (filter === 'working' && (Boolean(item.runId) || item.status === 'working')) ||
       (filter === 'waiting' && item.status === 'awaiting_input'),
   );
-  const pinned = matching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
+  const pinned = visibleMatching.filter(item => item.presentation?.pinned && !item.presentation?.settled);
   const working = showWorkingSection
     ? visibleMatching.filter(
         item => !pinned.includes(item) && !item.presentation?.settled && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input'),
@@ -190,6 +191,7 @@ export function ShellSidebar({
   const [menuId, setMenuId] = useState<string | null>(null);
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
   useEffect(() => {
@@ -197,10 +199,27 @@ export function ShellSidebar({
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
   }, [search, filter]);
   const [showAllSettled, setShowAllSettled] = useState(false);
+  const [now, setNow] = useState(Date.now);
   const navRef = useRef<HTMLElement | null>(null);
   const threadMove = useThreadMove(elementRef, matching,
     !mobile && !layout.sidebarCollapsed,
     JSON.stringify([search, filter, showAllSettled, layout.folded, preferences.projectGrouping, preferences.showWorkingSection]));
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const syncClock = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      setNow(Date.now());
+      timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    };
+    syncClock();
+    document.addEventListener('visibilitychange', syncClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncClock);
+    };
+  }, []);
 
   const visibleMatching = matching.filter(
     item =>
@@ -210,7 +229,7 @@ export function ShellSidebar({
   );
 
   useEffect(() => {
-    if ((mobile && !open) || (!mobile && layout.sidebarCollapsed)) setMenuId(null);
+    if ((mobile && !open) || (!mobile && layout.sidebarCollapsed)) { setMenuId(null); setFilterMenuOpen(false); }
   }, [mobile, open, layout.sidebarCollapsed]);
 
   useEffect(() => {
@@ -231,6 +250,10 @@ export function ShellSidebar({
   const settledFolded = layout.folded['settled'] ?? false;
   const visibleSettled = showAllSettled ? settled : settled.slice(0, 6);
   const locked = search.trim().length > 0 || filter !== 'all';
+  const searchStatus = loaded && !visibleMatching.length
+    ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
+    : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
+    : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`;
   const reorderPauseId = useId();
   const rowShortcuts = ariaKeyShortcuts([
     ...(onPlaceThread ? ['thread-place' as const] : []),
@@ -251,7 +274,7 @@ export function ShellSidebar({
       let message: string;
       switch (outcome.kind) {
         case 'moved':
-          message = `Moved ${outcome.item.title} ${outcome.direction < 0 ? 'up' : 'down'} to position ${outcome.position} of ${outcome.total}`;
+          message = `Moved “${displayThreadTitle(outcome.item)}” to position ${outcome.position} of ${outcome.total}`;
           break;
         case 'boundary':
           message = outcome.direction < 0 ? 'Already at the top' : 'Already at the bottom';
@@ -291,14 +314,23 @@ export function ShellSidebar({
     win?.requestAnimationFrame(() => { if (!focus()) win.requestAnimationFrame(focus); });
   };
 
-  const renderMenu = (item: Thread) => (
-    <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
+  const renderMenu = (item: Thread) => {
+    const reorderRows = { pinned, working, flat: orderedRemaining, settled }[sectionOf(item, preferences.showWorkingSection)];
+    const reorderIndex = reorderRows.findIndex(row => row.id === item.id);
+    const reorderDisabledTitle = search.trim()
+      ? 'Reordering is paused while searching'
+      : filter !== 'all' ? REORDER_PAUSED : undefined;
+    return <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
       <ActionMenu label={`Options for ${displayThreadTitle(item)}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
-        open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)}
+        open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)} menuClassName="sidebar-thread-options"
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
           ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
           {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
+          {id: 'move-up', label: 'Move up', shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
+            title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, -1); }},
+          {id: 'move-down', label: 'Move down', shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
+            title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
@@ -308,8 +340,8 @@ export function ShellSidebar({
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
-    </span>
-  );
+    </span>;
+  };
 
   const row = (item: Thread, compactSettled = false) => {
     const branch = details[item.id]?.branch;
@@ -326,8 +358,9 @@ export function ShellSidebar({
         data-reorder-locked={locked || undefined}
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
+        style={{ '--project-color': projectColor({ kind: 'local' }, item.projectId, preferences.projectColors) } as CSSProperties}
       >
-        <ThreadHoverCard facts={{scope,title:displayThreadTitle(item),project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:displayThreadTitle(matching.find(parent=>parent.id===item.parentThreadId), '')||undefined}:undefined}}
+        <ThreadHoverCard facts={{scope,title:displayThreadTitle(item),project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt, now),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:displayThreadTitle(matching.find(parent=>parent.id===item.parentThreadId), '')||undefined}:undefined}}
           cache={hoverCache} loadFacts={copy&&scope.projectId?loadPersonalThreadHover:undefined} projectColors={preferences.projectColors} onOpenPR={onOpenThreadPR} preferredSide="right"
           blocked={hoverBlocked||Boolean(menuId)||Boolean(reorder.dragging)||(!mobile&&layout.sidebarCollapsed)||(mobile&&!open)}>{trigger=><button {...trigger}
           type="button"
@@ -365,11 +398,11 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                {displayThreadTitle(item)}
+                <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
               </span>
               <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
                 {isWorking && <span className="thread-run-badge" aria-hidden="true" />}
-                <time dateTime={item.updatedAt}>{threadAge(item.updatedAt)}</time>
+                <time dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>
               </span>
             </span>
           ) : (
@@ -389,12 +422,13 @@ export function ShellSidebar({
                       ) : <span className="thread-item-status-label">{threadStatus(item)}</span>}
                     </span>
                   )}
-                  <time dateTime={item.updatedAt}>{threadAge(item.updatedAt)}</time>
+                  <time dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>
                 </span>
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
-                {displayThreadTitle(item)}
+                <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
+                {item.presentation?.pinned && <span className="thread-pin-badge"><Pin size={11} aria-hidden="true" /></span>}
               </span>
               {(branch || item.kind === 'delegate') && (
                 <span className="thread-item-submeta">
@@ -507,15 +541,29 @@ export function ShellSidebar({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          className={`icon-button sidebar-action-btn sidebar-filter ${filter !== 'all' ? 'selected' : ''}`}
-          aria-label={`Thread filter: ${filter}`}
+        <ActionMenu
+          label="Filter threads"
           title={`Filter threads: currently ${filter}`}
-          onClick={() => setFilter(value => (value === 'all' ? 'working' : value === 'working' ? 'waiting' : 'all'))}
-        >
-          <ListFilter size={15} />
-        </button>
+          icon={<ListFilter size={15} aria-hidden="true" />}
+          iconOnly
+          open={filterMenuOpen}
+          onOpenChange={setFilterMenuOpen}
+          triggerClassName={`icon-button sidebar-action-btn sidebar-filter ${filter !== 'all' ? 'selected' : ''}`}
+          menuClassName="sidebar-filter-menu"
+          menuWidth={160}
+          items={([
+            ['all', 'All threads'],
+            ['working', 'Working'],
+            ['waiting', 'Waiting for input'],
+          ] as const).map(([id, label]) => ({
+            id,
+            label,
+            radio: true,
+            checkStart: true,
+            checked: filter === id,
+            onSelect: () => setFilter(id),
+          }))}
+        />
         {onConnectProject && (
           <button
             type="button"
@@ -543,13 +591,9 @@ export function ShellSidebar({
       {/* Persistent live region: announcements must update an existing
           element — mounting a status region is missed by some screen readers. */}
       <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? <>
-        {loaded && !visibleMatching.length
-          ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
-          : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
-          : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`}
-        </>}
+        {reorderNotice ?? searchStatus}
       </div>
+      <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
       {filter !== 'all' && (
         <div className="sidebar-filter-chip">
           <span>Showing {filter} threads</span>
@@ -601,7 +645,15 @@ export function ShellSidebar({
           </section>
         )}
         {loaded && !visibleMatching.length && (
-          <div className="sidebar-empty">{search ? 'No matching threads.' : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.'}</div>
+          <div className="sidebar-empty">
+            <span>{search ? 'No matching threads.' : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.'}</span>
+            {(search.trim().length > 0 || filter !== 'all') && (
+              <span className="sidebar-empty-actions">
+                {search.trim().length > 0 && <button type="button" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button>}
+                {filter !== 'all' && <button type="button" onClick={() => { setFilter('all'); searchRef.current?.focus(); }}>Clear filter</button>}
+              </span>
+            )}
+          </div>
         )}
         {pageControls}
       </nav>

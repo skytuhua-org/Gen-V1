@@ -2,6 +2,7 @@
 .connect-folder-notice:hover:not(:disabled){background:var(--hover)}
 .connect-folder-notice:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:1px}
 .connect-folder-notice:disabled{cursor:default}
+.connect-folder-notice[role="note"],.connect-folder-notice[role="note"]:hover{color:var(--muted);background:none;cursor:default}
 .connect-folder-notice>svg{flex-shrink:0;color:var(--muted)}
 .connect-folder-notice>span{flex:1}
 .surface-prerequisite{display:flex;align-items:center;justify-content:center;min-height:120px}

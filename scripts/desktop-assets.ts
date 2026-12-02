@@ -37,6 +37,7 @@ const CONTROL_TRUST_RESOURCE='host/control-driver-trust.json';
 export const REQUIRED_RUNTIME_FILES=[
  'app.asar',CONTROL_TRUST_RESOURCE,'node/node.exe','host/apps/server/main.ts','host/node_modules/tsx/dist/loader.mjs',
  'host/packages/plugins/host.ts','host/packages/plugins/installation.ts','host/packages/plugins/contracts.ts',
+ 'host/packages/core/gen-appcontainer-launcher.exe','host/packages/core/windows-appcontainer-launcher.cs','host/scripts/prove-windows-appcontainer-backend.ts','host/docs/implementation/v3/m03-windows-appcontainer-packaged-inputs.json',
  'host/node_modules/electron-updater/out/main.js','host/node_modules/semver/index.js',
  'host/dist/plugin-runtime/runtime.js','host/dist/plugin-runtime/runtime.css',
  'host/third-party/t3code/LICENSE',

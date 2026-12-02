@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diff as diffLines } from "node:util";
 import { z } from "zod";
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from "../contracts/index.ts";
+import { sha256Hex } from "../core/hash.ts";
 import type { Store } from "../storage/store.ts";
 import {
   checkpointScopeSchema,
@@ -25,7 +26,7 @@ import {
 const EDIT_JOURNAL_KIND = "workspaceEditReceipt" as const;
 const EDIT_JOURNAL_PREPARED_KIND = "workspaceEditPrepared" as const;
 
-export const sha256hex = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+export const sha256hex = sha256Hex;
 const splitLines = (bytes: Buffer) => {
   const lines = bytes.toString("utf8").split(/\r?\n/);
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();

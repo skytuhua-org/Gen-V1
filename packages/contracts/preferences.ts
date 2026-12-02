@@ -27,6 +27,13 @@ const projectModelDefaultEntry = z.strictObject({
   modelId: z.string().min(1).max(200),
   thinkingLevel: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i, 'Use letters, digits, dashes and underscores only.').nullable(),
 });
+const taskModelProfileEntry = z.strictObject({
+  providerId: z.string().min(1).max(200),
+  accountId: z.string().min(1).max(200).nullable(),
+  modelId: z.string().min(1).max(300),
+  thinkingLevel: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i, 'Use letters, digits, dashes and underscores only.').nullable().optional(),
+});
+const taskModelProfileRole = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/);
 const rasterImage = z.string().max(2_800_000).refine(value => {
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   return Boolean(match && match[2]!.length % 4 === 0 && (match[1] === 'png' && match[2]!.startsWith('iVBORw0KGgo') || match[1] === 'jpeg' && match[2]!.startsWith('/9j/') || match[1] === 'webp' && match[2]!.startsWith('UklGR')));
@@ -56,6 +63,7 @@ export const preferencesSchema = z.strictObject({
   backgroundStyle: z.enum(['solid', 'graphite', 'midnight', 'image']), backgroundImage: rasterImage.nullable(), backgroundOpacity: z.number().finite().min(0).max(1),
   projectColors: z.record(projectIdentityKeySchema, projectColorSchema).refine(value => Object.keys(value).length <= 200, 'Keep at most 200 project color overrides.'),
   projectModelDefaults: z.record(projectIdentityKeySchema, projectModelDefaultEntry).refine(value => Object.keys(value).length <= 200, 'Keep at most 200 project model defaults.'),
+  taskModelProfiles: z.record(taskModelProfileRole, taskModelProfileEntry).refine(value => Object.keys(value).length <= 50, 'Keep at most 50 task model profiles.'),
   diffLayout: z.enum(['stacked', 'split']), hideWhitespace: z.boolean(), diffDefaultExpanded: z.boolean(), diffColors: z.enum(['red-green', 'blue-orange']),
   showThreadDetails: z.boolean(), showComposerContext: z.boolean(), showUsageFooter:z.boolean(), wordWrap: z.boolean(), keybindings,
   learningEnabled:z.boolean(),learningApproval:z.boolean(),learningInterval:z.number().int().min(0).max(100),skillCurator:z.boolean(),
@@ -70,7 +78,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
   projectGrouping: true, projectOrder: 'recent', showWorkingSection: true, timeFormat: 'system',
   archiveConfirmation: true, deleteConfirmation: true, unpinConfirmation: false, threadNotifications: 'off', inAppNotifications: true,
   notificationVolume: .35, notificationPreview: 'title', notificationQuietHours: { enabled: false, start: '22:00', end: '08:00' },
-  appearanceAccent: 'blue', backgroundStyle: 'solid', backgroundImage: null, backgroundOpacity: .18, projectColors: {}, projectModelDefaults: {},
+  appearanceAccent: 'blue', backgroundStyle: 'solid', backgroundImage: null, backgroundOpacity: .18, projectColors: {}, projectModelDefaults: {}, taskModelProfiles: {},
   diffLayout: 'split', hideWhitespace: false, diffDefaultExpanded: true, diffColors: 'red-green',
   showThreadDetails: true, showComposerContext: true, showUsageFooter:true, wordWrap: true,
   learningEnabled:true,learningApproval:false,learningInterval:10,skillCurator:true,

@@ -27,7 +27,7 @@ window.fetch = async (url, init) => {
   if (path.startsWith('/api/agent-work/inputs')) return json({inputs: []});
   if (path.startsWith('/api/agent-work')) {
     if (window.__failList) return json({error: {code: 'UNAVAILABLE', message: 'synthetic list failure'}}, 503);
-    return json({enabled: true, works: [], budget: {reservedTokens: 0, spentTokens: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0}, roles: {PLAN_READ: {available: true}, RESEARCH_READ: {available: true}, CODE_WORKTREE: {available: false, reason: 'no managed-worktree profile proof'}, QA: {available: false, reason: 'no verification capability proof'}}, resources: [{id: 'grant-1', label: 'fixture repo', writable: false}]});
+    return json({enabled: true, works: [], budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, roles: {PLAN_READ: {available: true}, RESEARCH_READ: {available: true}, CODE_WORKTREE: {available: false, reason: 'no managed-worktree profile proof'}, QA: {available: false, reason: 'no verification capability proof'}}, resources: [{id: 'grant-1', label: 'fixture repo', writable: false}]});
   }
   if (path.startsWith('/api/commands')) {
     const body = JSON.parse(init.body);

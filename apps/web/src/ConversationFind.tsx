@@ -3,7 +3,7 @@ import {ArrowDown,ArrowUp,Search,X} from 'lucide-react';
 import {usableFocusable} from '../../../packages/ui-shell/focus-retention';
 import {coalescedTranscriptScan,conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
 import {Select} from '../../../packages/ui-shell/Select';
-import {chordFor} from './keyboard-bindings';
+import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
 import './conversation-find.css';
 export interface ConversationFindProps {
@@ -19,6 +19,8 @@ export interface ConversationFindProps {
  historyPending?:boolean;
  historyLimited?:boolean;
  historyError?:string|null;
+ /** Uses frame-mounted positioning when the caller renders the bar inside the conversation frame. */
+ frameMounted?:boolean;
 }
 interface FindShortcutOwner {
  scope:HTMLElement;
@@ -67,7 +69,7 @@ function registerFindShortcut(owner:FindShortcutOwner){
 }
 
 /** Reusable by ordinary, canvas and scoped transcript owners. No command/draft authority. */
-export function ConversationFind({ownerKey,transcript,scope,active=true,onNavigate,onLoadEarlier,historyPending,historyLimited,historyError}:ConversationFindProps){
+export function useConversationFindControls({ownerKey,transcript,scope,active=true,onNavigate,onLoadEarlier,historyPending,historyLimited,historyError,frameMounted}:ConversationFindProps){
  const id=useId(),input=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null),restoreFocus=useRef(false),opener=useRef<HTMLElement|null>(null);
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[count,setCount]=useState(0),[index,setIndex]=useState(-1),[includeSurfaces,setIncludeSurfaces]=useState(true);
  // Empty-transcript gate (issue #1724): the trigger is disabled and the shortcut is a no-op
@@ -143,23 +145,28 @@ export function ConversationFind({ownerKey,transcript,scope,active=true,onNaviga
   scan();const stopScan=coalescedTranscriptScan(root,()=>Boolean(query),scan);
   return()=>{stopScan();highlightConversation(root.ownerDocument,id,[],-1);};
  },[open,active,query,includeSurfaces,ownerKey,transcript,id,jump]);
- if(!active)return null;
- return <div className="conversation-find-owner">
-  {!open?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} title={empty?'No messages to search':'Find in conversation (Ctrl+F)'} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:
-   <div className="conversation-find" style={barMax?{maxWidth:barMax}:undefined} role="search" aria-label="Find in conversation" onKeyDown={event=>{
-    if(event.nativeEvent.isComposing||event.keyCode===229)return;
-    if(matchesShortcut(event,chordFor('close-find'))){event.preventDefault();event.stopPropagation();close();}
-    if(event.target===input.current&&matchesShortcut(event,chordFor('find-next-match'))){event.preventDefault();jump(nextFindIndex(index,1,count));}
-    if(event.target===input.current&&matchesShortcut(event,chordFor('find-previous-match'))){event.preventDefault();jump(nextFindIndex(index,-1,count));}
-   }}>
-    <div className="conversation-find-row"><Search size={14}/><input ref={input} aria-label="Find phrase" value={query} onChange={event=>setQuery(event.target.value)} autoComplete="off" spellCheck={false}/>
-     <span className="conversation-find-count" role="status" aria-live="polite">{query?count?`${index+1} of ${count}`:'No matches':'Find a phrase'}</span>
-     <button type="button" className="quiet" aria-label="Previous match" disabled={!count} onClick={()=>jump(nextFindIndex(index,-1,count))}><ArrowUp size={14}/></button>
-     <button type="button" className="quiet" aria-label="Next match" disabled={!count} onClick={()=>jump(nextFindIndex(index,1,count))}><ArrowDown size={14}/></button>
-     <button type="button" className="quiet" aria-label="Close find" onClick={close}><X size={14}/></button>
-    </div>
-    <div className="conversation-find-scope"><Select aria-label="Find scope" value={includeSurfaces?'surfaces':'messages'} onValueChange={value=>setIncludeSurfaces(value==='surfaces')} options={[{value:'surfaces',label:'Messages + surfaces'},{value:'messages',label:'Messages only'}]}/>{onLoadEarlier&&<button className="quiet" type="button" disabled={historyPending||historyLimited} onClick={()=>{onLoadEarlier();input.current?.focus({preventScroll:true});}}>{historyLimited?'History limit reached':historyPending?'Loading older messages…':'Load older messages'}</button>}</div>
-    {historyError&&<p role="alert">{historyError}</p>}
-   </div>}
- </div>;
+ const triggerButton=active?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} aria-keyshortcuts={empty?undefined:ariaKeyShortcuts(['find-in-conversation'])} title={empty?'No messages to search':`Find in conversation (${shortcutKeys('Ctrl+F')})`} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:null;
+ const bar=active?<div className={`conversation-find${frameMounted?' conversation-find-frame':''}`} style={barMax?{maxWidth:barMax}:undefined} role="search" aria-label="Find in conversation" onKeyDown={event=>{
+  if(event.nativeEvent.isComposing||event.keyCode===229)return;
+  if(matchesShortcut(event,chordFor('close-find'))){event.preventDefault();event.stopPropagation();close();}
+  if(event.target===input.current&&matchesShortcut(event,chordFor('find-next-match'))){event.preventDefault();jump(nextFindIndex(index,1,count));}
+  if(event.target===input.current&&matchesShortcut(event,chordFor('find-previous-match'))){event.preventDefault();jump(nextFindIndex(index,-1,count));}
+ }}>
+  <div className="conversation-find-row"><Search size={14}/><input ref={input} aria-label="Find phrase" value={query} onChange={event=>setQuery(event.target.value)} autoComplete="off" spellCheck={false}/>
+   <span className="conversation-find-count" role="status" aria-live="polite">{query?count?`${index+1} of ${count}`:'No matches':'Find a phrase'}</span>
+   <button type="button" className="quiet" aria-label="Previous match" disabled={!count} onClick={()=>jump(nextFindIndex(index,-1,count))}><ArrowUp size={14}/></button>
+   <button type="button" className="quiet" aria-label="Next match" disabled={!count} onClick={()=>jump(nextFindIndex(index,1,count))}><ArrowDown size={14}/></button>
+   <button type="button" className="quiet" aria-label="Close find" onClick={close}><X size={14}/></button>
+  </div>
+  <div className="conversation-find-scope"><Select aria-label="Find scope" value={includeSurfaces?'surfaces':'messages'} onValueChange={value=>setIncludeSurfaces(value==='surfaces')} options={[{value:'surfaces',label:'Messages + surfaces'},{value:'messages',label:'Messages only'}]}/>{onLoadEarlier&&<button className="quiet" type="button" disabled={historyPending||historyLimited} onClick={()=>{onLoadEarlier();input.current?.focus({preventScroll:true});}}>{historyLimited?'History limit reached':historyPending?'Loading older messages…':'Load older messages'}</button>}</div>
+  {historyError&&<p role="alert">{historyError}</p>}
+ </div>:null;
+ return {open:active&&open,trigger:triggerButton,bar};
+}
+
+/** Reusable by ordinary, canvas and scoped transcript owners. No command/draft authority. */
+export function ConversationFind(props:ConversationFindProps){
+ const find=useConversationFindControls(props);
+ if(props.active===false)return null;
+ return <div className="conversation-find-owner">{find.open?find.bar:find.trigger}</div>;
 }

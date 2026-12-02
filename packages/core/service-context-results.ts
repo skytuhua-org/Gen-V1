@@ -10,6 +10,10 @@ import { openContextResultCustody } from './context-result-custody.ts';
 import { createHostRelevanceObserver } from './context-relevance-host.ts';
 import { createRepositoryMapReader } from './repository-map-host.ts';
 import { modelProvider } from './accounts.ts';
+import { projectToolResult, type ToolResultProjectionInput } from './tool-result-projection.ts';
+
+export type ModelResultSelection = ToolResultProjectionInput['selection'];
+const MODEL_RESULT_MAX_BYTES = 8 * 1024;
 
 /** Cross-domain members of `Service` the context-results domain calls back into. */
 export interface ServiceContextResultsHost {
@@ -129,7 +133,8 @@ export class ServiceContextResults {
 		} catch { this.authorities.delete(invocationId); return null; }
 		return record;
 	}
-	async deliver(value: unknown, publicCatalog: boolean, thread: Thread, assertCurrent: () => void, lineage?: ReturnType<typeof createContextResultLineage>) {
+	async deliver(value: unknown, publicCatalog: boolean, thread: Thread, assertCurrent: () => void,
+		lineage?: ReturnType<typeof createContextResultLineage>, selection?: ModelResultSelection) {
 		const encoded = encodeContextResult(value);
 		const absent = { status: 'FULL_RESULT_UNAVAILABLE' as const, handle: null, preview: '', omittedBytes: encoded.totalBytes, totalBytes: encoded.totalBytes };
 		try { assertCurrent(); lineage?.assertCurrent(); } catch { return absent; }
@@ -148,6 +153,21 @@ export class ServiceContextResults {
 		const result = await this.vault().spill({ owner: this.owner(thread), invocationId, bytes: encoded.bytes, mediaType: encoded.mediaType, expiresAtMs });
 		if (!result.handle) this.authorities.delete(invocationId);
 		try { assertCurrent(); lineage?.assertCurrent(); } catch { this.authorities.delete(invocationId); return absent; }
+		if (selection && result.handle) {
+			// The canonical spill already committed these exact bytes with live
+			// authority. The projection exposes only its recoverable view.
+			try {
+				const projection = projectToolResult({
+					encoded, revision: null, selection, maxBytes: MODEL_RESULT_MAX_BYTES,
+					reference: {
+						handle: result.handle, sourceInvocationId: invocationId,
+						digest: createHash('sha256').update(encoded.bytes).digest('hex'),
+						bytes: encoded.bytes.length, mediaType: encoded.mediaType,
+					},
+				});
+				if (projection.status === 'FOCUSED') return projection.modelValue;
+			} catch { /* An optional view cannot suppress an authorized canonical result. */ }
+		}
 		return { ...result, totalBytes: encoded.totalBytes };
 	}
 }

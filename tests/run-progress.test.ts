@@ -96,11 +96,11 @@ it('retains live run clocks across views and releases completed identities from 
     await page.setContent('<div id="root"></div>');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const paint = (input: {seq:number;runId:string|null;visible?:boolean;strip?:boolean;at?:number;removed?:boolean}) => page.evaluate(value => (window as unknown as {paintRun:(input:typeof value)=>{entries:[string,number][];elapsed:string|null}}).paintRun(value),input);
-    expect(await paint({seq:1,runId:'live',at:100000})).toEqual({entries:[['t1:live',100000]],elapsed:'0:00'});
+    expect(await paint({seq:1,runId:'live',at:100000})).toEqual({entries:[['t1:live',100000]],elapsed:'<1s'});
     expect((await paint({seq:2,runId:'live',visible:false,at:105000})).entries).toEqual([['t1:live',100000]]);
-    expect(await paint({seq:3,runId:'live',strip:true,at:107000})).toEqual({entries:[['t1:live',100000]],elapsed:'0:07'});
+    expect(await paint({seq:3,runId:'live',strip:true,at:107000})).toEqual({entries:[['t1:live',100000]],elapsed:'7s'});
     expect(await paint({seq:4,runId:null,at:108000})).toEqual({entries:[],elapsed:null});
-    expect(await paint({seq:5,runId:'next',at:110000})).toEqual({entries:[['t1:next',110000]],elapsed:'0:00'});
+    expect(await paint({seq:5,runId:'next',at:110000})).toEqual({entries:[['t1:next',110000]],elapsed:'<1s'});
     // Another mounted workspace can still render an older complete snapshot.
     expect((await paint({seq:3,runId:'live',at:111000})).entries).toEqual([['t1:next',110000]]);
     expect((await paint({seq:6,runId:null,removed:true,at:112000})).entries).toEqual([]);

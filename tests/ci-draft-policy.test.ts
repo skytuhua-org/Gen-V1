@@ -28,7 +28,8 @@ function evaluate(expression:string,event:CiEvent,inputs:Record<string,boolean>=
   if(!/\b(?:success|failure|always|cancelled)\s*\(/.test(expression)&&!dependencySuccess)return false;
   const detection=event.browserDetection??{result:'success',skip:'true'};
   const skipPlans=event.plansOnly==='true'&&classifierResult(event)==='success';
-  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{changes:{result:classifierResult(event),outputs:{plans_only:event.plansOnly??'false'}},select:{result:skipPlans?'skipped':'success',outputs:{total:skipPlans?'':String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}},'browser-paths':{result:detection.result,outputs:{skip:detection.skip??''}}}},{timeout:100});
+  // VM script scheduling can exceed 100ms under Windows full-suite load even though the evaluated policy expression is constant-size; keep other platforms strict.
+  return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github:context(event),inputs,cancelled:()=>false,needs:{changes:{result:classifierResult(event),outputs:{plans_only:event.plansOnly??'false'}},select:{result:skipPlans?'skipped':'success',outputs:{total:skipPlans?'':String(event.selectedShards??1)}},proof:{outputs:{verified:event.queueProof??''}},'browser-paths':{result:detection.result,outputs:{skip:detection.skip??''}}}},{timeout:process.platform==='win32'?1000:100});
 }
 function scheduledJobs(event:CiEvent):string[]|null {
   if(event.name==='pull_request'&&!types.includes(event.action??''))return null;
@@ -106,7 +107,7 @@ it.each([undefined,'false'] as const)('runs every job for a push to main when th
   expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof})).toEqual(['proof',linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
 });
 it('skips the repeat suite on main only for a commit the merge queue already passed, and still refreshes the caches',()=>{
-  expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof:'true'})).toEqual(['proof','caches',linuxCleanupJob]);
+  expect(scheduledJobs({name:'push',ref:'refs/heads/main',queueProof:'true'})).toEqual(['proof','caches',linuxCleanupJob,'test-linux']);
 });
 it('looks for proof only on pushes to main, read-only, and never lets the lookup hide or replace a job',()=>{
   const proof=jobSource.split(/^  proof:\n/m)[1]?.split(/^  \S/m)[0]??'';
@@ -134,7 +135,7 @@ it('preserves every job for a manual dispatch without a pull request payload',()
   expect(scheduledJobs({name:'workflow_dispatch',ref:'refs/heads/main'})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
 });
 it('runs every job for a merge queue entry before it reaches main',()=>{
-  expect(scheduledJobs({name:'merge_group',ref:'refs/heads/gh-readonly-queue/main/pr-42-'+'a'.repeat(40)})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
+  expect(scheduledJobs({name:'merge_group',ref:'refs/heads/gh-readonly-queue/main/pr-42-'+'a'.repeat(40)})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','browser','installed-memory']);
 });
 it('reports every failing check in the folded job instead of stopping at the first',()=>{
   const checks=jobSource.split(/^  checks:\n/m)[1]?.split(/^  \S/m)[0]??'';

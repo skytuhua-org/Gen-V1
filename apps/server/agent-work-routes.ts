@@ -67,11 +67,34 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
   const workRow = (work: AgentWorkV1) => {
     const grants = service.agentWork.dispatchedGrants(work.workId) ?? [];
     const output = outputState(work);
+    const childThread = store.get<Thread>('thread', work.childOwner.threadId);
+    const storedBinding = childThread?.workspaceId
+      ? store.get<{id: string; threadId: string; projectId: string; path: string; branch?: string}>('workspaceBinding', childThread.workspaceId)
+      : null;
+    const binding = childThread && storedBinding && storedBinding.id === childThread.workspaceId
+      && storedBinding.threadId === childThread.id && storedBinding.projectId === childThread.projectId
+      ? storedBinding : null;
+    const project = childThread?.projectId
+      ? store.get<{id: string; name?: string}>('workspaceProject', childThread.projectId)
+      : null;
+    const allocation = store.all<{workId: string; state: string; revision: number}>('managedChildWorkspace').find(item => item.workId === work.workId) ?? null;
+    const writable = grants.find(grant => grant.writable)?.path ?? null;
     return {
       workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason,
       reportedOutcome: output.reportedOutcome, verification: output.verification, outputStatus: output.outputStatus,
       owner: work.childOwner, parentThreadId: work.parentOwner.threadId,
-      worktree: grants.find(grant => grant.writable)?.path ?? null,
+      worktree: writable,
+      workspace: {
+        repository: project?.name ?? childThread?.projectName ?? childThread?.projectId ?? 'unknown repository',
+        repositoryId: childThread?.projectId ?? null,
+        branch: binding?.branch ?? null,
+        worktreeId: binding?.id ?? null,
+        path: binding?.path ?? writable,
+        ownerThreadId: work.childOwner.threadId,
+        ownerKind: childThread?.kind ?? 'missing',
+        retained: ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(work.state) && binding !== null,
+        ...(allocation ? {allocationState: allocation.state, allocationRevision: allocation.revision} : {}),
+      },
       grants: grants.map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
       budget: work.budget, outputRef: work.outputRef, repairAttempts: work.repairAttempts,
       evidence: freshness(work),
@@ -86,9 +109,9 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     taskThread(taskId);
     return {
       enabled: true,
-      roles: Object.fromEntries(roles.map(role => [role, service.agentWork.roleAvailability({threadId: taskId, runId: '', epoch: 0}, role)])),
+      roles: Object.fromEntries(await Promise.all(roles.map(async role => [role, role === 'CODE_WORKTREE' && !(service.managedChildProofAvailable ? await service.managedChildProofAvailable() : false) ? {available: false, reason: 'managed child execution proof unavailable'} : service.agentWork.roleAvailability({threadId: taskId, runId: '', epoch: 0}, role)]))),
       works: service.agentWork.listForParent(taskId).map(workRow),
-      budget: service.agentWork.budgetLedger(),
+      budget: {...service.agentWork.budgetLedger(), limits: service.agentWork.budgetLimits()},
       resources: store.all<{id: string; label: string; writable: boolean}>('resource', taskId).map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
     };
   });

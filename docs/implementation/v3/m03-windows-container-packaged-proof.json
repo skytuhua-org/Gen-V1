@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-11-30T21:18:32.739Z",
-  "endedAt": "2026-11-30T21:21:06.702Z",
+  "startedAt": "2026-12-01T07:30:53.064Z",
+  "endedAt": "2026-12-01T07:33:43.774Z",
   "source": {
-    "headSha": "39be182b5b0a02dc9fd269c3de3e94316e9fdd82",
-    "proofScriptBlobSha": "dd22310fd2ce9bcf25f27644e817e7523e828864",
-    "backendBlobSha": "74babccfb832eca5ce194ddb137c80cefc20001b",
+    "headSha": "8cb7d6f8058645ec719e34ccbe794d043d28c728",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+    "backendBlobSha": "75e2176d9d95c155e8d5c0e30336d87332bfd7f7",
     "worktreeCleanBeforeProof": true
   },
   "backend": {
@@ -17,14 +17,19 @@
     "dockerPath": "C:/Program Files/Docker/Docker/resources/bin/docker.exe",
     "dockerCliSha256": "57a30b24bcf9904cc3f82b457f93a857e53e0aa89c368b7ee9a37127a10058c3",
     "serverVersion": "29.9.2",
+    "daemonId": "adce1994-db2f-48ed-8cda-df235697e5f6",
     "osType": "windows",
     "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd",
-    "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00"
+    "imageId": "sha256:c098b835fc159430a8f2c0bd2d7d5fe832b009a8695cfd8b23c34a2886c87a00",
+    "configurationSha256": "8a4f93487f1128e2806399f3fe8d824768b2e7fda68ef332426b536b3175ddf7",
+    "backendSourceBlobSha": "75e2176d9d95c155e8d5c0e30336d87332bfd7f7",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+    "platformProofRef": "m03-windows-container-packaged-proof.json"
   },
   "executable": {
-    "path": "<PACKAGED_DESKTOP_WIN_UNPACKED>/resources/node/node.exe",
+    "path": "<PROOF_EXECUTABLE>",
     "sha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-    "note": "packaged desktop Node runtime component; not the full Electron shell and not native-token proof"
+    "note": "operator-selected proof executable"
   },
   "limits": [
     "networkPolicy=none only",
@@ -85,7 +90,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
-      "logSha256": "3f3371dc5fedfcbd10eb1c7a45f17237496a7c4be1719da8bf288c4950b79a43",
+      "logSha256": "ef16b8fd1646b6095a92cada93fc2d4d0717adb59c48835b68d8ea3f00d0bf0c",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -119,7 +124,7 @@
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "0658d49848c8db7318b3867ced83976f73039b158a01a6a23b4947d8e25f36f8",
+      "logSha256": "8c66308d739dd89932e35251b3825ef5f9762b529db573bcf58a5632c07aae66",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
@@ -159,7 +164,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "d2e66010afb5719d2a3a3c65dc6d3524cd014c23af41bd94710d9ed24cbabebc",
+      "logSha256": "068e9e55b8503b30e5d7278a08dc9557b275222b46740d1f76bd003e94647119",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -476,32 +481,32 @@
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          3800,
-          2436,
-          5460,
-          196,
-          5260,
-          5220,
-          1432,
-          5676,
-          6252,
-          6648,
-          8012,
-          4060,
-          1176,
-          8008,
-          6188,
-          792,
-          5536,
-          6216,
-          6008,
-          2196
+          5112,
+          1904,
+          676,
+          6080,
+          1156,
+          5472,
+          1908,
+          1680,
+          4736,
+          4684,
+          340,
+          1256,
+          4460,
+          6284,
+          5428,
+          8072,
+          2384,
+          2220,
+          7328,
+          3796
         ],
         "noneRemaining": true,
         "terminateError": "",
         "stagingLeaks": []
       },
-      "detail": "owned tree observed=3800,2436,5460,196,5260,5220,1432,5676,6252,6648,8012,4060,1176,8008,6188,792,5536,6216,6008,2196; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+      "detail": "owned tree observed=5112,1904,676,6080,1156,5472,1908,1680,4736,4684,340,1256,4460,6284,5428,8072,2384,2220,7328,3796; container cleanup complete=true; terminateError=none; stagingLeaks=none"
     }
   ],
   "summary": {
@@ -511,12 +516,5 @@
     "blocked": 0,
     "cleanupErrors": []
   },
-  "overall": "PASS",
-  "packagedArtifact": {
-    "artifactFileName": "Gen-V1-Setup-0.6.5-win-x64.exe",
-    "installerSha256": "29f5381db96be3eefe8f4720fe1ec5fe3c09eed9641b62279d676dc51bc72356",
-    "unpackedLauncherSha256": "41d16d4b4e77c1f7d539a8fb60a2df32cc5cfefd357803a344fbf252932cc854",
-    "packagedNodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-    "note": "unsigned local verification package; proof used the packaged Node runtime component, not the full Electron shell"
-  }
+  "overall": "PASS"
 }

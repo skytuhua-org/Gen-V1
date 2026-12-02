@@ -16,6 +16,7 @@
 .agent-inbox .inbox-unread-count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .agent-inbox .inbox-view-controls{display:flex;align-items:center;gap:8px;margin-inline-start:auto;min-width:0}
 .agent-inbox .inbox-view-controls>.icon-button{width:32px;min-height:32px;padding:6px;flex-shrink:0}
+.ui-control-popup[aria-label="Inbox filter"]{width:max-content!important;min-width:96px;max-width:200px}
 .agent-inbox .inbox-search{display:block;padding:0 16px 8px}
 .agent-inbox .inbox-search-field{display:flex;align-items:center;gap:8px;position:relative;min-height:32px;padding:0 9px;border:1px solid var(--control-border);border-radius:7px;color:var(--muted)}
 .agent-inbox .inbox-search input{background:transparent;border:0;outline:0;width:100%;font-size:12px;padding:7px 0}
@@ -68,7 +69,8 @@
 .agent-inbox .agent-inbox-empty{display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;gap:12px;min-height:180px;flex:1;color:var(--muted);padding:24px}
 .agent-inbox .agent-inbox-empty h3{font-size:14px;font-weight:500;color:var(--text)}
 .agent-inbox .agent-inbox-empty p{font-size:12px;max-width:240px;line-height:1.6}
-.agent-inbox .agent-inbox-error{position:absolute;bottom:8px;left:8px;right:8px;padding:8px 12px;border:1px solid var(--danger);border-radius:7px;background:var(--surface);color:var(--danger);font-size:11px}
+.agent-inbox .agent-inbox-error{grid-column:1/-1;grid-row:2;margin:0 8px 8px;padding:8px 12px;border:1px solid var(--danger);border-radius:7px;background:var(--surface);color:var(--danger);font-size:11px;overflow-wrap:anywhere}
+.agent-inbox .agent-inbox-error[data-tone=info]{color:var(--muted);background:var(--subtle);border-color:var(--border)}
 .agent-inbox button:focus-visible{outline-offset:-2px}
 .agent-inbox .inbox-view-items:focus-visible{outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 .agent-inbox :is(.inbox-tasks-scroll,.inbox-view-items,.desktop-inbox){scrollbar-width:thin;scrollbar-color:var(--border) transparent;scrollbar-gutter:auto}

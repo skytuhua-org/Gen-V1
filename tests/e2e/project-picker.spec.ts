@@ -172,6 +172,23 @@ test('color validation error keeps the popover actions inside the fixed bounds',
   await expect.poll(() => grid.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
 });
 
+for (const width of [1280, 480]) test(`color popover stays inside the dialog card at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 720 });
+  await page.goto('/project-picker?last=1');
+  await page.getByRole('button', { name: 'Open project picker', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Color for Project 59' }).click();
+  const dialog = page.locator('.ui-modal.project-picker');
+  const popover = page.getByRole('group', { name: 'Project color', exact: true });
+  const dialogBox = await dialog.boundingBox(), popoverBox = await popover.boundingBox();
+  expect(popoverBox!.x).toBeGreaterThanOrEqual(dialogBox!.x);
+  expect(popoverBox!.x + popoverBox!.width).toBeLessThanOrEqual(dialogBox!.x + dialogBox!.width);
+  expect(popoverBox!.x).toBeGreaterThanOrEqual(0);
+  expect(popoverBox!.x + popoverBox!.width).toBeLessThanOrEqual(width);
+  const save = await popover.getByRole('button', { name: 'Save color', exact: true }).boundingBox();
+  const automatic = await popover.getByRole('button', { name: 'Use automatic color', exact: true }).boundingBox();
+  expect(Math.abs(automatic!.height - save!.height)).toBeLessThan(1);
+});
+
 test('creation failure does not dismiss or falsely report success', async ({ page }) => {
   await page.goto('/project-picker?fail=1');
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
@@ -185,7 +202,7 @@ for (const theme of ['dark', 'light']) test(`first-open selected row, scrolling 
   await page.setViewportSize({ width: 400, height: 340 });
   await page.goto('/project-picker?last=1');
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-  await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
+  await page.getByRole('button', { name: 'Open project picker', exact: true }).press('Enter');
   const dialog = page.getByRole('dialog'), last = page.getByRole('option', { name: 'Project 59', exact: true });
   await expect(last).toBeInViewport();
   const box = await dialog.boundingBox(); expect(box!.x).toBeGreaterThanOrEqual(8); expect(box!.y).toBeGreaterThanOrEqual(50);
@@ -280,7 +297,7 @@ test('local project choices exclude legacy projects without a connected root', a
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('/project-picker?count=0&legacy=1');
   const opener=page.getByRole('button',{name:'Open project picker',exact:true});
-  await opener.click();
+  await opener.press('Enter');
   const dialog=page.getByRole('dialog',{name:'Select project',exact:true});
   const search=dialog.getByRole('combobox',{name:'Search projects'});
   const noProject=dialog.getByRole('option',{name:'No project',exact:true});
@@ -300,14 +317,14 @@ test('local project choices exclude legacy projects without a connected root', a
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 
   await page.goto('/project-picker?legacy=1');
-  await opener.click();
+  await opener.press('Enter');
   await expect(dialog.getByRole('button',{name:'Color for Alpha',exact:true})).toBeEnabled();
   await expect(dialog.getByRole('option',{name:'Unconnected legacy project'})).toHaveCount(0);
   await dialog.getByRole('option',{name:'Alpha',exact:true}).click();
   await expect(page.getByLabel('Created threads')).toHaveText('1');
 
   await page.goto('/project-picker?plugin=1&legacy=1');
-  await opener.click();
+  await opener.press('Enter');
   await expect(dialog.getByRole('option',{name:'Foreign',exact:true})).toBeVisible();
   await expect(dialog.getByRole('option',{name:'Unconnected legacy project'})).toHaveCount(0);
 });

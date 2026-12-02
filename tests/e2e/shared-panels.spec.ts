@@ -1,6 +1,6 @@
 import {test,expect,type Page,type Route,type Locator} from '@playwright/test';
 const fixtureRoot=encodeURI('/@fs/'+process.cwd().replaceAll('\\','/'));
-async function openSurface(page:Page,panel:Locator,label:string){await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:label,exact:true}).click();}
+async function openSurface(page:Page,panel:Locator,label:string){await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:label,exact:true}).last().click();}
 
 test.beforeEach(async({page})=>{
  await page.route('**/api/**',route=>route.fulfill({status:404,json:{error:{message:'Unconfigured fixture request'}}}));
@@ -17,7 +17,7 @@ test('default launcher opens the real tool tabs and keeps browser and device bou
   await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');
   if(label==='Terminal')await expect(tabpanel).toContainText('Connect a project to use terminal');
   else{
-   await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText('Connect this project to a local folder');
+   await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText("This thread can't connect a folder once it has started.");
    if(label==='Linked pull requests'){
     await expect(tabpanel.getByText('Connect GitHub',{exact:true})).toBeVisible();
     await expect(tabpanel).toContainText('Sign in to see pull requests linked to this project.');
@@ -259,22 +259,39 @@ test('a stale cancelled start response cannot replace or clear a newer sign-in',
  await page.route('**/api/github/auth/start',route=>route.fulfill({json:host.flow(2)}));await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('NEXT-CODE',{exact:true})).toBeVisible();await host.releaseStart();await expect.poll(()=>host.actions.some(item=>item.action==='cancel'&&item.payload.flowId===host.flow(1).id)).toBe(true);await expect(host.panel.getByText('NEXT-CODE',{exact:true})).toBeVisible();await expect(host.panel).toContainText('Waiting for GitHub');
 });
 test('a disconnected project can still sign in through the profile route',async({page})=>{
- const host=await profileAuthFixture(page);await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Project folder unavailable'}}}));await page.goto('/shared-panels-check?project=1');await openSurface(page,host.panel,'Pull request');await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toBeVisible();await expect(host.panel.locator('.error-text[role="status"]')).toHaveCount(0);await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();expect(host.actions.find(item=>item.action==='start')?.payload).toEqual({});
+ const host=await profileAuthFixture(page);await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Project folder unavailable'}}}));await page.goto('/shared-panels-check?project=1');await openSurface(page,host.panel,'Pull request');await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");await expect(host.panel.locator('.error-text[role="status"]')).toHaveCount(0);await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();expect(host.actions.find(item=>item.action==='start')?.payload).toEqual({});
 });
-test('the connect-folder notice replaces the dead-end prerequisite on gated surfaces',async({page})=>{
+test('a started thread shows an inert connect-folder note instead of the dead-end CTA on gated surfaces',async({page})=>{
  const host=await profileAuthFixture(page);
  await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
  await page.route('**/api/terminals**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
+ await page.evaluate(()=>localStorage.setItem('harness:shell-layout:v1',JSON.stringify({rightPanelWidth:320,activeTab:'artifact',openTabs:['artifact']})));
  await page.goto('/shared-panels-check?project=1');
  for(const label of ['Terminal','Files','Diff','Pull request']){
   await openSurface(page,host.panel,label);
-  await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toHaveCount(1);
+  await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");
+  await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toHaveCount(0);
   await expect(host.panel.locator('.error-text')).toHaveCount(0);
  }
  await openSurface(page,host.panel,'Files');await expect(host.panel.getByRole('combobox',{name:'Granted resource'})).toBeVisible();
+ await openSurface(page,host.panel,'Diff');
+ await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");
+ await host.panel.getByRole('tab',{name:'Git history',exact:true}).click();
+ await expect(host.panel.locator('.connect-folder-notice[role="note"]:visible')).toHaveText("This thread can't connect a folder once it has started.");
+ const notice=host.panel.locator('.connect-folder-notice[role="note"]:visible');
+ expect(await notice.evaluate(element=>{const style=getComputedStyle(element);return{padding:style.padding,gap:style.gap,fontSize:style.fontSize,cursor:style.cursor};})).toEqual({padding:'6px 10px',gap:'8px',fontSize:'12px',cursor:'default'});
+ await notice.hover();await expect.poll(()=>notice.evaluate(element=>getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+ expect(await notice.evaluate(element=>element.tabIndex)).toBe(-1);
+ expect(await notice.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+ expect(await page.getByRole('status',{name:'Connect requests'}).count()).toBe(0);
+});
+test('an unstarted thread keeps the working connect-folder action',async({page})=>{
+ const host=await profileAuthFixture(page);
+ await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
+ await page.goto('/shared-panels-check?project=1&unstarted=1');
+ await openSurface(page,host.panel,'Diff');
  const notice=host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true});
- expect(await notice.evaluate(element=>{const style=getComputedStyle(element);return{padding:style.padding,gap:style.gap,fontSize:style.fontSize};})).toEqual({padding:'6px 10px',gap:'8px',fontSize:'12px'});
- await notice.hover();await expect.poll(()=>notice.evaluate(element=>getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+ await expect(notice).toBeVisible();
  await notice.focus();await page.keyboard.press('Enter');await expect(page.getByRole('status',{name:'Connect requests'})).toContainText('1');
  await notice.click();await expect(page.getByRole('status',{name:'Connect requests'})).toContainText('2');
 });
@@ -319,21 +336,74 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();
  const menu=page.getByRole('menu');
- await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(8);
+ await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(9);
  await expect(menu.getByRole('menuitem',{name:'Usage (dialog)',exact:true})).toHaveAttribute('title','Opens the Usage dialog');
  const terminal=menu.getByRole('menuitemcheckbox',{name:'Terminal',exact:true});
  await expect(terminal).toHaveAttribute('aria-checked','false');
  await terminal.click();
- await expect(panel.getByRole('tab',{name:'Terminal',exact:true})).toHaveAttribute('aria-selected','true');
+ const opened=panel.getByRole('tab',{name:'Terminal',exact:true});
+ await expect(opened).toHaveAttribute('aria-selected','true');
+ await expect(opened).toBeFocused();
+ await expect(opened).toHaveAttribute('title','Terminal');
+ await expect(opened).toHaveAttribute('aria-description','Terminal tab — press Delete to close');
+ await expect(panel.getByRole('button',{name:'Close Terminal tab',exact:true})).toHaveAttribute('title','Close Terminal tab');
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();
- await expect(terminal).toHaveAttribute('aria-checked','true');
- await expect(terminal).toHaveAttribute('title','Already open. Switches to its tab');
- await terminal.focus();
- await terminal.press('Enter');
+ const addTerminal=menu.locator('[role="menuitemcheckbox"][title="Already open. Switches to its tab"]').filter({hasText:'Terminal'});
+ await expect(addTerminal).toHaveAttribute('aria-checked','true');
+ await expect(addTerminal).toHaveAttribute('title','Already open. Switches to its tab');
+ await addTerminal.focus();
+ await addTerminal.press('Enter');
  const tab=panel.getByRole('tab',{name:'Terminal',exact:true});
  await expect(tab).toHaveCount(1);
  await expect(tab).toHaveAttribute('aria-selected','true');
+ await expect(tab).toBeFocused();
+ await page.keyboard.press('Delete');
+ await expect(tab).toHaveCount(0);
+ await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toBeFocused();
+});
+
+test('workspace view overflow exposes scroll controls, wheel conversion and enumerated open views',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.evaluate(()=>localStorage.setItem('harness:shell-layout:v1',JSON.stringify({rightPanelWidth:320,activeTab:'artifact',openTabs:['artifact','terminal','plan','diff','files','pull-request','linked-pull-requests','notes','output']})));
+ await page.reload();
+ const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});
+ await page.addStyleTag({url:'/src/shell.css?direct'});
+ await panel.evaluate(node=>(node as HTMLElement).style.setProperty('--right-panel-width','320px'));
+ await expect.poll(async()=>Math.round((await panel.boundingBox())!.width)).toBe(320);
+ const strip=panel.getByRole('tablist',{name:'Workspace views',exact:true});
+ await expect(strip).toBeVisible();
+ const back=panel.getByRole('button',{name:'Scroll workspace views backward',exact:true});
+ const forward=panel.getByRole('button',{name:'Scroll workspace views forward',exact:true});
+ await expect(back).toHaveCount(0);
+ await expect(forward).toBeVisible();
+ await expect(forward).toHaveAttribute('tabindex','-1');
+ const initial=await strip.evaluate(element=>element.scrollLeft);
+ await forward.click();
+ await expect.poll(()=>strip.evaluate(element=>element.scrollLeft)).toBeGreaterThan(initial);
+ await expect(back).toBeVisible();
+ expect(await forward.evaluate(element=>getComputedStyle(element).transitionProperty)).toBe('none');
+ const scrolled=await strip.evaluate(element=>element.scrollLeft);
+ await back.click();
+ await expect.poll(()=>strip.evaluate(element=>element.scrollLeft)).toBeLessThan(scrolled);
+ await forward.click();
+ await expect.poll(()=>strip.evaluate(element=>element.scrollLeft)).toBeGreaterThan(0);
+ const box=await strip.boundingBox();
+ if(!box)throw new Error('workspace tab strip has no box');
+ const wheeled=await strip.evaluate(element=>element.scrollLeft);
+ await strip.hover();
+ await page.mouse.wheel(0,120);
+ await expect.poll(()=>strip.evaluate(element=>element.scrollLeft)).toBeGreaterThan(wheeled);
+ await panel.getByRole('button',{name:'Add surface',exact:true}).click();
+ const menu=page.getByRole('menu');
+ const openHeading=menu.getByRole('menuitem',{name:'Open views',exact:true});
+ await expect(openHeading).toHaveAttribute('aria-disabled','true');
+ await expect(openHeading).toHaveCSS('font-size','11px');
+ const names=await menu.getByRole('menuitemcheckbox').allTextContents();
+ expect(names.slice(0,9)).toEqual(['Artifact','Terminal','Plan','Diff','Files','Pull request','Linked pull requests','Memory','Executor output']);
+ await expect(menu.locator('[role="menuitemcheckbox"][title="Current view"]')).toHaveCount(1);
+ await menu.locator('[role="menuitemcheckbox"][title="Switch to this view"]').filter({hasText:'Files'}).click();
+ await expect(panel.getByRole('tab',{name:'Files',exact:true})).toHaveAttribute('aria-selected','true');
 });
 
 test('the selected Workspace tab owns the only rendered tabpanel', async ({page}) => {
