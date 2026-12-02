@@ -52,11 +52,26 @@ const activeSettingsFocus = () => {
   return root ? { root, token: captureSettingsFocus(root) } : null;
 };
 
+const restoreSettingsFocusWhenReady = (root: HTMLElement, token: SettingsFocusToken | null, frames = 12) => {
+  const view = root.ownerDocument.defaultView;
+  const attempt = (remaining: number) => {
+    if (!token || !root.isConnected || !root.closest('dialog[open]')) return;
+    const activeUnavailable = token.active.isConnected && root.contains(token.active) && !usableSettingsControl(token.active);
+    if (activeUnavailable && remaining > 0) {
+      view?.requestAnimationFrame(() => attempt(remaining - 1));
+      return;
+    }
+    if (restoreSettingsFocus(root, token, true)) return;
+    if (remaining > 0) view?.requestAnimationFrame(() => attempt(remaining - 1));
+  };
+  attempt(frames);
+};
+
 const restoreWhenSettled = (promise: Promise<unknown>, focus: {root: HTMLElement; token: SettingsFocusToken | null} | null) => {
   if (!focus) return;
   const restore = () => {
     if (restoreSettingsFocus(focus.root, focus.token)) return;
-    focus.root.ownerDocument.defaultView?.requestAnimationFrame(() => restoreSettingsFocus(focus.root, focus.token, true));
+    restoreSettingsFocusWhenReady(focus.root, focus.token);
   };
   void promise.then(restore, restore);
 };
@@ -103,8 +118,6 @@ export async function persistSettingsChange(write: () => Promise<unknown>, refre
    catch (cause) { throw new SettingsRefreshError(cause); }
   }
  } finally {
-  if (focus && !restoreSettingsFocus(focus.root, focus.token)) {
-   focus.root.ownerDocument.defaultView?.requestAnimationFrame(() => restoreSettingsFocus(focus.root, focus.token, true));
-  }
+  if (focus && !restoreSettingsFocus(focus.root, focus.token)) restoreSettingsFocusWhenReady(focus.root, focus.token);
  }
 }
