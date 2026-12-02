@@ -31,7 +31,7 @@ const EXPECTED_IMPORTS = [
   'wasi_snapshot_preview1:function:fd_write', 'wasi_snapshot_preview1:function:random_get',
 ].sort();
 
-export class JavaScriptProgramError extends Error {
+class JavaScriptProgramError extends Error {
   constructor(readonly code: string, message: string) {
     super(message.slice(0, 2048));
     this.name = 'JavaScriptProgramError';
