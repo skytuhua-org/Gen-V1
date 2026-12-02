@@ -60,6 +60,12 @@ describe('attentionItemSchema', () => {
       summary: '',
       destination: {threadId: 'thread-1'},
     }).success).toBe(true);
+    expect(attentionItemSchema.safeParse({
+      ...item,
+      id: 'a:b_c.d-e',
+      threadId: 'a:b_c.d-e',
+      destination: {threadId: 'a:b_c.d-e'},
+    }).success).toBe(true);
   });
 
   it('accepts every documented item kind and state', () => {
@@ -82,6 +88,7 @@ describe('attentionItemSchema', () => {
       {...item, summary: 's'.repeat(2001)},
       {...item, createdAt: 'not-a-date'},
       {...item, updatedAt: '2026-12-02 12:01:00'},
+      {...item, updatedAt: '2026-13-45T99:99:99Z'},
       {...item, read: 'false'},
       {...item, popupDismissed: 0},
       {...item, actionable: null},
@@ -115,6 +122,7 @@ describe('attentionCommandSchema', () => {
       {...command, id: ''},
       {...command, id: '-leading-punctuation'},
       {...command, eventId: 'has space'},
+      {id: 'command-1', type: 'read'},
       {...command, type: 'approve'},
       {...command, extra: true},
     ]) expect(attentionCommandSchema.safeParse(bad).success).toBe(false);
@@ -125,6 +133,7 @@ describe('attentionDeliverySchema', () => {
   it('accepts the maximum thirty items and preference boundaries', () => {
     const items = Array.from({length: 30}, (_, index) => ({...item, id: `attention-${index}`}));
     expect(attentionDeliverySchema.safeParse({items, preferences}).success).toBe(true);
+    expect(attentionDeliverySchema.safeParse({items: [], preferences}).success).toBe(true);
     for (const volume of [0, 1]) {
       expect(attentionDeliverySchema.safeParse({
         items: [item],
@@ -171,7 +180,11 @@ describe('attentionDeliverySchema', () => {
       {items: [item], preferences: {...preferences, quietHours: {enabled: true, start: '24:00', end: '08:00'}}},
       {items: [item], preferences: {...preferences, quietHours: {enabled: true, start: '22:60', end: '08:00'}}},
       {items: [item], preferences: {...preferences, quietHours: {enabled: true, start: '7:00', end: '08:00'}}},
+      {items: [item], preferences: {...preferences, quietHours: {enabled: true, start: '22:00', end: '7:30'}}},
+      {items: [item], preferences: {...preferences, quietHours: {enabled: true, start: '22-00', end: '07:30'}}},
+      {items: [item], preferences: {...preferences, quietHours: {enabled: 'yes', start: '22:00', end: '07:30'}}},
       {items: [item], preferences: {...preferences, quietHours: {enabled: true, start: '22:00', end: '08:00', extra: true}}},
+      {items: [item]},
       {items: [item], preferences: {...preferences, extra: true}},
       {items: [item], preferences, extra: true},
     ]) expect(attentionDeliverySchema.safeParse(bad).success).toBe(false);
