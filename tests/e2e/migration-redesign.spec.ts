@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { taskDesignScenes } from '../../scripts/task-design-scenes';
 import { migrationSpec } from '../../scripts/review-fixtures';
 import { openApp, reloadApp } from './app-ready';
@@ -310,6 +310,210 @@ async function openStockMigration(page: Page, motion: 'full' | 'reduced' | 'off'
   return { artifact, tab, panel, publish, host };
 }
 
+type ChartSourceFrame = { height: number; contentHeight: number; open: boolean; phase: string };
+
+async function readChartSourceToggle(summary: Locator, page: Page, key: 'Enter' | 'Space', opened: boolean) {
+  const probe = await summary.evaluateHandle((node, expectedOpen) => {
+    const details = node.closest('details')!, region = node.closest<HTMLElement>('.disclosure-branch-region')!;
+    const content = region.querySelector('.task-motion-inner')!;
+    const read = (): ChartSourceFrame => ({
+      height: region.getBoundingClientRect().height, contentHeight: content.getBoundingClientRect().height,
+      open: details.open, phase: region.dataset.motionPhase ?? '',
+    });
+    const initial = read();
+    const samples = { frames: [initial], done: false, timedOut: false };
+    const sample = () => {
+      const deadline = performance.now() + 2500;
+      const measure = () => {
+        const frame = read();
+        samples.frames.push(frame);
+        samples.timedOut = performance.now() >= deadline;
+        samples.done = frame.open === expectedOpen && frame.phase === 'open' &&
+          Math.abs(frame.contentHeight - initial.contentHeight) > 60 &&
+          Math.abs(frame.height - frame.contentHeight) < 1;
+        if (!samples.done && !samples.timedOut && region.isConnected) requestAnimationFrame(measure);
+      };
+      requestAnimationFrame(measure);
+    };
+    node.addEventListener('keydown', sample, { once: true });
+    return samples;
+  }, opened);
+  try {
+    await page.keyboard.press(key);
+    await expect.poll(() => probe.evaluate(samples => samples.done || samples.timedOut)).toBe(true);
+    const result = await probe.evaluate(samples => samples);
+    expect(result.timedOut, `Native chart source ${opened ? 'open' : 'close'} settled`).toBe(false);
+    return result.frames;
+  } finally {
+    await probe.dispose();
+  }
+}
+
+const chartSourceCases = [
+  { motion: 'full', layout: 'records-first' }, { motion: 'reduced', layout: 'records-first' },
+  { motion: 'off', layout: 'records-first' }, { motion: 'full', layout: 'schema-first' },
+] as const;
+for (const { motion, layout } of chartSourceCases) test(`desktop migration chart source fits the evidence width below its anchored rows (${motion}, ${layout})`, async ({ page }, testInfo) => {
+  const { artifact, tab, panel, publish, host } = await openStockMigration(page, motion, { layout });
+  const evidence = artifact.locator('.migration-evidence');
+  const toggle = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  const projects = tab('projects');
+  const selectedRow = panel('projects').locator('tr[data-row-id=projects-1]');
+  const selectedValue = selectedRow.locator('td[data-column-key=workspace] .task-table-value');
+  await expect(selectedRow).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const originalRow = await selectedRow.elementHandle();
+  await publish('users', 2);
+  await expect(tab('users')).toHaveAccessibleDescription('Reviewed');
+  await publish('projects', 4);
+  await expect(projects).toHaveAccessibleDescription('Reviewed');
+  await expect(selectedValue).toHaveText('workspaces-1');
+  await toggle.press('Enter');
+  const branch = evidence.locator('.disclosure-branch-region');
+  await expect(branch).toHaveAttribute('data-motion-phase', 'open');
+  const progress = evidence.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+  await expect(progress).toHaveJSProperty('value', 4);
+  await expect(progress).toHaveJSProperty('max', 8);
+  await expect(artifact.getByText('4 of 6 assignments reviewed', { exact: true })).toBeVisible();
+
+  const counts = evidence.locator('.disclosure-children > figure.migration-counts');
+  const details = counts.locator('+ details.migration-chart-source');
+  const summary = details.locator('summary');
+  const code = details.locator('pre');
+  await expect(summary).toHaveText('View chart data');
+  await expect(evidence.getByText('View chart data', { exact: true })).toHaveCount(1);
+  await expect(code).toBeHidden();
+  await expect(counts.getByRole('listitem')).toHaveText(migrationTables.map(name => new RegExp('^' + name + '\\s*2$')));
+  const geometry = () => evidence.evaluate(node => {
+    const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+    const grid = rect('.disclosure-children');
+    const source = rect('.migration-chart-source');
+    const code = rect('.migration-chart-source pre');
+    const position = (selector: string) => {
+      const box = rect(selector);
+      return { x: box.x - grid.x, y: box.y - grid.y, width: box.width, height: box.height };
+    };
+    return {
+      gridHeight: grid.height, gridWidth: grid.width,
+      codeWidth: code.width, sourceOffset: source.x - grid.x,
+      sourceTop: source.top - grid.top,
+      progress: position('progress'), events: position('.timeline'), chart: position('.migration-counts'),
+      scrollTop: node.closest('.conversation-scroll')!.scrollTop,
+    };
+  });
+  const rowReadability = () => selectedRow.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return [.2, .5, .8].map(fraction => node.contains(document.elementFromPoint(
+      box.left + Math.min(220, box.width / 2), box.top + box.height * fraction,
+    )));
+  });
+
+  await summary.focus();
+  await expect(summary).toBeFocused();
+  const originalSummary = await summary.elementHandle();
+  const closed = await geometry();
+  const originalBounds = await selectedRow.boundingBox();
+  expect(await rowReadability()).toEqual([true, true, true]);
+  const opening = await readChartSourceToggle(summary, page, 'Enter', true);
+  await expect(summary).toBeFocused();
+  expect(await summary.evaluate(node => node.matches(':focus-visible'))).toBe(true);
+  await expect(code).toBeVisible();
+  const opened = await geometry();
+  const stock = host.snapshot.data.find(input => input.id === 'input-counts')!.value as unknown[];
+  const text = (await code.textContent())!;
+  expect(JSON.parse(text)).toEqual(stock);
+  const lines = text.split('\n');
+  expect(lines).toHaveLength(stock.length + 2);
+  expect([lines[0], lines.at(-1)]).toEqual(['[', ']']);
+  expect(await code.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+
+  await testInfo.attach('migration chart native geometry', {
+    body: JSON.stringify({ closed, opened, logicalLines: lines.length, opening }), contentType: 'application/json',
+  });
+  expect(opened.codeWidth / opened.gridWidth).toBeGreaterThan(.96);
+  expect(opened.sourceOffset).toBe(opened.progress.x);
+  expect(opened.sourceTop).toBeGreaterThanOrEqual(Math.max(opened.events.y + opened.events.height, opened.chart.y + opened.chart.height));
+  expect(opened.gridHeight - closed.gridHeight).toBeLessThanOrEqual(180);
+  expect(opened.progress).toEqual(closed.progress);
+  expect(opened.events).toEqual(closed.events);
+  expect(opened.chart).toEqual(closed.chart);
+  const viewportShift = opened.scrollTop - closed.scrollTop;
+  expect(Math.abs(viewportShift)).toBeLessThanOrEqual(48);
+  expect(await rowReadability()).toEqual([true, true, true]);
+  expect(await selectedRow.boundingBox()).toEqual({ ...originalBounds!, y: originalBounds!.y - viewportShift });
+  expect(await selectedRow.evaluate((node, previous) => node === previous, originalRow)).toBe(true);
+  await expect(projects).toHaveAttribute('aria-selected', 'true');
+  await expect(selectedValue).toBeVisible();
+
+  const closing = await readChartSourceToggle(summary, page, 'Space', false);
+  await expect(code).toBeHidden();
+  await expect(summary).toBeFocused();
+  expect(await summary.evaluate((node, previous) => node === previous, originalSummary)).toBe(true);
+  const { codeWidth: _closedCodeWidth, scrollTop: closedScrollTop, ...closedLayout } = closed;
+  const { codeWidth: _closingCodeWidth, scrollTop: closingScrollTop, ...closingLayout } = await geometry();
+  expect(closingLayout).toEqual(closedLayout);
+  expect(Math.abs(closingScrollTop - closedScrollTop)).toBeLessThanOrEqual(48);
+  expect(await rowReadability()).toEqual([true, true, true]);
+  for (const frames of [opening, closing]) {
+    const startsAt = frames[0]!.height, endsAt = frames.at(-1)!.height;
+    expect(Math.abs(endsAt - startsAt)).toBeGreaterThan(60);
+    const minimum = Math.min(startsAt, endsAt), maximum = Math.max(startsAt, endsAt);
+    expect(frames.some(frame => frame.height > minimum + 2 && frame.height < maximum - 2)).toBe(motion === 'full');
+  }
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
+test('desktop migration chart source preserves nested values and contains long source scrolling', async ({ page }) => {
+  const { artifact, host } = await openStockMigration(page, 'off');
+  const evidence = artifact.locator('.migration-evidence');
+  const toggle = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  await toggle.press('Enter');
+  await expect(evidence.locator('.disclosure-branch-region')).toHaveAttribute('data-motion-phase', 'open');
+  const details = evidence.locator('details.migration-chart-source');
+  const summary = details.locator('summary');
+  const code = details.locator('pre');
+  await summary.press('Enter');
+  await expect(summary).toBeFocused();
+
+  const source = [
+    { name: 'messages', value: '0002', metadata: { text: 'line 1\nline "2"', number: -8.5, entries: [null, 2, '2', true, false] } },
+    { name: 'workspaces', value: 2, nested: [{ note: 'supplied offset '.repeat(320) }] },
+    { name: 'users', value: null, label: 'No number supplied' },
+    { name: 'projects', value: 0, verified: false },
+  ];
+  host.setInput('counts', source);
+  await host.publish();
+  await expect.poll(async () => JSON.parse((await code.textContent())!)).toEqual(source);
+  const counts = evidence.getByRole('list', { name: 'Rows by table', exact: true });
+  await expect(counts.locator('li span')).toHaveText(source.map(row => row.name));
+  await expect(counts.locator('li strong')).toHaveText(['0002', '2', 'Unavailable', '0']);
+  const dimensions = await code.evaluate(node => ({
+    width: node.clientWidth, horizontal: node.scrollWidth, height: node.clientHeight, vertical: node.scrollHeight,
+  }));
+  expect(dimensions.horizontal - dimensions.width).toBeLessThanOrEqual(1);
+  expect(dimensions.height).toBeLessThanOrEqual(240);
+  expect(dimensions.vertical - dimensions.height).toBeGreaterThan(120);
+  await code.hover();
+  const conversation = artifact.locator('xpath=ancestor::*[contains(@class, "conversation-scroll")]');
+  const scrollTop = await conversation.evaluate(node => node.scrollTop);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => code.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  expect(await conversation.evaluate(node => node.scrollTop)).toBe(scrollTop);
+  await expect(summary).toBeFocused();
+
+  const nonarray = { reason: 'No chart rows', revision: 4, details: { validated: false, previous: [null, 1] } };
+  host.setInput('counts', nonarray);
+  await host.publish();
+  await expect(evidence.getByText('Table counts unavailable.', { exact: true })).toBeVisible();
+  await expect.poll(() => code.textContent()).toBe(JSON.stringify(nonarray, null, 2));
+  host.setInput('counts', []);
+  await host.publish();
+  await expect(evidence.getByText('No table counts supplied.', { exact: true })).toBeVisible();
+  expect(JSON.parse((await code.textContent())!)).toEqual([]);
+  await expect(summary).toBeFocused();
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
 type MigrationSummaryCue = {
   count: string;
   summary: string;
@@ -569,12 +773,12 @@ for (const { motion, layout } of evidenceCases) test(`desktop compact migration 
   await expect(list.locator('li strong')).toHaveText(['2', '2', '2', '2']);
   await expect(evidence.getByRole('heading', { name: 'Recorded events', exact: true })).toBeVisible();
   await expect(evidence.getByText('Review source schema', { exact: true })).toBeVisible();
-  const chartSource = evidence.locator('.migration-counts summary');
+  const chartSource = evidence.locator('.migration-chart-source summary');
   await chartSource.press('Enter');
   await expect(chartSource).toBeFocused();
   const countSource = host.snapshot.data.find(input => input.id === 'input-counts')!.value;
-  await expect(evidence.locator('.migration-counts pre')).toBeVisible();
-  expect(JSON.parse(await evidence.locator('.migration-counts pre').innerText())).toEqual(countSource);
+  await expect(evidence.locator('.migration-chart-source pre')).toBeVisible();
+  expect(JSON.parse(await evidence.locator('.migration-chart-source pre').innerText())).toEqual(countSource);
   const sql = artifact.getByRole('button', { name: 'Inspect SQL', exact: true });
   await sql.press('Enter');
   await expect(sql).toBeFocused();

@@ -355,13 +355,16 @@ tbody tr:hover { background:var(--subtle); }
 .migration-counts ul { list-style:none; margin:0; padding:0; font-size:12px; }
 .migration-counts li { display:flex; justify-content:space-between; gap:12px; padding:2px 0; overflow-wrap:anywhere; }
 .migration-counts li strong { font-weight:550; font-variant-numeric:tabular-nums; }
-.migration-counts details { margin-top:5px; }
+.migration-chart-source { min-inline-size:0; font-size:11px; color:var(--muted); }
+.migration-chart-source > pre,
+.artifact[data-artifact-inline=true] .migration-evidence .migration-chart-source > pre { max-block-size:240px; overflow:auto; margin-top:4px; color:var(--text); }
 .migration-counts p { margin:4px 0; font-size:12px; }
 @container migration-evidence (min-width:560px) {
   .migration-evidence .disclosure-children { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:7px 16px; align-items:start; }
   .migration-evidence .migration-counts { grid-column:2; grid-row:1 / span 4; padding-inline-start:16px; border-inline-start:1px solid var(--border); }
   .migration-evidence[data-repeated-total] .migration-counts { grid-row-end:span 3; }
   .migration-evidence .disclosure-children:has(> .task-status-block[hidden]) .migration-counts { grid-row-end:span 2; }
+  .migration-chart-source { grid-column:1 / -1; }
 }
 .tree { list-style:none; padding:0; font-size:12px; }
 .tree ul { list-style:none; padding:7px 0 7px 18px; }

@@ -520,9 +520,14 @@ test.describe('native desktop migration evidence', () => {
     const graphSource = graph.locator('.task-graph-relationships');
     await expect(graphSource.getByText('workspace_id → id', { exact: true }).first()).toBeVisible();
     await graph.getByText('Inspect source', { exact: true }).click();
-    await counts.getByText('View chart data', { exact: true }).click();
-    await expect(counts.locator('pre')).toHaveText(JSON.stringify(scene.inputs.counts, null, 2));
-    await counts.getByText('View chart data', { exact: true }).click();
+    const chartSource = supporting.locator('.migration-chart-source');
+    const chartSummary = chartSource.locator('summary');
+    await chartSummary.press('Enter');
+    await expect(chartSummary).toBeFocused();
+    await expect(chartSource.locator('pre')).toBeVisible();
+    expect(JSON.parse((await chartSource.locator('pre').textContent())!)).toEqual(scene.inputs.counts);
+    await chartSummary.press('Space');
+    await expect(chartSource.locator('pre')).toBeHidden();
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await sql.press('Enter');

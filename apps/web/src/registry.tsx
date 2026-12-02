@@ -564,17 +564,22 @@ function Chart({ element: { props } }: ComponentRenderProps) {
   const xKey = string(props.xKey, 'label'), yKey = string(props.yKey, 'value');
   if (section === 'evidence') {
     const title = string(props.title, 'Rows by table');
-    return <figure className="chart migration-counts">
-      <figcaption><h3>{title}</h3></figcaption>
-      {!Array.isArray(source) ? <p className="muted">Table counts unavailable.</p> : source.length === 0 ? <p className="muted">No table counts supplied.</p> :
-        <ul role="list" aria-label={title}>{source.map((row, index) => {
-          const label = obj(row)[xKey], value = obj(row)[yKey];
-          const validLabel = typeof label === 'string' && label.trim().length > 0;
-          const validCount = typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'string' && /^[0-9]+$/.test(value);
-          return <li key={index}><span>{validLabel ? label : 'Unnamed table'}</span><strong>{validLabel && validCount ? String(value) : 'Unavailable'}</strong></li>;
-        })}</ul>}
-      {source !== undefined && <details><summary>View chart data</summary><pre>{JSON.stringify(source, null, 2)}</pre></details>}
-    </figure>;
+    const raw = Array.isArray(source) && source.length
+      ? `[\n${Array.from(source, row => `  ${JSON.stringify(row) ?? 'null'}`).join(',\n')}\n]`
+      : JSON.stringify(source, null, 2);
+    return <>
+      <figure className="chart migration-counts">
+        <figcaption><h3>{title}</h3></figcaption>
+        {!Array.isArray(source) ? <p className="muted">Table counts unavailable.</p> : source.length === 0 ? <p className="muted">No table counts supplied.</p> :
+          <ul role="list" aria-label={title}>{source.map((row, index) => {
+            const label = obj(row)[xKey], value = obj(row)[yKey];
+            const validLabel = typeof label === 'string' && label.trim().length > 0;
+            const validCount = typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'string' && /^[0-9]+$/.test(value);
+            return <li key={index}><span>{validLabel ? label : 'Unnamed table'}</span><strong>{validLabel && validCount ? String(value) : 'Unavailable'}</strong></li>;
+          })}</ul>}
+      </figure>
+      {source !== undefined && <details className="migration-chart-source"><summary>View chart data</summary><pre>{raw}</pre></details>}
+    </>;
   }
   const values = data.map(row => {
     try {

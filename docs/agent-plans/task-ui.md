@@ -790,3 +790,16 @@ The native stock fixture continues to supply the same neutral ready sentence aft
 [R61 continuation plan](#issuecomment-7352822410)
 [R61 terminal-state check](#issuecomment-7353028320)
 [R62 continuation plan](#issuecomment-7353235089)
+
+
+### DEC2-TASK-UI-R64 · Give migration chart data its own row
+
+**Baseline.** `codex/task-ui-prototype-rollout` at `697f139d5e8b66ed7196b9143eafc0ee26564518`, draft [#3087](https://github.com/skytuhua-org/Gen-V1/pull/3087), and [R63 handoff](#issuecomment-7353781616). Frozen desktop harness `:5989`, HTML SHA256 `e9d3b95ad8c73ec43d04374ee882123f14ce41fdf3803979137bb58b2b222f1f`. The native View chart data disclosure puts 18 lines of JSON in the counts column for four source rows. The evidence grows by about 356 px, spreads the progress and events apart, and moves the selected record row behind sticky tabs.
+
+**Design.** Place the existing native View chart data control below the compact two-column evidence. Its content can use the full width. Show JSON arrays as one original value per line with array brackets on their own lines. Keep every field, value, type and array position. Preserve the existing nonarray and unavailable source behavior. Long source lines wrap, and a large source can scroll inside its own code area. Keep the count list and progress/events in their existing order and let the existing evidence spring handle height. No new control, label, source projection or action.
+
+| Task | Scope and dependency | Acceptance |
+|---|---|---|
+| T236 | Own `apps/web/src/registry.tsx` and `apps/web/src/styles.css` after exact native T237 RED. | Both compact shapes use the full width for original chart data. Top evidence rows stay anchored, the selected table row stays readable on the stock open state, and source values remain exact. Native focus and full/reduced/off motion retain their normal behavior. Generic charts retain their normal source view. |
+| T237 | Own `tests/e2e/migration-redesign.spec.ts` and `tests/e2e/task-layout-clarity.spec.ts` at native 1920×1080 DPR1. | Baseline RED on open width/occupied space. Confirm native Enter and Space, compact geometry and focus under full, reduced and off policy, separate record counts and raw JSON equality including nested data and fallback, then run existing desktop companions. Update old selectors only where the source changes scope. |
+| T238 | Canonical plan, same draft and matched native review media. | Inspect the source and close it in the same stock workspace at 1920×1080. Review the full decoded opening and closing footage, settled stills and exact original source. Deliver media directly here and keep the broader design review open. |
