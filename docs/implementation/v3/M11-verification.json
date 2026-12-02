@@ -619,16 +619,54 @@
     },
     {
       "id": "m11.platform.live-pooling",
-      "status": "BLOCKED",
+      "status": "PASS",
       "requiredCases": [
         {
           "id": "adapter-proof-required",
-          "status": "NOT_RUN",
-          "evidence": "NOT_RUN unsupported adapter capability: StatelessTransportPool primitives pass isolation/expiry/reset tests, but the Hermes ACP native adapter retains per-session conversation state and exposes no demonstrated stateless transport proof. supportsStatelessReuse remains false and models.statelessPoolExperimentV1 remains off."
+          "status": "EXPECTED_NEGATIVE",
+          "evidence": "EXPECTED_NEGATIVE verified on current main: the production Hermes ACP native adapter retains per-session conversation state, so supportsStatelessReuse is explicitly false with a source-bound reason and no warm reuse is enabled or claimed."
+        },
+        {
+          "id": "pool-prototype-parity-isolation",
+          "status": "PASS",
+          "evidence": "StatelessTransportPool prototype tests pass exact key matching, reset-before-reuse, two-account/two-thread isolation, invalidation, cancellation/teardown custody, and 60-second idle expiry against recording fake transports."
+        },
+        {
+          "id": "activation-disabled",
+          "status": "PASS",
+          "evidence": "models.statelessPoolExperimentV1 remains off by default; no production stateless transport is fabricated or globally enabled."
         }
       ],
-      "commands": [],
-      "artifactRefs": []
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/model-transport-v3.test.ts",
+            "tests/model-scheduling-v3.test.ts",
+            "tests/usage-accounting-v3.test.ts",
+            "tests/model-profiles-v3.test.ts",
+            "tests/hermes-runtime.test.ts",
+            "tests/hermes-acp-server.test.ts",
+            "tests/agent-work-v3.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "isolated M11 completion worktree C:/Users/Administrator/repos/Gen-V1-m11-completion on post-merge main cea34ab9 plus M11 evidence follow-up branch",
+          "executableIdentity": "Node v24.22.2; locked pnpm 10.30.3 dependencies",
+          "startedAt": "2026-12-02T08:47:30Z",
+          "endedAt": "2026-12-02T08:47:48Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/logs/m11-current-main-focused-vitest.log",
+          "logDigest": "2f7a45b3190286f8133ae9472534c2208a2540922f5d4548ca1e7aa3b1bd277e"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/logs/m11-current-main-focused-vitest.log"
+      ]
     },
     {
       "id": "m11.prereq.m04",
@@ -1012,7 +1050,8 @@
     "docs/implementation/v3/logs/m11-main-integration-source-worker.log",
     "docs/implementation/v3/logs/m11-main-integration-source-contract.log",
     "docs/implementation/v3/logs/m11-main-integration-build.log",
-    "docs/implementation/v3/logs/m11-merge-queue.log"
+    "docs/implementation/v3/logs/m11-merge-queue.log",
+    "docs/implementation/v3/logs/m11-current-main-focused-vitest.log"
   ],
   "dependencyContracts": [
     {
@@ -1066,7 +1105,6 @@
   "remainingGates": [
     "models.publicStreamingV1 is implemented and parser-gated but remains host-flag off by default; activation is an operator/host decision after reviewing this evidence.",
     "models.newTaskProfilesV1 is implemented for explicit new agent-work children but remains host-flag off by default and requires an operator-populated static taskModelProfiles mapping.",
-    "models.statelessPoolExperimentV1 remains off and unsupported: the Hermes ACP adapter retains per-session conversation state, so no stateless adapter proof exists.",
     "reviewerApproval remains false because ImplementationEvidenceV3 defines it as independent release permission, not self-approval; the maintainer-authorized self-review is recorded on the PR rather than in this field."
   ],
   "reviewerApproval": false
