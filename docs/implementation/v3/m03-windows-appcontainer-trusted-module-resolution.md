@@ -17,36 +17,63 @@ could already have run inside the host by then.
 
 `packages/core/trusted-module-resolution.ts` registers a synchronous Node resolve
 hook (`module.registerHooks`) that runs for `import`, `import()`, `require`,
-`require.resolve` and `createRequire` on the host's main thread. After the default
-resolution, a `file:` result is refused when its real path is outside both the
-install root and the real path of `<install>/node_modules`, and either:
+`require.resolve` and `createRequire` on the thread that loads it. After the default
+resolution, every `file:` result must canonicalize (`fs.realpathSync.native`) to a
+path inside the install root or inside the real path of `<install>/node_modules`.
+Anything else is refused, whatever the specifier: upward and global lookup folders,
+`<node dir>/lib/node`, absolute paths built from `require.resolve.paths()` walks
+(`packages/runtime-pi/credentials.ts`), and look-alike siblings.
 
-- the specifier is bare, or
-- the path contains a `node_modules`, `.node_modules` or `.node_libraries` segment
-  (absolute paths built from lookup-path walks).
+- Paths are compared on whole segments, using roots that end in a separator.
+- Only ASCII case is folded on Windows. Full Unicode folding would map KELVIN SIGN
+  (U+212A) onto `k`, but NTFS treats it as a different name.
+- Canonical real paths expand 8.3 short names and resolve junctions, so a junction
+  inside the root that points outside is refused.
+- A path that can't be canonicalized is refused.
 
-A path that can't be resolved to a real path is refused. Real paths are judged, so a
-junction inside the root that points outside is refused. Refusals throw
-`ERR_MODULE_NOT_FOUND` (ESM) or `MODULE_NOT_FOUND` (CommonJS), and the planted
-module is never evaluated. Intentionally absent optional runtimes therefore keep
-their existing "unavailable" handling. Builtins (`node:`) are unaffected.
+Refusals throw `ERR_MODULE_NOT_FOUND` (ESM) or `MODULE_NOT_FOUND` (CommonJS), and the
+refused module is never evaluated. Intentionally absent optional runtimes keep
+their existing "unavailable" handling. Non-file results (`node:` builtins) are
+unaffected.
 
 ## Wiring
 
 `packages/core/trusted-module-resolution-preload.ts` installs the hook with the
 install root two levels above itself. It is loaded with a second `--import`, after
-the tsx loader and before the entry module, by `nodeSidecarArguments`
-(`apps/desktop/backend-policy.ts`, the packaged host) and `desktopSignInArguments`
-(`apps/desktop/auth-launcher.ts`, the sign-in helper). Static imports of the entry
-graph are therefore also covered. Both files are in `REQUIRED_RUNTIME_FILES`.
+the tsx loader and before the entry module, so the static entry graph is covered too.
+
+| Process | Where the arguments are built |
+| --- | --- |
+| Packaged host sidecar | `nodeSidecarArguments` (`apps/desktop/backend-policy.ts`) |
+| Sign-in helper | `desktopSignInArguments` (`apps/desktop/auth-launcher.ts`) |
+| Pi worker child (Pi SDK) | `packages/runtime-pi/index.ts` |
+| Cursor worker child (Cursor SDK) | `officialRuntimeCommand('cursor-sdk')` (`packages/runtime-official/environment.ts`) |
+| Claude history child | `packages/runtime-official/history.ts` |
+| Hermes ACP server child | `acpArgs` (`packages/runtime-hermes/index.ts`) |
+
+Children use `TRUSTED_MODULE_PRELOAD_ARGUMENTS`. Both preload files are in
+`REQUIRED_RUNTIME_FILES`.
+
+`tests/trusted-module-resolution.test.ts` builds a temporary install with the real
+preload files and runs it through `nodeSidecarArguments`. Planted packages in an
+ancestor `node_modules`, a global `~/.node_modules`, a `lib/node` folder and a Kelvin
+look-alike sibling never run, whether reached by static import, dynamic import,
+`require`, absolute path or a `resolve.paths()` walk, or from a child started with
+`TRUSTED_MODULE_PRELOAD_ARGUMENTS`. A control run without the preload loads the same
+planted package.
 
 ## Limits
 
-- The hook covers only the thread it was registered on. Worker threads started with
-  `execArgv: []` (PDF, SQLite, tool programs) and separately spawned Node processes
-  (for example `packages/runtime-official/history.ts`) are not covered.
+- Worker threads started with `execArgv: []` don't inherit the hook: PDF, SQLite and
+  tool-program workers. Module loads inside those threads are not confined; that is a
+  documented residual before activation.
+- Child processes that are not Gen's own tsx entries are out of scope:
+  - plugin hosts, which load packages from the data directory by design;
+  - the Gemini CLI bundle;
+  - the Claude native binary;
+  - integration payloads.
 - `node --import tsx apps/server/main.ts` development runs and the bench-only
   `dist/host/main.mjs` bundle don't load the preload.
 - Same-user `NODE_OPTIONS`/debugging remains outside the threat model (#3211).
-- The rule trusts everything inside the install root; that is safe only together with
+- The rule trusts everything inside the install root. That is safe only together with
   #3247's install custody, which keeps every folder inside the root non-user-writable.

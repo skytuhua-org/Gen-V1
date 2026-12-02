@@ -1,42 +1,41 @@
 import {realpathSync} from 'node:fs';
 import {registerHooks} from 'node:module';
-import {isAbsolute, join, resolve, sep} from 'node:path';
+import {join, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const PACKAGE_FOLDERS = new Set(['node_modules', '.node_modules', '.node_libraries']);
-const fold = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path;
-const isBare = (specifier: string) =>
-  !specifier.startsWith('.') && !specifier.startsWith('#') && !specifier.includes(':') && !isAbsolute(specifier);
+/** Node arguments that load the trusted resolution preload; put them after the tsx `--import` and before the entry. */
+export const TRUSTED_MODULE_PRELOAD_ARGUMENTS: readonly string[] = Object.freeze([
+  '--import', new URL('./trusted-module-resolution-preload.ts', import.meta.url).href
+]);
 
-/** Real paths (with a trailing separator) under which the host may load modules: the install root and its `node_modules`. */
-export function trustedModuleRoots(hostRoot: string, realpath: (path: string) => string = realpathSync): string[] {
+type Realpath = (path: string) => string;
+const canonical: Realpath = path => realpathSync.native(path);
+// Only ASCII case is folded: NTFS compares names with its own upcase table, and full Unicode folding would map
+// look-alikes such as KELVIN SIGN (U+212A) onto `k` and accept a different folder.
+const fold = (path: string) => process.platform === 'win32' ? path.replace(/[A-Z]/g, c => c.toLowerCase()) : path;
+const withSep = (path: string) => path.endsWith(sep) ? path : path + sep;
+
+/** Canonical real paths (with a trailing separator) under which the host may load modules: the install root and its `node_modules`. */
+export function trustedModuleRoots(hostRoot: string, realpath: Realpath = canonical): string[] {
   const roots = new Set<string>();
   for (const path of [hostRoot, join(hostRoot, 'node_modules')]) {
-    let real: string;
-    try { real = resolve(fold(realpath(path))); } catch { continue; /* an absent node_modules adds no root */ }
-    roots.add(real.endsWith(sep) ? real : real + sep);
+    try { roots.add(withSep(fold(realpath(path)))); } catch { /* an absent node_modules adds no root */ }
   }
   if (!roots.size) throw new Error(`Trusted module root ${hostRoot} cannot be resolved.`);
   return [...roots];
 }
 
 /**
- * Why a resolved module must not load, or null. Outside the trusted roots, a bare specifier or any file inside a
- * package folder (`node_modules`, `.node_modules`, `.node_libraries`) is refused, which covers upward and global
- * Node lookup folders and absolute paths built from `require.resolve.paths()`.
+ * Why a resolved module must not load, or null. Every `file:` result must canonicalize to a path inside a trusted
+ * root (whole path segments); anything else, including upward/global lookup folders, `<node dir>\lib\node`,
+ * absolute paths and look-alike siblings, is refused. Non-file results (`node:` builtins, `data:`) pass.
  */
-export function untrustedModuleProblem(
-  specifier: string, url: string, roots: readonly string[], realpath: (path: string) => string = realpathSync
-): string | null {
+export function untrustedModuleProblem(specifier: string, url: string, roots: readonly string[], realpath: Realpath = canonical): string | null {
   if (!url.startsWith('file:')) return null;
   let path: string;
   try { path = realpath(fileURLToPath(url)); } catch { return `${specifier} resolved to a path that cannot be read.`; }
   const folded = fold(path);
-  if (roots.some(root => folded.startsWith(root))) return null;
-  if (isBare(specifier) || folded.split(sep).some(part => PACKAGE_FOLDERS.has(part))) {
-    return `${specifier} resolved outside the trusted install tree (${path}).`;
-  }
-  return null;
+  return roots.some(root => folded.startsWith(root)) ? null : `${specifier} resolved outside the trusted install tree (${path}).`;
 }
 
 /** Confines module resolution in this thread to the trusted install tree; refusals surface as module-not-found. */
