@@ -1,0 +1,171 @@
+# M03 windows-appcontainer-v1 host wiring (candidate, not activated)
+
+Status: candidate wiring only. `reviewerApproval` stays `false`. No independent
+security review or operator/source-lock approval exists. Nothing here enables a
+capability flag or selects a backend by default.
+
+## What the host does
+
+`readHostOptions(env)` calls `composeWindowsAppContainerHost(env)`
+(`packages/core/windows-appcontainer-host-config.ts`). It constructs **at most
+one** backend, and only when every operator input below is present and matches.
+The result goes through the existing `HostOptions.approvedBackendId` /
+`isolationBackends` into `launchHost`, `createProtectedHermesService` and
+`IsolatedExtensionHost`. If any input is missing or mismatched, the host gets no
+backend id and no backend, and keeps the recorded hold
+(`HostOptions.appContainerComposition`). The hold codes are `NOT_CONFIGURED`,
+`APPROVED_ID_MISMATCH`, `CONFIG_UNREADABLE`, `CONFIG_INVALID`,
+`UNSUPPORTED_PLATFORM`, `LAUNCHER_MISSING`, `LAUNCHER_DIGEST_MISMATCH`,
+`OS_RELEASE_MISMATCH`, `PROOF_BINDING_MISMATCH`, `SOURCE_UNVERIFIABLE`,
+`SOURCE_MISMATCH`, `EVIDENCE_UNREADABLE`, `EVIDENCE_MISMATCH`,
+`APPROVAL_RECORD_ABSENT`, `APPROVAL_RECORD_UNVERIFIED`,
+`WORKER_DIGEST_MISMATCH` and `BACKEND_REJECTED`.
+
+The isolated plug-in lane gets a production launcher only for the exact composed
+backend instance, and only when a `worker` binding is configured
+(`packages/plugins/appcontainer-worker-launcher.ts`). Otherwise the lane keeps
+`HOLD_BACKEND_LAUNCH_BINDING`. It never falls back to the development
+direct-spawn launcher.
+
+## Operator input still required
+
+1. `HARNESS_APPROVED_BACKEND_ID=windows-appcontainer-v1`.
+2. `HARNESS_M03_APPCONTAINER_CONFIG=<absolute path>`. This must be an
+   operator-owned JSON file outside the repository, with exactly these fields
+   (strict schema; unknown fields are rejected):
+   - `version: 1`
+   - `approved: true`: the operator's explicit approval decision
+   - `stagingRoot`: an absolute path that must not overlap any declared root
+   - `approvedConfiguration`:
+     - `backendId`
+     - `launcherPath`
+     - `launcherSha256`: must equal the installed launcher bytes
+     - `launcherSourceBlobSha`
+     - `backendSourceBlobSha`
+     - `proofScriptBlobSha`
+     - `osRelease`: must equal `os.release()`
+     - `platformProofRef`
+   - `proof`: a PASS platform proof that the operator accepted, with:
+     - `platformProofRef`
+     - `platform: "win32"`
+     - `status: "PASS"`
+     - `recordedAt`
+     - `backendId`
+     - `backendConfigurationSha256`: must equal
+       `windowsAppContainerConfigurationSha256(approvedConfiguration)`
+     - `backendSourceBlobSha`
+     - `proofScriptBlobSha`
+     - `evidenceRef`: absolute path of the native proof artifact written by
+       `scripts/prove-windows-appcontainer-backend.ts`
+     - `evidenceSha256`: the exact SHA-256 of that artifact
+   - optional `worker`: a self-contained worker bundle plus Node runtime, with
+     - `entryPath`
+     - `entrySha256`
+     - `nodePath`
+     - `nodeSha256`
+
+     The bundle must sit in its own directory with no hardlinks or reparse
+     points. A pnpm `node_modules` tree is refused.
+3. The `plugins.isolatedV1` capability flag, set separately by the operator.
+4. The existing executable-stage approvals.
+
+No repository artifact supplies any of these values.
+
+## What is verified, and what is only trusted
+
+The host verifies these at composition. Any failure holds.
+
+- **Source blobs.** `launcherSourceBlobSha`, `backendSourceBlobSha` and
+  `proofScriptBlobSha` must equal the git blob ids of the source files this host
+  is running. `.gitattributes` keeps exact bytes, so the blob ids can be
+  recomputed from the files. If the files are absent (for example in a bundled
+  build), the host holds with `SOURCE_UNVERIFIABLE`. Operator-written blob ids
+  that are only consistent with each other are not accepted.
+- **Proof artifact.** The artifact at `evidenceRef` must hash to
+  `evidenceSha256`. Its content must also show all of the following:
+  - schema v2, `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
+    `nativeTokenProof`
+  - `status: PASS`
+  - every one of the 31 canonical case IDs (`REQUIRED_NATIVE_PROOF_CASE_IDS`)
+    present once and PASS
+  - a clean worktree
+  - `integrityLevel: Medium`, `elevated: false` and
+    `administratorsGroupMember: false`
+  - the same launcher SHA-256, the same three blob ids and the same OS release
+
+The artifact is checked for content only. It is **not** signed, so the host
+trusts the operator's choice of artifact. The operator config itself is trusted
+the same way:
+- it is read once at host start
+- its file ownership and ACL are not checked
+
+## Approval is separate from proof
+
+The proof artifact is candidate evidence. The proof script always writes:
+- `candidateOnly: true`
+- `reviewerApproval: false`
+- `independentSecurityReview: ABSENT`
+- `operatorSourceLockApproval: ABSENT`
+
+The host never reads any approval from the proof artifact. Composition also
+requires a separate `approvalRecord` in the operator config, with:
+- `securityReviewRef`
+- `operatorSourceLockRef`
+- `evidenceSha256`: must equal the proof's digest
+- `launcherSha256`: must equal the approved launcher
+- `signature`
+
+The record must also pass `verifyApproval`, which checks it against a trust
+anchor. **No trust anchor or signing process exists yet.** The default verifier
+therefore always rejects, and production composition holds with
+`APPROVAL_RECORD_ABSENT` or `APPROVAL_RECORD_UNVERIFIED`. Tests inject a
+synthetic verifier only.
+
+Before activation, someone must still:
+- define the signer identity and trust anchor
+- record an actual independent security review and an operator source-lock
+  approval
+- implement `verifyApproval`
+
+## Worker lifecycle
+
+Every worker exit runs the backend cleanup before the exit is reported: natural
+exit, graceful `SHUTDOWN` without `terminate()`, and forced kill. The cleanup
+restores ACLs, deletes the profile and removes the staging directory.
+`terminate()` resolves `false` when cleanup could not be confirmed. A `false`
+result is not memoised, so a later call retries.
+
+
+## Launcher change and proof currency
+
+The confined worker needs interactive stdin. The launcher therefore gains
+`--stdin`, which forwards the launcher's standard-input handle to the confined
+process. Launcher status lines (`GEN_APPC_CLEANUP_OK`, `GEN_APPC_SWEEP_OK`) move
+to stderr, so stdout carries only the workload's frames.
+
+This changes the launcher source. The committed native proof
+(`m03-windows-appcontainer-native-proof.json`, launcher `2cfc1f70…`, source
+`7323349a0`) does **not** cover the launcher at this branch. Before the operator
+approves it, a fresh standard-user native proof must be regenerated at the
+merged head and bound to the new launcher digest.
+
+## Residuals before activation
+
+- **Startup cost:** the Node runtime is copied into the staging payload on every
+  launch.
+- **Timeout:** workers have a 24 h backend timeout; the isolated host owns the
+  shorter lifecycle.
+- **Program Files:** the worker bundle directory is granted to the AppContainer
+  SID for the launch. Under `Program Files`, a standard user may be unable to
+  grant it, and the launch then fails closed. Install the bundle in an
+  operator-owned directory the host account controls.
+
+## Unsupported (truthful holds)
+
+- `networkPolicy` other than `none`: the backend rejects allowlists before any
+  launch.
+- Browser proof: unsupported.
+- Managed-child workspaces (`packages/workspace/managed-child.ts`): these remain
+  Docker-only (`windows-docker-container-v1`, `C:\m03` container layout).
+  `windows-appcontainer-v1` selects nothing there until it has its own
+  managed-child proof.

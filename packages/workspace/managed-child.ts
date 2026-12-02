@@ -98,7 +98,12 @@ export async function loadProvenWindowsContainerBackend(options:ProvenWindowsCon
  }catch{return null;}
 }
 type ManagedChildProofBinding = Pick<WindowsContainerApprovedBackendConfiguration,'backendId'|'platformProofRef'|'backendSourceBlobSha'|'proofScriptBlobSha'>&{configurationSha256:string};
-/** Decision-only seam: no probe, allocation, or launch before independent host approval. */
+/** Decision-only seam: no probe, allocation, or launch before independent host approval.
+ * Managed-child workspaces are supported only on windows-docker-container-v1:
+ * the job layout (container paths under C:\m03) and the proof loader are that
+ * lane's. windows-appcontainer-v1 is deliberately unsupported here and selects
+ * nothing (HOLD) until a managed-child proof exists for it; it is never treated
+ * as the Docker lane. */
 export function selectManagedChildBackend(options:Pick<ManagedChildWorkspaceHooksOptions,'approvedBackendId'|'backends'>,expected?:ManagedChildProofBinding):ObservedVerificationBackend|null{
  const selection=selectBackend(options.approvedBackendId,options.backends??[]);
  if(selection.status!=='SELECTED')return null;

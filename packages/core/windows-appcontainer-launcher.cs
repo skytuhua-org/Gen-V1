@@ -262,11 +262,11 @@ static class Program {
       }
     }
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_SWEEP_FAILURE " + f); return 4; }
-    Console.Out.WriteLine("GEN_APPC_SWEEP_OK " + swept);
+    Console.Error.WriteLine("GEN_APPC_SWEEP_OK " + swept);
     return 0;
   }
 
-  sealed class Options { public string Mode, Profile, Cwd, Status, EnvFile, Ledger; public uint TimeoutMs = 0xFFFFFFFF; public bool Lpac; public List<string> Rw = new List<string>(), Ro = new List<string>(), Argv = new List<string>(); }
+  sealed class Options { public string Mode, Profile, Cwd, Status, EnvFile, Ledger; public uint TimeoutMs = 0xFFFFFFFF; public bool Lpac, Stdin; public List<string> Rw = new List<string>(), Ro = new List<string>(), Argv = new List<string>(); }
 
   // if/else instead of a string switch keeps the compiler from emitting a
   // per-build <PrivateImplementationDetails>{GUID} type, so builds normalise.
@@ -276,6 +276,9 @@ static class Program {
     for (; i < args.Length && args[i] != "--"; i++) {
       string flag = args[i];
       if (flag == "--lpac") { o.Lpac = true; continue; }
+      // Forwards the launcher's own stdin handle so a host can drive an interactive
+      // confined process (frames on stdin/stdout; launcher diagnostics go to stderr).
+      if (flag == "--stdin") { o.Stdin = true; continue; }
       if (i + 1 >= args.Length) throw new LauncherError(2, "missing value for " + flag);
       string value = args[++i];
       if (flag == "--profile") o.Profile = value;
@@ -314,7 +317,7 @@ static class Program {
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
     if (File.Exists(ledger)) File.Delete(ledger);
     if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
-    Console.Out.WriteLine("GEN_APPC_CLEANUP_OK " + sid.Value);
+    Console.Error.WriteLine("GEN_APPC_CLEANUP_OK " + sid.Value);
     return 0;
   }
 
@@ -363,12 +366,16 @@ static class Program {
     if (!Native.UpdateProcThreadAttribute(list, 0, (IntPtr)0x00020009, capsPtr, (IntPtr)Marshal.SizeOf(caps), IntPtr.Zero, IntPtr.Zero)) throw Fail("SECURITY_CAPABILITIES");
     IntPtr hOut = Native.GetStdHandle(-11), hErr = Native.GetStdHandle(-12);
     Native.SetHandleInformation(hOut, 1, 1); Native.SetHandleInformation(hErr, 1, 1);
-    IntPtr handles = Marshal.AllocHGlobal(IntPtr.Size * 2); Marshal.WriteIntPtr(handles, 0, hOut); int handleCount = 1;
-    if (hErr != hOut) { Marshal.WriteIntPtr(handles, IntPtr.Size, hErr); handleCount = 2; }
+    IntPtr hIn = o.Stdin ? Native.GetStdHandle(-10) : IntPtr.Zero;
+    if (o.Stdin && (hIn == IntPtr.Zero || hIn == (IntPtr)(-1))) throw new LauncherError(2, "--stdin requires a standard input handle");
+    if (o.Stdin) Native.SetHandleInformation(hIn, 1, 1);
+    IntPtr handles = Marshal.AllocHGlobal(IntPtr.Size * 3); Marshal.WriteIntPtr(handles, 0, hOut); int handleCount = 1;
+    if (hErr != hOut) { Marshal.WriteIntPtr(handles, IntPtr.Size * handleCount, hErr); handleCount++; }
+    if (o.Stdin && hIn != hOut && hIn != hErr) { Marshal.WriteIntPtr(handles, IntPtr.Size * handleCount, hIn); handleCount++; }
     if (!Native.UpdateProcThreadAttribute(list, 0, (IntPtr)0x00020002, handles, (IntPtr)(IntPtr.Size * handleCount), IntPtr.Zero, IntPtr.Zero)) throw Fail("HANDLE_LIST");
     IntPtr policy = Marshal.AllocHGlobal(4); Marshal.WriteInt32(policy, 1); // PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT
     if (o.Lpac && !Native.UpdateProcThreadAttribute(list, 0, (IntPtr)0x0002000F, policy, (IntPtr)4, IntPtr.Zero, IntPtr.Zero)) throw Fail("ALL_APPLICATION_PACKAGES_POLICY");
-    var si = new STARTUPINFOEX(); si.info.cb = Marshal.SizeOf(si); si.info.flags = 0x100; si.info.stdOut = hOut; si.info.stdErr = hErr; si.attributes = list;
+    var si = new STARTUPINFOEX(); si.info.cb = Marshal.SizeOf(si); si.info.flags = 0x100; si.info.stdIn = hIn; si.info.stdOut = hOut; si.info.stdErr = hErr; si.attributes = list;
     PROCESS_INFORMATION pi;
     // CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW
     if (!Native.CreateProcessW(o.Argv[0], cmd, IntPtr.Zero, IntPtr.Zero, true, 0x4 | 0x400 | 0x80000 | 0x08000000, envBlock, o.Cwd, ref si, out pi)) throw Fail("CreateProcessW");
