@@ -16,7 +16,7 @@ export interface RunAnnouncement {
 export function runEventAnnouncements(input: RunEventInput): RunAnnouncement[] {
   const out: RunAnnouncement[] = [];
   if (input.status && input.previousStatus && input.status !== input.previousStatus) {
-    if (input.status === 'failed') {
+    if (input.status === 'failed' || input.status === 'interrupted' && input.error) {
       out.push({ text: input.error ? `Run failed: ${input.error}` : 'Run failed.', assertive: true });
     } else if (input.status === 'completed' && input.previousStatus === 'working') {
       out.push({ text: 'Reply finished.', assertive: false });
