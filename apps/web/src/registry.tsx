@@ -65,7 +65,8 @@ const SavedMigrationGraph = createContext<ReactNode>(null);
 const MigrationReviewSection = createContext<'records' | 'evidence' | null>(null);
 const OmitMigrationTotal = createContext(false);
 type DeliverySourcePanel = { children: string[]; fileBinding: string };
-type DeliveryHandoff = { note: string; original: string; formChildren: string[]; source?: DeliverySourcePanel };
+type DeliveryPrepare = { actionId: string; dataBinding: string; payloadKey: string; draftKey: string };
+type DeliveryHandoff = { note: string; original: string; formChildren: string[]; source?: DeliverySourcePanel; prepare?: DeliveryPrepare };
 const DeliveryHandoffContext = createContext<DeliveryHandoff | null>(null);
 const DeliverySourceReviewContext = createContext(false);
 const DeliveryFieldsContext = createContext<DeliveryHandoff | null>(null);
@@ -117,6 +118,10 @@ function deliveryHandoff(element: ComponentRenderProps['element'], elements: Sur
   const noteType = notes[0]!.props.inputType ?? notes[0]!.props.type;
   if (noteType !== undefined && noteType !== 'text' && noteType !== 'textarea') return null;
   const handoff: DeliveryHandoff = { note: fields.note, original: fields.includeOriginal, formChildren: form.children ?? [] };
+  if (typeof form.props.actionId === 'string') {
+    handoff.prepare = { actionId: form.props.actionId, dataBinding: document.props.dataBinding,
+      payloadKey: draft.payloadKey, draftKey: document.props.editableStateKey };
+  }
   const panel = disclosure.children.length === 1 ? elements[disclosure.children[0]!] : undefined;
   if (panel?.type !== 'Panel' || !panel.children) return handoff;
   const evidence = panel.children.map(id => elements[id]);
@@ -632,10 +637,16 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
   </div>;
 }
 function Badge({ element: { props } }: ComponentRenderProps) { return <span className={`badge tone-${string(props.tone)}`}>{string(props.text, string(props.label))}</span>; }
+const deliveryDraftChanged = 'Draft changed. Prepare again.';
 function Form({ element, children }: ComponentRenderProps) {
   const { props } = element;
   const handoff = useContext(DeliveryHandoffContext);
   const deliveryFields = handoff && sameChildren(element.children, handoff.formChildren) ? handoff : null;
+  const document = obj(props.documentDraft), payloadFromState = obj(props.payloadFromState);
+  const prepare = deliveryFields?.prepare;
+  const linkedDeliveryPrepare = Boolean(prepare && props.actionId === prepare.actionId &&
+    document.dataBinding === prepare.dataBinding && document.payloadKey === prepare.payloadKey &&
+    payloadFromState[prepare.payloadKey] === prepare.draftKey);
   const signing = useContext(SigningReviewContext);
   const signingReview = signing && signing.binding.actionId === props.actionId && sameChildren(element.children, signing.binding.formChildren) ? signing : null;
   const action = useTaskAction(), store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false), choices = useChoiceValidation();
@@ -643,12 +654,14 @@ function Form({ element, children }: ComponentRenderProps) {
   currentDocumentEvidence.current = documentEvidence;
   const needsSignature = signingReview !== null && !committedVisualSignature(store.get(statePath(signingReview.binding.signatureStateKey)), documentEvidence);
   const form = useRef<HTMLFormElement>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null), deliveryFeedback = useRef<HTMLParagraphElement>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
+  const deliveryPreparing = linkedDeliveryPrepare && action.busy;
+  const retryDelivery = linkedDeliveryPrepare && action.error === deliveryDraftChanged;
   const hintId = useId();
   const [unmet, setUnmet] = useState('');
   const [draftError, setDraftError] = useState('');
-  const mappedKeys = Object.values(obj(props.payloadFromState)).filter((key): key is string => typeof key === 'string');
+  const mappedKeys = Object.values(payloadFromState).filter((key): key is string => typeof key === 'string');
   const syncChoices = () => { if (form.current) choices?.syncNativeParticipation(form.current); };
   useLayoutEffect(() => {
     const node = form.current;
@@ -660,7 +673,12 @@ function Form({ element, children }: ComponentRenderProps) {
     const phrasing = invalid.getAttribute('type') === 'checkbox' ? `Check "${label}" to continue.` : `Complete "${label}" to continue.`;
     if (phrasing !== unmet) setUnmet(phrasing);
   });
-  useLayoutEffect(() => { if (action.error || draftError) errorRef.current?.focus(); }, [action.error, draftError]);
+  useLayoutEffect(() => { if (action.error && !retryDelivery || draftError) errorRef.current?.focus(); }, [action.error, draftError, retryDelivery]);
+  useLayoutEffect(() => {
+    if (!retryDelivery || reducedMotion()) return;
+    const animation = animateTask(deliveryFeedback.current, [{ opacity: .65 }, { opacity: 1 }], 140);
+    return () => animation?.cancel();
+  }, [retryDelivery]);
   useLayoutEffect(() => {
     const node = form.current;
     if (!node || !action.busy) return;
@@ -699,10 +717,29 @@ function Form({ element, children }: ComponentRenderProps) {
     }
     setDraftError('');
     const payload = mapActionPayload(props, submitted);
-    const document = obj(props.documentDraft);
-    if (typeof document.dataBinding === 'string' && typeof document.payloadKey === 'string') {
+    const { dataBinding, payloadKey } = document;
+    if (typeof dataBinding === 'string' && typeof payloadKey === 'string') {
+      const resolveDocument = (saved: unknown) => documentDraftForSubmission(dataBinding, store.get(inputPath(dataBinding)), saved);
       try {
-        payload[document.payloadKey] = documentDraftForSubmission(document.dataBinding, store.get(inputPath(document.dataBinding)), payload[document.payloadKey]);
+        const prepared = resolveDocument(payload[payloadKey]);
+        payload[payloadKey] = prepared;
+        const draftKey = payloadFromState[payloadKey];
+        if (linkedDeliveryPrepare && typeof draftKey === 'string') {
+          const validatePriorState = preflight;
+          // Compare the command representation, including retained provenance.
+          const wireDocument = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+          const expectedDocument = wireDocument(prepared);
+          preflight = values => {
+            validatePriorState?.(values);
+            try {
+              const latest = resolveDocument(obj(values)[draftKey]);
+              if (sameJsonValue(wireDocument(latest), expectedDocument)) return;
+            } catch {
+              // The bound document may have become unavailable during the save.
+            }
+            throw new Error(deliveryDraftChanged);
+          };
+        }
       } catch (error) {
         setDraftError(error instanceof Error ? error.message : 'The handoff document is unavailable.');
         return;
@@ -711,7 +748,20 @@ function Form({ element, children }: ComponentRenderProps) {
     void action.run(string(props.actionId), payload, preflight).then(accepted => {
       if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}><DeliveryFieldsContext value={deliveryFields}>{children}</DeliveryFieldsContext></FormBusy.Provider>{(action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}<button type={needsSignature ? "button" : "submit"} className="primary" data-signature-needed={needsSignature || undefined} title={submitLabel} disabled={submitDisabled} aria-disabled={submitDisabled} aria-describedby={showUnmet ? hintId : undefined} onClick={needsSignature ? signingReview?.openSignature : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : submitLabel}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{showUnmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>
+    {props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}
+    <FormBusy.Provider value={action.busy}><DeliveryFieldsContext value={deliveryFields}>{children}</DeliveryFieldsContext></FormBusy.Provider>
+    {(!retryDelivery && action.error || draftError) && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error || draftError}</p>}
+    <button type={needsSignature ? "button" : "submit"} className="primary" data-signature-needed={needsSignature || undefined}
+      title={submitLabel} data-delivery-preparing={deliveryPreparing || undefined} disabled={submitDisabled && !deliveryPreparing}
+      aria-disabled={submitDisabled} aria-describedby={showUnmet ? hintId : undefined} onClick={needsSignature ? signingReview?.openSignature : undefined}>
+      {action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}
+      <span className="form-submit-label">{action.busy ? (deliveryPreparing ? 'Preparing…' : 'Saving…') : submitLabel}</span>
+      <CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" />
+    </button>
+    {linkedDeliveryPrepare && <p ref={deliveryFeedback} className={retryDelivery ? "delivery-prepare-feedback" : "sr-only"} role="status">{retryDelivery ? deliveryDraftChanged : ""}</p>}
+    {showUnmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}
+  </form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) {

@@ -696,3 +696,179 @@ test('desktop delivery restores focus when the verified source returns to the re
   }
   expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
 });
+
+async function holdDeliverySave(page: Page, text: string) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let waiting = false;
+  await page.route('**/api/commands', async route => {
+    const { type, payload } = route.request().postDataJSON();
+    if (type === 'state.save' && payload.values.handoffDraft?.text === text && !waiting) {
+      waiting = true;
+      await gate;
+    }
+    return route.fallback();
+  });
+  return { waiting: () => waiting, release };
+}
+
+const prepareAgain = 'Draft changed. Prepare again.';
+type PrepareFeedbackCue = { duration: number; opacity: number[]; travels: boolean; local: boolean };
+
+for (const motion of ['full', 'reduced', 'off'] as const) {
+  test(`desktop delivery does not prepare an obsolete draft after a held save (${motion})`, async ({ page }) => {
+    await page.addInitScript(message => {
+      const animate = Element.prototype.animate;
+      const cues: PrepareFeedbackCue[] = [];
+      Object.assign(window, { prepareFeedbackCues: cues });
+      Element.prototype.animate = function (frames, options) {
+        const animation = animate.call(this, frames, options);
+        const form = this.closest('form.surface-form');
+        if (form && this.textContent?.includes(message) && animation.effect instanceof KeyframeEffect) {
+          const rendered = animation.effect.getKeyframes();
+          cues.push({ duration: Number(animation.effect.getTiming().duration),
+            opacity: rendered.map(frame => Number(frame.opacity)), travels: rendered.some(frame => frame.transform !== undefined),
+            local: this !== form && !this.querySelector('button[type=submit]') });
+        }
+        return animation;
+      };
+    }, prepareAgain);
+    const { host, artifact, button, source, editor, draft } = await openDeliveryDraftReview(page, motion);
+    const clicked = source + '\n\nThis draft was reviewed at Prepare.';
+    const current = source + '\n\nThese changes were typed while preparing.';
+    const latestDraft = { text: current, baseHash: draftHash(source), sourceId: 'binding:handoff' };
+    const held = await holdDeliverySave(page, clicked);
+    const form = artifact.locator('form.surface-form');
+    const action = form.locator('button[type=submit]');
+    const note = form.getByRole('textbox', { name: 'Delivery note', exact: true });
+    const status = form.locator(':scope > [role=status]');
+    const feedback = status.filter({ hasText: prepareAgain });
+    const submitted = () => host.commands.filter(command => command.type === 'action.submit');
+    const cues = () => page.evaluate(() =>
+      (window as unknown as { prepareFeedbackCues: PrepareFeedbackCue[] }).prepareFeedbackCues);
+    try {
+      await note.fill('Use the inspected local draft.');
+      await button('Edit draft').press('Enter');
+      await editor.fill(clicked);
+      const editorNode = await editor.elementHandle();
+      await expect(action).toHaveAccessibleName('Prepare download');
+      await expect(action).toBeEnabled();
+      await expect(status).toHaveText('');
+      const statusNode = await status.elementHandle();
+      const actionNode = await action.elementHandle();
+      const initialBox = (await action.boundingBox())!;
+      const initialForm = await form.boundingBox();
+      await action.press('Enter');
+      await expect(form).toHaveAttribute('aria-busy', 'true');
+      await expect.poll(held.waiting).toBe(true);
+      await expect(action).toHaveAccessibleName('Preparing…');
+      await expect(action).toHaveAttribute('aria-disabled', 'true');
+      expect(await action.evaluate(node => (node as HTMLButtonElement).disabled)).toBe(false);
+      await expect(action).toBeFocused();
+      expect(await action.boundingBox()).toEqual(initialBox);
+      expect(await form.boundingBox()).toEqual(initialForm);
+      expect(await action.evaluate((node, first) => node === first, actionNode)).toBe(true);
+
+      await page.keyboard.press('Enter');
+      await form.evaluate(node => (node as HTMLFormElement).requestSubmit());
+      expect(submitted()).toEqual([]);
+      expect(await cues()).toEqual([]);
+      await expect(editor).toBeEditable();
+      await editor.fill(current);
+      await editor.evaluate(node => (node as HTMLTextAreaElement).setSelectionRange(27, 37));
+      await expect(editor).toBeFocused();
+      held.release();
+
+      await expect(form).toHaveAttribute('aria-busy', 'false');
+      await expect.poll(draft).toEqual(latestDraft);
+      expect(submitted()).toEqual([]);
+      await expect(feedback).toHaveCount(1);
+      await expect(feedback).toHaveText(prepareAgain);
+      expect(await status.evaluate((node, first) => node === first, statusNode)).toBe(true);
+      await expect(feedback).toBeVisible();
+      const feedbackBox = (await feedback.boundingBox())!;
+      expect(feedbackBox.y).toBeGreaterThanOrEqual(initialBox.y + initialBox.height);
+      expect(feedbackBox.height).toBeLessThanOrEqual(30);
+      await expect(action).toHaveAccessibleName('Prepare download');
+      await expect(action).toBeEnabled();
+      expect(await action.boundingBox()).toEqual(initialBox);
+      expect(await action.evaluate((node, first) => node === first, actionNode)).toBe(true);
+      expect(await editor.evaluate((node, first) => node === first, editorNode)).toBe(true);
+      await expect(editor).toBeFocused();
+      await expect(editor).toHaveValue(current);
+      expect(await editor.evaluate(node => {
+        const field = node as HTMLTextAreaElement;
+        return [field.selectionStart, field.selectionEnd];
+      })).toEqual([27, 37]);
+
+      if (motion === 'full') {
+        await expect.poll(cues).toHaveLength(1);
+        const [cue] = await cues();
+        expect(cue.duration).toBeGreaterThan(0);
+        expect(cue.duration).toBeLessThanOrEqual(220);
+        expect(cue.opacity[0]).toBeGreaterThan(0);
+        expect(cue.opacity[0]).toBeLessThan(1);
+        expect(cue.opacity.at(-1)).toBe(1);
+        expect(cue.travels).toBe(false);
+        expect(cue.local).toBe(true);
+      } else {
+        expect(await cues()).toEqual([]);
+        expect(await feedback.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+      }
+
+      await action.press('Enter');
+      await expect.poll(submitted).toHaveLength(1);
+      await expect(form).toHaveAttribute('aria-busy', 'false');
+      expect(submitted()).toHaveLength(1);
+      expect(submitted()[0].payload.actionId).toBe('proposeDelivery');
+      expect(submitted()[0].payload.payload).toEqual({
+        note: 'Use the inspected local draft.', format: 'pdf', includeOriginal: true, document: latestDraft,
+      });
+      expect(submitted()[0].payload.submittedState).toMatchObject({ handoffDraft: latestDraft });
+      await expect(status).toHaveText('');
+      expect(await status.evaluate((node, first) => node === first, statusNode)).toBe(true);
+      expect(await action.boundingBox()).toEqual(initialBox);
+      expect(await form.boundingBox()).toEqual(initialForm);
+    } finally {
+      held.release();
+    }
+  });
+}
+
+test('desktop delivery prepares the intentionally retained draft while a newer source is offered', async ({ page }) => {
+  const { host, artifact, button, source, editor, notice, replace, draft } = await openDeliveryDraftReview(page, 'off');
+  const retained = source + '\n\nKeep the locally reviewed handoff.';
+  const retainedDraft = { text: retained, baseHash: draftHash(source), sourceId: 'binding:handoff' };
+  const held = await holdDeliverySave(page, retained);
+  const form = artifact.locator('form.surface-form');
+  const action = form.locator('button[type=submit]');
+  const submitted = () => host.commands.filter(command => command.type === 'action.submit');
+  const initialRevision = host.snapshot.data.find(row => row.id === 'input-handoff')!.revision;
+  try {
+    await button('Edit draft').press('Enter');
+    await editor.fill(retained);
+    await action.press('Enter');
+    await expect(form).toHaveAttribute('aria-busy', 'true');
+    await expect.poll(held.waiting).toBe(true);
+    const newer = source + '\n\nNew source for review next time.';
+    host.setInput('handoff', newer);
+    await host.publish();
+    await expect(notice).toBeVisible();
+    await expect(replace).toBeEnabled();
+    await expect(editor).toHaveValue(retained);
+    expect(submitted()).toEqual([]);
+
+    held.release();
+    await expect.poll(submitted).toHaveLength(1);
+    await expect(form).toHaveAttribute('aria-busy', 'false');
+    expect(submitted()[0].payload.actionId).toBe('proposeDelivery');
+    expect(submitted()[0].payload.payload).toEqual({ format: 'pdf', includeOriginal: true, document: retainedDraft });
+    expect(submitted()[0].payload.submittedState).toMatchObject({ handoffDraft: retainedDraft });
+    expect(submitted()[0].payload.dataRevisions).toMatchObject({ 'input-handoff': initialRevision });
+    await expect.poll(draft).toEqual(retainedDraft);
+    await expect(notice).toBeVisible();
+    await expect(form.getByRole('status').filter({ hasText: prepareAgain })).toHaveCount(0);
+  } finally {
+    held.release();
+  }
+});
