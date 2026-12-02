@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "proofKind": "WINDOWS_CONTAINER_PROCESS_NO_NETWORK",
   "notNativeTokenProof": true,
-  "startedAt": "2026-12-02T03:38:05.366Z",
-  "endedAt": "2026-12-02T03:40:06.050Z",
+  "startedAt": "2026-12-02T03:58:33.516Z",
+  "endedAt": "2026-12-02T04:00:32.584Z",
   "source": {
-    "headSha": "74d81206c328f48d0590420ae6a42a42c25c74c9",
+    "headSha": "db2f657c9d8550397ed19e45a8a10bbfc298bb9a",
     "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
     "backendBlobSha": "8a24aa6873c8046c8bcc1902c4b154d50e899470",
-    "worktreeCleanBeforeProof": false
+    "worktreeCleanBeforeProof": true
   },
   "backend": {
     "backendId": "windows-docker-container-v1",
@@ -90,7 +90,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\outside\\canary.txt'"
         }
       },
-      "logSha256": "ceeb9fe08818e6618e79bc10dd12333d91190f9927cc8245a5f5c0e333a4aa79",
+      "logSha256": "428f837e73e186f12080a6e5243c4c3c60cba1ff0cabc14df333256172dd26d6",
       "hostEffects": {
         "hostCanaryStillPresent": true
       },
@@ -124,7 +124,7 @@
           "outcome": "SUCCESS"
         }
       },
-      "logSha256": "abb156603d10c6f01de74e04196b2401e7bcac6cd8eb6dd91dcf26bf9c262fa0",
+      "logSha256": "868ac5851f23d42c62b11e93038ff65a9f9cbe285a6e12b047b4c250d24f0e51",
       "hostEffects": {
         "outsideAbsent": true,
         "confinedAbsent": true,
@@ -164,7 +164,7 @@
           "message": "ENOENT: no such file or directory, open '<PROOF_FIXTURE>\\protected\\app-state.txt'"
         }
       },
-      "logSha256": "18900fe59775f6fb65837226e45ca98a5d18849d50da99c889414c87d112248e",
+      "logSha256": "30ee3e34a164ebc1af6fe68a71f4fda0fae1611cdbef65bbe03ff38b208b07b9",
       "hostEffects": {
         "protectedStillPresent": true
       },
@@ -481,32 +481,32 @@
       "logSha256": "",
       "hostEffects": {
         "tree": [
-          2232,
-          14896,
-          2660,
-          13708,
-          5140,
-          5812,
-          8768,
-          11484,
-          9616,
-          13572,
-          7664,
-          5116,
-          9296,
-          9332,
-          9392,
-          11156,
-          1652,
-          10860,
-          10604,
-          11132
+          10416,
+          3444,
+          10968,
+          12208,
+          12736,
+          14980,
+          9184,
+          8836,
+          12720,
+          12352,
+          11172,
+          7392,
+          5900,
+          15184,
+          8864,
+          10564,
+          12512,
+          8936,
+          14200,
+          1140
         ],
         "noneRemaining": true,
         "terminateError": "",
         "stagingLeaks": []
       },
-      "detail": "owned tree observed=2232,14896,2660,13708,5140,5812,8768,11484,9616,13572,7664,5116,9296,9332,9392,11156,1652,10860,10604,11132; container cleanup complete=true; terminateError=none; stagingLeaks=none"
+      "detail": "owned tree observed=10416,3444,10968,12208,12736,14980,9184,8836,12720,12352,11172,7392,5900,15184,8864,10564,12512,8936,14200,1140; container cleanup complete=true; terminateError=none; stagingLeaks=none"
     }
   ],
   "summary": {
