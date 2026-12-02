@@ -82,12 +82,21 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
  for(const id of [...actionIds,'resolve','merge','answer','ask'])snapshot.artifacts[0].actions[id]={kind:'agent'};
  let host!:FixtureHost;
  let acknowledgeProposal:(()=>void)|undefined;
+ let acknowledgePrPhase:(()=>void)|undefined;
+ const holdPrPhase=()=>new Promise<void>(resolve=>{expect(acknowledgePrPhase).toBeUndefined();acknowledgePrPhase=resolve;});
  const publish=async()=>{snapshot.artifacts[0].updatedAt=new Date().toISOString();await host.publish();};
  const phase=async(value:PRPhase,completed=0)=>{host.setInput('graph',graphData(value,completed));snapshot.artifacts[0].spec=graphSpec('vertical',value);snapshot.artifacts[0].revision++;await publish();};
  host=await serveTaskFixture(page,snapshot,async command=>{
   const actionId=command.payload.actionId;
-  if(scene.id.startsWith('pr-')&&actionId==='resolve'){await phase('resolving');await delay(1100);await phase('resolving',8);await delay(900);await phase('resolving',42);await delay(600);await phase('ready');}
-  else if(scene.id.startsWith('pr-')&&actionId==='merge'){await phase('merging');await delay(1600);await phase('merged');}
+  if(scene.id.startsWith('pr-')&&actionId==='resolve'){
+   await phase('resolving');await delay(1100);
+   const recorded=holdPrPhase();
+   await phase('resolving',8);await recorded;
+   await phase('resolving',42);await delay(600);await phase('ready');
+  }else if(scene.id.startsWith('pr-')&&actionId==='merge'){
+   const recorded=holdPrPhase();
+   await phase('merging');await recorded;await phase('merged');
+  }
   else if((scene.id==='time-offered'&&actionId==='propose')||
    (scene.id==='work-objects'&&['proposeMove','inspectNode','inspectSpan'].includes(String(actionId)))){
    expect(acknowledgeProposal).toBeUndefined();
@@ -139,6 +148,11 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   const acknowledge=acknowledgeProposal;
   if(!acknowledge)throw new Error('The synthetic proposal has not arrived');
   acknowledgeProposal=undefined;
+  acknowledge();
+ },acknowledgePrPhase:()=>{
+  const acknowledge=acknowledgePrPhase;
+  if(!acknowledge)throw new Error('The synthetic PR phase has not arrived');
+  acknowledgePrPhase=undefined;
   acknowledge();
  },acknowledgeCredential:()=>{
   const acknowledge=acknowledgeCredential;
@@ -444,7 +458,27 @@ async function actions(c:Context){
   expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
   await chapter('Review confirmed without submitting');
  }else if(scene.id.startsWith('pr-')){
-  const resolve=button('Resolve conflicts');await click(resolve,'Resolve the fixture conflicts');await expect(button('Resolving…')).toBeDisabled();check('Button','The clicked operation control remains disabled in its source-declared busy phase.');await chapter('Resolve stays mounted while source phases change');await expect(button('Merge')).toBeVisible({timeout:10000});check('RelationshipGraph','The same vertical history grows a resolution and source-declared readiness checks.');await chapter('Resolution history and readiness');await click(button('Merge'),'Merge after the supplied checks');await expect(button('Merging…')).toBeDisabled();await chapter('Source-declared merging phase');await expect(page.locator('.task-graph')).toHaveAttribute('data-tone','merged',{timeout:10000});await chapter('Purple completion · simulated external effect');
+  const graph=page.locator('.task-graph'),summary=graph.locator('.task-graph-summary');
+  const resolve=button('Resolve conflicts'),resolving=button('Resolving…');
+  await click(resolve,'Resolve the fixture conflicts');
+  await expect(resolving).toBeDisabled();
+  await expect(summary).toHaveText('Running checks · 8/42');
+  check('Button','The clicked operation control remains disabled in its source-declared busy phase.');
+  await chapter('Resolve stays mounted while source phases change');
+  await expect(resolving).toBeDisabled();
+  host.acknowledgePrPhase();
+  const merge=button('Merge'),merging=button('Merging…');
+  await expect(merge).toBeVisible({timeout:10000});
+  check('RelationshipGraph','The same vertical history grows a resolution and source-declared readiness checks.');
+  await chapter('Resolution history and readiness');
+  await click(merge,'Merge after the supplied checks');
+  await expect(merging).toBeDisabled();
+  await chapter('Source-declared merging phase');
+  await expect(merging).toBeDisabled();
+  host.acknowledgePrPhase();
+  await expect(graph).toHaveAttribute('data-tone','merged',{timeout:10000});
+  await expect(graph.locator('.task-graph-checks')).toHaveCount(0);
+  await chapter('Purple completion · simulated external effect');
   const submissions=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
   expect(submissions).toEqual([{actionId:'resolve',payload:{}},{actionId:'merge',payload:{}}]);
  }else if(scene.id==='questions'){
