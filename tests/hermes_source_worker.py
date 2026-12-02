@@ -60,6 +60,10 @@ def scripted_acp() -> None:
                 first = "M04_INSTRUCTION_ONE_SENTINEL" in prompt
                 second = "M04_INSTRUCTION_TWO_SENTINEL" in prompt
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
+            elif "STREAM_REASONING_FIXTURE" in prompt:
+                content = ""
+                for part in ("<thi", "nk>private reasoning</think>", "public answer"):
+                    print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
             elif "STREAM_SPLIT_FIXTURE" in prompt:
                 content = ""
                 for part in ("Hel", "lo", " streamed"):
@@ -121,6 +125,26 @@ class ACPStreamParserFixture(unittest.TestCase):
         malformed = self.parse(['{"id":"x","type":"function","function":{"name":7,"arguments":"{}"}}'])
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
+    def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
+        out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {"a":"<", "b":1} after')
+
+    def test_close_delimiter_inside_quoted_tool_argument_does_not_end_the_call(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "skill_view", "arguments": json.dumps({"value": "</tool_call>"})}})
+        raw = 'before <tool_call>' + body + '</tool_call> after'
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.arguments, '{"value": "</tool_call>"}')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'before  after')
+
+    def test_ordinary_json_function_key_remains_public_text(self):
+        raw = 'result {"function":{"nested":true},"value":1} done'
+        out = self.parse([raw[:18], raw[18:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
 
 class ContextCaptureFixture(unittest.TestCase):
@@ -435,6 +459,14 @@ class WorkerFixture(unittest.TestCase):
         self.assertGreaterEqual(len(deltas), 2, events)
         self.assertEqual("".join(deltas), "Hello streamed")
         self.assertEqual(events[-1]["data"]["text"], "Hello streamed")
+
+    def test_real_streaming_scrubs_inline_reasoning_before_public_deltas(self):
+        self.hello()
+        self.request("agent.start", {"ctx": {"threadId": "stream-reasoning", "runId": "one"}, "modelId": "fixture-model", "prompt": "STREAM_REASONING_FIXTURE", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("stream-reasoning")})
+        events = self.until_settled()
+        deltas = [event["data"]["args"][0] for event in events if event.get("event") == "assistant_delta" and event.get("data", {}).get("args") and isinstance(event["data"]["args"][0], str)]
+        self.assertEqual("".join(deltas), "public answer", events)
+        self.assertNotIn("private reasoning", "".join(deltas))
 
     def test_parent_instance_and_source_iteration_counter_survive_turns(self):
         self.hello()

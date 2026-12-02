@@ -139,8 +139,10 @@ class ACPStreamParser:
             if calls and not cleaned:
                 for call in calls:
                     out.append(("tool_call", call))
-            elif isinstance(obj, dict) and (obj.get("type") == "function" or isinstance(obj.get("function"), dict)):
-                # A complete but malformed function-call object is protocol syntax, not prose.
+            elif (isinstance(obj, dict) and isinstance(obj.get("id"), str)
+                  and obj.get("type") == "function" and isinstance(obj.get("function"), dict)):
+                # A complete but malformed bare function-call envelope is protocol syntax,
+                # not prose. Ordinary JSON that merely contains a function key remains public.
                 pass
             else:
                 out.append(("text", raw))
@@ -152,16 +154,25 @@ class ACPStreamParser:
         while self.buffer:
             if self.in_tool:
                 end = self.buffer.find(self.CLOSE)
-                if end < 0:
+                calls = []
+                consumed = -1
+                while end >= 0:
+                    body = self.buffer[:end]
+                    candidate, _cleaned = self.extract_tool_calls(self.OPEN + body + self.CLOSE)
+                    if candidate:
+                        calls = candidate
+                        consumed = end + len(self.CLOSE)
+                        break
+                    end = self.buffer.find(self.CLOSE, end + len(self.CLOSE))
+                if consumed < 0:
                     if final:
-                        # An unterminated protocol block is internal syntax, not public prose.
+                        # An unterminated or malformed protocol block is internal syntax,
+                        # not public prose.
                         self.buffer = ""
                     break
-                body = self.buffer[:end]
-                calls, _cleaned = self.extract_tool_calls(self.OPEN + body + self.CLOSE)
                 for call in calls:
                     out.append(("tool_call", call))
-                self.buffer = self.buffer[end + len(self.CLOSE):]
+                self.buffer = self.buffer[consumed:]
                 self.in_tool = False
                 continue
             start = self.buffer.find(self.OPEN)
@@ -178,11 +189,12 @@ class ACPStreamParser:
                     hold = size
             text = self.buffer[:-hold] if hold else self.buffer
             remainder = self._emit_text_or_json(text, out, final)
-            self.buffer = remainder + (self.OPEN[:hold] if hold and not remainder else "")
             if remainder:
-                # A possible bare JSON object is incomplete; keep the tag-prefix calculation
-                # for the bytes after it when more input arrives.
-                self.buffer = remainder
+                # The incomplete JSON object owns every following byte until the original
+                # decoder can classify it; a suffix resembling a tag prefix may be string data.
+                self.buffer = remainder + (self.OPEN[:hold] if hold else "")
+            else:
+                self.buffer = self.OPEN[:hold] if hold else ""
             break
         return out
 
@@ -336,6 +348,7 @@ class Worker:
         _bind_worker_config(config)
         from agent.acp_client import ACPClient
         from agent.acp_openai_bridge import extract_tool_calls_from_text
+        from agent.think_scrubber import StreamingThinkScrubber
         from providers.base import ProviderProfile
         from providers import register_provider
         worker = self
@@ -373,6 +386,7 @@ class Worker:
                 model = kwargs.get("model") or client_self.placeholder_model
                 events = queue.Queue()
                 parser = ACPStreamParser(extract_tool_calls_from_text)
+                think_scrubber = StreamingThinkScrubber()
                 cancelled = threading.Event()
                 state = {"done": False, "saw_tool": False}
 
@@ -403,7 +417,9 @@ class Worker:
                             if kind == "delta":
                                 for part_kind, value in parser.feed(payload):
                                     if part_kind == "text":
-                                        yield client_self._stream_chunk(model, text=value)
+                                        visible = think_scrubber.feed(value)
+                                        if visible:
+                                            yield client_self._stream_chunk(model, text=visible)
                                     else:
                                         state["saw_tool"] = True
                                         yield client_self._stream_chunk(model, call=value)
@@ -411,10 +427,15 @@ class Worker:
                             if kind == "done":
                                 for part_kind, value in parser.flush():
                                     if part_kind == "text":
-                                        yield client_self._stream_chunk(model, text=value)
+                                        visible = think_scrubber.feed(value)
+                                        if visible:
+                                            yield client_self._stream_chunk(model, text=visible)
                                     else:
                                         state["saw_tool"] = True
                                         yield client_self._stream_chunk(model, call=value)
+                                visible_tail = think_scrubber.flush()
+                                if visible_tail:
+                                    yield client_self._stream_chunk(model, text=visible_tail)
                                 finish = "tool_calls" if state["saw_tool"] else "stop"
                                 yield client_self._stream_chunk(model, finish_reason=finish)
                                 yield client_self._stream_chunk(model, usage=getattr(payload, "usage", None))
