@@ -30,7 +30,7 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { committedVisualSignature, inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowArchitecture, LinkedWorkflowTrace, mapActionPayload, ReleaseInspectionContext, SharedTraceLogs, SigningDocumentContext, SigningReviewContext, signingImageGrantFingerprint, statePath, useChoiceValidation, useTaskAction, type ActionStatePreflight, type ReleaseFocus, type SigningDocument, type SigningImageAccess } from './task-context';
+import { committedVisualSignature, inputPath, LinkedPlaceComparison, LinkedVisit, LinkedWorkflowArchitecture, LinkedWorkflowTrace, mapActionPayload, StaleMigrationReady, ReleaseInspectionContext, SharedTraceLogs, SigningDocumentContext, SigningReviewContext, signingImageGrantFingerprint, statePath, useChoiceValidation, useTaskAction, type ActionStatePreflight, type ReleaseFocus, type SigningDocument, type SigningImageAccess } from './task-context';
 import { Disclosure } from './TaskDisclosure';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
@@ -155,22 +155,30 @@ function compactMigrationReview(
   evidence: SurfaceSpec['elements'][string] | undefined,
   elements: SurfaceSpec['elements'],
 ) {
-  if (!isChangedRecordTabs(records, elements) || graph?.type !== 'RelationshipGraph' ||
+  if (!records || !isChangedRecordTabs(records, elements) || graph?.type !== 'RelationshipGraph' ||
       graph.props.orientation !== 'horizontal' || graph.props.highlightSelection !== true ||
       typeof graph.props.dataBinding !== 'string' || typeof graph.props.stateKey !== 'string' ||
-      graph.props.stateKey !== records?.props.stateKey) return null;
+      graph.props.stateKey !== records.props.stateKey) return null;
   const passive = (node: typeof sql) => node?.type === 'Disclosure' &&
     [node.props.onOpenActionId, node.props.dataBinding, node.props.text, node.props.content].every(value => value === undefined);
   if (!passive(sql) || !passive(evidence) || sql?.children?.length !== 1 || evidence?.children?.length !== 5) return null;
   const code = elements[sql.children[0]!];
   if (code?.type !== 'Code' || string(code.props.language).toLowerCase() !== 'sql' || code.children?.length) return null;
   const [status, count, progress, timeline, chart] = evidence.children.map(id => elements[id]);
-  return status?.type === 'Status' && count?.type === 'Metric' && progress?.type === 'Progress' &&
-    timeline?.type === 'Timeline' && chart?.type === 'Chart' && chart.props.kind === 'bar' &&
-    chart.props.title === 'Rows by table' && chart.props.xKey === 'name' && chart.props.yKey === 'value' &&
-    typeof chart.props.rowsBinding === 'string' && chart.props.rowsBinding.length > 0 &&
-    [status, count, progress, timeline, chart].every(node => !node.children?.length)
-    ? { count: count.props, progress: progress.props } : null;
+  if (status?.type !== 'Status' || count?.type !== 'Metric' || progress?.type !== 'Progress' ||
+    timeline?.type !== 'Timeline' || chart?.type !== 'Chart' || chart.props.kind !== 'bar' ||
+    chart.props.title !== 'Rows by table' || chart.props.xKey !== 'name' || chart.props.yKey !== 'value' ||
+    typeof chart.props.rowsBinding !== 'string' || chart.props.rowsBinding.length === 0 ||
+    [status, count, progress, timeline, chart].some(node => node.children?.length)) return null;
+
+  const assignmentLabels = new Set(list(records.props.labels).filter((label, index) => {
+    const columns = list(elements[records.children?.[index] ?? '']?.props.columns);
+    return label !== 'workspaces' && columns.some(column => {
+      const { key, label } = obj(column);
+      return key === 'workspace_id' || (key === 'workspace' && label === 'workspace_id');
+    });
+  }));
+  return { count: count.props, progress: progress.props, records: records.props, chart: chart.props, assignmentLabels };
 }
 
 function useMigrationAmount(props: Record<string, unknown>) {
@@ -178,17 +186,61 @@ function useMigrationAmount(props: Record<string, unknown>) {
   return props.rowsBinding === undefined && props.dataBinding === undefined ? props.value : source;
 }
 
-function MigrationEvidence({ count, progress, children }: {
-  count: Record<string, unknown>; progress: Record<string, unknown>; children: ReactNode;
+type MigrationTabState = ReturnType<typeof tabStateData.parse>;
+
+function useTabState(binding: unknown) {
+  const store = useStateStore();
+  return tabStateData.safeParse(typeof binding === 'string' ? store.get(inputPath(binding)) : undefined);
+}
+
+function stockMigrationReviewPhase(source: MigrationTabState | undefined, labels: unknown[]) {
+  if (!source || source.title || labels.length === 0 || source.items.length !== labels.length ||
+    new Set(labels).size !== labels.length ||
+    !labels.every(label => source.items.some(item => item.label === label)) ||
+    !source.items.every(item => item.status === 'neutral' || item.status === 'success')) return;
+  const reviewed = source.items.filter(item => item.status === 'success').length;
+  if (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments' && reviewed === 0) return 'neutral';
+  if (source.status === 'running' && source.detail === 'Inspect the accepted assignments' && reviewed > 0 && reviewed < labels.length) return 'running';
+  if (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && reviewed === labels.length) return 'success';
+}
+
+function matchesReviewedAssignmentRows(source: MigrationTabState, counts: unknown, assignmentLabels: ReadonlySet<unknown>, supplied: number, reviewed: number) {
+  if (!Array.isArray(counts) || counts.length !== source.items.length) return false;
+  const seen = new Set<string>();
+  let totalRows = 0, reviewedRows = 0, reviewedAssignment = false;
+  for (const row of counts) {
+    const { name, value } = obj(row);
+    const tab = source.items.find(item => item.label === name);
+    if (!tab || seen.has(tab.label) || typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return false;
+    seen.add(tab.label);
+    totalRows += value;
+    if (tab.status === 'success') {
+      reviewedRows += value;
+      if (assignmentLabels.has(tab.label) && value > 0) reviewedAssignment = true;
+    }
+  }
+  return seen.has('workspaces') && reviewedAssignment && totalRows === supplied && reviewedRows === reviewed;
+}
+
+function MigrationEvidence({ count, progress, records, chart, assignmentLabels, children }: {
+  count: Record<string, unknown>; progress: Record<string, unknown>; records: Record<string, unknown>;
+  chart: Record<string, unknown>; assignmentLabels: ReadonlySet<unknown>; children: ReactNode;
 }) {
   const supplied = useMigrationAmount(count), reviewed = useMigrationAmount(progress);
+  const tabState = useTabState(records.statusBinding), counts = useData(chart);
   const omitTotal = count.label === 'Supplied records' && (count.unit === undefined || count.unit === '') &&
     progress.label === 'Reviewed records' && typeof supplied === 'number' && Number.isSafeInteger(supplied) &&
     supplied > 0 && supplied === progress.max && typeof reviewed === 'number' && Number.isSafeInteger(reviewed) &&
     reviewed >= 0 && reviewed <= supplied;
+  const phase = tabState.success ? stockMigrationReviewPhase(tabState.data, list(records.labels)) : undefined;
+  const staleReady = omitTotal && typeof progress.dataBinding === 'string' && reviewed > 0 &&
+    ((phase === 'running' && reviewed < supplied) || (phase === 'success' && reviewed === supplied)) &&
+    tabState.success && matchesReviewedAssignmentRows(tabState.data, counts, assignmentLabels, supplied, reviewed);
   return <MigrationReviewSection.Provider value="evidence">
     <OmitMigrationTotal.Provider value={omitTotal}>
-      <div className="migration-evidence" data-repeated-total={omitTotal || undefined}>{children}</div>
+      <StaleMigrationReady.Provider value={staleReady}>
+        <div className="migration-evidence" data-repeated-total={omitTotal || undefined}>{children}</div>
+      </StaleMigrationReady.Provider>
     </OmitMigrationTotal.Provider>
   </MigrationReviewSection.Provider>;
 }
@@ -575,7 +627,7 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
   const workflowTabs = useContext(WorkflowInspectorTabs), section = useContext(MigrationReviewSection);
   const release = useContext(ReleaseInspectionContext);
   const recordViews = isChangedRecordTabs(element, elements);
-  const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
+  const [value, setValue] = useField(props, bindings), parsed = useTabState(props.statusBinding), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
   const [visited, setVisited] = useState<ReadonlySet<unknown>>(() => new Set([active]));
   const tabId = useId(), currentPanel = useRef<HTMLDivElement>(null), previousView = useRef(active);
@@ -606,20 +658,11 @@ function Tabs({ element, children, bindings }: ComponentRenderProps) {
     return () => { observer.disconnect(); node.removeEventListener('wheel', wheel); };
   }, [labels.length]);
   if (!visited.has(active)) setVisited(new Set(visited).add(active));
-  const parsed = tabStateData.safeParse(typeof props.statusBinding === 'string' ? store.get(`/inputs/${props.statusBinding}`) : undefined);
   const source = parsed.success ? parsed.data : undefined;
   const selected = source?.items.find(item => item.label === active);
-  const matchingMigrationTabs = section === 'records' && source && !source.title && labels.length > 0 &&
-    source.items.length === labels.length && labels.every(label => source.items.some(item => item.label === label)) &&
-    source.items.every(item => item.status === 'neutral' || item.status === 'success');
-  const reviewedTabs = source?.items.filter(item => item.status === 'success').length ?? 0;
-  const migrationRunning = matchingMigrationTabs && source.status === 'running' &&
-    source.detail === 'Inspect the accepted assignments' && reviewedTabs > 0 && reviewedTabs < labels.length;
-  const stockMigrationReview = matchingMigrationTabs && (
-    (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments' && reviewedTabs === 0) ||
-    migrationRunning ||
-    (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && reviewedTabs === labels.length)
-  );
+  const migrationPhase = section === 'records' ? stockMigrationReviewPhase(source, labels) : undefined;
+  const migrationRunning = migrationPhase === 'running';
+  const stockMigrationReview = migrationPhase !== undefined;
   const redundantMigrationHeader = section === 'records' && source && !source.title && (
     (source.status === 'neutral' && source.detail === 'Inspect the proposed assignments') || migrationRunning ||
     (source.status === 'success' && source.detail === 'All supplied assignments reviewed' && labels.length > 0 &&

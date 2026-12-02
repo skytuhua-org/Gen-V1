@@ -259,10 +259,20 @@ test('a simulated dev-server boot miss is recovered with a retry annotation', as
 const migrationTables = ['workspaces', 'users', 'projects', 'messages'] as const;
 type MigrationTable = typeof migrationTables[number];
 
-async function openStockMigration(page: Page, motion: 'full' | 'reduced' | 'off') {
+async function openStockMigration(page: Page, motion: 'full' | 'reduced' | 'off', {
+  layout = 'records-first', projectAssignments = true,
+}: { layout?: 'records-first' | 'schema-first'; projectAssignments?: boolean } = {}) {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
   const scene = taskDesignScenes().find(item => item.id === 'migration')!;
+  if (layout === 'schema-first') {
+    scene.spec.elements[scene.spec.root].children = ['outcome', 'schema', 'reviewSplit', 'summary'];
+    scene.spec.elements.reviewSplit = { type: 'Split', props: { ratio: .54 }, children: ['tables', 'sqlDetails'] };
+  }
+  if (!projectAssignments) {
+    const props = scene.spec.elements.projects.props;
+    props.columns = (props.columns as { key: string }[]).filter(column => column.key !== 'workspace');
+  }
   const snapshot = taskFixture(scene.spec, scene.inputs, { table: 'projects' });
   snapshot.settings.theme = 'dark';
   if (motion === 'off') snapshot.settings.preferences = { motion: 'off' };
@@ -299,6 +309,217 @@ async function openStockMigration(page: Page, motion: 'full' | 'reduced' | 'off'
   };
   return { artifact, tab, panel, publish, host };
 }
+
+async function watchMigrationStatusMotion(page: Page) {
+  type Cue = { title: string; outgoing: boolean; duration: number; opacity: number[] };
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    const cues: Cue[] = [];
+    Object.assign(window, { migrationResultCues: cues });
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches('.task-status') && this.closest('.migration-evidence') && animation.effect instanceof KeyframeEffect) {
+        cues.push({ title: this.textContent ?? '', outgoing: this.classList.contains('task-status-outgoing'),
+          duration: Number(animation.effect.getTiming().duration),
+          opacity: animation.effect.getKeyframes().map(frame => Number(frame.opacity)) });
+      }
+      return animation;
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { migrationResultCues: Cue[] }).migrationResultCues);
+}
+
+const migrationReady = 'Workspace assignments ready for review';
+const evidenceCases = [
+  { motion: 'full', layout: 'records-first' }, { motion: 'reduced', layout: 'records-first' },
+  { motion: 'off', layout: 'records-first' }, { motion: 'full', layout: 'schema-first' },
+] as const;
+for (const { motion, layout } of evidenceCases) test(`desktop compact migration evidence drops the obsolete ready row as assignments are reviewed (${motion}, ${layout})`, async ({ page }) => {
+  const cues = await watchMigrationStatusMotion(page);
+  const { artifact, tab, panel, publish, host } = await openStockMigration(page, motion, { layout });
+  const projects = tab('projects');
+  const evidence = artifact.locator('.migration-evidence');
+  const disclosure = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  const ready = evidence.getByText(migrationReady, { exact: true });
+  const progress = evidence.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+  await disclosure.press('Enter');
+  await expect(evidence.locator('.disclosure-branch-region')).toHaveAttribute('data-motion-phase', 'open');
+  await expect(disclosure).toBeFocused();
+  await expect(ready).toBeVisible();
+  await expect(progress).toHaveJSProperty('value', 0);
+  await expect(progress).toHaveJSProperty('max', 8);
+  const progressOffset = () => progress.evaluate(node => {
+    const section = node.closest('.migration-evidence')!.getBoundingClientRect();
+    return node.getBoundingClientRect().top - section.top;
+  });
+  const originalOffset = await progressOffset();
+  const readyHeight = (await evidence.locator('.task-status-block').boundingBox())!.height;
+  expect(readyHeight).toBeGreaterThan(10);
+  const exactProgress = await progress.elementHandle(), exactTrigger = await disclosure.elementHandle();
+  const row = panel('projects').locator('tr[data-row-id=projects-1]');
+  const originalRow = await row.elementHandle();
+  expect(await cues()).toEqual([]);
+
+  await publish('users', 2);
+  await expect(artifact.getByText('2 of 6 assignments reviewed', { exact: true })).toBeVisible();
+  await expect(progress).toHaveJSProperty('value', 2);
+  await expect(ready).toBeHidden();
+  await publish('projects', 4);
+  await expect(artifact.getByText('4 of 6 assignments reviewed', { exact: true })).toBeVisible();
+  await expect(progress).toHaveJSProperty('value', 4);
+  await expect(progress).toHaveJSProperty('max', 8);
+  await expect(evidence.getByText('4 / 8', { exact: true })).toBeVisible();
+  await expect(tab('users')).toHaveAccessibleDescription('Reviewed');
+  await expect(projects).toHaveAccessibleDescription('Reviewed');
+  await expect(projects).toHaveAttribute('aria-selected', 'true');
+  await expect(row.locator('td[data-column-key=workspace] .task-table-value')).toHaveText('workspaces-1');
+  await expect(ready).toBeHidden();
+  expect(await progressOffset(), 'The removed neutral row no longer reserves space above progress')
+    .toBeLessThanOrEqual(originalOffset - readyHeight + 1);
+  await expect(disclosure).toBeFocused();
+  expect(await progress.evaluate((node, prior) => node === prior, exactProgress)).toBe(true);
+  expect(await disclosure.evaluate((node, prior) => node === prior, exactTrigger)).toBe(true);
+  expect(await row.evaluate((node, prior) => node === prior, originalRow)).toBe(true);
+  expect(await cues()).toEqual([]);
+
+  const result = 'Users and Projects review recorded';
+  host.setInput('result', { status: 'success', label: result });
+  await host.publish();
+  await expect(evidence.getByRole('status')).toHaveText(result);
+  await expect(disclosure).toBeFocused();
+  const expectedCues = motion === 'off' ? [] : [{ title: result, outgoing: false, duration: motion === 'reduced' ? 80 : 220, opacity: [.65, 1] }];
+  await expect.poll(cues).toEqual(expectedCues);
+  await expect(evidence.locator('.task-status-outgoing')).toHaveCount(0);
+  await expect(ready).toBeHidden();
+  expect(await cues()).toEqual(expectedCues);
+
+  const list = evidence.getByRole('list', { name: 'Rows by table', exact: true });
+  await expect(list.locator('li span')).toHaveText([...migrationTables]);
+  await expect(list.locator('li strong')).toHaveText(['2', '2', '2', '2']);
+  await expect(evidence.getByRole('heading', { name: 'Recorded events', exact: true })).toBeVisible();
+  await expect(evidence.getByText('Review source schema', { exact: true })).toBeVisible();
+  const chartSource = evidence.locator('.migration-counts summary');
+  await chartSource.press('Enter');
+  await expect(chartSource).toBeFocused();
+  const countSource = host.snapshot.data.find(input => input.id === 'input-counts')!.value;
+  await expect(evidence.locator('.migration-counts pre')).toBeVisible();
+  expect(JSON.parse(await evidence.locator('.migration-counts pre').innerText())).toEqual(countSource);
+  const sql = artifact.getByRole('button', { name: 'Inspect SQL', exact: true });
+  await sql.press('Enter');
+  await expect(sql).toBeFocused();
+  const sqlSource = host.snapshot.data.find(input => input.id === 'input-migrationSql')!.value;
+  await expect(artifact.locator('.code-block code')).toHaveText(String(sqlSource));
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await expect(projects).toHaveAttribute('aria-selected', 'true');
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
+test('desktop compact migration evidence distinguishes conflicting sources from completed review', async ({ page }) => {
+  const { artifact, tab, publish, host } = await openStockMigration(page, 'off');
+  const evidence = artifact.locator('.migration-evidence');
+  const disclosure = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  const ready = evidence.getByText(migrationReady, { exact: true });
+  const progress = evidence.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+  await disclosure.press('Enter');
+  await expect(ready).toBeVisible();
+  await publish('workspaces', 0);
+  await expect(tab('workspaces')).toHaveAccessibleDescription('Reviewed');
+  await expect(progress).toHaveJSProperty('value', 2);
+  await expect(artifact.getByText('0 of 6 assignments reviewed', { exact: true })).toBeVisible();
+  await expect(ready).toBeVisible();
+
+  await publish('users', 2);
+  await expect(progress).toHaveJSProperty('value', 4);
+  await expect(ready).toBeHidden();
+  const getInput = (binding: string) => host.snapshot.data.find(input => input.id === `input-${binding}`)!.value;
+  const tabs = getInput('migrationTabs') as { status: string; detail: string; items: { label: string; status: string }[] };
+  const disagree = [
+    ['count', 9],
+    ['progress', 3],
+    ['counts', migrationTables.map(name => ({ name, value: name === 'users' ? 1 : name === 'messages' ? 3 : 2 }))],
+    ['migrationTabs', { ...tabs, items: tabs.items.map(item => item.label === 'projects' ? { ...item, label: 'different projects' } : item) }],
+    ['migrationTabs', { ...tabs, detail: 'Compare reviewed assignments with the supplied source' }],
+  ] as const;
+  for (const [binding, value] of disagree) {
+    const valid = getInput(binding);
+    host.setInput(binding, value);
+    await host.publish();
+    await expect(ready, `Retain supplied status when ${binding} differs`).toBeVisible();
+    host.setInput(binding, valid);
+    await host.publish();
+    await expect(ready, `Reapply the compact evidence when ${binding} matches`).toBeHidden();
+  }
+  const neutral = getInput('result');
+  const customDetail = 'Check the published review before relying on assignment totals.';
+  host.setInput('result', { status: 'neutral', label: migrationReady, detail: customDetail });
+  await host.publish();
+  await expect(ready).toBeVisible();
+  await expect(evidence.getByText(customDetail, { exact: true })).toBeVisible();
+  const operation = { operationId: 'recorded-local-review', status: 'succeeded', description: 'Supplied operation receipt', result: { reviewed: 4 } };
+  host.setInput('result', operation);
+  await host.publish();
+  await expect(evidence.getByRole('status')).toHaveText(operation.description);
+  const receipt = evidence.locator('.task-status-receipt summary');
+  await receipt.press('Enter');
+  await expect(receipt).toBeFocused();
+  expect(JSON.parse(await evidence.locator('.task-status-receipt pre').innerText())).toEqual(operation);
+  await receipt.press('Enter');
+  await disclosure.focus();
+  host.setInput('result', neutral);
+  await host.publish();
+  await expect(ready).toBeHidden();
+
+  await publish('projects', 4);
+  await expect(progress).toHaveJSProperty('value', 6);
+  await expect(ready).toBeHidden();
+  await publish('messages', 6);
+  await expect(progress).toHaveJSProperty('value', 8);
+  await expect(artifact.getByText('6 of 6 assignments reviewed', { exact: true })).toBeVisible();
+  for (const name of migrationTables) await expect(tab(name)).toHaveAccessibleDescription('Reviewed');
+  await expect(ready, 'The obsolete ready message must not reappear at coherent completion').toBeHidden({ timeout: 1500 });
+  await expect(disclosure).toBeFocused();
+
+  host.setInput('progress', 7);
+  await host.publish();
+  await expect(evidence.getByText('7 / 8', { exact: true })).toBeVisible();
+  await expect(ready).toBeVisible();
+  host.setInput('progress', 8);
+  await host.publish();
+  await expect(evidence.getByText('8 / 8', { exact: true })).toBeVisible();
+  await expect(ready).toBeHidden();
+  const completed = 'Workspace assignment review recorded as complete';
+  host.setInput('result', { status: 'success', label: completed });
+  await host.publish();
+  await expect(evidence.getByRole('status')).toHaveText(completed);
+  await expect(ready).toBeHidden();
+  await expect(disclosure).toBeFocused();
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
+
+test('desktop compact migration evidence keeps ready when a reviewed table has no assignment column', async ({ page }) => {
+  const { artifact, tab, panel, publish, host } = await openStockMigration(page, 'off', { projectAssignments: false });
+  const evidence = artifact.locator('.migration-evidence');
+  const disclosure = evidence.getByRole('button', { name: 'Migration evidence', exact: true });
+  const ready = evidence.getByText(migrationReady, { exact: true });
+  const progress = evidence.getByRole('progressbar', { name: 'Reviewed records', exact: true });
+  await expect(panel('projects').getByRole('columnheader')).toHaveText(['id', 'name']);
+  await disclosure.press('Enter');
+  await expect(ready).toBeVisible();
+  await publish('projects', 2);
+  await expect(tab('projects')).toHaveAccessibleDescription('Reviewed');
+  await expect(progress).toHaveJSProperty('value', 2);
+  await expect(progress).toHaveJSProperty('max', 8);
+  await expect(evidence.getByText('2 / 8', { exact: true })).toBeVisible();
+  await expect(ready, 'A reviewed table without an authored workspace relationship is insufficient').toBeVisible({ timeout: 1500 });
+  await expect(disclosure).toBeFocused();
+
+  await publish('users', 4);
+  await expect(tab('users')).toHaveAccessibleDescription('Reviewed');
+  await expect(evidence.getByText('4 / 8', { exact: true })).toBeVisible();
+  await expect(ready).toBeHidden();
+  await expect(disclosure).toBeFocused();
+  expect(host.commands.filter(command => command.type === 'action.submit' || command.type === 'operation.approve')).toEqual([]);
+});
 
 async function watchMigrationTabMotion(page: Page) {
   await page.addInitScript(() => {

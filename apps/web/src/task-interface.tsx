@@ -6,7 +6,7 @@ import './task-interface.css';
 
 export { ArtifactTitle } from './task-context';
 export { RelationshipGraph } from './RelationshipGraph';
-import { committedVisualSignature, inputPath, SigningDocumentContext, SigningReviewContext, statePath, useChoiceValidation } from './task-context';
+import { committedVisualSignature, inputPath, StaleMigrationReady, SigningDocumentContext, SigningReviewContext, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
 import { useDocumentEvidence } from './document-evidence';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
@@ -228,7 +228,7 @@ export function Steps({ element, children }: ComponentRenderProps) {
 }
 
 export function Status({ element: { props } }: ComponentRenderProps) {
-  const store = useStateStore();
+  const store = useStateStore(), staleMigrationReady = useContext(StaleMigrationReady);
   const raw = typeof props.dataBinding === 'string' ? store.get(inputPath(props.dataBinding)) : { status: props.status, label: props.label, detail: props.detail };
   const parsed = statusData.safeParse(raw);
   const operation = operationStatusData.safeParse(raw);
@@ -241,10 +241,14 @@ export function Status({ element: { props } }: ComponentRenderProps) {
   const label = typeof props.label === 'string' ? props.label : op?.description || op?.kind || (parsed.success ? parsed.data.label : 'Operation');
   const status = op ? operationStatusKind[op.status] : parsed.success ? parsed.data.status : 'neutral';
   const detail = sourceDetail && sourceDetail.length > 180 ? `${sourceDetail.slice(0, 180)}…` : sourceDetail;
-  return <StatusPresentation view={{ label, status, detail }} receipt={props.presentation === 'receipt'} operation={Boolean(op)} raw={raw} />;
+  const hidden = staleMigrationReady && parsed.success && typeof props.dataBinding === 'string' &&
+    [props.label, props.detail, props.status, props.presentation].every(value => value === undefined) &&
+    parsed.data.status === 'neutral' && parsed.data.label === 'Workspace assignments ready for review' &&
+    parsed.data.detail === undefined;
+  return <StatusPresentation view={{ label, status, detail, hidden }} receipt={props.presentation === 'receipt'} operation={Boolean(op)} raw={raw} />;
 }
 
-type StatusView = { label: string; status: StatusKind; detail?: string };
+type StatusView = { label: string; status: StatusKind; detail?: string; hidden: boolean };
 function StatusPresentation({ view, receipt, operation, raw }: { view: StatusView; receipt: boolean; operation: boolean; raw: unknown }) {
   const current = useRef<HTMLDivElement>(null), previousElement = useRef<HTMLDivElement>(null);
   const previous = useRef(view), [leaving, setLeaving] = useState<StatusView | null>(null);
@@ -253,9 +257,10 @@ function StatusPresentation({ view, receipt, operation, raw }: { view: StatusVie
   useLayoutEffect(() => {
     const from = previous.current; previous.current = view;
     if (from.status === view.status) return;
+    if (view.hidden) { setLeaving(null); return; }
     let alive = true, frame = 0;
     const incoming = animateTask(current.current, [{ opacity: Math.min(.65,currentOpacity.current) }, { opacity: 1 }], TASK_MOTION.status);
-    if (reducedMotion()) { setLeaving(null); return () => { incoming?.cancel(); }; }
+    if (reducedMotion() || from.hidden) { setLeaving(null); return () => { incoming?.cancel(); }; }
     setLeaving(from);
     let outgoing: Animation | undefined;
     frame = requestAnimationFrame(() => {
@@ -266,5 +271,5 @@ function StatusPresentation({ view, receipt, operation, raw }: { view: StatusVie
   }, [signature]);
   useLayoutEffect(()=>{previous.current=view;});
   const content = (value: StatusView) => <><StatusIcon status={value.status} /><div><span>{value.label}</span>{value.detail && <small>{value.detail}</small>}</div></>;
-  return <div className={`task-status-block${receipt ? ' task-status-receipt-view' : ''}`}><div className="task-status-stack">{leaving && <div ref={previousElement} className={`task-status task-status-outgoing status-${leaving.status}`} aria-hidden="true" inert>{content(leaving)}</div>}<div ref={current} className={`task-status status-${view.status}`} role="status">{content(view)}</div></div>{operation && <details className="task-status-receipt"><summary>Operation details</summary><pre>{JSON.stringify(raw, null, 2)}</pre></details>}</div>;
+  return <div className={`task-status-block${receipt ? ' task-status-receipt-view' : ''}`} hidden={view.hidden}><div className="task-status-stack">{leaving && <div ref={previousElement} className={`task-status task-status-outgoing status-${leaving.status}`} aria-hidden="true" inert>{content(leaving)}</div>}<div ref={current} className={`task-status status-${view.status}`} role="status">{content(view)}</div></div>{operation && <details className="task-status-receipt"><summary>Operation details</summary><pre>{JSON.stringify(raw, null, 2)}</pre></details>}</div>;
 }

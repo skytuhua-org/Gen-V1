@@ -8,6 +8,7 @@ export const LinkedWorkflowTrace = createContext(false);
 export const LinkedWorkflowArchitecture = createContext(false);
 export const LinkedPlaceComparison = createContext(false);
 export const LinkedVisit = createContext(false);
+export const StaleMigrationReady = createContext(false);
 export const ImageExportSource = createContext<string | null>(null);
 export type OriginalImageView = { stateKey: string; comparisonStateKey: string; resourceId: string; content: ReactNode };
 export const ImageOriginalInspection = createContext<OriginalImageView | null>(null);
