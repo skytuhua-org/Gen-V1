@@ -25,17 +25,19 @@
 .task-step-markers button { width:19px; height:28px; padding:8px 2px; border-radius:4px; }
 .task-step-markers button span { height:3px; width:100%; background:var(--border); border-radius:2px; }
 .task-step-markers button[aria-current="step"] span { background:var(--accent); }
-.task-field-rail{display:grid;gap:8px;min-width:0}
-.task-field-rail-heading{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;font-size:13px}
-.task-field-rail-heading span{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
-.task-field-rail ol{list-style:none;min-width:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-.task-field-rail li{position:relative;min-width:0}
-.task-field-rail .task-field-rail-item{position:relative;width:100%;height:100%;min-width:0;min-height:44px;display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:7px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;text-align:left;color:var(--text);font-size:12px;background:transparent;transition:background-color var(--ui-motion-hover) var(--ui-ease-enter)}
+.task-field-rail{min-width:0}
+.task-field-rail ol{display:flex;flex-wrap:wrap;gap:4px;list-style:none;min-width:0;padding:0;margin:0}
+.task-field-rail li{flex:1 1 auto;min-width:0;max-width:100%}
+.task-field-rail .task-field-rail-item{
+ display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:100%;min-width:0;min-height:36px;padding:5px 7px;
+ border:1px solid var(--border);border-radius:7px;text-align:start;color:var(--text);font-size:12px;background:transparent;
+ transition:background-color var(--ui-motion-hover) var(--ui-ease-enter);
+}
 .task-field-rail .task-field-rail-item:hover{background:var(--subtle)}
 .task-field-rail .task-field-rail-item[aria-current=step]{background:var(--accent-soft);border-color:var(--control-border)}
-.task-field-rail-item small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
-.task-field-rail-item strong{overflow-wrap:anywhere}
-.task-field-rail-marker{position:relative;z-index:1;margin-top:1px;width:14px;height:14px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--control-border);background:var(--surface);color:var(--muted)}
+.task-field-rail .task-field-rail-item:focus-visible{outline-offset:-2px}
+.task-field-rail-item strong{min-width:0;overflow-wrap:anywhere}
+.task-field-rail-marker{flex:none;width:14px;height:14px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--control-border);background:var(--surface);color:var(--muted)}
 .task-field-rail-item[data-filled=true] .task-field-rail-marker{color:var(--success)}
 .task-field-rail-item[aria-current=step] .task-field-rail-marker{border-color:var(--accent)}
 .task-status { display:flex; align-items:flex-start; gap:8px; padding:9px 0; font-size:12px; line-height:1.5; }

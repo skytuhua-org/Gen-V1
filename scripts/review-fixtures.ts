@@ -50,8 +50,7 @@ export function signingSpec(resourceId: string): SurfaceSpec {
     notices: node('Panel', {}, ['emails']),
     emails: node('ChoiceList', { stateKey: 'email', label: 'Where should notices go?', options: [{ value: 'alex@studio.example', label: 'Work', detail: 'alex@studio.example' }, { value: 'alex@home.example', label: 'Personal', detail: 'alex@home.example' }], custom: { label: 'Something else', placeholder: 'An email address', inputType: 'email' } }),
     mark: node('SignaturePad', { stateKey: 'signature', nameStateKey: 'name', label: 'Add your signature', initialMode: 'generate' }),
-    review: node('Form', { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { name: 'name', email: 'email', signature: 'signature', accepted: 'accepted' } }, ['ready', 'accept']),
-    ready: node('Text', { text: 'Your details are ready. Review the prepared local export before saving.', size: 'sm' }),
+    review: node('Form', { actionId: 'sign', submitLabel: 'Sign & prepare export', payloadFromState: { name: 'name', email: 'email', signature: 'signature', accepted: 'accepted' } }, ['accept']),
     accept: node('Toggle', { stateKey: 'accepted', label: 'I have reviewed these details', required: true }),
   } };
 }

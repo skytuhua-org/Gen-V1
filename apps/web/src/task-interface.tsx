@@ -87,17 +87,27 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
   useLayoutEffect(() => {
     const field = fieldset.current;
     if (!field) return;
-    const sync = () => setEligible(previous => {
-      const next = computeEligible();
-      return previous === next ? previous : next;
-    });
+    const sync = () => setEligible(computeEligible());
+    // The pending artifact can remove its visibility attributes before the
+    // fieldset's inherited visibility transition finishes.
+    const syncVisibility = (event: TransitionEvent) => {
+      if (event.target === field && event.propertyName === 'visibility') sync();
+    };
     sync();
     const observer = new MutationObserver(sync);
-    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style'] });
+    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-artifact-measuring', 'data-artifact-pending'] });
     const resize = new ResizeObserver(sync);
     resize.observe(field);
+    field.addEventListener('transitionend', syncVisibility);
+    field.addEventListener('transitioncancel', syncVisibility);
     window.addEventListener('resize', sync);
-    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener('resize', sync); };
+    return () => {
+      observer.disconnect();
+      resize.disconnect();
+      field.removeEventListener('transitionend', syncVisibility);
+      field.removeEventListener('transitioncancel', syncVisibility);
+      window.removeEventListener('resize', sync);
+    };
   }, [scope?.active, disabled]);
   const describedBy = invalid ? errorId : undefined;
   const choiceInputProps = { 'aria-invalid': invalid || undefined, 'aria-describedby': describedBy } as const;
@@ -128,6 +138,7 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     return () => { mounted = false; };
   }, [store, stateKey, initialStep]);
   const panels = Children.toArray(children);
+  const rail = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null), previous = useRef(current);
   const [leaving, setLeaving] = useState<number | null>(null);
   const height = useRef<ReturnType<typeof createSpringValue> | undefined>(undefined), initialized = useRef(false), opacity = useRef(new Map<number,number>());
@@ -136,7 +147,12 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     const shell=content.current!,outgoing=shell.children[from] as HTMLElement,incoming=shell.children[current] as HTMLElement;
     if (!outgoing || !incoming) { setLeaving(null); return; }
     if(!height.current)height.current=createSpringValue(shell.getBoundingClientRect().height,value=>{shell.style.height=`${value}px`;},()=>{shell.dataset.heightPhase='settled';});
-    const measure=()=>{shell.dataset.heightPhase='moving';height.current!.to(incoming.getBoundingClientRect().height,!initialized.current||reducedMotion());initialized.current=true;};
+    const measure = () => {
+      const spring = height.current!;
+      spring.to(incoming.getBoundingClientRect().height, !initialized.current || reducedMotion());
+      shell.dataset.heightPhase = spring.active ? 'moving' : 'settled';
+      initialized.current = true;
+    };
     measure();const observer=new ResizeObserver(measure);observer.observe(incoming);
     const stopObservingMotion=observeMotionPolicy(policy=>{if(policy!=='full')measure();});
     let active=true;const animations:Animation[]=[];
@@ -157,6 +173,12 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
   useLayoutEffect(()=>()=>height.current?.dispose(),[]);
   const id = useId();
   const go = (index: number) => store.set(statePath(stateKey), steps[index].key);
+  const goFromPager = (index: number, trigger: HTMLButtonElement) => {
+    if (fieldRail && document.activeElement === trigger && (index === 0 || index === steps.length - 1)) {
+      rail.current?.querySelectorAll('button')[index]?.focus({ preventScroll: true });
+    }
+    go(index);
+  };
   const fieldStates = fieldRail ? steps.map(step => {
     if (!step.valueStateKey) return null;
     const field = store.get(statePath(step.valueStateKey));
@@ -164,16 +186,17 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
   }) : [];
   const fieldCount = fieldStates.filter(state => state !== null).length;
   return <section className="task-steps" data-presentation={presentation} aria-label="Current task step">
-    {fieldRail ? <nav className="task-field-rail" aria-label="Document fields">
-      <div className="task-field-rail-heading"><strong>Agreement fields</strong>{fieldCount > 0 && <span>{fieldStates.filter(Boolean).length} of {fieldCount} filled</span>}</div>
+    {fieldRail ? <nav ref={rail} className="task-field-rail" aria-label="Document fields" aria-describedby={fieldCount ? `${id}-progress` : undefined}>
+      {fieldCount > 0 && <span id={`${id}-progress`} className="sr-only">{fieldStates.filter(Boolean).length} of {fieldCount} filled</span>}
       <ol>
         {steps.map((step, index) => {
           const filled = fieldStates[index], status = filled === null ? null : filled ? 'Filled' : 'Needs input';
           const detailId = `${id}-field-${index}`;
           return <li key={step.key}>
-            <button type="button" className="task-field-rail-item" aria-label={`Go to ${step.label}`} aria-current={index === current ? 'step' : undefined} aria-describedby={status ? detailId : undefined} data-filled={filled === true} onClick={() => go(index)}>
-              <span className="task-field-rail-marker" aria-hidden="true">{filled && <Check size={11}/>}</span>
-              <span><strong>{step.label}</strong>{status && <small id={detailId}>{status}</small>}</span>
+            <button type="button" className="task-field-rail-item" aria-label={`Go to ${step.label}`} aria-current={index === current ? 'step' : undefined} aria-describedby={status ? detailId : undefined} data-filled={filled ?? undefined} onClick={() => go(index)}>
+              {filled !== null && <span className="task-field-rail-marker" aria-hidden="true">{filled && <Check size={10}/>}</span>}
+              <strong>{step.label}</strong>
+              {status && <span id={detailId} className="sr-only">{status}</span>}
             </button>
           </li>;
         })}
@@ -182,9 +205,9 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
     {steps[current].description && <p className="task-step-description">{steps[current].description}</p>}
     <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{panel}</div>)}</div>
     <nav className="task-step-navigation" aria-label="Task steps">
-      <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={() => go(current - 1)}><ArrowLeft size={13} />Back</button>
+      <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={event => goFromPager(current - 1, event.currentTarget)}><ArrowLeft size={13} />Back</button>
       {!fieldRail && <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>}
-      {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" aria-description={fieldRail?`Go to ${steps[current+1].label}`:undefined} onClick={() => go(current + 1)}>{fieldRail?steps[current+1].label:'Next'}<ArrowRight size={13} /></button>}
+      {current < steps.length - 1 && <button type="button" className="quiet task-step-next" aria-label="Next step" aria-description={fieldRail?`Go to ${steps[current+1].label}`:undefined} onClick={event => goFromPager(current + 1, event.currentTarget)}>{fieldRail?steps[current+1].label:'Next'}<ArrowRight size={13} /></button>}
     </nav>
   </section>;
 }

@@ -133,7 +133,8 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
     if (drawing.current && drawing.current.strokes.flat().length < MAX_SIGNATURE_POINTS) { drawing.current.strokes.at(-1)!.push(cursor.current); saveStrokes(); }
     paint.current?.();
   };
-  const preview = pendingUrl || imageUrl || previewDataUrl;
+  const showGeneratedPreview = mode === 'generate' && previewOnly;
+  const preview = pendingUrl || imageUrl || (showGeneratedPreview ? previewDataUrl : '');
   const revealGenerated = (image: HTMLImageElement) => {
     if (mode !== 'generate' || revealRequest.current === revealed.current) return;
     revealed.current = revealRequest.current; revealAnimation.current?.cancel();
@@ -153,8 +154,11 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
       {mode === 'draw' ? <canvas ref={canvas} className="signature-canvas" tabIndex={0} role="application" aria-label="Draw visual signature" aria-describedby={`${id}-help`} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} onKeyDown={keyDown} /> : mode === 'generate' ? <div ref={reveal} className="signature-image-preview">{imagePreview}</div> : <label className={`signature-upload ${preview ? 'has-signature' : ''}`}>{preview ? imagePreview : <><Upload size={20} /><strong>Upload your signature</strong><span>PNG up to 2 MiB</span></>}<input type="file" accept="image/png" aria-label="Upload PNG signature" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} /></label>}
       <div className="signature-well-tools">{mode === 'generate' ? <button type="button" disabled={!ready || !name.trim()} onClick={() => generate(name, (style + 1) % styles.length)}>Another style</button> : <>{mode === 'draw' && <button type="button" aria-label="Undo last signature stroke" disabled={signature?.kind !== 'drawn'} onClick={undo}><Undo2 size={12} />Undo</button>}<button type="button" onClick={clear}><Eraser size={12} />Clear</button></>}</div>
     </div>
-    {previewOnly && <div className="signature-preview-caption">Preview — choose "Use this signature" to save</div>}
-    <div className="signature-controls">{pendingUrl && <span role="status">Saving signature…</span>}{previewOnly && mode === 'generate' && <button type="button" className="signature-use-preview" onClick={persistPreview}>Use this signature</button>}{mode === 'generate' && <button type="button" aria-expanded={editingName} aria-controls={`${id}-name-editor`} onClick={() => setEditingName(value => !value)}>Edit name</button>}</div>
+    {(pendingUrl || mode === 'generate') && <div className="signature-controls">
+      {pendingUrl ? <span role="status">Saving signature…</span> : showGeneratedPreview && <span>Preview</span>}
+      {showGeneratedPreview && <button type="button" className="signature-use-preview" onClick={persistPreview}>Use this signature</button>}
+      {mode === 'generate' && <button type="button" aria-expanded={editingName} aria-controls={`${id}-name-editor`} onClick={() => setEditingName(value => !value)}>Edit name</button>}
+    </div>}
     {mode === 'generate' && editingName && <div id={`${id}-name-editor`} className="signature-name-editor"><label htmlFor={`${id}-name`}>Type your name</label><input id={`${id}-name`} className="signature-name-input" maxLength={200} value={name} placeholder="Your full name" autoComplete="name" disabled={!ready} onChange={event => queueGenerate(event.target.value)} /></div>}
     {(stateError || error || assets?.error(stateKey)) && <p className="document-error" role="status">{stateError || error || assets?.error(stateKey)}{assets?.error(stateKey) && <button type="button" onClick={() => assets.retry()}>Retry signature upload</button>}</p>}
     <details className="signature-help"><summary>Signature help</summary><p id={`${id}-help`}>Draw with your pointer, or use arrow keys to move, Enter to start or end a stroke, Backspace to undo and Delete to clear. A visual mark only; no certificate or digital signature.</p></details>

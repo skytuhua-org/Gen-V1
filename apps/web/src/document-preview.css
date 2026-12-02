@@ -48,7 +48,6 @@
 .signature-controls>span { margin-right:auto; }
 .signature-controls button { padding:3px 0; border:0; background:transparent; color:var(--muted,#717177); font-size:11px; cursor:pointer; }
 .signature-controls button:hover { color:var(--text,#202023); }
-.signature-preview-caption { padding-top:var(--ui-space-2,8px); color:var(--text-secondary,var(--muted,#717177)); font-size:12px; font-weight:400; line-height:1.5; }
 .signature-controls .signature-use-preview { height:28px; padding:0 var(--ui-space-3,12px); border:1px solid var(--control-border); border-radius:6px; background:var(--surface,#fff); color:var(--text,#202023); font-size:12px; font-weight:500; }
 .signature-help { margin:7px 0 0; color:var(--muted,#717177); line-height:1.5; font-size:11px; }
 .signature-help summary { width:fit-content; cursor:pointer; }

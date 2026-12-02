@@ -1,5 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import type { Snapshot } from '../../packages/contracts';
+import { taskDesignScenes } from '../../scripts/task-design-scenes';
 import { createSigningPdfFixture } from './document-preview-fixture';
 import { serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 
@@ -14,7 +16,7 @@ const signingSpec = (fit?: 'width' | 'page'): TaskSpec => ({ root: 'pair', eleme
 test('generated mount preview stays local until explicitly used',async({page})=>{
  const fixture=await signingFixture(page,undefined,{step:'signature'});await page.goto('/');
  const signature=page.getByRole('region',{name:'Add your signature',exact:true}),use=signature.getByRole('button',{name:'Use this signature',exact:true});
- await expect(signature.getByText('Preview — choose "Use this signature" to save',{exact:true})).toBeVisible();
+ await expect(signature.getByText('Preview',{exact:true})).toBeVisible();
  await expect(use).toBeVisible();
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  expect(fixture.images.size).toBe(0);
@@ -98,10 +100,10 @@ test('a delayed PNG decode cannot replace a newer drawn mark',async({page})=>{
  await page.evaluate(async()=>{(window as unknown as {releaseMarkDecode:()=>void}).releaseMarkDecode();await new Promise(requestAnimationFrame);});await expect(signature.getByText('Saving signature…',{exact:true})).toHaveCount(0);expect(host.images.size).toBe(0);expect((host.snapshot.userStates[0].values.signature as {kind:string}).kind).toBe('drawn');
 });
 
-async function signingFixture(page: Page, fit?: 'width' | 'page', values: Record<string, unknown> = {}) {
-  const snapshot = taskFixture(signingSpec(fit), {}, { name: 'Alex Morgan', step: 'notices', ...values });
+async function signingFixture(page: Page, fit?: 'width' | 'page', values: Record<string, unknown> = {}, options: { snapshot?: Snapshot; pages?: number } = {}) {
+  const snapshot = options.snapshot ?? taskFixture(signingSpec(fit), {}, { name: 'Alex Morgan', step: 'notices', ...values });
   const fixture = await serveTaskFixture(page, snapshot);
-  const pdf = await createSigningPdfFixture({ pages: 1 }), images = new Map<string, Buffer>();
+  const pdf = await createSigningPdfFixture({ pages: options.pages ?? 1 }), images = new Map<string, Buffer>();
   let downloads = 0;
   await page.route('**/api/resources/**', route => {
     const id = new URL(route.request().url()).pathname.split('/')[3];
@@ -405,3 +407,237 @@ test('a rejected step-form action renders inline role=alert and the run stays re
   expect(await alert.evaluate(element => element.getAnimations().length)).toBe(0);
 });
 
+type Motion='full'|'reduced'|'off';
+type StepCue={duration:number;properties:string[]};
+type AgreementDraftGate={armed:boolean;release?:()=>void};
+
+function activeSignatureBox(preview:Locator){
+ return preview.evaluate(panel=>{
+  const highlight=panel.querySelector('.document-active-field');
+  const frame=highlight?.closest('.document-preview-page');
+  if(!highlight||!frame)return null;
+  const box=highlight.getBoundingClientRect(),page=frame.getBoundingClientRect();
+  return {width:Math.round(box.width/page.width*1000),height:Math.round(box.height/page.height*1000)};
+ });
+}
+
+async function agreementFixture(page:Page,motion:Motion){
+ const scene=taskDesignScenes().find(item=>item.id==='document')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.artifacts[0].actions.sign={kind:'agent'};
+ snapshot.messages[0].role='user';
+ snapshot.messages[0].content=scene.request;
+ snapshot.threads[0].title=scene.threadTitle??scene.title;
+ snapshot.threads[0].projectName='Task-specific interface review';
+ snapshot.settings.theme=motion==='reduced'?'light':'dark';
+ if(motion==='off')snapshot.settings.preferences={motion:'off'};
+ snapshot.resources.push({id:'agreement',threadId:'task-thread',kind:'attachment',path:'C:/synthetic-recording/agreement',label:'agreement.pdf',writable:false,createdAt:'2026-11-01T00:00:00Z'});
+ const host=await signingFixture(page,undefined,{}, {snapshot,pages:2});
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ await page.setViewportSize({width:1920,height:1080});
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ await page.goto('/');
+ expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+ const preview=page.locator('.document-preview');
+ await expect(preview).toHaveAttribute('data-preview-state','ready',{timeout:20000});
+ return {host,pngs:host.images,preview,pdfReads:host.downloads};
+}
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop saved agreement uses one field rail and preserves the PDF (${motion})`,async({page})=>{
+ await page.addInitScript(()=>{
+  const cues:StepCue[]=[];
+  Object.assign(window,{agreementStepCues:cues});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.matches('.task-step-content > [role=group]')&&Array.isArray(frames))cues.push({
+    duration:Number(animation.effect?.getTiming().duration),properties:[...new Set(frames.flatMap(frame=>Object.keys(frame)))],
+   });
+   return animation;
+  };
+ });
+ const {host,pngs,preview,pdfReads}=await agreementFixture(page,motion);
+ const rail=page.getByRole('navigation',{name:'Document fields',exact:true});
+ const contractor=rail.getByRole('button',{name:'Go to Contractor',exact:true});
+ const notices=rail.getByRole('button',{name:'Go to Notices',exact:true});
+ const signature=rail.getByRole('button',{name:'Go to Signature',exact:true});
+ const review=rail.getByRole('button',{name:'Go to Review',exact:true});
+ const railBoxes=await Promise.all([contractor,notices,signature,review].map(button=>button.boundingBox()));
+ const y=railBoxes[0]!.y;
+ expect.soft(railBoxes.map(box=>box!.y),'All four direct field controls share one desktop row').toEqual([y,y,y,y]);
+ const visibleCopy=await rail.evaluate(node=>[...node.querySelectorAll('strong,small,span')]
+  .filter(item=>!item.closest('.sr-only')&&item.getBoundingClientRect().width>1)
+  .map(item=>item.textContent?.trim()));
+ for(const label of ['Agreement fields','Filled','Needs input'])expect.soft(visibleCopy,'The rail presents one label for each step').not.toContain(label);
+ const total=rail.getByText('2 of 3 filled',{exact:true});
+ await expect(total).toHaveCount(1);
+ expect.soft(await total.evaluate(node=>Boolean(node.closest('.sr-only'))),'The aggregate is available to assistive technology without a redundant visual label').toBe(true);
+ await expect(rail).toHaveAccessibleDescription('2 of 3 filled');
+ const mark=(name:'contractor'|'signature')=>(name==='contractor'?contractor:signature).locator('.task-field-rail-marker');
+ await expect(mark('contractor').locator('svg')).toHaveCount(1);
+ await expect(mark('signature')).toHaveCount(1);
+ await expect(mark('signature').locator('svg')).toHaveCount(0);
+ expect.soft(await review.locator('.task-field-rail-marker').count(),'Review has no field completion marker').toBe(0);
+ await expect(contractor).toHaveAccessibleDescription('Filled');
+ await expect(notices).toHaveAccessibleDescription('Filled');
+ await expect(signature).toHaveAccessibleDescription('Needs input');
+ await expect(contractor).toHaveAttribute('aria-current','step');
+ const company=page.getByRole('radio',{name:/^Acme Studio LLC/});
+ await expect(company).toBeEnabled();
+ await company.check();
+ const stage=page.locator('.task-step-content');
+ const firstPanel=await stage.locator(':scope > [role=group]').first().elementHandle();
+ await expect.soft(stage,'The initial same-target measurement settles').toHaveAttribute('data-height-phase','settled',{timeout:3500});
+ const pdfCanvas=await preview.locator('canvas').elementHandle();
+ const dimensions=await preview.boundingBox();
+ const next=page.getByRole('button',{name:'Next step',exact:true});
+ const back=page.getByRole('button',{name:'Previous step',exact:true});
+ await next.press('Enter');
+ await expect(notices).toHaveAttribute('aria-current','step');
+ await expect(next).toBeFocused();
+ await expect(page.getByRole('radio',{name:/^Personal/})).toBeEnabled();
+ await page.getByRole('radio',{name:/^Personal/}).check();
+ await expect.poll(()=>host.snapshot.userStates[0].values.email).toBe('alex@home.example');
+ await expect(preview).toHaveAttribute('data-preview-state','ready');
+ await back.press('Enter');
+ await expect(contractor).toHaveAttribute('aria-current','step');
+ expect.soft(await contractor.evaluate(node=>node===document.activeElement),'Back endpoint focuses Contractor').toBe(true);
+ await expect(company).toBeChecked();
+ expect(await stage.locator(':scope > [role=group]').first().evaluate((node,prior)=>node===prior,firstPanel)).toBe(true);
+ await signature.press('Enter');
+ await expect(signature).toHaveAttribute('aria-current','step');
+ await expect(signature).toBeFocused();
+ const well=page.getByRole('region',{name:'Add your signature',exact:true});
+ const image=well.getByRole('img',{name:'Selected visual signature',exact:true});
+ const use=well.getByRole('button',{name:'Use this signature',exact:true});
+ const label=well.getByText('Preview',{exact:true});
+ await expect(image).toBeVisible();
+ await expect.poll(()=>image.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ await expect(use).toBeVisible();
+ expect.soft(await label.count(),'An uncommitted mark has a short Preview label').toBe(1);
+ if(await label.count()){
+  const labelBox=(await label.boundingBox())!,useBox=(await use.boundingBox())!;
+  expect(Math.abs(labelBox.y+labelBox.height/2-useBox.y-useBox.height/2)).toBeLessThanOrEqual(3);
+  expect(labelBox.x+labelBox.width).toBeLessThanOrEqual(useBox.x);
+ }
+ const originalPreview=await image.getAttribute('src');
+ expect(pngs.size).toBe(0);
+ expect(host.snapshot.userStates[0].values.signature).toBeUndefined();
+ await expect.poll(()=>activeSignatureBox(preview)).toEqual({width:490,height:76});
+ await well.getByRole('button',{name:'Upload',exact:true}).click();
+ await expect.soft(well.getByText('Upload your signature',{exact:true})).toBeVisible({timeout:1000});
+ expect.soft(await image.count(),'An uncommitted generated mark is kept out of Upload').toBe(0);
+ await expect(use).toHaveCount(0);
+ await expect(label).toHaveCount(0);
+ await well.getByRole('button',{name:'Generate',exact:true}).click();
+ await expect(image).toHaveAttribute('src',originalPreview!);
+ await expect(use).toBeVisible();
+ await well.getByRole('button',{name:'Draw',exact:true}).click();
+ const draw=well.getByRole('application',{name:'Draw visual signature',exact:true});
+ await expect(draw).toBeVisible();
+ await expect(use).toHaveCount(0);
+ await expect(label).toHaveCount(0);
+ expect.soft(await well.getByText(/Preview — choose/).count(),'Draw does not show an inactive Generate instruction').toBe(0);
+ expect.soft(await well.locator('.signature-controls').count(),'Empty Draw leaves no zero-child controls row').toBe(0);
+ await expect.soft(stage,'Switching to Draw settles the signature panel height').toHaveAttribute('data-height-phase','settled',{timeout:3500});
+ await draw.scrollIntoViewIfNeeded();
+ const drawBox=(await draw.boundingBox())!;
+ for(const offset of [.31,.53]){
+  await page.mouse.move(drawBox.x+drawBox.width*.18,drawBox.y+drawBox.height*offset);
+  await page.mouse.down();
+  await page.mouse.move(drawBox.x+drawBox.width*.68,drawBox.y+drawBox.height*(offset+.11),{steps:8});
+  await page.mouse.up();
+ }
+ const signatureState=()=>host.snapshot.userStates[0].values.signature as {kind:string;strokes?:{x:number;y:number}[][]}|undefined;
+ await expect.poll(()=>signatureState()?.strokes?.length).toBe(2);
+ expect(signatureState()?.kind).toBe('drawn');
+ for(const stroke of signatureState()!.strokes!){
+  expect(stroke.length).toBeGreaterThan(2);
+  expect(stroke.every(point=>point.x>=0&&point.x<=1&&point.y>=0&&point.y<=1)).toBe(true);
+ }
+ await expect(well.getByRole('button',{name:'Undo last signature stroke',exact:true})).toBeEnabled();
+ await expect(signature).toHaveAccessibleDescription('Filled');
+ await expect(rail.getByText('3 of 3 filled',{exact:true})).toHaveCount(1);
+ expect(pngs.size).toBe(0);
+ await next.press('Enter');
+ await expect(review).toHaveAttribute('aria-current','step');
+ expect.soft(await review.evaluate(node=>node===document.activeElement),'Next endpoint focuses Review').toBe(true);
+ await expect.soft(stage,'The final panel height settles').toHaveAttribute('data-height-phase','settled',{timeout:3500});
+ const reviewCheckbox=page.getByRole('checkbox',{name:'I have reviewed these details',exact:true});
+ const action=page.getByRole('button',{name:'Sign & prepare export',exact:true});
+ await expect(action).toBeDisabled();
+ await expect(reviewCheckbox).toBeVisible();
+ expect.soft(await page.getByText('Your details are ready. Review the prepared local export before saving.',{exact:true}).count()).toBe(0);
+ await reviewCheckbox.check();
+ await expect(action).toBeEnabled();
+ await back.press('Enter');
+ await expect(back).toBeFocused();
+ await expect(signature).toHaveAttribute('aria-current','step');
+ await signature.focus();
+ await next.evaluate(button=>(button as HTMLButtonElement).click());
+ await expect(review).toHaveAttribute('aria-current','step');
+ await expect(signature).toBeFocused();
+ await review.press('Enter');
+ await expect(review).toBeFocused();
+ await expect(reviewCheckbox).toBeChecked();
+ const cues=await page.evaluate(()=>(window as unknown as {agreementStepCues:StepCue[]}).agreementStepCues);
+ if(motion==='full'){
+  expect(cues.some(cue=>cue.duration>0&&cue.properties.includes('transform')&&cue.properties.includes('opacity'))).toBe(true);
+ }else{
+  expect(cues).toEqual([]);
+ }
+ expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+ expect(await preview.locator('canvas').evaluate((node,prior)=>node===prior,pdfCanvas)).toBe(true);
+ const after=await preview.boundingBox();
+ expect({w:after!.width,h:after!.height}).toEqual({w:dimensions!.width,h:dimensions!.height});
+ expect(pdfReads()).toBe(1);
+});
+
+test('desktop saved agreement retains signature focus when a pending PDF edit commits with motion off',async({page})=>{
+ await page.addInitScript(()=>{
+  const gate:AgreementDraftGate={armed:false};
+  Object.assign(window,{agreementDraftGate:gate});
+  const NativeWorker=window.Worker;
+  window.Worker=class extends NativeWorker{
+   constructor(url:string|URL,options?:WorkerOptions){
+    super(url,options);
+    if(!String(url).includes('pdf-draft.worker'))return;
+    const send=this.postMessage.bind(this);
+    this.postMessage=(data:unknown,options?:Transferable[]|StructuredSerializeOptions)=>{
+     const post=()=>send(data,Array.isArray(options)?options:options?.transfer??[]);
+     if(!gate.armed){post();return;}
+     gate.armed=false;
+     gate.release=post;
+    };
+   }
+  };
+ });
+ const {host,preview,pdfReads}=await agreementFixture(page,'off');
+ const canvas=await preview.locator('canvas').elementHandle();
+ const setGate=()=>page.evaluate(()=>{(window as unknown as {agreementDraftGate:AgreementDraftGate}).agreementDraftGate.armed=true;});
+ const release=()=>page.evaluate(()=>{
+  const gate=(window as unknown as {agreementDraftGate:AgreementDraftGate}).agreementDraftGate;
+  gate.release?.();
+  delete gate.release;
+ });
+ try{
+  await page.getByRole('button',{name:'Next step',exact:true}).press('Enter');
+  await setGate();
+  await page.getByRole('radio',{name:/^Personal/}).check();
+  await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as {agreementDraftGate:AgreementDraftGate}).agreementDraftGate.release))).toBe(true);
+  await expect(preview).toHaveAttribute('data-preview-state','updating');
+  await page.getByRole('button',{name:'Previous step',exact:true}).press('Enter');
+  await page.getByRole('button',{name:'Go to Signature',exact:true}).press('Enter');
+  await expect(page.getByRole('img',{name:'Selected visual signature',exact:true})).toBeVisible();
+  await expect.poll(()=>activeSignatureBox(preview)).toEqual({width:490,height:76});
+  await release();
+  await expect(preview).toHaveAttribute('data-preview-state','ready');
+  await expect(preview.getByRole('button',{name:'Focus active PDF field',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>activeSignatureBox(preview)).toEqual({width:490,height:76});
+  expect(await preview.locator('canvas').evaluate((node,prior)=>node===prior,canvas)).toBe(true);
+  await expect.poll(()=>host.snapshot.userStates[0].values.email).toBe('alex@home.example');
+  expect(pdfReads()).toBe(1);
+  expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+ }finally{await release();}
+});

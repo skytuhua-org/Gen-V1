@@ -171,8 +171,12 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   const values = Object.fromEntries(Object.entries(props.fieldStateKeys ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, key]) => [name, store.get(documentStatePath(key))]));
   const valuesJson = JSON.stringify(values), signatureJson = JSON.stringify(props.signatureStateKey ? store.get(documentStatePath(props.signatureStateKey)) ?? null : null), boxJson = JSON.stringify(props.signatureBox ?? null);
   const active = props.activeFieldStateKey ? store.get(documentStatePath(props.activeFieldStateKey)) : null, activeName = typeof active === 'string' ? active : '';
-  const signatureField = activeName === props.signatureStateKey && props.signatureBox ? { name: activeName, page: props.signatureBox.page, rect: [props.signatureBox.x, props.signatureBox.y, props.signatureBox.x + props.signatureBox.width, props.signatureBox.y + props.signatureBox.height] } : undefined;
-  const field = focusField ? frame?.draft.fields.find(item => item.name === activeName || props.fieldStateKeys?.[item.name] === activeName) ?? signatureField : undefined;
+  const signatureField = props.signatureStateKey && props.signatureBox ? {
+    name: props.signatureStateKey, page: props.signatureBox.page,
+    rect: [props.signatureBox.x, props.signatureBox.y, props.signatureBox.x + props.signatureBox.width, props.signatureBox.y + props.signatureBox.height],
+  } : undefined;
+  const field = focusField ? frame?.draft.fields.find(item => item.name === activeName || props.fieldStateKeys?.[item.name] === activeName) ??
+    (activeName === signatureField?.name ? signatureField : undefined) : undefined;
   const fitPage = props.fit === 'page' || !focusField || inline && Boolean(props.activeFieldStateKey && (!activeName || frame && !field));
   const selectedPage = field?.page ?? currentPage;
   const draftKey = `${valuesJson}|${signatureJson}|${boxJson}`;
@@ -331,6 +335,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   // Register intent before its async candidate finishes: a wheel/scrollbar action
   // after a zoom or page click must still outrank that candidate's later commit.
   useLayoutEffect(() => { navigation.current?.setIntent(navigationIntent); }, [navigationIntent]);
+  // A same-size draft can replace the document while field geometry is resolving.
   useLayoutEffect(() => {
     if (!frame || !committedDocument.current || awaitingPage || waitingForExport) { navigation.current?.stop(); return; }
     let alive = true, reframe: ResizeObserver | undefined;
@@ -363,7 +368,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       }
     }).catch(cause => { if (alive && committedDocument.current === navigatingDocument) failPreview(cause); });
     return () => { alive = false; reframe?.disconnect(); };
-  }, [frame?.page, frame?.width, frame?.height, JSON.stringify(field ?? null), activeName, focusField, factor, boxJson, awaitingPage, sourceUrl, waitingForExport, navigationIntent, inline]);
+  }, [frame, JSON.stringify(field ?? null), activeName, focusField, factor, boxJson, awaitingPage, sourceUrl, waitingForExport, navigationIntent, inline]);
   const title = props.title || 'PDF document', busy = Boolean(activity), changedSignature = Boolean(frame && props.signatureBox?.page === frame.page && (pendingSignature || signatureValid && frame.signatureJson !== signatureJson));
   const changePage = (next: number) => { setFocusField(false); setCurrentPage(next); };
   const overlay = (rect: Rectangle) => ({ left: `${rect.left / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, top: `${rect.top / Math.max(1, (frame?.height ?? 1) * factor) * 100}%`, width: `${rect.width / Math.max(1, (frame?.width ?? 1) * factor) * 100}%`, height: `${rect.height / Math.max(1, (frame?.height ?? 1) * factor) * 100}%` });

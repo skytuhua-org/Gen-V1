@@ -304,7 +304,47 @@ async function actions(c:Context){
  }else if(scene.id==='private-entry'){
   const field=page.getByLabel('Project API token',{exact:true});await expect(field).toBeEnabled();await field.fill('SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET');await click(button('Save token'),'Acknowledge the private session save');await expect(page.getByText('Saved for this host session',{exact:true})).toBeVisible();await expect(field).toHaveValue('');check('CredentialEntry','An explicitly synthetic token uses only the private fixture endpoint; ordinary state/commands contain no token.');await chapter('Private in-memory save · synthetic value');expect(JSON.stringify(host.snapshot)).not.toContain('SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET');await click(button('Remove token'),'Remove the private session value');await expect(page.getByText('No token saved',{exact:true})).toBeVisible();await chapter('Remove the saved fixture credential');
  }else if(scene.id==='document'){
-  await click(page.getByRole('radio',{name:/Acme Studio LLC/}));await click(button('Next step'),'Anchor the PDF beside the notices step');await chapter('Contextual notices question, same PDF');await click(page.getByRole('radio',{name:/Personal/}));check('ChoiceList','Contextual answers update the durable field shared with the PDF.');await page.locator('.surface-section').filter({visible:true}).scrollIntoViewIfNeeded();await chapter('The current question and chosen notices address');await click(button('Next step'));await expect(page.getByRole('img',{name:'Selected visual signature',exact:true})).toBeVisible();await chapter('Generated mark saved as a bounded PNG resource');await click(button('Draw'),'Open drawing in the signature well');const canvas=page.getByRole('application',{name:'Draw visual signature',exact:true});await canvas.scrollIntoViewIfNeeded();const box=(await canvas.boundingBox())!;for(const offset of [0,.2]){await page.mouse.move(box.x+box.width*.15,box.y+box.height*(.42+offset));await page.mouse.down();await page.mouse.move(box.x+box.width*.7,box.y+box.height*(.3+offset),{steps:18});await page.mouse.up();}check('SignaturePad','Two strokes draw immediately; Clear and source-backed PNG generation remain in the same well.');check('DocumentPreview','Actual PDF bytes render and react to durable fields/marks without remounting the artifact.');await chapter('Immediate multi-stroke drawing');await click(button('Next step'));check('Steps','Keyed question navigation retains local edits in the same artifact.');await click(page.getByRole('checkbox',{name:'I have reviewed these details',exact:true}));await chapter('Review the content · no export execution');
+  const documentCanvas=page.locator('.document-preview canvas');
+  const originalCanvas=await documentCanvas.elementHandle();
+  const rendered=page.locator('.document-preview');
+  const originalFrame=await rendered.boundingBox();
+  await click(page.getByRole('radio',{name:/Acme Studio LLC/}),'Choose the contractor');
+  await click(button('Next step'),'Open the notices step beside the same PDF');
+  await click(page.getByRole('radio',{name:/Personal/}),'Choose the personal notices address');
+  check('ChoiceList','The selected notices address updates the highlighted field in the PDF.');
+  await chapter('Notices address in the PDF');
+  await click(button('Next step'),'Open the signature step');
+  await expect(page.getByRole('img',{name:'Selected visual signature',exact:true})).toBeVisible();
+  await expect(button('Use this signature')).toBeVisible();
+  await chapter('Generated signature preview');
+  await click(button('Draw'),'Switch from the generated preview to Draw');
+  const drawing=page.getByRole('application',{name:'Draw visual signature',exact:true});
+  await expect(drawing).toBeVisible();
+  await chapter('Empty signature drawing well');
+  await mark('Draw two independent signature strokes',drawing,async()=>{
+   const box=(await drawing.boundingBox())!;
+   for(const offset of [0,.2]){
+    await page.mouse.move(box.x+box.width*.15,box.y+box.height*(.42+offset));
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width*.7,box.y+box.height*(.3+offset),{steps:18});
+    await page.mouse.up();
+   }
+  });
+  check('SignaturePad','Two pointer strokes update the signature on the source PDF.');
+  check('DocumentPreview','The same PDF canvas displays bound field values and the visual mark.');
+  await chapter('Two strokes in the signature and PDF');
+  const next=button('Next step'), submit=button('Sign & prepare export');
+  await mark('Open Review with the keyboard',next,()=>next.press('Enter'));
+  check('Steps','The Review step retains the edited details in the same artifact.');
+  await expect(submit).toBeDisabled();
+  await chapter('Review confirmation required');
+  await click(page.getByRole('checkbox',{name:'I have reviewed these details',exact:true}),'Confirm the synthetic details for review');
+  await expect(submit).toBeEnabled();
+  await expect(rendered).toHaveAttribute('data-preview-state','ready');
+  expect(await documentCanvas.evaluate((current,original)=>current===original,originalCanvas)).toBe(true);
+  expect(await rendered.boundingBox()).toEqual(originalFrame);
+  expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+  await chapter('Review confirmed without submitting');
  }else if(scene.id.startsWith('pr-')){
   const resolve=button('Resolve conflicts');await click(resolve,'Resolve the fixture conflicts');await expect(button('Resolving…')).toBeDisabled();check('Button','The clicked operation control remains disabled in its source-declared busy phase.');await chapter('Resolve stays mounted while source phases change');await expect(button('Merge')).toBeVisible({timeout:10000});check('RelationshipGraph','The same vertical history grows a resolution and source-declared readiness checks.');await chapter('Resolution history and readiness');await click(button('Merge'),'Merge after the supplied checks');await expect(button('Merging…')).toBeDisabled();await chapter('Source-declared merging phase');await expect(page.locator('.task-graph')).toHaveAttribute('data-tone','merged',{timeout:10000});await chapter('Purple completion · simulated external effect');
  }else if(scene.id==='questions'){
