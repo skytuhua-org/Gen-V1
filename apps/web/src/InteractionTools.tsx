@@ -1,4 +1,4 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode,type RefObject} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type MouseEvent,type ReactNode,type RefObject} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
@@ -17,6 +17,8 @@ function Source({text}:{text?:string}){const source=artifactSourceContent(text);
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="interaction-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 type ReviewDecision='approve'|'revise'|'defer'|null;
 type Review={decision:ReviewDecision;comment:string};
+type CommentCorrection={itemId:string;label:'addComment'|'shortenComment';source:string;input:unknown};
+type CorrectionPress={key:'Enter'|' '|'pointer';correction:CommentCorrection};
 const decision=(raw:unknown):ReviewDecision=>typeof raw==='string'&&['approve','revise','defer'].includes(raw)?raw as Exclude<ReviewDecision,null>:null;
 function reviewValue(raw:unknown):Review{const record=object(raw);return {decision:decision(record.decision),comment:typeof record.comment==='string'?record.comment:''};}
 const decisionName=(value:ReviewDecision)=>value==='approve'?'Accepted':value==='revise'?'Changes requested':value==='defer'?'Deferred':'Not reviewed';
@@ -134,6 +136,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const [receipt,setReceipt]=useState<{source:string;draft:string}|null>(null);
  const receiptNote=useRef<HTMLSpanElement>(null),cue=useRef<string|null>(null);
  const commentRef=useRef<HTMLTextAreaElement>(null),pendingCommentFocus=useRef<{source:string;itemId:string}|null>(null);
+ const correctionPress=useRef<CorrectionPress|null>(null);
  const passagePane = useRef<HTMLDivElement>(null);
  const viewedPassage = useRef<string | undefined>(undefined);
  const reviewPath=statePath(p.stateKey),saved=object(store.get(reviewPath)),reviews=object(saved.items);
@@ -186,23 +189,45 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
  const commentBlocker=actionablePassages?(missingComment??entries.find(reviewCommentTooLong)):undefined;
  const blockedPassage=commentBlocker&&data.items.find(item=>item.id===commentBlocker.itemId);
  const phase=action.busy?'sending':acknowledged?'sent':'ready';
- const labels={ready:p.actionLabel??'Send review',sending:'Sending…',sent:'Review sent'};
+ const correction:CommentCorrection|null=remaining===0&&blockedPassage
+  ?{itemId:blockedPassage.id,label:missingComment?'addComment':'shortenComment',source,input:raw}:null;
+ const labels={ready:p.actionLabel??'Send review',sending:'Sending…',sent:'Review sent',
+  ...(actionablePassages?{addComment:'Add comment',shortenComment:'Shorten comment'}:{})};
+ const activeLabel=phase==='ready'&&correction?correction.label:phase;
  const unavailable=phase!=='ready';
  const update=(patch:Partial<Review>,selectedId=selected.id)=>{const latest=object(store.get(statePath(p.stateKey))),items=object(latest.items);store.set(statePath(p.stateKey),{...latest,selectedId,items:{...items,[selectedId]:{...reviewValue(items[selectedId]),...patch}}});setError('');};
  const select=(id:string)=>{const latest=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...latest,selectedId:id});setError('');};
+ const currentReviews=()=>reviewEntries(data.items,object(object(store.get(reviewPath)).items));
+ const focusComment=(itemId:string)=>{
+  if(itemId===selected.id){setError('');commentRef.current?.focus({preventScroll:true});}
+  else{pendingCommentFocus.current={source,itemId};select(itemId);}
+ };
+ const followCorrection=(target:CommentCorrection)=>{
+  if(unavailable||source!==target.source||store.get(inputPath(p.dataBinding))!==target.input)return;
+  const latest=currentReviews();
+  if(latest.some(item=>item.decision===null))return;
+  const missing=latest.find(needsReviewComment),blocker=missing??latest.find(reviewCommentTooLong);
+  if(blocker?.itemId===target.itemId&&Boolean(missing)===(target.label==='addComment'))focusComment(blocker.itemId);
+ };
+ const rememberCorrection=(key:CorrectionPress['key'])=>{
+  correctionPress.current=phase==='ready'&&correction?{key,correction}:null;
+ };
+ const releaseCorrection=(key:CorrectionPress['key'])=>{
+  const press=correctionPress.current;
+  if(press?.key!==key)return;
+  // Space and pointer activation can dispatch the native click after release.
+  setTimeout(()=>{if(correctionPress.current===press)correctionPress.current=null;},0);
+ };
  const submit=async()=>{
   if(!p.actionId||unavailable)return;
-  const currentReviews=()=>reviewEntries(data.items,object(object(store.get(reviewPath)).items));
   const submitted=currentReviews(),submittedDraft=JSON.stringify(submitted);
   if(receipt?.source===source&&receipt.draft===submittedDraft)return;
   if(submitted.some(item=>item.decision===null)){setError('Choose a decision for every item before sending the review.');return;}
   const missing=submitted.find(needsReviewComment);
   const incomplete=missing??submitted.find(reviewCommentTooLong);
   if(incomplete){
-   if(actionablePassages){
-    if(incomplete.itemId===selected.id){setError('');commentRef.current?.focus({preventScroll:true});}
-    else{pendingCommentFocus.current={source,itemId:incomplete.itemId};select(incomplete.itemId);}
-   }else{
+   if(actionablePassages)focusComment(incomplete.itemId);
+   else{
     if(missing)select(missing.itemId);
     setError(missing?'Add a comment explaining the requested changes.':'Keep each comment within 2,000 characters.');
    }
@@ -214,24 +239,40 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    setReceipt({source,draft:submittedDraft});
   }
  };
+ const activateReview=(event:MouseEvent<HTMLButtonElement>)=>{
+  const press=correctionPress.current;
+  const fromPointer=event.detail>0||(event.nativeEvent instanceof PointerEvent&&Boolean(event.nativeEvent.pointerType));
+  const startedCorrection=press&&(press.key==='pointer')===fromPointer?press.correction:null;
+  if(fromPointer)correctionPress.current=null;
+  // A draft update during the gesture may already have repainted the ready label.
+  const target=startedCorrection??(phase==='ready'?correction:null);
+  if(target){followCorrection(target);return;}
+  void submit();
+ };
  const requirementsId=`${group}-requirements`;
  const explainChanges=!acknowledged&&remaining===0&&Boolean(missingComment);
  const commentGuidance='Explain the requested changes before sending.';
- const commentRequirement=blockedPassage&&(missingComment?`Add a comment for ${blockedPassage.label}.`:
-  `Shorten the comment for ${blockedPassage.label} to 2,000 characters.`);
+ const commentRequirement=blockedPassage&&(missingComment?`For ${blockedPassage.label}`:
+  `${blockedPassage.label} · 2,000 character limit`);
  const commentField=actionablePassages?{ref:commentRef,required:current.decision==='revise',invalid:needsReviewComment(current)||reviewCommentTooLong(current),
   descriptionId:!acknowledged&&remaining===0&&blockedPassage?.id===selected.id?requirementsId:undefined}:undefined;
  const receiptText=`${data.items.length} ${data.items.length===1?'decision':'decisions'} sent for review`;
- const submission=p.actionId&&<div className={`interaction-footer${compactPatch?' review-compact-submission':''}`}>
+ const submission=p.actionId&&<div className={`interaction-footer${compactPatch?' review-compact-submission':''}`}
+   data-comment-correction={phase==='ready'&&correction?true:undefined}>
    {!compactPatch&&<span id={requirementsId} className="interaction-note review-readiness" style={commentRequirement?{overflowWrap:'anywhere'}:undefined}>
     {!acknowledged&&(remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:
      commentRequirement||(missingComment?commentGuidance:`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`))}
     <span role="status">{acknowledged&&<span className="review-submission-receipt" ref={receiptNote}><Check size={13} aria-hidden="true"/>{receiptText}</span>}</span>
    </span>}
    <button type="button" className="primary review-submit-action" aria-describedby={!compactPatch||explainChanges?requirementsId:undefined}
-    aria-disabled={unavailable||undefined} aria-busy={action.busy||undefined} aria-label={labels[phase]} data-phase={phase} onClick={()=>void submit()}>
+    aria-disabled={unavailable||undefined} aria-busy={action.busy||undefined} aria-label={labels[activeLabel]} data-phase={phase}
+    onKeyDown={event=>{if(!event.repeat&&(event.key==='Enter'||event.key===' '))rememberCorrection(event.key);}}
+    onKeyUp={event=>{if(event.key==='Enter'||event.key===' ')releaseCorrection(event.key);}}
+    onPointerDown={event=>{if(event.isPrimary&&event.button===0)rememberCorrection('pointer');}}
+    onPointerCancel={()=>{if(correctionPress.current?.key==='pointer')correctionPress.current=null;}}
+    onPointerUp={()=>releaseCorrection('pointer')} onBlur={()=>{correctionPress.current=null;}} onClick={activateReview}>
     {Object.entries(labels).map(([key,label])=><span key={key} ref={compactPatch&&key==='sent'?receiptNote:undefined}
-     data-active={key===phase||undefined} aria-hidden="true">{label}</span>)}
+     data-active={key===activeLabel||undefined} aria-hidden="true">{label}</span>)}
    </button>
    {compactPatch&&<span className="sr-only" role="status">{acknowledged?receiptText:''}</span>}
    {compactPatch&&explainChanges&&<p id={requirementsId} className="interaction-note review-readiness">{commentGuidance}</p>}

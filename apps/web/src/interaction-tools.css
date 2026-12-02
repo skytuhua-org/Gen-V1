@@ -101,7 +101,9 @@
 .review-submit-action>span[data-active]{visibility:visible}
 .review-submit-action[aria-disabled=true]{opacity:.55;cursor:default}
 .review-queue[data-presentation=patch-notes] .review-decision-panel .interaction-footer{margin-top:8px;gap:6px 8px}
-.review-queue[data-presentation=patch-notes] .review-submit-action{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.review-queue:is([data-presentation=patch-notes],[data-presentation=passages]) .review-submit-action{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.review-queue[data-presentation=passages] .review-submit-action>span{min-width:0;max-width:100%}
+.interaction-footer[data-comment-correction] .review-readiness{margin-inline-start:auto}
 .review-decision-panel > .error-text{margin-top:6px}
 .review-compact-submission .review-submit-action{margin-inline-start:auto}
 .review-compact-submission .review-readiness{flex-basis:100%}

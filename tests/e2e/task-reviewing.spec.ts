@@ -411,9 +411,14 @@ for (const policy of ['full', 'reduced', 'off'] as const) {
     const empty = queue.getByRole('article', { name: 'Empty basket', exact: true });
     const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
     const button = (name: string) => queue.getByRole('button', { name, exact: true });
-    const send = button('Send review');
-    const requirement = 'Add a comment for Public signature.';
+    const action = queue.locator('.review-submit-action');
+    const activeLabel = action.locator('[data-active]');
+    const requirement = 'For Public signature';
     const footer = queue.getByText(requirement, { exact: true });
+    const geometry = () => action.evaluate(node => {
+      const box = node.getBoundingClientRect(), row = node.closest('.interaction-footer')!.getBoundingClientRect();
+      return { x: box.x - row.x, y: box.y - row.y, width: box.width, height: box.height };
+    });
     const submitCommands = () => host.commands.filter(command => command.type === 'action.submit').map(({ payload }) => ({
       actionId: payload.actionId, payload: payload.payload, dataRevisions: payload.dataRevisions,
     }));
@@ -427,13 +432,14 @@ for (const policy of ['full', 'reduced', 'off'] as const) {
       await expect(signature.getByText('Checkout totals now include item quantity. Existing callers keep the same total(items) signature.', { exact: true })).toBeVisible();
       await expect(empty.getByText('An empty basket returns zero without throwing.', { exact: true })).toBeVisible();
       const originalComment = await comment.elementHandle();
-      const originalSend = await send.elementHandle();
+      const originalSend = await action.elementHandle();
+      await expect(action).toHaveAccessibleName('Send review');
       expect(await readCues()).toEqual([]);
 
       await inspector.getByRole('radio', { name: 'Request changes', exact: true }).check();
       await comment.fill('   ');
       await expect(queue.getByText('0 of 2 reviewed', { exact: true })).toBeVisible();
-      await send.press('Enter');
+      await action.press('Enter');
       await expect(queue.getByText('Choose a decision for every item before sending the review.', { exact: true })).toBeVisible();
       await expect(footer).toHaveCount(0);
       expect(submitCommands()).toEqual([]);
@@ -443,30 +449,41 @@ for (const policy of ['full', 'reduced', 'off'] as const) {
       await inspector.getByRole('radio', { name: 'Accept', exact: true }).check();
       await expect(queue.getByText('1 of 2 reviewed', { exact: true })).toBeVisible();
       await expect(signature.getByText('Comment needed', { exact: true })).toBeVisible();
-      await expect(footer).toHaveCount(1);
-      await expect(footer).toBeVisible();
+      await expect.soft(footer).toHaveCount(1, { timeout: 750 });
       await expect(comment).not.toHaveAttribute('aria-invalid', 'true');
-      await expect(send).toBeEnabled();
-      await expect(send).toHaveAccessibleDescription(requirement);
+      await expect(action).toBeEnabled();
+      await expect.soft(action).toHaveAccessibleName('Add comment', { timeout: 750 });
+      await expect.soft(activeLabel).toHaveText('Add comment', { timeout: 750 });
+      await expect.soft(action).toHaveAccessibleDescription(requirement, { timeout: 750 });
+      const { gap, rowOffset } = await action.evaluate(node => {
+        const button = node.getBoundingClientRect();
+        const note = node.closest('.interaction-footer')!.querySelector('.review-readiness')!.getBoundingClientRect();
+        return { gap: button.left - note.right, rowOffset: Math.abs((button.top + button.bottom - note.top - note.bottom) / 2) };
+      });
+      expect.soft(gap, 'The named correction description sits beside the action it explains').toBeLessThanOrEqual(16);
+      expect(gap).toBeGreaterThanOrEqual(8);
+      expect(rowOffset).toBeLessThanOrEqual(2);
+      const actionBox = await geometry();
 
-      await send.press('Enter');
+      await action.press('Enter');
       await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
       await expect(comment).toBeFocused();
       await expect(comment).toHaveValue('   ');
       await expect(comment).toHaveAttribute('aria-invalid', 'true');
       await expect(comment).toHaveAttribute('aria-required', 'true');
-      await expect(comment).toHaveAccessibleDescription(requirement);
-      const footerId = await footer.getAttribute('id');
+      await expect.soft(comment).toHaveAccessibleDescription(requirement, { timeout: 750 });
+      const footerId = await queue.locator('.review-readiness').getAttribute('id');
       expect(footerId).toBeTruthy();
       await expect(comment).toHaveAttribute('aria-describedby', footerId!);
       expect(await comment.evaluate((node, original) => node === original, originalComment)).toBe(true);
-      expect(await send.evaluate((node, original) => node === original, originalSend)).toBe(true);
-      await expect(footer).toHaveCount(1);
+      expect(await action.evaluate((node, original) => node === original, originalSend)).toBe(true);
+      await expect.soft(footer).toHaveCount(1, { timeout: 750 });
+      expect(await geometry()).toEqual(actionBox);
       await expect(queue.getByText('Add a comment explaining the requested changes.', { exact: true })).toHaveCount(0);
       const selectionCues = policy === 'off' ? [] : [selectionCue('Empty basket'), selectionCue('Public signature')];
       expect(await readCues()).toEqual(selectionCues);
 
-      await send.press('Enter');
+      await action.press('Enter');
       await expect(comment).toBeFocused();
       expect(await readCues()).toEqual(selectionCues);
       expect(submitCommands()).toEqual([]);
@@ -479,11 +496,15 @@ for (const policy of ['full', 'reduced', 'off'] as const) {
       await expect(signature.getByText('Changes requested', { exact: true })).toBeVisible();
       await expect(queue.getByText('2 of 2 reviewed', { exact: true })).toBeVisible();
       await expect(queue.getByText('Ready to send 2 decisions.', { exact: true })).toBeVisible();
+      await expect(action).toHaveAccessibleName('Send review');
+      expect(await geometry()).toEqual(actionBox);
+      expect(submitCommands()).toEqual([]);
 
-      await send.press('Enter');
+      await action.press('Enter');
       const sending = button('Sending…');
       await expect(sending).toBeFocused();
       await expect(sending).toBeDisabled();
+      expect(await geometry()).toEqual(actionBox);
       expect(await sending.evaluate((node, original) => node === original, originalSend)).toBe(true);
       const expected = [{
         actionId: 'sendReview',
@@ -501,6 +522,7 @@ for (const policy of ['full', 'reduced', 'off'] as const) {
       const status = '2 decisions sent for review';
       await expect(sent).toBeFocused();
       await expect(sent).toBeDisabled();
+      expect(await geometry()).toEqual(actionBox);
       expect(await sent.evaluate((node, original) => node === original, originalSend)).toBe(true);
       await expect(queue.getByRole('status').filter({ hasText: status })).toHaveText(status);
       const receiptFrames = policy === 'full'
@@ -558,28 +580,206 @@ test('desktop restored copy review routes successive blockers in source order', 
   await page.goto('/');
   const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
   const inspector = queue.getByRole('region', { name: 'Review decision', exact: true });
-  const send = queue.getByRole('button', { name: 'Send review', exact: true });
+  const action = queue.getByRole('button', { name: 'Add comment', exact: true });
   const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
 
   await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
   await expect(queue.getByText('0 of 2 reviewed', { exact: true })).toBeVisible();
   await expect(queue.getByText('Comment needed', { exact: true })).toHaveCount(2);
-  await expect(send).toHaveAccessibleDescription('Add a comment for Public signature.');
-  await send.press('Enter');
+  await expect(action).toHaveAccessibleDescription('For Public signature');
+  await action.press('Enter');
   await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
   await expect(comment).toBeFocused();
-  await expect(comment).toHaveAccessibleDescription('Add a comment for Public signature.');
+  await expect(comment).toHaveAccessibleDescription('For Public signature');
 
   await comment.fill('Name the supported argument.');
   await expect(queue.getByText('1 of 2 reviewed', { exact: true })).toBeVisible();
-  await expect(send).toHaveAccessibleDescription('Add a comment for Empty basket.');
+  await expect(action).toHaveAccessibleDescription('For Empty basket');
   await expect(comment).toBeFocused();
-  await send.press('Enter');
+  await action.press('Enter');
   await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
   await expect(comment).toBeFocused();
   await expect(comment).toHaveValue('   ');
-  await expect(comment).toHaveAccessibleDescription('Add a comment for Empty basket.');
+  await expect(comment).toHaveAccessibleDescription('For Empty basket');
   expect(host.commands.some(command => command.type === 'action.submit')).toBe(false);
+});
+
+for (const activation of ['keyboard', 'pointer'] as const) test(`desktop copy review prioritizes missing then overlong comments and guards a stale correction activation (${activation})`, async ({ page }) => {
+  const scene = taskDesignScenes().find(entry => entry.id === 'review-copy')!;
+  scene.spec.elements[scene.spec.root].props.actionLabel = 'Send compatibility review';
+  const overlong = 'x'.repeat(2001);
+  const atLimit = overlong.slice(0, 2000);
+  const emptyComment = 'Explain that the empty basket still returns zero.';
+  const snapshot = taskFixture(scene.spec, scene.inputs, {
+    copyReview: { selectedId: 'signature', items: {
+      signature: { decision: 'revise', comment: overlong },
+      empty: { decision: 'revise', comment: '   ' },
+    } },
+  });
+  snapshot.artifacts[0].actions.sendReview = { kind: 'agent' };
+  snapshot.settings.preferences = { ...DEFAULT_PREFERENCES, motion: 'off' };
+  const host = await serveTaskFixture(page, snapshot);
+  const submitted = () => host.commands.filter(command => command.type === 'action.submit').map(({ payload }) => ({
+    actionId: payload.actionId, payload: payload.payload, dataRevisions: payload.dataRevisions,
+  }));
+  await page.goto('/');
+  const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
+  const inspector = queue.getByRole('region', { name: 'Review decision', exact: true });
+  const action = queue.locator('.review-submit-action');
+  const comment = inspector.getByRole('textbox', { name: 'Review comment', exact: true });
+  await expect(queue.getByText('0 of 2 reviewed', { exact: true })).toBeVisible();
+  await expect(queue.getByRole('article', { name: 'Public signature', exact: true }).getByText('Comment too long', { exact: true })).toBeVisible();
+  await expect(queue.getByRole('article', { name: 'Empty basket', exact: true }).getByText('Comment needed', { exact: true })).toBeVisible();
+  await expect(action).toHaveAccessibleName('Add comment');
+  await expect(action).toHaveAccessibleDescription('For Empty basket');
+  const sameAction = await action.elementHandle();
+  const sameComment = await comment.elementHandle();
+  const size = await action.evaluate(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return { width, height };
+  });
+  await action.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Empty basket', exact: true })).toBeVisible();
+  await expect(comment).toBeFocused();
+  await expect(comment).toHaveAccessibleDescription('For Empty basket');
+  await expect(comment).toHaveValue('   ');
+  expect(submitted()).toEqual([]);
+
+  await comment.fill(emptyComment);
+  await expect(comment).toBeFocused();
+  await expect(queue.getByText('1 of 2 reviewed', { exact: true })).toBeVisible();
+  await expect(action).toHaveAccessibleName('Shorten comment');
+  await expect(action.locator('[data-active]')).toHaveText('Shorten comment');
+  const limitDescription = 'Public signature · 2,000 character limit';
+  await expect(action).toHaveAccessibleDescription(limitDescription);
+  await expect(queue.getByText(limitDescription, { exact: true })).toBeVisible();
+  await action.press('Enter');
+  await expect(inspector.getByRole('heading', { name: 'Public signature', exact: true })).toBeVisible();
+  await expect(comment).toBeFocused();
+  await expect(comment).toHaveAccessibleDescription(limitDescription);
+  await expect(comment).toHaveAttribute('aria-invalid', 'true');
+  await expect(comment).toHaveAttribute('maxlength', '2000');
+  await expect(comment).toHaveValue(overlong);
+  expect(await comment.evaluate((node, original) => node === original, sameComment)).toBe(true);
+  expect(await action.evaluate((node, original) => node === original, sameAction)).toBe(true);
+  expect(submitted()).toEqual([]);
+
+  // The activation starts on the correction. The capture-phase input makes the draft ready before React handles the click.
+  await page.evaluate(value => {
+    const button = document.querySelector<HTMLButtonElement>('.review-submit-action')!;
+    const editor = document.querySelector<HTMLTextAreaElement>('.review-comment textarea')!;
+    document.addEventListener('click', event => {
+      if (!(event.target instanceof Node) || !button.contains(event.target)) return;
+      const before = button.getAttribute('aria-label');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, value);
+      editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
+      Object.assign(window, { staleCorrection: { trusted: event.isTrusted, before, after: button.getAttribute('aria-label') } });
+    }, { capture: true, once: true });
+  }, atLimit);
+  if (activation === 'keyboard') await action.press('Enter');
+  else await action.click();
+  expect(await page.evaluate(() => (window as unknown as { staleCorrection: unknown }).staleCorrection)).toEqual({
+    trusted: true, before: 'Shorten comment', after: 'Send compatibility review',
+  });
+  await expect.poll(() => host.snapshot.userStates[0].values.copyReview).toMatchObject({
+    items: { signature: { decision: 'revise', comment: atLimit }, empty: { decision: 'revise', comment: emptyComment } },
+  });
+  expect(submitted(), 'The trusted correction activation never submits the now-ready draft').toEqual([]);
+  await expect(action).toHaveAccessibleName('Send compatibility review', { timeout: 2500 });
+  await expect(action).toBeFocused();
+  await expect(comment).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(queue.getByText('2 of 2 reviewed', { exact: true })).toBeVisible();
+  await expect(queue.getByText(limitDescription, { exact: true })).toHaveCount(0);
+  expect(await action.evaluate(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return { width, height };
+  })).toEqual(size);
+
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Review sent');
+  await expect(action).toBeFocused();
+  expect(await action.evaluate((node, original) => node === original, sameAction)).toBe(true);
+  expect(submitted()).toEqual([{
+    actionId: 'sendReview',
+    payload: { reviews: [
+      { itemId: 'signature', decision: 'revise', comment: atLimit },
+      { itemId: 'empty', decision: 'revise', comment: emptyComment },
+    ] },
+    dataRevisions: { 'input-passages': 1 },
+  }]);
+});
+
+test('desktop copy review contains a long authored Send label in a real Split', async ({ page }) => {
+  const scene = taskDesignScenes().find(entry => entry.id === 'review-copy')!;
+  const reviewId = scene.spec.root;
+  const label = ('Send ' + 'compatibility'.repeat(12)).slice(0, 160);
+  scene.spec.elements[reviewId].props.actionLabel = label;
+  scene.spec.root = 'reviewSplit';
+  scene.spec.elements.reviewSplit = { type: 'Split', props: { ratio: .48 }, children: [reviewId, 'context'] };
+  scene.spec.elements.context = { type: 'Text', props: { text: 'Supplied release context' } };
+  const snapshot = taskFixture(scene.spec, scene.inputs, {
+    copyReview: { selectedId: 'empty', items: {
+      signature: { decision: 'revise', comment: '' },
+      empty: { decision: 'approve', comment: '' },
+    } },
+  });
+  snapshot.artifacts[0].actions.sendReview = { kind: 'agent' };
+  snapshot.settings.preferences = { ...DEFAULT_PREFERENCES, motion: 'off' };
+  const host = await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+
+  const queue = page.getByRole('region', { name: 'Compatibility wording', exact: true });
+  const action = queue.locator('.review-submit-action');
+  const comment = queue.getByRole('textbox', { name: 'Review comment', exact: true });
+  const layout = () => action.evaluate(node => {
+    const box = node.getBoundingClientRect(), footer = node.closest('.interaction-footer')!.getBoundingClientRect();
+    const label = node.querySelector('[data-active]')!, text = document.createRange();
+    text.selectNodeContents(label);
+    const lines = [...text.getClientRects()];
+    return {
+      box: { x: box.left - footer.left, y: box.top - footer.top, width: box.width, height: box.height },
+      footerWidth: footer.width, lineCount: lines.length,
+      fitsFooter: box.left >= footer.left - 1 && box.right <= footer.right + 1,
+      fitsButton: lines.every(line => line.left >= box.left - 1 && line.right <= box.right + 1 &&
+        line.top >= box.top - 1 && line.bottom <= box.bottom + 1),
+    };
+  });
+  await expect(action).toHaveAccessibleName('Add comment');
+  const original = await action.elementHandle();
+  await page.evaluate(() => document.fonts.ready);
+  const correction = await layout();
+  expect(correction.footerWidth).toBeGreaterThan(250);
+  expect(correction.footerWidth).toBeLessThan(410);
+  expect(correction.fitsFooter).toBe(true);
+  expect(correction.fitsButton).toBe(true);
+  await action.press('Enter');
+  await expect(comment).toBeFocused();
+  await comment.fill('Specify the existing items argument.');
+  await expect(action).toHaveAccessibleName(label);
+  await expect(action.locator('[data-active]')).toHaveText(label);
+  const ready = await layout();
+  expect(ready.fitsFooter).toBe(true);
+  expect(ready.fitsButton, 'Every authored Send text fragment stays within the actual button').toBe(true);
+  expect(ready.lineCount).toBeGreaterThan(1);
+  expect(ready.box).toEqual(correction.box);
+  expect(await action.evaluate((node, prior) => node === prior, original)).toBe(true);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Review sent');
+  await expect(action).toBeFocused();
+  const sent = await layout();
+  const { x, width, height } = correction.box;
+  expect(sent.box).toMatchObject({ x, width, height });
+  expect(Math.abs(sent.box.y - correction.box.y)).toBeLessThanOrEqual(4);
+  expect(sent.fitsFooter && sent.fitsButton).toBe(true);
+  expect(await action.evaluate((node, prior) => node === prior, original)).toBe(true);
+  const receipt = queue.getByRole('status').filter({ hasText: '2 decisions sent for review' });
+  await expect(receipt).toHaveCount(1);
+  await expect(receipt).toBeVisible();
+  const receiptBox = (await receipt.boundingBox())!, actionBox = (await action.boundingBox())!;
+  expect(receiptBox.y + receiptBox.height).toBeLessThanOrEqual(actionBox.y);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
 });
 
 test('desktop long copy review keeps the chosen wording beside decisions through navigation and reload', async ({ page }) => {
