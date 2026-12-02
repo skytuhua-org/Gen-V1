@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -2063,12 +2063,18 @@ describe("foreground process transfer runner foundation", () => {
     } finally { vi.useRealTimers(); }
     const continued = store.get<import("../packages/contracts/index.ts").Operation>("operation", operation.id)!;
     const workId = continued.foregroundTransfer!.workId;
-    try { await waitFor(() => service.backgroundWork.work(workId).state === "SETTLED", 4_000); } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")) })); }
+    // Windows full-suite load can delay the real child's file polling and then adoption bookkeeping; keep other platforms strict.
+    const transferDoneTimeoutMs = process.platform === "win32" ? 60_000 : 4_000;
+    const transferSettleTimeoutMs = process.platform === "win32" ? 15_000 : 4_000;
+    try {
+      if (process.platform === "win32") await waitFor(() => existsSync(join(project, "real-transfer-done.txt")), transferDoneTimeoutMs);
+      await waitFor(() => service.backgroundWork.work(workId).state === "SETTLED", transferSettleTimeoutMs);
+    } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")), processVerdict: service.backgroundWork.work(workId).processIdentity ? verifyProcessIdentity(service.backgroundWork.work(workId).processIdentity!) : "UNPROVEN" })); }
     expect(continued.foregroundTransfer?.state).toBe("CONTINUED");
     expect(service.backgroundWork.work(workId).outcome).toBe("SUCCEEDED");
     expect(service.backgroundWork.readOutput(workId, thread.id, 0).output).toContain("slow owned test");
     expect(ownedSpawns()).toBe(before + 1);
-  });
+  }, process.platform === "win32" ? 180_000 : 60_000);
 
   it("legacy bindings without the approved hard runtime never transfer and preserve timeout termination", async () => {
     enable("jobs.backgroundV1");

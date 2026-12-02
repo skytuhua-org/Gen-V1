@@ -27,7 +27,7 @@ import {fileURLToPath} from 'node:url';
 export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[]}={}):Service{
  let service:Service|undefined;
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
- const managedChildOptions={store,projects,stagingRoot:join(store.dataDir,'managed-child-execution')},managedChild=createManagedChildWorkspaceHooks(managedChildOptions);
+ const managedChildOptions={store,projects,stagingRoot:join(store.dataDir,'managed-child-execution'),get approvedBackendId(){return effectOptions.approvedBackendId??null;},get backends(){return effectOptions.backends??[];}},managedChild=createManagedChildWorkspaceHooks(managedChildOptions);
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,
   settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input):integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),

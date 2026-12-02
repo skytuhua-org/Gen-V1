@@ -7,8 +7,9 @@ import {HarnessError,type RunContext,type Thread,type ToolCall} from '../contrac
 import type {Store} from '../storage/store.ts';
 import {digest} from '../storage/store.ts';
 import type {AgentWorkV1} from '../contracts/agent-work.ts';
-import type {PlatformProof} from '../core/execution-policy.ts';
-import {createWindowsContainerBackend,probeWindowsDockerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
+import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend,type PlatformProof} from '../core/execution-policy.ts';
+import type {ObservedVerificationBackend} from '../core/verification-executor-binding.ts';
+import {probeWindowsDockerBackend,createWindowsContainerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
 import type {ManagedChildAllocationInput,ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 import type {ProjectTools} from './tools.ts';
 
@@ -56,6 +57,9 @@ interface ProofArtifact{
 export interface ManagedChildWorkspaceHooksOptions{
  store:Store;
  projects:ProjectTools;
+ /** Host-owned selection; a repository proof never supplies approval. */
+ readonly approvedBackendId?:string|null;
+ readonly backends?:readonly ExecutionBackend[];
  proofPath?:string;
  backendSourcePath?:string;
  proofScriptPath?:string;
@@ -71,7 +75,9 @@ export interface ProvenWindowsContainerBackendOptions{
 /** Load the exact source/proof-bound Windows container backend when the
  * committed PASS artifact, current source blobs and live Docker custody all
  * match. Returns null for absent, stale, ambiguous or unproven configuration;
- * callers must fail closed rather than falling back. */
+ * callers must fail closed rather than falling back. This synthesis is scoped
+ * to the M13 isolated-extension lane; managed-child execution still requires
+ * the independently approved backend selected above. */
 export async function loadProvenWindowsContainerBackend(options:ProvenWindowsContainerBackendOptions){
  if(process.platform!=='win32')return null;
  const proofPath=options.proofPath??fileURLToPath(new URL('../../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url));
@@ -91,12 +97,38 @@ export async function loadProvenWindowsContainerBackend(options:ProvenWindowsCon
   return{backend,configuration,backendProofRef:configuration.platformProofRef,proofPath,backendConfigurationSha256:artifact.backend.configurationSha256};
  }catch{return null;}
 }
+type ManagedChildProofBinding = Pick<WindowsContainerApprovedBackendConfiguration,'backendId'|'platformProofRef'|'backendSourceBlobSha'|'proofScriptBlobSha'>&{configurationSha256:string};
+/** Decision-only seam: no probe, allocation, or launch before independent host approval. */
+export function selectManagedChildBackend(options:Pick<ManagedChildWorkspaceHooksOptions,'approvedBackendId'|'backends'>,expected?:ManagedChildProofBinding):ObservedVerificationBackend|null{
+ const selection=selectBackend(options.approvedBackendId,options.backends??[]);
+ if(selection.status!=='SELECTED')return null;
+ const backend=selection.backend as Partial<ObservedVerificationBackend>&ExecutionBackend;
+ if(backend.backendId!=='windows-docker-container-v1'||!hasCurrentPlatformProof(backend)||typeof backend.launchObserved!=='function'||!backend.configurationDigest||!/^[a-f0-9]{64}$/.test(backend.configurationDigest))return null;
+ const proof=backend.proof!;
+ if(expected&&(backend.backendId!==expected.backendId||backend.configurationDigest!==expected.configurationSha256||proof.platformProofRef!==expected.platformProofRef||proof.backendSourceBlobSha!==expected.backendSourceBlobSha||proof.proofScriptBlobSha!==expected.proofScriptBlobSha))return null;
+ return backend as ObservedVerificationBackend;
+}
 async function loadProvenBackend(options:ManagedChildWorkspaceHooksOptions){
- const proven=await loadProvenWindowsContainerBackend(options);
- if(!proven)return null;
+ if(process.platform!=='win32')return null;
+ const approved=selectManagedChildBackend(options);
+ if(!approved)return null;
+ const proofPath=options.proofPath??fileURLToPath(new URL('../../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url));
+ const backendSourcePath=options.backendSourcePath??fileURLToPath(new URL('../core/windows-container-backend.ts',import.meta.url));
+ const proofScriptPath=options.proofScriptPath??fileURLToPath(new URL('../../scripts/prove-windows-container-backend.ts',import.meta.url));
+ let artifact:ProofArtifact;
+ try{artifact=JSON.parse(await readFile(proofPath,'utf8'));}catch{return null;}
+ if(artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
+ if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
+ const configuration=proofBackendConfiguration(artifact.backend);
+ const expected={...configuration,configurationSha256:artifact.backend.configurationSha256};
+ if(configuration.backendSourceBlobSha!==artifact.source.backendBlobSha||configuration.proofScriptBlobSha!==artifact.source.proofScriptBlobSha||windowsContainerConfigurationSha256(configuration)!==expected.configurationSha256||selectManagedChildBackend(options,expected)!==approved)return null;
+ const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
+ if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
+ const assertBackendCurrent=()=>{if(selectManagedChildBackend(options,expected)!==approved)throw new HarnessError('PLATFORM_PROOF_REQUIRED','The independently approved managed child backend is no longer current.');};
  const nodeExecutable=options.nodeExecutable??process.execPath,nodeSha256=sha256(await readFile(nodeExecutable)),workerSha256=sha256(WORKER_SOURCE);
- const profileDigest=digest({kind:'managed-child-worktree-effect-profile-v1',backendConfigurationSha256:proven.backendConfigurationSha256,nodeSha256,workerSha256,argv:['C:\\m03\\read0\\worker.cjs','C:\\m03\\read0\\job.json'],networkPolicy:{mode:'none'}});
- return{...proven,nodeExecutable,nodeSha256,profileDigest};
+ const profileDigest=digest({kind:'managed-child-worktree-effect-profile-v1',backendConfigurationSha256:artifact.backend.configurationSha256,nodeSha256,workerSha256,argv:['C:\\m03\\read0\\worker.cjs','C:\\m03\\read0\\job.json'],networkPolicy:{mode:'none'}});
+ assertBackendCurrent();
+ return{backend:approved,configuration,nodeExecutable,nodeSha256,profileDigest,backendProofRef:configuration.platformProofRef,assertBackendCurrent};
 }
 function allocationFor(store:Store,work:AgentWorkV1):ManagedChildWorkspaceBindingV1{
  const allocation=store.all<ManagedChildWorkspaceBindingV1>('managedChildWorkspace').find(item=>item.workId===work.workId&&item.childThreadId===work.childOwner.threadId);
@@ -128,6 +160,7 @@ export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHo
    const parent=options.store.get<Thread>('thread',ctx.threadId);
    if(!parent?.projectId||parent.kind==='delegate')throw new HarnessError('CAPABILITY_DENIED','Managed child allocation requires a project-bound parent thread.');
    const owner={threadId:parent.id,runId:parent.runId,epoch:parent.epoch,projectId:parent.projectId,workspaceId:parent.workspaceId??null,accountBinding:parent.accountId??null};
+   proven.assertBackendCurrent();
    const allocation=await options.projects.allocateManagedChildWorkspace({workId:target.workId,parentThreadId:parent.id,childThreadId:target.childThreadId,projectId:parent.projectId,owner,approvalId,backendProofRef:proven.backendProofRef,profileDigest:proven.profileDigest,...(target.provisionManifest?{provisionManifest:target.provisionManifest}:{}),...(target.repositoryGroup?{repositoryGroup:target.repositoryGroup}:{})});
    return{worktreeId:allocation.workspaceId,path:allocation.path,profileDigest:proven.profileDigest,allocationId:allocation.allocationId,backendProofRef:proven.backendProofRef};
   },
@@ -149,7 +182,8 @@ export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHo
     if(operation==='write'&&typeof text!=='string')throw new HarnessError('INVALID_INPUT','worktree.write requires UTF-8 text.');
     await writeFile(join(staging,'job.json'),JSON.stringify({operation,path:pathValue,text}),{mode:0o444});
     const controller=new AbortController();
-    const launched=await proven.backend.launchObserved({profileId:'MANAGED_CHILD_WORKTREE_EFFECT',profileVersion:1,executable:proven.nodeExecutable,executableSha256:proven.nodeSha256,argv:['C:\\m03\\read0\\worker.cjs','C:\\m03\\read0\\job.json'],cwd:allocation.path,readRoots:[staging],writeRoots:[allocation.path],networkPolicy:{mode:'none'},secretRefs:[],environment:{},timeoutMs:30_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:()=>{}});
+    proven.assertBackendCurrent();
+    const launched=await proven.backend.launchObserved({profileId:'MANAGED_CHILD_WORKTREE_EFFECT',profileVersion:1,executable:proven.nodeExecutable,executableSha256:proven.nodeSha256,argv:['C:\\m03\\read0\\worker.cjs','C:\\m03\\read0\\job.json'],cwd:allocation.path,readRoots:[staging],writeRoots:[allocation.path],networkPolicy:{mode:'none'},secretRefs:[],environment:{},timeoutMs:30_000,rootIdentities:[],executableIdentity:{dev:'',ino:''},signal:controller.signal,assertCurrent:proven.assertBackendCurrent});
     let exit,log;
     try{exit=await launched.wait();log=await launched.log();}finally{await launched.terminate();}
     if(exit.exitCode!==0)throw new HarnessError('VERIFICATION_BACKEND_FAILED','The confined worktree effect failed.');

@@ -39,6 +39,62 @@ async function scalarText(content: Locator) {
   });
 }
 
+
+test('saving settings restores focus to the initiating control', async ({page}) => {
+  const {dialog} = await openSettings(page);
+  const time = dialog.getByRole('combobox', {name: 'Time format', exact: true});
+  await time.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(time).toHaveText(/12 hour/);
+  await expect(time).toBeFocused();
+
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.click();
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'true');
+  await expect(unpin).toBeFocused();
+});
+
+test('failed settings saves restore focus to the initiating control', async ({page}) => {
+  const {dialog} = await openSettings(page);
+  await page.route('**/api/commands', async route => {
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type !== 'settings.update') return route.fallback();
+    await route.fulfill({ status: 500, json: { error: { code: 'TEST_FAILURE', message: 'Synthetic save failure' } } });
+  });
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.focus();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('Synthetic save failure', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'false');
+  await expect(unpin).toBeFocused();
+});
+
+test('saving settings restores focus at narrow width', async ({page}) => {
+  await page.setViewportSize({width: 520, height: 720});
+  const {dialog} = await openSettings(page);
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.focus();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'true');
+  await expect(unpin).toBeFocused();
+});
+
+test('rapid repeated activation queues only one settings write and restores focus', async ({page}) => {
+  const {dialog, commands} = await openSettings(page);
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(1);
+  await expect(unpin).toBeFocused();
+});
+
 test('font sizes accept individual keystrokes and commit only bounded values',async({page})=>{
   const {dialog,nav,commands}=await openSettings(page);await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
   const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});await size.focus();await size.press('Control+a');await size.pressSequentially('20');

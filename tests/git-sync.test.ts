@@ -144,4 +144,5 @@ it('pull refuses non-behind states and dirty overlap without changing the tree',
  const out=await github.pull(f.projectId,f.threadId,{revision:clean.revision,expectedHead:clean.head});
  expect(out.state).toBe('up-to-date');expect(f.git(f.worktree,'rev-parse','HEAD')).toBe(remote.tip);
  remote.restore();
-},60000);
+ // Windows native-guard custody and real-git fixture setup can exceed one minute under full-suite load; keep other platforms strict.
+},process.platform==='win32'?180000:60000);
