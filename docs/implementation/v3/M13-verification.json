@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "bundleId": "M13-isolated-reversible-extension-lifecycle",
   "baseSha": "f11e31d2259f19cfedb139cf5a5d967dd75c778c",
-  "sourceLockDigest": "92574a7c351ca39c5c0625f15f68eadf31d4248fe24793a90642a7168795ca5d",
+  "sourceLockDigest": "38fa96b64b7f955bdde6b32f880ba668b4252a1abbbbce022e830ed07ada8b6e",
   "platform": "win32-x64",
   "nodeVersion": "v24.22.2",
   "packageManagerVersion": "10.30.3",
@@ -94,7 +94,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/vitest-plugin-worker.log",
-          "logDigest": "b0219b893acce1c46cccb759f3d476278f364cc54d6e3df052bc560850c2cee7"
+          "logDigest": "29b81e5dcc4b652b1b6b0b0d16ef6fc771afe36fc5fceba0c8c87c87825e64cf"
         },
         {
           "argv": [
@@ -112,7 +112,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/vitest-plugin-lifecycle.log",
-          "logDigest": "6dad018a8ed200d7eeb26e1b5d32bcde99cdaf14d272d112385c87d50bb764d1"
+          "logDigest": "687c37705b15bbdb07326f37b17c6a6b17053c178515c341edfd70f3d79ab5ca"
         }
       ],
       "artifactRefs": [
@@ -190,7 +190,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/m13-regression-tests.log",
-          "logDigest": "c03d38c97f7228c0f9055eb9cdeefcc5777abe031436a322f3c0939b9d68a17c"
+          "logDigest": "5a4c9509dc63279abba086fc54fe1e090e815bcec4925e9655fc4246d94067a9"
         }
       ],
       "artifactRefs": [
@@ -263,7 +263,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/m13-proof.log",
-          "logDigest": "6ccea1b6cf187bf7db70d3456c8c3e227fc3ac3bcb320576d95a3b3a2bc4510d"
+          "logDigest": "4e507b9f6fbe0a1513ce8dd162979279355c48975cb2373e99b2c7efd8e11599"
         }
       ],
       "artifactRefs": [
@@ -343,7 +343,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v3/M13/logs/direct-regression-tests.log",
-          "logDigest": "7d9a54ec7d66d7103cf1fdb0e0d2ec3bd086eba700152cd00bd146c47d720d9d"
+          "logDigest": "a9f5bde1e93661dc07f2f7166d247f3fee3eb97b9f2d94ba6a178b2822a9027d"
         },
         {
           "argv": [
@@ -400,7 +400,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v3/M13/logs/pnpm-test.log",
-          "logDigest": "221eb32656ae8a54d9ee1469fd08ec3bd23d975701a7093ad11071881628fcd9"
+          "logDigest": "744831d48d9a1c40224bb91ac22e8bba3041f56a0006078fc210a8735513fd27"
         }
       ],
       "artifactRefs": [
@@ -451,7 +451,7 @@
     },
     {
       "name": "packages/plugins/isolated-host.ts",
-      "version": "dc0d0963c5bace354ba342476faca9373cc4c77d",
+      "version": "77ac567e7cdeb677e7164387effe1197ca017995",
       "testIds": [
         "tests/plugin-worker-v3.test.ts",
         "tests/plugin-lifecycle-v3.test.ts",
@@ -483,7 +483,7 @@
     },
     {
       "name": "packages/core/windows-container-backend.ts",
-      "version": "8a24aa6873c8046c8bcc1902c4b154d50e899470",
+      "version": "2d4c96a02de76a99e9325cf6a8610577f37f7325",
       "testIds": [
         "tests/windows-container-backend.test.ts",
         "tests/windows-container-backend-runner.test.ts",

@@ -408,6 +408,9 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         // separate start followed by attach races worker startup: the worker
         // can observe stdin EOF and exit before the host pipe exists.
         interactiveProcess=spawn(dockerPath,['-H',dockerHost,'start','--attach','--interactive',id],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+        // Spawn errors are asynchronous; keep ownership here so validation can fail
+        // closed and clean the created container instead of crashing the host.
+        interactiveProcess.once('error',()=>{});
       }else{
         const started=await docker(['start',id],MAX_COMMAND_BYTES,3_000);
         if(started.exitCode!==0){

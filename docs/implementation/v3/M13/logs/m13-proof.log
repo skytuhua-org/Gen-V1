@@ -1,5 +1,5 @@
 {
-  "output": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\docs\\implementation\\v3\\m13-isolated-container-worker-proof.json",
+  "output": "<verification-account>\\repos\\Gen-V1-m13\\docs\\implementation\\v3\\m13-isolated-container-worker-proof.json",
   "overall": "PASS",
   "checks": {
     "activation": true,

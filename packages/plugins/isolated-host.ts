@@ -564,9 +564,11 @@ export class IsolatedExtensionHost{
  async activate(pluginId:string):Promise<PluginLeaseV1>{
   const record=this.records.get(pluginId);if(!record)throw new HarnessError('NOT_FOUND','The isolated extension is not registered.');
   if(record.lease&&['STARTING','ACTIVE','DRAINING','UNKNOWN'].includes(record.lease.state))throw new HarnessError('INVALID_STATE','The isolated extension already has a writable generation.');
-  if(record.lease?.state==='FAILED'&&record.session){
+  const failedLease=record.lease?.state==='FAILED'?record.lease:null;
+  if(failedLease&&record.session){
    const cleanup=await this.stop(record);
    if(cleanup!=='stopped')throw new HarnessError('INVALID_STATE','The failed isolated extension cleanup could not be confirmed.');
+   if(record.lease!==failedLease&&record.lease&&['STARTING','ACTIVE','DRAINING','UNKNOWN'].includes(record.lease.state))throw new HarnessError('INVALID_STATE','The isolated extension already has a writable generation.');
   }
   const gate=this.admission();
   if(!gate.ok){record.blocked=gate.hold;throw new HarnessError(gate.hold,gate.reason);}
@@ -612,6 +614,7 @@ export class IsolatedExtensionHost{
    // Exactly one cleanup outcome per admitted startup. Lower layers share the
    // same termination attempt (terminateOnce), so nothing is repeated.
    if(transport)cleanup=owned?await owned.shutdown(this.shutdownGraceMs).catch(()=>'unconfirmed' as const):(await terminateOnce(transport))?'stopped':'unconfirmed';
+   else if(code==='CLEANUP_FAILED')cleanup='unconfirmed';
    if(cleanup==='unconfirmed'){
     // Never report Stopped or free the writable namespace for a worker whose
     // exit was not proven.

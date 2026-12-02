@@ -45,7 +45,7 @@
     },
     {
       "path": "packages/core/windows-container-backend.ts",
-      "blobSha": "8a24aa6873c8046c8bcc1902c4b154d50e899470"
+      "blobSha": "2d4c96a02de76a99e9325cf6a8610577f37f7325"
     },
     {
       "path": "packages/core/security.ts",
@@ -69,7 +69,7 @@
     },
     {
       "path": "packages/plugins/isolated-host.ts",
-      "blobSha": "dc0d0963c5bace354ba342476faca9373cc4c77d"
+      "blobSha": "77ac567e7cdeb677e7164387effe1197ca017995"
     },
     {
       "path": "packages/plugins/worker-entry.ts",
@@ -81,7 +81,7 @@
     },
     {
       "path": "packages/workspace/managed-child.ts",
-      "blobSha": "19b4f322d2644f5d5b9fed72b59c83b5ed2f429a"
+      "blobSha": "c816fc85984ecf51aaa25882ef0fd1dc32286aa0"
     },
     {
       "path": "apps/server/plugin-routes.ts",
@@ -175,7 +175,7 @@
     },
     {
       "name": "packages/plugins/isolated-host.ts",
-      "version": "dc0d0963c5bace354ba342476faca9373cc4c77d",
+      "version": "77ac567e7cdeb677e7164387effe1197ca017995",
       "testIds": [
         "tests/plugin-worker-v3.test.ts",
         "tests/plugin-lifecycle-v3.test.ts",
@@ -207,7 +207,7 @@
     },
     {
       "name": "packages/core/windows-container-backend.ts",
-      "version": "8a24aa6873c8046c8bcc1902c4b154d50e899470",
+      "version": "2d4c96a02de76a99e9325cf6a8610577f37f7325",
       "testIds": [
         "tests/windows-container-backend.test.ts",
         "tests/windows-container-backend-runner.test.ts",

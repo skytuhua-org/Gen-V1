@@ -85,7 +85,7 @@ export async function loadProvenWindowsContainerBackend(options:ProvenWindowsCon
  const proofScriptPath=options.proofScriptPath??fileURLToPath(new URL('../../scripts/prove-windows-container-backend.ts',import.meta.url));
  let artifact:ProofArtifact;
  try{artifact=JSON.parse(await readFile(proofPath,'utf8'));}catch{return null;}
- if(artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
+ if(!artifact||typeof artifact!=='object'||!artifact.source||typeof artifact.source!=='object'||artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
  try{
   if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
   const configuration=proofBackendConfiguration(artifact.backend);

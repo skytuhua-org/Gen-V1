@@ -14,7 +14,7 @@ Windows credential lease built.
 > node scripts/build-widgets.mjs
 
 
- RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m13
+ RUN  v5.1.1 <verification-account>/repos/Gen-V1-m13
 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
@@ -220,7 +220,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-WpEX2B/worktree/.git/index.lock': File exists.
+fatal: Unable to create '<verification-account>/AppData/Local/Temp/harness-staged-v3-WpEX2B/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
@@ -254,10 +254,10 @@ remove the file manually to continue.
 (node:7420) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-jHHQiT\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<verification-account>\\AppData\\Local\\Temp\\rc-manifest-jHHQiT\\install\\resources\\host\\packages\\core\\host-flags.ts"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<verification-account>\\AppData\\Local\\Temp\\rc-m...
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 fatal: Not a valid commit name 0000000000000000000000000000000000000000
@@ -494,7 +494,7 @@ Gen V1 could not persist terminal exit state.
 ⎯⎯⎯⎯⎯⎯ Failed Tests 32 ⎯⎯⎯⎯⎯⎯⎯
 
  FAIL  tests/background-work-v3.test.ts > foreground process transfer runner foundation > continues the same child through the real approved repository.test service path
-Error: {"cause":"Error: Timed out waiting for condition","work":{"workId":"foreground-transfer:559a171e-9318-4520-b5d7-92505ab2a309","owner":{"threadId":"175463d0-09c0-4dcc-bb1a-e9901c23b11e","runId":"af8908c8-301a-4640-84e6-c880722e9592","epoch":1,"projectId":null,"workspaceId":null,"accountBinding":null},"kind":"COMMAND","effectId":"operation:559a171e-9318-4520-b5d7-92505ab2a309@1","processIdentity":{"pid":8340,"creationToken":"20261202043824.334590+000","platform":"win32","capturedAt":"2026-12-02T04:38:24.496Z"},"lifetime":"RUN","state":"RUNNING","outcome":null,"blockedReason":null,"leaseGeneration":1,"leaseExpiresAtMs":1796186334496,"deadlineMs":1796186904335,"outputRef":null,"title":"Repository test continued in background","command":{"executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe","argv":["--test","--","slow.test.cjs"],"cwd":"C:\\Users\\Administrator\\AppData\\Local\\Temp\\m10-real-transfer-hF3tvY\\project"},"profileId":"repository.test","intakeId":null,"projectId":null,"idleProfileId":null,"parentThreadId":null,"advisory":false,"invalidated":false,"startedAtMs":1796186304496,"settledAtMs":null,"lastRunAtMs":null,"error":null,"createdAt":"2026-12-02T04:38:24.342Z","updatedAt":"2026-12-02T04:38:24.496Z","history":[{"from":null,"to":"BLOCKED","at":"2026-12-02T04:38:24.342Z"},{"from":"BLOCKED","to":"RUNNING","at":"2026-12-02T04:38:24.496Z"}],"launchAdmission":{"backendId":"foreground-original","backendConfigurationDigest":null,"platformProofRef":null,"profileId":"repository.test","profileVersion":1,"executableSha256":"1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9","argv":["--test","--","slow.test.cjs"],"cwd":"C:\\Users\\Administrator\\AppData\\Local\\Temp\\m10-real-transfer-hF3tvY\\project","admittedAt":"2026-12-02T04:38:24.344Z"}},"receipt":null,"output":{"workId":"foreground-transfer:559a171e-9318-4520-b5d7-92505ab2a309","output":"✔ slow owned test (33.0451ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 285.5583\n","start":0,"updatedAt":"2026-12-02T04:38:24.820Z"},"release":true,"done":true}
+Error: {"cause":"Error: Timed out waiting for condition","work":{"workId":"foreground-transfer:559a171e-9318-4520-b5d7-92505ab2a309","owner":{"threadId":"175463d0-09c0-4dcc-bb1a-e9901c23b11e","runId":"af8908c8-301a-4640-84e6-c880722e9592","epoch":1,"projectId":null,"workspaceId":null,"accountBinding":null},"kind":"COMMAND","effectId":"operation:559a171e-9318-4520-b5d7-92505ab2a309@1","processIdentity":{"pid":8340,"creationToken":"20261202043824.334590+000","platform":"win32","capturedAt":"2026-12-02T04:38:24.496Z"},"lifetime":"RUN","state":"RUNNING","outcome":null,"blockedReason":null,"leaseGeneration":1,"leaseExpiresAtMs":1796186334496,"deadlineMs":1796186904335,"outputRef":null,"title":"Repository test continued in background","command":{"executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe","argv":["--test","--","slow.test.cjs"],"cwd":"<verification-account>\\AppData\\Local\\Temp\\m10-real-transfer-hF3tvY\\project"},"profileId":"repository.test","intakeId":null,"projectId":null,"idleProfileId":null,"parentThreadId":null,"advisory":false,"invalidated":false,"startedAtMs":1796186304496,"settledAtMs":null,"lastRunAtMs":null,"error":null,"createdAt":"2026-12-02T04:38:24.342Z","updatedAt":"2026-12-02T04:38:24.496Z","history":[{"from":null,"to":"BLOCKED","at":"2026-12-02T04:38:24.342Z"},{"from":"BLOCKED","to":"RUNNING","at":"2026-12-02T04:38:24.496Z"}],"launchAdmission":{"backendId":"foreground-original","backendConfigurationDigest":null,"platformProofRef":null,"profileId":"repository.test","profileVersion":1,"executableSha256":"1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9","argv":["--test","--","slow.test.cjs"],"cwd":"<verification-account>\\AppData\\Local\\Temp\\m10-real-transfer-hF3tvY\\project","admittedAt":"2026-12-02T04:38:24.344Z"}},"receipt":null,"output":{"workId":"foreground-transfer:559a171e-9318-4520-b5d7-92505ab2a309","output":"✔ slow owned test (33.0451ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 285.5583\n","start":0,"updatedAt":"2026-12-02T04:38:24.820Z"},"release":true,"done":true}
  ❯ tests/background-work-v3.test.ts:2066:120
 
 
@@ -588,7 +588,7 @@ AssertionError: expected [Function] to throw error matching /plan mode/i but got
 /plan mode/i
 
 + Received:
-"Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\\Users\\Administrator\\repos\\Gen-V1-m13\\.harness-integrations-python-deps\\specify_cli'"
+"Bundled integration is unavailable: ENOENT: no such file or directory, lstat '<verification-account>\\repos\\Gen-V1-m13\\.harness-integrations-python-deps\\specify_cli'"
 
  ❯ tests/integration-host.test.ts:67:63
      65|  const scope={authority:{kind:'local'} as const,threadId:thread.id};
@@ -625,7 +625,7 @@ AssertionError: expected [Function] to throw error matching /link|guard|resource
 /link|guard|resource|access/i
 
 + Received:
-"Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\\Users\\Administrator\\repos\\Gen-V1-m13\\.harness-integrations-python-deps\\graphify'"
+"Bundled integration is unavailable: ENOENT: no such file or directory, lstat '<verification-account>\\repos\\Gen-V1-m13\\.harness-integrations-python-deps\\graphify'"
 
  ❯ tests/integration-mcp.test.ts:145:66
     143|  // Both ends of each junction belong to this disposable fixture.
