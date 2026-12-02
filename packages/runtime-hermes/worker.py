@@ -382,9 +382,14 @@ class Worker:
 
                 client_self._acp_stream_observer = observe
 
+                # Capture the caller's review phase before moving the blocking ACP
+                # completion onto the producer thread; provenance is thread-local.
+                completion_context = worker.current_ctx()
+                completion_phase = completion_context["phase"]
+
                 def produce():
                     try:
-                        completion = client_self._host_completion(**kwargs)
+                        completion = client_self._host_completion(_phase=completion_phase, _context=completion_context, **kwargs)
                         events.put(("done", completion))
                     except BaseException as exc:
                         events.put(("error", exc))
@@ -429,17 +434,20 @@ class Worker:
 
                 return chunks()
 
-            def _host_completion(client_self, **kwargs):
+            def _host_completion(client_self, _phase=None, _context=None, **kwargs):
                 worker.transport_sequence += 1
                 sequence = worker.transport_sequence
                 input_ids = []
-                if worker.current_ctx()["phase"] == "foreground":
+                phase = _phase or worker.current_ctx()["phase"]
+                event_ctx = dict(_context or worker.current_ctx())
+                event_ctx["phase"] = phase
+                if phase == "foreground":
                     input_ids.extend(worker.params.get("inputIds") or [])
                     from agent.interrupt_control import _steer_fates
                     fates = _steer_fates(worker.agent) if worker.agent is not None else {}
                     with worker.state_lock:
                         input_ids.extend(ticket for ticket in list(worker.followups) if fates.get(ticket) is True)
-                if worker.params.get("progressiveTools") is True and worker.current_ctx()["phase"] == "foreground":
+                if worker.params.get("progressiveTools") is True and phase == "foreground":
                     view = worker.host_call("$context.tools.snapshot", {"sequence": sequence})
                     names = view.get("names") if isinstance(view, dict) else None
                     if not isinstance(names, list) or any(not isinstance(name, str) or name not in worker.host_names for name in names):
@@ -458,13 +466,13 @@ class Worker:
                         kwargs["tools"] = [tool for tool in tools if in_view(tool)]
                 context_cut = {}
                 capture = worker.params.get("contextCapture")
-                if worker.foreground_active and worker.current_ctx()["phase"] == "foreground" and isinstance(capture, dict) and capture.get("apiVersion") == 1:
+                if worker.foreground_active and phase == "foreground" and isinstance(capture, dict) and capture.get("apiVersion") == 1:
                     context_cut["nativeContextCut"] = worker.context_capture.capture(kwargs.get("messages"), capture.get("bindingDigest"), kwargs.get("tools"))
-                worker.event("model_request", {"inputIds": list(dict.fromkeys(input_ids)), "sequence": sequence, **context_cut})
+                emit({"event": "model_request", "ctx": event_ctx, "data": {"inputIds": list(dict.fromkeys(input_ids)), "sequence": sequence, **context_cut}})
                 response = super()._create_chat_completion(**kwargs)
                 usage = worker.host_call("$transport.usage", {"jobKey": worker.params.get("jobKey"), "sequence": sequence}) or {}
                 observation = worker.host_call("$transport.observation", {"jobKey": worker.params.get("jobKey"), "sequence": sequence}) or {}
-                worker.native_usage.append({"sequence": sequence, "phase": worker.current_ctx()["phase"], "usage": usage or None, "observation": observation or None})
+                worker.native_usage.append({"sequence": sequence, "phase": phase, "usage": usage or None, "observation": observation or None})
                 # Absent usage stays unknown at the host. Hermes requires a numeric
                 # namespace internally; never emit its compatibility zeros as paid proof.
                 if isinstance(usage, dict) and isinstance(usage.get("inputTokens"), int) and isinstance(usage.get("outputTokens"), int):
