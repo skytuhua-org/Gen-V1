@@ -11,11 +11,11 @@ import {DESCRIBE_SECURED_OBJECT_PS, FILE_ADD_FILE, FILE_READ_MASK, runPowerShell
  * host therefore composes only when the launcher, confined worker entry, Node
  * runtime and the running host tree are in an administrator-owned location
  * that no non-administrator can modify:
- *  - every custody object (each bound file, its directory, the host root and
- *    the host runtime files) is owned by SYSTEM, Administrators or
+ *  - every custody object (each bound file, its directory, the host root, the
+ *    host runtime files and every folder between them and the host root) is owned by SYSTEM, Administrators or
  *    TrustedInstaller, is not a reparse point, and grants every other principal
  *    at most read/execute (an inherit-only CREATOR OWNER ACE is allowed);
- *  - every ancestor up to the volume root is trusted-owned and not a reparse
+ *  - every ancestor above those, up to the volume root, is trusted-owned and not a reparse
  *    point, and grants other principals at most read/execute plus creating new
  *    entries (as C:\ does for Users); never delete, delete-child, write-DAC,
  *    write-owner or write-attribute rights that would let a custody entry be
@@ -40,7 +40,7 @@ export const HOST_RUNTIME_MODULES = [
 ].map(part => fileURLToPath(new URL(part, import.meta.url)));
 export const HOST_ROOT = win32.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
-export interface InstallCustodyInput {launcherPath: string; workerEntryPath?: string; nodePath?: string; hostRuntime: readonly string[]}
+export interface InstallCustodyInput {launcherPath: string; workerEntryPath?: string; nodePath?: string; hostRuntime: readonly string[]; hostRoot?: string}
 export interface InstallCustodyPlan {custody: string[]; ancestors: string[]}
 
 const key = (path: string) => path.toLowerCase();
@@ -49,20 +49,26 @@ function checkedPath(path: string): string {
   return path.length > 3 ? path.replace(/\\+$/, '') : path;
 }
 
-/** Custody objects (files, their directories, the host root) plus every ancestor. */
+/** Custody objects (files, their directories, the host root and every folder
+ * inside it on the way to a host file) plus every ancestor above them. Folders
+ * inside the host root get the full rule: an added `node_modules` or module
+ * folder there would change what the host loads. */
 export function installCustodyPlan(input: InstallCustodyInput): InstallCustodyPlan {
   const files = [input.launcherPath, input.workerEntryPath, input.nodePath, ...input.hostRuntime].filter((path): path is string => !!path).map(path => checkedPath(win32.resolve(path)));
   const custody = new Map<string, string>();
   for (const file of files) { custody.set(key(file), file); custody.set(key(win32.dirname(file)), win32.dirname(file)); }
-  const hostRoots = input.hostRuntime.map(path => win32.resolve(path)).filter(path => key(path) === key(HOST_ROOT) || key(path).startsWith(`${key(HOST_ROOT)}\\`));
-  if (hostRoots.length) custody.set(key(HOST_ROOT), checkedPath(HOST_ROOT));
+  const hostRootKey = key(win32.resolve(input.hostRoot ?? HOST_ROOT));
+  const inHostRoot = (path: string) => key(path) === hostRootKey || key(path).startsWith(`${hostRootKey}\\`);
+  const hostTree = input.hostRuntime.some(path => inHostRoot(win32.resolve(path)));
+  if (hostTree) { const root = checkedPath(win32.resolve(input.hostRoot ?? HOST_ROOT)); custody.set(key(root), root); }
   const ancestors = new Map<string, string>();
-  for (const path of custody.values()) {
-    for (let parent = win32.dirname(path); ; parent = win32.dirname(parent)) {
-      if (!custody.has(key(parent))) ancestors.set(key(parent), parent);
-      if (win32.dirname(parent) === parent) break;
+  for (const path of [...custody.values()]) {
+    for (let child = path, parent = win32.dirname(path); parent !== child; child = parent, parent = win32.dirname(parent)) {
+      if (hostTree && inHostRoot(parent)) custody.set(key(parent), parent);
+      else ancestors.set(key(parent), parent);
     }
   }
+  for (const custodyKey of custody.keys()) ancestors.delete(custodyKey);
   return {custody: [...custody.values()], ancestors: [...ancestors.values()]};
 }
 

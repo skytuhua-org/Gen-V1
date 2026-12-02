@@ -8,7 +8,7 @@ const READ=0x1200a9,FULL=0x1f01ff;
 const ace=(sid:string,rights:number,flags:{inheritOnly?:boolean;objectInherit?:boolean}={})=>({sid,allow:true,rights,inheritOnly:!!flags.inheritOnly,objectInherit:!!flags.objectInherit});
 const admin=(path:string,extra:SecuredObject['entries']=[]):SecuredObject=>({path,exists:true,ownerSid:ADMINS,entries:[ace(SYSTEM,FULL),ace(ADMINS,FULL),ace(USERS,READ),ace(AAP,READ),...extra]});
 const PLAN=installCustodyPlan({launcherPath:w('C:/Program Files/Gen/appcontainer/launcher.exe'),workerEntryPath:w('C:/Program Files/Gen/worker/entry.cjs'),nodePath:w('C:/Program Files/Gen/node/node.exe'),hostRuntime:[]});
-const layout=(over:Record<string,Partial<SecuredObject>>={})=>[...PLAN.custody,...PLAN.ancestors].map(path=>({...(path===w('C:/')?admin(path,[ace(USERS,0x6),ace(CREATOR_OWNER,0x10000000,{inheritOnly:true})]):admin(path)),...over[path]}));
+const layout=(over:Record<string,Partial<SecuredObject>>={},plan=PLAN)=>[...plan.custody,...plan.ancestors].map(path=>({...(path===w('C:/')?admin(path,[ace(USERS,0x6),ace(CREATOR_OWNER,0x10000000,{inheritOnly:true})]):admin(path)),...over[path]}));
 
 describe('windows-appcontainer install custody (synthetic descriptions)',()=>{
   it('plans each bound file, its directory and every ancestor to the volume root',()=>{
@@ -39,6 +39,16 @@ describe('windows-appcontainer install custody (synthetic descriptions)',()=>{
     expect(ancestorProblem(admin(w('C:/'),[ace(USERS,0x10000)]))).toMatch(/rights beyond read/);
     expect(ancestorProblem(admin(w('C:/'),[ace(USERS,0x40000)]))).toMatch(/rights beyond read/);
     expect(ancestorProblem({...admin(w('C:/Users')),ownerSid:USER})).toMatch(/not owned/);
+  });
+  it('applies the full custody rule to every folder inside the host root, the looser rule only above it',()=>{
+    const host=installCustodyPlan({launcherPath:w('C:/Program Files/Gen/appcontainer/launcher.exe'),hostRoot:w('C:/Program Files/Gen/host'),hostRuntime:[w('C:/Program Files/Gen/host/apps/server/main.ts'),w('C:/Program Files/Gen/host/packages/core/windows-appcontainer-backend.ts')]});
+    expect(host.custody).toEqual(expect.arrayContaining([w('C:/Program Files/Gen/host'),w('C:/Program Files/Gen/host/apps'),w('C:/Program Files/Gen/host/apps/server'),w('C:/Program Files/Gen/host/packages'),w('C:/Program Files/Gen/host/packages/core')]));
+    expect([...host.ancestors].sort()).toEqual([w('C:/'),w('C:/Program Files'),w('C:/Program Files/Gen')]);
+    expect(installCustodyProblem(host,layout({},host))).toBeNull();
+    for(const folder of ['C:/Program Files/Gen/host','C:/Program Files/Gen/host/packages','C:/Program Files/Gen/host/apps'])
+      expect(installCustodyProblem(host,layout({[w(folder)]:{entries:[ace(USERS,0x6)]}},host)),folder).toMatch(/rights beyond read/);
+    expect(installCustodyProblem(host,layout({[w('C:/Program Files/Gen')]:{entries:[ace(USERS,0x6)]}},host))).toBeNull();
+    expect(installCustodyPlan({launcherPath:w('C:/Program Files/Gen/appcontainer/launcher.exe'),hostRoot:w('C:/Program Files/Gen/host'),hostRuntime:[]}).custody).not.toContain(w('C:/Program Files/Gen/host'));
   });
   it('rechecks custody and every bound digest, failing closed when either cannot be confirmed',async()=>{
     const digests=new Map([[w('C:/Program Files/Gen/node/node.exe'),'a'.repeat(64)]]);

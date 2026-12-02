@@ -28,8 +28,8 @@ under `C:\Program Files`) and points the operator config at those paths.
 
 | Object | Rule |
 | --- | --- |
-| Custody objects: each bound file, its directory, the host root, host runtime files (`process.execPath`, `apps/server/main.ts`, `apps/server/host.ts`, the AppContainer core modules, launcher source, proof script) | Owned by SYSTEM, Administrators or TrustedInstaller; not a reparse point; every other allow ACE grants at most read/execute (inherit-only CREATOR OWNER allowed) |
-| Every ancestor up to the volume root | Trusted owner; not a reparse point; others may read/list and add entries (as `C:\` grants Users), never delete, delete-child, write-DAC, write-owner or write-attribute rights |
+| Custody objects: each bound file, its directory, the host root, every folder inside the host root on the way to a host runtime file, host runtime files (`process.execPath`, `apps/server/main.ts`, `apps/server/host.ts`, the AppContainer core modules, launcher source, proof script) | Owned by SYSTEM, Administrators or TrustedInstaller; not a reparse point; every other allow ACE grants at most read/execute (inherit-only CREATOR OWNER allowed) |
+| Every ancestor above the custody objects (above the host root), up to the volume root | Trusted owner; not a reparse point; others may read/list and add entries (as `C:\` grants Users), never delete, delete-child, write-DAC, write-owner or write-attribute rights |
 
 `ALL APPLICATION PACKAGES` read/execute (inherited from `C:\Program Files`) is
 allowed so the AppContainer can still load the worker and Node. Paths must be
@@ -56,9 +56,13 @@ are infrequent, so no weaker fence was needed.
 
 ## Threat boundary
 
-In scope: same-user replacement, rewrite, re-ACL, re-own or junction swap of
-any custody object or ancestor, at any time before a spawn (blocked at the next
-spawn) or while running (revoked within one poll interval).
+In scope: file-system changes by any non-administrator account (the host's own
+user or another local user): replacement, rewrite, re-ACL, re-own, junction
+swap, or adding entries inside the host root (for example a new
+`packages\node_modules\<module>` folder), at any time before a spawn (blocked
+at the next spawn) or while running (revoked within one poll interval).
+"Same-user" means the host's account acting through the file system, not by
+debugging or injecting into the running host process (excluded below).
 
 Out of scope (documented, not mitigated here): an administrator or SYSTEM
 compromise; a non-administrator write ACE that an administrator adds to a file
@@ -66,7 +70,10 @@ inside the host tree that is not in the custody list (files are not
 enumerated; new files inherit the directory ACL); same-user debugging of the
 host process and `NODE_OPTIONS` injection (#3211 threat model); the window
 between the last recheck and `CreateProcess` inside the launcher, which needs
-the attacker to already hold administrator rights on a custody object.
+the attacker to already hold administrator rights on a custody object; Node
+module resolution walking `node_modules` folders above the host root (for
+example a user-created `C:\node_modules`), which matters only for a bare
+import that the host root's own `node_modules` does not satisfy.
 
 ## Tests
 
@@ -84,8 +91,11 @@ Uses merged #3225 tooling: `generateRoleKey` (per-run synthetic Ed25519 keys in
 a temp directory), `buildTrustAnchorProvisioningScript` and
 `buildRevocationScript` on a throwaway `HKCU\Software\GenM03Synthetic-<id>`
 key, and `trustAnchorSnapshotScript(paths, false)` read through
-`evaluateTrustAnchorSnapshot`. The staging parent is user-owned HKCU, so it is
-left out of the checked objects; in production that parent is SYSTEM-owned
+`evaluateTrustAnchorSnapshot`. The staging parent is in HKCU, which the user
+owns, so it is left out of the checked objects. The user can therefore delete
+or replace the whole staging subtree regardless of the ACLs #3225 sets on the
+anchor keys: this run validates the verifier, composition, fence and #3225
+script output, not registry custody. In production the parent is SYSTEM-owned
 `HKLM\SOFTWARE\Policies` and is checked. The approval statement uses
 `SYNTHETIC-NOT-A-SECURITY-REVIEW` / `SYNTHETIC-NOT-A-SOURCE-LOCK` refs, is
 signed with the synthetic keys and checked by the real verifier via
