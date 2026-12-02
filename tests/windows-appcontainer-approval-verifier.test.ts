@@ -43,6 +43,15 @@ describe('RFC 8785 canonical JSON',()=>{
   it('rejects floats, unsafe integers and non-plain values',()=>{
     for(const bad of [1.5,2**53,Number.NaN,Infinity,new Date(0),undefined,()=>0])expect(()=>canonicalJson(bad)).toThrow();
   });
+  it('rejects isolated UTF-16 surrogates in values and member names, including escaped input',()=>{
+    for(const unit of [0xd800,0xdbff,0xdc00,0xdfff]){
+      const bad=String.fromCharCode(unit);
+      for(const value of [bad,{[bad]:1},{nested:[bad]}])expect(()=>canonicalJson(value)).toThrow();
+      for(const value of [{a:bad},{[bad]:1}])expect(parseCanonicalJson(Buffer.from(JSON.stringify(value))).ok).toBe(false);
+    }
+    const paired=String.fromCodePoint(0x1f600);
+    expect(parseCanonicalJson(Buffer.from(canonicalJson({[paired]:paired})))).toEqual({ok:true,value:{[paired]:paired}});
+  });
   it('accepts only byte-identical canonical input',()=>{
     expect(parseCanonicalJson(Buffer.from('{"a":1,"b":[2]}'))).toEqual({ok:true,value:{a:1,b:[2]}});
     for(const text of ['{"b":1,"a":2}','{"a": 1}','{"a":1,"a":1}','{"a":1e0}','{"a":"'+String.fromCharCode(92)+'u0061"}','\ufeff{"a":1}','{"a":1}\n'])expect(parseCanonicalJson(Buffer.from(text)).ok).toBe(false);
@@ -85,6 +94,25 @@ describe('windows-appcontainer-v1 approval verifier (synthetic keys only)',()=>{
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement({notBefore:'2026-11-20T00:00:00Z',notAfter:'2026-12-01T00:00:00Z'})),EXPECTED,f.deps))).toBe('EXPIRED');
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement({notBefore:'2026-11-01T00:00:00Z',notAfter:'2026-12-31T00:00:00Z'})),EXPECTED,f.deps))).toBe('VALIDITY_TOO_LONG');
     expect(failure(verifyWindowsAppContainerApproval(f.record(statement({notBefore:'2026-12-15T00:00:00Z',notAfter:'2026-12-01T00:00:00Z'})),EXPECTED,f.deps))).toBe('VALIDITY_TOO_LONG');
+  });
+  it('fails closed on an invalid or unavailable clock before consulting the ledger',()=>{
+    const f=fixture();
+    let ledgerCalls=0;
+    const deps={...f.deps,recordStatement:()=>{ledgerCalls++;return {status:'ACCEPTED' as const};}};
+    const expired=f.record(statement({notBefore:'2026-11-20T00:00:00Z',notAfter:'2026-12-01T00:00:00Z'}));
+    const future=f.record(statement({notBefore:'2026-12-03T00:00:00Z',notAfter:'2026-12-10T00:00:00Z'}));
+    for(const record of [expired,future,f.record()]){
+      expect(failure(verifyWindowsAppContainerApproval(record,EXPECTED,{...deps,now:()=>new Date(NaN)}))).toBe('CLOCK_UNAVAILABLE');
+      expect(failure(verifyWindowsAppContainerApproval(record,EXPECTED,{...deps,now:()=>{throw new Error('clock unavailable');}}))).toBe('CLOCK_UNAVAILABLE');
+    }
+    expect(ledgerCalls).toBe(0);
+  });
+  it('rejects a signed statement containing an isolated surrogate before consulting the ledger',()=>{
+    const f=fixture(),body=statement({securityReviewRef:String.fromCharCode(0xd800)});
+    const text=JSON.stringify(Object.fromEntries(Object.entries(body).sort(([a],[b])=>a<b?-1:a>b?1:0)));
+    let ledgerCalls=0;
+    expect(failure(verifyWindowsAppContainerApproval(f.record(body,{},text),EXPECTED,{...f.deps,recordStatement:()=>{ledgerCalls++;return {status:'ACCEPTED' as const};}}))).toBe('STATEMENT_NONCANONICAL');
+    expect(ledgerCalls).toBe(0);
   });
   it('honours statement and key revocation from the anchor',()=>{
     const f=fixture(),body=statement(),anchor=f.deps.readTrustAnchor();

@@ -25,15 +25,27 @@ export type ApprovalVerificationFailure =
   | 'HOST_TOKEN_UNKNOWN' | 'HOST_TOKEN_PRIVILEGED' | 'HOST_BINDING_UNAVAILABLE'
   | 'TRUST_ANCHOR_UNAVAILABLE' | 'TRUST_ANCHOR_INVALID'
   | 'RECORD_INVALID' | 'STATEMENT_NONCANONICAL' | 'STATEMENT_INVALID' | 'BINDING_MISMATCH'
-  | 'NOT_YET_VALID' | 'EXPIRED' | 'VALIDITY_TOO_LONG' | 'REVOKED'
+  | 'NOT_YET_VALID' | 'EXPIRED' | 'VALIDITY_TOO_LONG' | 'CLOCK_UNAVAILABLE' | 'REVOKED'
   | 'KEY_ID_NOT_CONFIGURED' | 'KEY_UNKNOWN' | 'ROLE_MISMATCH' | 'SAME_KEY_BOTH_ROLES' | 'SIGNATURE_INVALID'
   | 'SUPERSEDED' | 'REPLAY';
 export type ApprovalVerification = {ok: true; statementId: string; audit: 'RECORDED' | 'UNRECORDED'; currentness: ApprovalCurrentness} | {ok: false; failure: ApprovalVerificationFailure; detail: string};
 
+// RFC 8785 requires Unicode scalar values, not isolated UTF-16 surrogates.
+function canonicalString(value: string): string {
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const low = value.charCodeAt(++i);
+      if (!(low >= 0xdc00 && low <= 0xdfff)) throw new TypeError('Unpaired UTF-16 surrogate in canonical JSON.');
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) throw new TypeError('Unpaired UTF-16 surrogate in canonical JSON.');
+  }
+  return JSON.stringify(value);
+}
+
 // RFC 8785 (JCS) over the JSON subset the statement uses: no floating point.
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === 'boolean') return JSON.stringify(value);
-  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'string') return canonicalString(value);
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) throw new TypeError('Only safe integers are canonicalised; floating point is rejected.');
     return JSON.stringify(value);
@@ -42,7 +54,7 @@ export function canonicalJson(value: unknown): string {
   if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
     // JCS sorts member names by UTF-16 code units, which is the default sort.
     const keys = Object.keys(value).sort();
-    return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`;
+    return `{${keys.map(key => `${canonicalString(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`;
   }
   throw new TypeError('Value is not representable as canonical JSON.');
 }
@@ -196,7 +208,11 @@ export function verifyWindowsAppContainerApproval(input: unknown, expected: Appr
   for (const field of BOUND_FIELDS) if (statement[field] !== expected[field]) return fail('BINDING_MISMATCH', `The statement ${field} differs from the value the host recomputed.`);
   if (statement.hostBinding !== binding) return fail('BINDING_MISMATCH', 'The statement hostBinding differs from this machine and user.');
 
-  const now = deps.now().getTime(), notBefore = Date.parse(statement.notBefore), notAfter = Date.parse(statement.notAfter);
+  let now: number;
+  try { now = deps.now().getTime(); }
+  catch { return fail('CLOCK_UNAVAILABLE', 'The approval clock could not be read.'); }
+  if (!Number.isFinite(now)) return fail('CLOCK_UNAVAILABLE', 'The approval clock is invalid.');
+  const notBefore = Date.parse(statement.notBefore), notAfter = Date.parse(statement.notAfter);
   if (!(notAfter > notBefore) || notAfter - notBefore > APPROVAL_MAX_VALIDITY_MS) return fail('VALIDITY_TOO_LONG', 'The validity window is empty or longer than 30 days.');
   if (now < notBefore) return fail('NOT_YET_VALID', 'The statement is not yet valid.');
   if (now > notAfter) return fail('EXPIRED', 'The statement has expired.');
