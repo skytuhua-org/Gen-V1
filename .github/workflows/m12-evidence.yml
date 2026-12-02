@@ -72,46 +72,35 @@ jobs:
           } | tee test-results/m12/platform.txt
           test "$(uname -m)" = x86_64
 
+      - name: Enable the Linux user-namespace enforcement required by the approved runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=kernel.apparmor_restrict_unprivileged_userns
+          if test -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
+            before="$(sysctl -n "$key")"
+            echo "apparmor_restrict_unprivileged_userns_before=${before}" | tee -a test-results/m12/platform.txt
+            if test "$before" != 0; then
+              sudo sysctl -w "$key=0"
+            fi
+            after="$(sysctl -n "$key")"
+            echo "apparmor_restrict_unprivileged_userns_after=${after}" | tee -a test-results/m12/platform.txt
+            test "$after" = 0
+          else
+            echo 'apparmor_restrict_unprivileged_userns=absent' | tee -a test-results/m12/platform.txt
+          fi
+
       - name: Run Linux x64 Python native qualification and focused M12 suites
         shell: bash
+        env:
+          M12_PYTHON_QUALIFICATION_MANIFEST: ${{ github.workspace }}/tests/fixtures/m12-python-qualification/staging-manifest.json
+          M12_PYTHON_QUALIFICATION_MANIFEST_SHA256: 99d9503571207e84089aed32d37c55ffd2fe8f5ebe9526e6b14be8defcc74e8c
+          M12_PYTHON_QUALIFICATION_PROFILE: debian13-security-current
         run: |
           set -euo pipefail
           mkdir -p test-results/m12
           pnpm build:widgets
-          node --input-type=module <<'EOF'
-          import { createHash } from 'node:crypto';
-          import { readFileSync, writeFileSync } from 'node:fs';
-          const sha = value => createHash('sha256').update(value).digest('hex');
-          const source = readFileSync('tests/fixtures/m12-python-qualification/staging-manifest.json');
-          const manifest = JSON.parse(source.toString('utf8'));
-          const runtime = manifest.profiles['debian13-security-current'].runtime;
-          runtime.supervisorSha256 = sha(readFileSync('packages/runtime/python-program-supervisor.py'));
-          const pin = value => ({ path: value.path, sha256: value.sha256 });
-          const canonical = { version: runtime.version, backendId: runtime.backendId, bwrap: pin(runtime.bwrap), interpreter: pin(runtime.interpreter), stdlib: pin(runtime.stdlib), libraries: runtime.libraries.map(library => ({ path: library.path, mountPath: library.mountPath, sha256: library.sha256 })), workerSha256: runtime.workerSha256, confinementSha256: runtime.confinementSha256, supervisorSha256: runtime.supervisorSha256 };
-          manifest.profiles['debian13-security-current'].runtimeFingerprint = sha(JSON.stringify(canonical));
-          writeFileSync('/tmp/m12-debug-manifest.json', JSON.stringify(manifest));
-          writeFileSync('/tmp/m12-debug-manifest.sha256', sha(readFileSync('/tmp/m12-debug-manifest.json')));
-          EOF
-          export M12_PYTHON_QUALIFICATION_MANIFEST=/tmp/m12-debug-manifest.json
-          export M12_PYTHON_QUALIFICATION_MANIFEST_SHA256="$(cat /tmp/m12-debug-manifest.sha256)"
-          export M12_PYTHON_QUALIFICATION_PROFILE=debian13-security-current
-          pnpm exec vitest run \
-            tests/python-m03-platform-projection-v6.test.ts \
-            tests/python-qualification-profile-v6.test.ts \
-            tests/python-retained-data-v6.test.ts \
-            tests/python-retained-data-native-v6.test.ts \
-            tests/python-program-backend-v3.test.ts \
-            tests/python-program-integration-v3.test.ts \
-            tests/tool-program-v3.test.ts \
-            tests/tool-program-replay-v3.test.ts \
-            tests/python-kernel-v3.test.ts \
-            tests/tool-program-backend-v3.test.ts \
-            tests/tool-program-integration-v3.test.ts \
-            tests/tool-program-recovery-v3.test.ts \
-            tests/tool-program-diagnostics-v3.test.ts \
-            tests/tool-program-benchmark-v3.test.ts \
-            tests/tool-program-continuation-v6.test.ts \
-            --maxWorkers=1 --reporter=default --reporter=json --outputFile=test-results/m12/native-vitest.json 2>&1 | tee test-results/m12/native-vitest.log
+          pnpm exec vitest run             tests/python-m03-platform-projection-v6.test.ts             tests/python-qualification-profile-v6.test.ts             tests/python-retained-data-v6.test.ts             tests/python-retained-data-native-v6.test.ts             tests/python-program-backend-v3.test.ts             tests/python-program-integration-v3.test.ts             tests/tool-program-v3.test.ts             tests/tool-program-replay-v3.test.ts             tests/python-kernel-v3.test.ts             tests/tool-program-backend-v3.test.ts             tests/tool-program-integration-v3.test.ts             tests/tool-program-recovery-v3.test.ts             tests/tool-program-diagnostics-v3.test.ts             tests/tool-program-benchmark-v3.test.ts             tests/tool-program-continuation-v6.test.ts             --maxWorkers=1 --reporter=default --reporter=json --outputFile=test-results/m12/native-vitest.json 2>&1 | tee test-results/m12/native-vitest.log
 
       - name: Create the native evidence receipt
         if: always()

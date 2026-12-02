@@ -357,13 +357,12 @@ class PythonProgramWorker implements ProgramExecutor {
       const line = this.controlBuffer.subarray(0, newline); this.controlBuffer = this.controlBuffer.subarray(newline + 1);
       try {
         const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line));
-        if (!object(value) || typeof value.id !== 'string' || !['ack', 'error'].includes(String(value.type)) ||
-            !(exact(value, ['type', 'id']) || exact(value, ['type', 'id', 'message']) && typeof value.message === 'string' && value.message.length <= 240))
+        if (!object(value) || !exact(value, ['type', 'id']) || typeof value.id !== 'string' || !['ack', 'error'].includes(String(value.type)))
           throw failure('PYTHON_QUIESCENCE_UNCONFIRMED', 'The Python supervisor emitted an invalid control acknowledgement');
         const pending = this.controls.get(value.id);
         if (!pending) throw failure('PYTHON_QUIESCENCE_UNCONFIRMED', 'The Python supervisor acknowledged an unowned request');
         this.controls.delete(value.id);
-        if (value.type === 'error') pending.reject(failure('PYTHON_QUIESCENCE_UNCONFIRMED', `The Python supervisor could not confirm the owned process state${typeof value.message === 'string' ? `: ${value.message}` : ''}`));
+        if (value.type === 'error') pending.reject(failure('PYTHON_QUIESCENCE_UNCONFIRMED', 'The Python supervisor could not confirm the owned process state'));
         else pending.resolve();
       } catch (error) { void this.fail(error); return; }
     }
@@ -384,7 +383,7 @@ class PythonProgramWorker implements ProgramExecutor {
     child.stdout.on('data', (chunk: Buffer) => this.receive(chunk));
     child.stderr.on('data', (chunk: Buffer) => {
       const active = this.active;
-      if (active) { active.outputBytes += chunk.length; if (active.outputBytes > active.request.limits.maxOutputBytes) void this.fail(failure('OUTPUT_LIMIT', `Python output exceeded its byte limit; diagnostic stderr prefix ${JSON.stringify(chunk.subarray(0, 240).toString('utf8'))}`)); }
+      if (active) { active.outputBytes += chunk.length; if (active.outputBytes > active.request.limits.maxOutputBytes) void this.fail(failure('OUTPUT_LIMIT', 'Python output exceeded its byte limit')); }
     });
     child.stdin.on('error', () => { void this.fail(failure('KERNEL_RESET_REQUIRED', 'The Python kernel input pipe closed')); });
     child.stdout.on('error', () => { void this.fail(failure('KERNEL_RESET_REQUIRED', 'The Python kernel output pipe closed')); });

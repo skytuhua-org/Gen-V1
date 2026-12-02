@@ -187,11 +187,10 @@ def _main():
             _send({"type": "ack", "id": current["id"]})
     except EOFError:
         pass
-    except BaseException as error:
+    except BaseException:
         if current is not None:
             try:
-                detail = type(error).__name__ + ": " + str(error)
-                _send({"type": "error", "id": current["id"], "message": detail[:240]})
+                _send({"type": "error", "id": current["id"]})
             except BaseException:
                 pass
         raise
@@ -202,10 +201,5 @@ def _main():
 if __name__ == "__main__":
     try:
         _main()
-    except BaseException as fatal:
-        try:
-            detail = type(fatal).__name__ + ": " + str(fatal)
-            os.write(2, ("M12 supervisor fatal: " + detail[:240] + "\\n").encode("utf8", "replace"))
-        except BaseException:
-            pass
+    except BaseException:
         os._exit(72)
