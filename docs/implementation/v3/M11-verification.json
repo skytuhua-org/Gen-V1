@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "bundleId": "M11",
-  "baseSha": "47185bcd49a903b63ea8784e0032a7406f5c046c",
+  "baseSha": "cea34ab9d69563cd723ec7b52c9f8271bbb9da8b",
   "sourceLockDigest": "35bffd1e5f3374ec4b18445f9b28e129db7bce52cd5d964d3633db4774e54d08",
   "platform": "windows-x86_64",
   "nodeVersion": "v24.22.2",
