@@ -349,6 +349,129 @@ test('desktop measured comparison keeps a longer metric list in the full evidenc
  await expect(values.getByRole('cell',{name:'32',exact:true})).toBeVisible();
 });
 
+for(const motion of ['full','reduced','off'] as const)test(`desktop measured preference identifies the submitted plan while another is selected (${motion})`,async({page})=>{
+ const snapshot=authoredMeasurementsSnapshot();
+ if(motion==='off')snapshot.settings.preferences={motion:'off'};
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ await page.addInitScript(()=>{
+  const receipts:{duration:number;frames:Keyframe[]}[]=[];
+  Object.assign(window,{pendingPreferenceReceipts:receipts});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.closest('.everyday-measured-action')&&this.textContent?.trim()==='Preference submitted'&&Array.isArray(frames)){
+    receipts.push({duration:Number(animation.effect?.getTiming().duration),frames});
+   }
+   return animation;
+  };
+ });
+ const receipts=()=>page.evaluate(()=>(window as unknown as {pendingPreferenceReceipts:unknown[]}).pendingPreferenceReceipts);
+ let release!:()=>void;
+ let attempts=0;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const host=await serveTaskFixture(page,snapshot,async()=>{if(++attempts===1)await held;return {accepted:true};});
+ const commands=()=>host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({
+  actionId:payload.actionId,payload:payload.payload,dataRevisions:payload.dataRevisions,
+ }));
+ const request=(optionId:string,label:string)=>({actionId:'choose',payload:{optionId,label},dataRevisions:{'input-metrics':1,'input-options':1}});
+ await page.setViewportSize({width:1920,height:1080});
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ try{
+  await openApp(page);
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const comparison=page.getByRole('region',{name:'Choose a project plan',exact:true});
+  const table=comparison.getByRole('table',{name:'Compare options',exact:true});
+  const footer=comparison.locator('.everyday-comparison-footer');
+  const action=footer.getByRole('button');
+  const proof=footer.getByText('Studio',{exact:true});
+  const studio=table.getByRole('radio',{name:/^Studio/}),team=table.getByRole('radio',{name:/^Team/});
+  const status=comparison.getByRole('status');
+  const visibleProof=()=>proof.evaluateAll(nodes=>nodes.filter(node=>{
+   const box=node.getBoundingClientRect(),style=getComputedStyle(node);
+   return box.width>1&&box.height>1&&style.visibility==='visible'&&!node.closest('.sr-only');
+  }).length);
+  await studio.press('Enter');
+  await expect(studio).toHaveAttribute('aria-checked','true');
+  await expect(action).toHaveAccessibleDescription('Selected plan Studio');
+  expect(await visibleProof()).toBe(0);
+  await page.evaluate(()=>document.fonts.ready);
+  const anchor=(await action.boundingBox())!;
+  const original=await action.elementHandle();
+  const describedBy=await action.getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  const description=await comparison.locator(`[id="${describedBy}"]`).elementHandle();
+  const sameAction=async()=>{
+   expect(await action.evaluate((node,previous)=>node===previous,original)).toBe(true);
+   expect(await action.evaluate((node,previous)=>document.getElementById(node.getAttribute('aria-describedby')!)===previous,description)).toBe(true);
+   expect(await action.boundingBox()).toEqual(anchor);
+  };
+
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Submitting…');
+  await expect(action).toBeFocused();
+  await expect(action).toBeDisabled();
+  await expect(action).toHaveAccessibleDescription('Plan being saved Studio');
+  expect(await visibleProof()).toBe(0);
+  await sameAction();
+  await expect.poll(commands).toEqual([request('studio','Studio')]);
+  await action.press('Enter');
+  expect(commands()).toEqual([request('studio','Studio')]);
+
+  await studio.press('ArrowRight');
+  await expect(team).toHaveAttribute('aria-checked','true');
+  await expect(team).toBeFocused();
+  await expect(proof).toBeVisible();
+  expect(await visibleProof()).toBe(1);
+  await expect(action).toHaveAccessibleDescription('Plan being saved Studio');
+  expect(await proof.evaluate((node,parent)=>parent!.contains(node),description)).toBe(true);
+  await expect(footer.getByText('Submitting…',{exact:true}).filter({visible:true})).toHaveCount(1);
+  const proofBox=(await proof.boundingBox())!;
+  expect(anchor.x-(proofBox.x+proofBox.width)).toBeGreaterThanOrEqual(0);
+  expect(anchor.x-(proofBox.x+proofBox.width)).toBeLessThanOrEqual(16);
+  expect(Math.abs(proofBox.y+proofBox.height/2-anchor.y-anchor.height/2)).toBeLessThanOrEqual(3);
+  await sameAction();
+
+  await team.press('ArrowLeft');
+  await expect(studio).toBeFocused();
+  await expect(studio).toHaveAttribute('aria-checked','true');
+  expect(await visibleProof()).toBe(0);
+  await expect(action).toHaveAccessibleDescription('Plan being saved Studio');
+  await studio.press('ArrowRight');
+  await expect(team).toBeFocused();
+  expect(await visibleProof()).toBe(1);
+  const differences=comparison.getByRole('checkbox',{name:'Hide matching values',exact:true});
+  await differences.check();
+  await expect(table.getByRole('rowheader',{name:'Exports',exact:true})).toHaveCount(0);
+  await expect(action).toHaveAccessibleDescription('Plan being saved Studio');
+  expect(await visibleProof()).toBe(1);
+  await differences.uncheck();
+  await team.focus();
+  expect(commands()).toEqual([request('studio','Studio')]);
+
+  release();
+  await expect(action).toHaveAccessibleName('Save preference');
+  await expect(action).toHaveAccessibleDescription('Selected plan Team');
+  expect(await visibleProof()).toBe(0);
+  await expect(team).toBeFocused();
+  await expect(team).toHaveAttribute('aria-checked','true');
+  await expect(status).toBeEmpty();
+  expect(await receipts()).toEqual([]);
+  await sameAction();
+
+  await action.press('Enter');
+  await expect(action).toHaveAccessibleName('Preference submitted');
+  await expect(action).toHaveAccessibleDescription('Selected plan Team');
+  await expect(action).toBeFocused();
+  await expect(action).toBeDisabled();
+  await expect(status).toHaveText('Preference submitted');
+  expect(await visibleProof()).toBe(0);
+  await sameAction();
+  await action.press('Enter');
+  expect(commands()).toEqual([request('studio','Studio'),request('team','Team')]);
+  expect(await receipts()).toEqual(motion==='off'?[]:[{duration:motion==='reduced'?80:160,frames:[{opacity:.45},{opacity:1}]}]);
+ }finally{release();}
+});
+
 test('desktop measured preference ignores a reply for replaced facts and can retry the current choice',async({page})=>{
  const snapshot=authoredMeasurementsSnapshot();
  let releasePrior!:()=>void;
@@ -365,16 +488,29 @@ test('desktop measured preference ignores a reply for replaced facts and can ret
  await openApp(page);
  const comparison=page.getByRole('region',{name:'Choose a project plan',exact:true});
  const table=comparison.getByRole('table',{name:'Compare options',exact:true});
- const action=comparison.locator('.everyday-comparison-footer').getByRole('button');
- await table.getByRole('radio',{name:/^Studio/}).click();
+ const footer=comparison.locator('.everyday-comparison-footer');
+ const action=footer.getByRole('button');
+ const proof=footer.getByText('Studio',{exact:true});
+ const studio=table.getByRole('radio',{name:/^Studio/}),team=table.getByRole('radio',{name:/^Team/});
+ await studio.click();
  await action.press('Enter');
  await expect(action).toHaveAccessibleName('Submitting…');
  await expect.poll(()=>attempts).toBe(1);
+ await studio.press('ArrowRight');
+ await expect(team).toHaveAttribute('aria-checked','true');
+ await expect(proof).toBeVisible();
+ await expect(action).toHaveAccessibleDescription('Plan being saved Studio');
  const original=snapshot.data.find(row=>row.id==='input-options')!.value as {options:{id:string;values:Record<string,unknown>}[]};
  host.setInput('options',{...original,options:original.options.map(option=>option.id==='studio'?{...option,values:{...option.values,price:19}}:option)});
  await host.publish();
  await expect(table.getByRole('cell',{name:'19',exact:true})).toBeVisible();
- await expect(table.getByRole('radio',{name:/^Studio/})).toHaveAttribute('aria-checked','true');
+ await expect(team).toHaveAttribute('aria-checked','true');
+ await expect(action).toHaveAccessibleName('Save preference');
+ await expect(action).toHaveAccessibleDescription('Selected plan Team');
+ await expect(proof).toBeHidden();
+ await studio.press('Enter');
+ await expect(studio).toHaveAttribute('aria-checked','true');
+ await action.focus();
  const priorResponse=page.waitForResponse(response=>{
   return new URL(response.url()).pathname==='/api/commands'&&response.request().postDataJSON().type==='action.submit';
  });
