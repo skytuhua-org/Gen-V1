@@ -198,7 +198,10 @@ static class Program {
     failures.Add(target + ": DACL could not be restored byte-exactly (expected " + expected + ", found " + DaclSddl(target) + ")");
   }
   static void RestoreSnapshot(Options o, List<string> failures) {
-    var path = AclPath(o); if (!File.Exists(path)) { failures.Add("DACL snapshot missing for " + o.Profile); return; }
+    var path = AclPath(o);
+    // Only a corrupted or hand-edited ledger lacks a snapshot: the SID grant is still
+    // revoked and verified, but the bytes cannot be restored, so say so without wedging sweep.
+    if (!File.Exists(path)) { Console.Error.WriteLine("GEN_APPC_CLEANUP_WARNING DACL snapshot missing for " + o.Profile + "; grants revoked without byte restore"); return; }
     foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
       int split = line.IndexOf('|'); if (split <= 0) continue;
       string target = line.Substring(split + 1);
@@ -244,6 +247,10 @@ static class Program {
         if (line.StartsWith("rw ")) orphan.Rw.Add(dir); else if (line.StartsWith("ro ")) orphan.Ro.Add(dir);
       }
       if (Cleanup(orphan) == 0) swept++; else failures.Add(profile);
+    }
+    if (Directory.Exists(o.Ledger)) foreach (var path in Directory.GetFiles(o.Ledger, "gen-m03-*.acl")) {
+      string profile = Path.GetFileNameWithoutExtension(path);
+      if (ProfileName.IsMatch(profile) && !Live(profile) && !File.Exists(Path.Combine(o.Ledger, profile + ".ledger"))) File.Delete(path);
     }
     // A profile with no ledger anywhere was created before any grant was written.
     using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings")) {
@@ -305,8 +312,8 @@ static class Program {
     foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
     if (hr != 0 && hr != unchecked((int)0x80070002)) failures.Add("DeleteAppContainerProfile 0x" + hr.ToString("x8"));
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
-    if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
     if (File.Exists(ledger)) File.Delete(ledger);
+    if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
     Console.Out.WriteLine("GEN_APPC_CLEANUP_OK " + sid.Value);
     return 0;
   }
@@ -322,8 +329,10 @@ static class Program {
         Directory.CreateDirectory(o.Ledger);
         var gate = Reserve(o, roots);
         try {
-          WriteLedger(o);
+          // The snapshot is complete before the ledger exists, so a ledger always
+          // has a restorable snapshot; a failed snapshot leaves no ledger and no grant.
           WriteSnapshot(o, roots);
+          WriteLedger(o);
           foreach (var dir in o.Rw) SetRootGrant(dir, sid, FileSystemRights.Modify, true);
           foreach (var dir in o.Ro) SetRootGrant(dir, sid, FileSystemRights.ReadAndExecute, true);
         } finally { Release(gate); }

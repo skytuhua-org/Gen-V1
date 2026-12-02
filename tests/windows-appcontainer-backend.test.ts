@@ -118,6 +118,20 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(acl()).not.toContain(sid);
     expect(existsSync(join(ledger,profile+'.ledger'))).toBe(false);
   },60_000);
+  it('does not wedge on a ledger without a snapshot or a snapshot without a ledger',async()=>{
+    const f=await nativeFixture('ledger-only');
+    const {randomBytes}=await import('node:crypto');
+    const {sweepWindowsAppContainerOrphans}=await import('../packages/core/windows-appcontainer-backend.ts');
+    const staging=join(f.base,'staging'),ledger=join(staging,'ledger');
+    await mkdir(ledger,{recursive:true});
+    const orphan='gen-m03-'+randomBytes(12).toString('hex'),stale='gen-m03-'+randomBytes(12).toString('hex');
+    await writeFile(join(ledger,orphan+'.ledger'),'rw '+f.workspace);
+    await writeFile(join(ledger,stale+'.acl'),'');
+    expect((await sweepWindowsAppContainerOrphans(launcher,staging)).swept).toBeGreaterThanOrEqual(1);
+    expect(existsSync(join(ledger,orphan+'.ledger'))).toBe(false);
+    expect(existsSync(join(ledger,stale+'.acl'))).toBe(false);
+    expect((await sweepWindowsAppContainerOrphans(launcher,staging)).swept).toBe(0);
+  },60_000);
   it('refuses roots containing hardlinks and rejects a changed launcher',async()=>{
     const f=await nativeFixture('refuse');
     const {link}=await import('node:fs/promises');
