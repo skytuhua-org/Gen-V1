@@ -10,6 +10,7 @@ import {approvalConfigurationSha256, approvalKeyIdLabel, approvalRecordSchema, D
 import {createWindowsApprovalVerifierDeps, readWindowsTrustAnchorAsync} from './windows-appcontainer-approval-host.ts';
 import {createApprovalFence, type ApprovalFence} from './windows-appcontainer-approval-fence.ts';
 import {createWindowsAppContainerBackend, windowsAppContainerConfigurationSha256, WINDOWS_APPCONTAINER_BACKEND_ID, type WindowsAppContainerBackend} from './windows-appcontainer-backend.ts';
+import {checkInstallCustody, defaultInstallCustodyIo, installCustodyPlan, recheckInstallCustody, type InstallCustodyIo} from './windows-appcontainer-install-custody.ts';
 
 /** Host/operator-owned composition for the windows-appcontainer-v1 backend.
  *
@@ -80,7 +81,7 @@ export type WindowsAppContainerHostHold =
   | 'NOT_CONFIGURED' | 'APPROVED_ID_MISMATCH' | 'CONFIG_UNREADABLE' | 'CONFIG_INVALID'
   | 'UNSUPPORTED_PLATFORM' | 'LAUNCHER_MISSING' | 'LAUNCHER_DIGEST_MISMATCH' | 'OS_RELEASE_MISMATCH'
   | 'PROOF_BINDING_MISMATCH' | 'SOURCE_UNVERIFIABLE' | 'SOURCE_MISMATCH' | 'EVIDENCE_UNREADABLE' | 'EVIDENCE_MISMATCH'
-  | 'APPROVAL_RECORD_ABSENT' | 'APPROVAL_RECORD_UNVERIFIED' | 'WORKER_DIGEST_MISMATCH' | 'BACKEND_REJECTED';
+  | 'APPROVAL_RECORD_ABSENT' | 'APPROVAL_RECORD_UNVERIFIED' | 'WORKER_DIGEST_MISMATCH' | 'INSTALL_CUSTODY_UNTRUSTED' | 'INSTALL_CUSTODY_CHANGED' | 'BACKEND_REJECTED';
 
 export type WindowsAppContainerHostComposition =
   | {status: 'COMPOSED'; approvedBackendId: typeof WINDOWS_APPCONTAINER_BACKEND_ID; backend: WindowsAppContainerBackend; config: WindowsAppContainerHostConfig; approval: {statementId: string; audit: 'RECORDED' | 'UNRECORDED'}; fence: ApprovalFence}
@@ -130,8 +131,8 @@ const nativeProofArtifactSchema = z.object({
  * administrator-owned HKLM trust anchor and the values this host recomputed.
  * With no provisioned anchor (the default everywhere) it fails, so production
  * holds APPROVAL_RECORD_UNVERIFIED. readTrustAnchorAsync feeds the live fence. */
-export interface WindowsAppContainerHostIo {verifyApproval(record: ApprovalRecord, expected: ApprovalVerifierInput, roleKeyIds: Readonly<Record<ApprovalRole, string>>): ApprovalVerification; readTrustAnchorAsync(): Promise<ApprovalTrustAnchor>; readConfig(path: string): string; readBytes(path: string): Buffer; fileSha256(path: string): string; exists(path: string): boolean; osRelease(): string; platform(): NodeJS.Platform}
-export const defaultWindowsAppContainerHostIo: WindowsAppContainerHostIo = {verifyApproval: (record, expected, roleKeyIds) => verifyWindowsAppContainerApproval(record, expected, createWindowsApprovalVerifierDeps(), roleKeyIds), readTrustAnchorAsync: () => readWindowsTrustAnchorAsync(), readConfig: path => readFileSync(path, 'utf8'), readBytes: path => readFileSync(path), fileSha256, exists: existsSync, osRelease: release, platform: () => process.platform};
+export interface WindowsAppContainerHostIo {installCustody: InstallCustodyIo; verifyApproval(record: ApprovalRecord, expected: ApprovalVerifierInput, roleKeyIds: Readonly<Record<ApprovalRole, string>>): ApprovalVerification; readTrustAnchorAsync(): Promise<ApprovalTrustAnchor>; readConfig(path: string): string; readBytes(path: string): Buffer; fileSha256(path: string): string; exists(path: string): boolean; osRelease(): string; platform(): NodeJS.Platform}
+export const defaultWindowsAppContainerHostIo: WindowsAppContainerHostIo = {installCustody: defaultInstallCustodyIo, verifyApproval: (record, expected, roleKeyIds) => verifyWindowsAppContainerApproval(record, expected, createWindowsApprovalVerifierDeps(), roleKeyIds), readTrustAnchorAsync: () => readWindowsTrustAnchorAsync(), readConfig: path => readFileSync(path, 'utf8'), readBytes: path => readFileSync(path), fileSha256, exists: existsSync, osRelease: release, platform: () => process.platform};
 
 /** Composes at most one backend from explicit operator input. Unrelated
  * approvedBackendId values (for example the Docker lane) are left untouched. */
@@ -182,14 +183,25 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
     workerEntrySha256 = io.fileSha256(config.worker.entryPath); nodeSha256 = io.fileSha256(config.worker.nodePath);
     if (workerEntrySha256 !== config.worker.entrySha256 || nodeSha256 !== config.worker.nodeSha256) return held('WORKER_DIGEST_MISMATCH', 'The configured confined worker entry or Node runtime does not match its approved digest.');
   }
+  // Install custody (verifier design R3-1): never compose from a user-writable install.
+  let custodyPlan: ReturnType<typeof installCustodyPlan>;
+  try { custodyPlan = installCustodyPlan({launcherPath: approved.launcherPath, workerEntryPath: config.worker?.entryPath, nodePath: config.worker?.nodePath, hostRuntime: io.installCustody.hostRuntimePaths()}); } catch (cause) { return held('INSTALL_CUSTODY_UNTRUSTED', (cause as Error).message); }
+  const custodyProblem = checkInstallCustody(custodyPlan, io.installCustody);
+  if (custodyProblem) return held('INSTALL_CUSTODY_UNTRUSTED', `The launcher, worker, Node runtime or host tree is not in an administrator-owned, non-user-writable location: ${custodyProblem}`);
+  // Bytes hashed before custody was confirmed are trusted only if still unchanged.
+  const boundDigests = new Map<string, string>([[approved.launcherPath, observedLauncherSha256]]);
+  if (config.worker && workerEntrySha256 && nodeSha256) { boundDigests.set(config.worker.entryPath, workerEntrySha256); boundDigests.set(config.worker.nodePath, nodeSha256); }
+  for (const [path, sha256] of boundDigests) if (io.fileSha256(path) !== sha256) return held('INSTALL_CUSTODY_CHANGED', `${path} changed while install custody was being verified.`);
   // Every bound value is what this host observed, never a value from the record.
   const expected: ApprovalVerifierInput = {evidenceSha256: bytesSha256(evidenceBytes), launcherSha256: observedLauncherSha256, ...observedBlobs, osRelease: io.osRelease(), workerEntrySha256, nodeSha256, configurationSha256};
   let verification: ApprovalVerification;
   try { verification = io.verifyApproval(approval, expected, config.approvalRoleKeyIds ?? DEFAULT_APPROVAL_ROLE_KEY_IDS); } catch { verification = {ok: false, failure: 'TRUST_ANCHOR_UNAVAILABLE', detail: 'The approval verifier failed.'}; }
   if (!verification.ok) return held('APPROVAL_RECORD_UNVERIFIED', `The approval record did not verify (${verification.failure}): ${verification.detail}`);
-  const fence = createApprovalFence(verification.currentness, () => io.readTrustAnchorAsync());
+  // Custody and digests are re-verified on every trust-anchor poll and before every spawn; drift revokes for good.
+  const recheck = async () => { const problem = await recheckInstallCustody(custodyPlan, boundDigests, io.installCustody); if (problem) fence.revoke({state: 'REVOKED', reason: `INSTALL_CUSTODY_CHANGED: ${problem}`}); };
+  const fence: ApprovalFence = createApprovalFence(verification.currentness, async () => (await Promise.all([io.readTrustAnchorAsync(), recheck()]))[0]);
   try {
-    const backend = createWindowsAppContainerBackend({backendId: WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: approved.launcherPath, stagingRoot: config.stagingRoot, installed: true, approved: config.approved, proof: proof as PlatformProof, approvedConfiguration: approved, fence});
+    const backend = createWindowsAppContainerBackend({backendId: WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: approved.launcherPath, stagingRoot: config.stagingRoot, installed: true, approved: config.approved, proof: proof as PlatformProof, approvedConfiguration: approved, fence, beforeSpawn: async () => { await recheck(); fence.assertCurrent(); }});
     return {status: 'COMPOSED', approvedBackendId: WINDOWS_APPCONTAINER_BACKEND_ID, backend, config, approval: {statementId: verification.statementId, audit: verification.audit}, fence};
   } catch (error) {
     return held('BACKEND_REJECTED', error instanceof Error ? error.message : 'The AppContainer backend rejected the configuration.');

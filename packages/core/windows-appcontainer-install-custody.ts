@@ -1,0 +1,135 @@
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {win32} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {DESCRIBE_SECURED_OBJECT_PS, FILE_ADD_FILE, FILE_READ_MASK, runPowerShellJson, runPowerShellJsonAsync, securedObjectProblem, type SecuredObject} from './windows-appcontainer-approval-host.ts';
+
+/** Install custody for windows-appcontainer-v1 (verifier design R3-1).
+ *
+ * A signed approval binds byte digests, but digests alone do not stop a
+ * same-user swap between check and use when the files are user-writable. The
+ * host therefore composes only when the launcher, confined worker entry, Node
+ * runtime and the running host tree are in an administrator-owned location
+ * that no non-administrator can modify:
+ *  - every custody object (each bound file, its directory, the host root and
+ *    the host runtime files) is owned by SYSTEM, Administrators or
+ *    TrustedInstaller, is not a reparse point, and grants every other principal
+ *    at most read/execute (an inherit-only CREATOR OWNER ACE is allowed);
+ *  - every ancestor up to the volume root is trusted-owned and not a reparse
+ *    point, and grants other principals at most read/execute plus creating new
+ *    entries (as C:\ does for Users); never delete, delete-child, write-DAC,
+ *    write-owner or write-attribute rights that would let a custody entry be
+ *    renamed, replaced or re-permissioned.
+ * The Gen desktop installer is per-user (NSIS perMachine:false), so every
+ * packaged install under %LOCALAPPDATA% fails this check and holds
+ * INSTALL_CUSTODY_UNTRUSTED. The trusted layout is an administrator-provisioned
+ * copy (for example under C:\Program Files). Installer code-signing is a
+ * separate, unproven supply-chain question, not a substitute for custody.
+ * Not enumerated: every file inside the host tree. Files created in an
+ * administrator-owned directory inherit its ACL; an administrator who adds a
+ * non-admin write ACE to one file inside the tree is outside the model. */
+
+const FILE_ADD_SUBDIRECTORY = 0x4;
+const DRIVE_ABSOLUTE = /^[A-Za-z]:\\/;
+
+/** Files of the running host that decide what is launched. */
+export const HOST_RUNTIME_MODULES = [
+  '../../apps/server/main.ts', '../../apps/server/host.ts', './windows-appcontainer-host-config.ts', './windows-appcontainer-backend.ts',
+  './windows-appcontainer-approval-fence.ts', './windows-appcontainer-approval-host.ts', './windows-appcontainer-approval-verifier.ts',
+  './windows-appcontainer-install-custody.ts', './windows-appcontainer-launcher.cs', '../../scripts/prove-windows-appcontainer-backend.ts',
+].map(part => fileURLToPath(new URL(part, import.meta.url)));
+export const HOST_ROOT = win32.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+
+export interface InstallCustodyInput {launcherPath: string; workerEntryPath?: string; nodePath?: string; hostRuntime: readonly string[]}
+export interface InstallCustodyPlan {custody: string[]; ancestors: string[]}
+
+const key = (path: string) => path.toLowerCase();
+function checkedPath(path: string): string {
+  if (!DRIVE_ABSOLUTE.test(path) || win32.normalize(path) !== path || path.split('\\').includes('..')) throw new Error(`${path} is not a normalized drive-absolute path.`);
+  return path.length > 3 ? path.replace(/\\+$/, '') : path;
+}
+
+/** Custody objects (files, their directories, the host root) plus every ancestor. */
+export function installCustodyPlan(input: InstallCustodyInput): InstallCustodyPlan {
+  const files = [input.launcherPath, input.workerEntryPath, input.nodePath, ...input.hostRuntime].filter((path): path is string => !!path).map(path => checkedPath(win32.resolve(path)));
+  const custody = new Map<string, string>();
+  for (const file of files) { custody.set(key(file), file); custody.set(key(win32.dirname(file)), win32.dirname(file)); }
+  const hostRoots = input.hostRuntime.map(path => win32.resolve(path)).filter(path => key(path) === key(HOST_ROOT) || key(path).startsWith(`${key(HOST_ROOT)}\\`));
+  if (hostRoots.length) custody.set(key(HOST_ROOT), checkedPath(HOST_ROOT));
+  const ancestors = new Map<string, string>();
+  for (const path of custody.values()) {
+    for (let parent = win32.dirname(path); ; parent = win32.dirname(parent)) {
+      if (!custody.has(key(parent))) ancestors.set(key(parent), parent);
+      if (win32.dirname(parent) === parent) break;
+    }
+  }
+  return {custody: [...custody.values()], ancestors: [...ancestors.values()]};
+}
+
+/** An ancestor may let others list, read and add entries, nothing that renames,
+ * replaces or re-permissions an existing child. Inherit-only ACEs apply only to
+ * new children; existing custody objects are checked with their own ACLs. */
+export function ancestorProblem(object: SecuredObject): string | null {
+  if (!object.exists) return `${object.path} does not exist.`;
+  if (object.reparsePoint) return `${object.path} is a reparse point.`;
+  const trusted = securedObjectProblem({...object, entries: []}, FILE_READ_MASK);
+  if (trusted) return trusted;
+  const allowed = (FILE_READ_MASK | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY) >>> 0;
+  for (const entry of object.entries ?? []) {
+    if (!entry.allow || entry.inheritOnly) continue;
+    const only = securedObjectProblem({...object, entries: [entry]}, allowed);
+    if (only) return only;
+  }
+  return null;
+}
+
+/** null when every object meets its rule; otherwise the first problem. */
+export function installCustodyProblem(plan: InstallCustodyPlan, objects: readonly SecuredObject[]): string | null {
+  const byPath = new Map(objects.map(object => [key(object.path), object]));
+  for (const path of plan.custody) {
+    const object = byPath.get(key(path));
+    const problem = object ? securedObjectProblem(object, FILE_READ_MASK) : `${path} could not be described.`;
+    if (problem) return problem;
+  }
+  for (const path of plan.ancestors) {
+    const object = byPath.get(key(path));
+    const problem = object ? ancestorProblem(object) : `${path} could not be described.`;
+    if (problem) return problem;
+  }
+  return null;
+}
+
+const psQuote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+const describeScript = (paths: readonly string[]) => `${DESCRIBE_SECURED_OBJECT_PS}
+$o=@(); foreach($x in @(${paths.map(psQuote).join(',')})){ $o+=Describe $x }
+ConvertTo-Json -Depth 6 -Compress -InputObject @($o)`;
+const asObjects = (value: unknown) => (Array.isArray(value) ? value : [value]) as SecuredObject[];
+
+export interface InstallCustodyIo {
+  hostRuntimePaths(): readonly string[];
+  describe(paths: readonly string[]): readonly SecuredObject[];
+  describeAsync(paths: readonly string[]): Promise<readonly SecuredObject[]>;
+  sha256Async(path: string): Promise<string>;
+}
+export const defaultInstallCustodyIo: InstallCustodyIo = {
+  hostRuntimePaths: () => [process.execPath, ...HOST_RUNTIME_MODULES],
+  describe: paths => asObjects(runPowerShellJson(describeScript(paths))),
+  describeAsync: async paths => asObjects(await runPowerShellJsonAsync(describeScript(paths))),
+  sha256Async: async path => { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer); return hash.digest('hex'); },
+};
+
+const allPaths = (plan: InstallCustodyPlan) => [...plan.custody, ...plan.ancestors];
+/** Synchronous composition-time check; any failure to describe fails closed. */
+export function checkInstallCustody(plan: InstallCustodyPlan, io: InstallCustodyIo): string | null {
+  try { return installCustodyProblem(plan, io.describe(allPaths(plan))); } catch (cause) { return `Install custody could not be verified: ${(cause as Error).message}`.slice(0, 400); }
+}
+
+/** Launch-time / poll recheck: custody again, then the bound digests. */
+export async function recheckInstallCustody(plan: InstallCustodyPlan, digests: ReadonlyMap<string, string>, io: InstallCustodyIo): Promise<string | null> {
+  try {
+    const problem = installCustodyProblem(plan, await io.describeAsync(allPaths(plan)));
+    if (problem) return problem;
+    for (const [path, sha256] of digests) if (await io.sha256Async(path) !== sha256) return `${path} no longer matches its approved digest.`;
+    return null;
+  } catch (cause) { return `Install custody could not be re-verified: ${(cause as Error).message}`.slice(0, 400); }
+}

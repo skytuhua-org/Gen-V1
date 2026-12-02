@@ -1,0 +1,52 @@
+import {describe, expect, it} from 'vitest';
+import type {SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
+import {ancestorProblem, installCustodyPlan, installCustodyProblem, recheckInstallCustody, type InstallCustodyIo} from '../packages/core/windows-appcontainer-install-custody.ts';
+
+const ADMINS='S-1-5-32-544',SYSTEM='S-1-5-18',USERS='S-1-5-32-545',AAP='S-1-15-2-1',CREATOR_OWNER='S-1-3-0',USER='S-1-5-21-1-2-3-1001';
+const w=(path:string)=>path.replaceAll('/',String.fromCharCode(92));
+const READ=0x1200a9,FULL=0x1f01ff;
+const ace=(sid:string,rights:number,flags:{inheritOnly?:boolean;objectInherit?:boolean}={})=>({sid,allow:true,rights,inheritOnly:!!flags.inheritOnly,objectInherit:!!flags.objectInherit});
+const admin=(path:string,extra:SecuredObject['entries']=[]):SecuredObject=>({path,exists:true,ownerSid:ADMINS,entries:[ace(SYSTEM,FULL),ace(ADMINS,FULL),ace(USERS,READ),ace(AAP,READ),...extra]});
+const PLAN=installCustodyPlan({launcherPath:w('C:/Program Files/Gen/appcontainer/launcher.exe'),workerEntryPath:w('C:/Program Files/Gen/worker/entry.cjs'),nodePath:w('C:/Program Files/Gen/node/node.exe'),hostRuntime:[]});
+const layout=(over:Record<string,Partial<SecuredObject>>={})=>[...PLAN.custody,...PLAN.ancestors].map(path=>({...(path===w('C:/')?admin(path,[ace(USERS,0x6),ace(CREATOR_OWNER,0x10000000,{inheritOnly:true})]):admin(path)),...over[path]}));
+
+describe('windows-appcontainer install custody (synthetic descriptions)',()=>{
+  it('plans each bound file, its directory and every ancestor to the volume root',()=>{
+    expect(PLAN.custody).toEqual(expect.arrayContaining([w('C:/Program Files/Gen/appcontainer/launcher.exe'),w('C:/Program Files/Gen/appcontainer'),w('C:/Program Files/Gen/node/node.exe')]));
+    expect(PLAN.ancestors).toEqual(expect.arrayContaining([w('C:/Program Files/Gen'),w('C:/Program Files'),w('C:/')]));
+    expect(()=>installCustodyPlan({launcherPath:w('C:/Gen/../x/launcher.exe'),hostRuntime:[]})).not.toThrow();
+    expect(()=>installCustodyPlan({launcherPath:w('//server/share/launcher.exe'),hostRuntime:[]})).toThrow(/drive-absolute/);
+  });
+  it('accepts an administrator-owned layout readable by Users and ALL APPLICATION PACKAGES',()=>{
+    expect(installCustodyProblem(PLAN,layout())).toBeNull();
+  });
+  it('holds a per-user install: user-owned or user-writable objects fail',()=>{
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/appcontainer')]:{ownerSid:USER}}))).toMatch(/not owned/);
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/node/node.exe')]:{entries:[ace(USER,FULL)]}}))).toMatch(/rights beyond read/);
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/worker')]:{entries:[ace(USERS,READ|0x2)]}}))).toMatch(/rights beyond read/);
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/worker')]:{entries:[ace(CREATOR_OWNER,FULL)]}}))).toMatch(/rights beyond read/);
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/worker')]:{entries:[ace(CREATOR_OWNER,FULL,{inheritOnly:true})]}}))).toBeNull();
+  });
+  it('rejects reparse points and missing or undescribed objects anywhere on the path',()=>{
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files')]:{reparsePoint:true}}))).toMatch(/reparse point/);
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/appcontainer/launcher.exe')]:{reparsePoint:true}}))).toMatch(/reparse point/);
+    expect(installCustodyProblem(PLAN,layout({[w('C:/Program Files/Gen/node/node.exe')]:{exists:false}}))).toMatch(/does not exist/);
+    expect(installCustodyProblem(PLAN,layout().filter(object=>object.path!==w('C:/Program Files')))).toMatch(/could not be described/);
+  });
+  it('lets ancestors grant add-file/add-subdirectory but nothing that renames or re-permissions a child',()=>{
+    expect(ancestorProblem(admin(w('C:/'),[ace(USERS,0x6)]))).toBeNull();
+    expect(ancestorProblem(admin(w('C:/'),[ace(USERS,0x40)]))).toMatch(/rights beyond read/);
+    expect(ancestorProblem(admin(w('C:/'),[ace(USERS,0x10000)]))).toMatch(/rights beyond read/);
+    expect(ancestorProblem(admin(w('C:/'),[ace(USERS,0x40000)]))).toMatch(/rights beyond read/);
+    expect(ancestorProblem({...admin(w('C:/Users')),ownerSid:USER})).toMatch(/not owned/);
+  });
+  it('rechecks custody and every bound digest, failing closed when either cannot be confirmed',async()=>{
+    const digests=new Map([[w('C:/Program Files/Gen/node/node.exe'),'a'.repeat(64)]]);
+    const io=(over:Partial<InstallCustodyIo>={}):InstallCustodyIo=>({hostRuntimePaths:()=>[],describe:()=>layout(),describeAsync:async()=>layout(),sha256Async:async()=>'a'.repeat(64),...over});
+    expect(await recheckInstallCustody(PLAN,digests,io())).toBeNull();
+    expect(await recheckInstallCustody(PLAN,digests,io({sha256Async:async()=>'b'.repeat(64)}))).toMatch(/no longer matches/);
+    expect(await recheckInstallCustody(PLAN,digests,io({describeAsync:async()=>layout({[w('C:/Program Files/Gen')]:{entries:[ace(USER,FULL)]}})}))).toMatch(/rights beyond read/);
+    expect(await recheckInstallCustody(PLAN,digests,io({describeAsync:async()=>{throw new Error('timeout');}}))).toMatch(/could not be re-verified/);
+    expect(await recheckInstallCustody(PLAN,digests,io({sha256Async:async()=>{throw new Error('EBUSY');}}))).toMatch(/could not be re-verified/);
+  });
+});
