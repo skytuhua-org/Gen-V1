@@ -143,11 +143,21 @@ The confined worker needs interactive stdin. The launcher therefore gains
 process. Launcher status lines (`GEN_APPC_CLEANUP_OK`, `GEN_APPC_SWEEP_OK`) move
 to stderr, so stdout carries only the workload's frames.
 
-This changes the launcher source. The committed native proof
-(`m03-windows-appcontainer-native-proof.json`, launcher `2cfc1f70…`, source
-`7323349a0`) does **not** cover the launcher at this branch. Before the operator
-approves it, a fresh standard-user native proof must be regenerated at the
-merged head and bound to the new launcher digest.
+This changes the launcher source. The original #3182 proof (launcher
+`2cfc1f70…`, source `7323349a0`) did not cover it. The committed native proof
+(`m03-windows-appcontainer-native-proof.json`) has been regenerated after
+the merge:
+- **Source:** merged `main` at `2ca58bd67`, from a clean worktree.
+- **Account:** a temporary account in `Users` only, at Medium integrity, not
+  elevated and not an administrator.
+- **Result:** 31/31 PASS.
+- **Launcher:** `a750d673…`, reproduced by a second build under a different
+  account.
+
+It remains candidate evidence only:
+- `candidateOnly:true` and `reviewerApproval:false`.
+- Composition still rejects it as production evidence and still requires a
+  verified approval record.
 
 ## Residuals before activation
 
