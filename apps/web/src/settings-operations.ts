@@ -72,6 +72,11 @@ const restoreSettingsFocusWhenReady = (root: HTMLElement, token: SettingsFocusTo
 const restoreWhenSettled = (promise: Promise<unknown>, focus: {root: HTMLElement; token: SettingsFocusToken | null} | null) => {
   if (!focus) return;
   const restore = () => {
+    const current = focus.root.ownerDocument.activeElement;
+    // The user may move to another settings control while the refresh is in
+    // flight. That newer focus is authoritative; only recover focus lost by
+    // the metadata swap itself.
+    if (settingsElement(current) && focus.root.contains(current) && usableSettingsControl(current)) return;
     if (restoreSettingsFocus(focus.root, focus.token)) return;
     restoreSettingsFocusWhenReady(focus.root, focus.token);
   };

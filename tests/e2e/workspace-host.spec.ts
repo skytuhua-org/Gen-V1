@@ -768,10 +768,10 @@ test('synchronous native owner roundtrip fences the pending mode retry and permi
  release();
  await expect(page.getByRole('status').filter({hasText:'The command owner changed'})).toBeVisible();
  expect(sent).toHaveLength(1);expect(sent[0]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'plan'}});
- await expect(input).toBeEnabled();await input.fill('/default');
- await expect(page.getByRole('option',{name:'/default Switch to Build'})).toBeVisible();await input.press('Enter');
+ await expect(input).toBeEnabled();await input.fill('/plan');
+ await expect(page.getByRole('option',{name:'/plan Switch to Plan'})).toBeVisible();await input.press('Enter');
  await expect.poll(()=>sent.length).toBe(2);
- expect(sent[1]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'build'}});
+ expect(sent[1]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'plan'}});
  expect(sent[1].id).not.toBe(sent[0].id);
 });
 
@@ -962,8 +962,9 @@ test('a plug-in catalog error shares one notification stack across workspace pre
 
 test('All Agents empty copy reconciles with existing conversations and shows a live status dot',async({page})=>{
  await fixture(page,{working:false,emptyAgents:true});
- const empty=page.locator('.agents-empty');
- await expect(empty).toContainText('No active agents.');
+ const empty=page.getByRole('region',{name:'No active agents',exact:true});
+ await expect(empty).toContainText('No active agents');
+ await expect(empty).toContainText('Agents appear here once a conversation starts working.');
  await expect(empty).not.toContainText('Open a conversation to begin.');
  const connectivity=page.locator('.agents-connectivity');
  await expect(connectivity).toHaveAttribute('role','status');
@@ -1023,7 +1024,7 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
   await page.keyboard.press('Alt+K');
   await expect(input).toHaveValue('Alt+K');
   await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {search: 'Alt+K'}}});
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Alt\+K/);
 });
 
