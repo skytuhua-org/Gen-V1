@@ -409,7 +409,9 @@ export class AgentWorkCoordinator {
       updatedAt: now,
       revision: 1,
     });
-    const profile = this.hooks.newTaskProfile ? await this.hooks.newTaskProfile(spec.role) : null;
+    // An exact command replay must remain recoverable even if the operator later
+    // edits or removes the static mapping; it never creates or rebinds anything.
+    const profile = priorAdmission?.commandId === spec.commandId ? null : this.hooks.newTaskProfile ? await this.hooks.newTaskProfile(spec.role) : null;
     if (profile && modelProvider(profile.modelId) !== profile.providerId)
       throw new HarnessError('MODEL_PROFILE_UNAVAILABLE', `The approved model for ${spec.role} does not belong to ${profile.providerId}.`);
     const childModelId = profile?.modelId ?? parent.modelId;

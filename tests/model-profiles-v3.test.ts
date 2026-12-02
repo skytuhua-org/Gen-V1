@@ -65,3 +65,14 @@ it('blocks child creation when the enabled static mapping lacks the requested ro
  await expect(unavailable.service.agentWork.admit({threadId:'parent',runId:'run',epoch:1},admission({commandId:'admit-2',workId:'work-2',childThreadId:'child-2'}),new AbortController().signal)).rejects.toMatchObject({code:'MODEL_PROFILE_UNAVAILABLE'});
  expect(unavailable.store.get<Thread>('thread','child-2')).toBeNull();
 });
+
+it('keeps an exact admission replay recoverable after the operator mapping changes',async()=>{
+ const f=fixture({taskModelProfiles:{PLAN_READ:{providerId:'openai',accountId:'profile-account',modelId:'openai/profile-model'}}});
+ const spec=admission();
+ const work=await f.service.agentWork.admit({threadId:'parent',runId:'run',epoch:1},spec,new AbortController().signal);
+ f.store.internal('operator.mapping.change','parent',()=>f.store.put('settings','global',null,{theme:'dark',modelId:null,preferences:{taskModelProfiles:{}}}));
+ const replay=await f.service.agentWork.admit({threadId:'parent',runId:'run',epoch:1},spec,new AbortController().signal);
+ expect(replay.workId).toBe(work.workId);
+ expect(f.store.get<Thread>('thread',work.childOwner.threadId)).toMatchObject({modelId:'openai/profile-model',accountId:'profile-account'});
+ expect(f.store.all('agentWork')).toHaveLength(1);
+});
