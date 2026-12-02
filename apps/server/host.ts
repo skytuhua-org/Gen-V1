@@ -19,6 +19,7 @@ import {checkInstalledCompatibility} from '../../packages/plugins/installation.t
 import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
 import {createAppContainerWorkerLauncher} from '../../packages/plugins/appcontainer-worker-launcher.ts';
 import {composeWindowsAppContainerHost,type WindowsAppContainerHostComposition} from '../../packages/core/windows-appcontainer-host-config.ts';
+import {WINDOWS_APPCONTAINER_BACKEND_ID} from '../../packages/core/windows-appcontainer-backend.ts';
 import {admitIsolatedPackage} from '../../packages/plugins/lifecycle.ts';
 import {readPluginIndex} from '../../packages/plugins/installation.ts';
 import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
@@ -109,6 +110,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  let plugins:PluginRegistry|undefined,pluginLoadFailed=false,isolated:IsolatedExtensionHost|undefined;
  let profile:ProfileLease|undefined,store:Store|undefined,runtime:ReturnType<typeof createRuntime>|undefined,service:Service|undefined,app:Awaited<ReturnType<typeof buildServer>>|undefined,widgets:Awaited<ReturnType<typeof buildWidgetServer>>|undefined,closing:Promise<void>|undefined,accepting=false;
  let releaseCapabilities:(()=>void)|undefined;
+ const appContainerFence=options.appContainerComposition?.status==='COMPOSED'?options.appContainerComposition.fence:undefined;
  const close=()=>closing??= (async()=>{
   accepting=false;
   // Begin revoking task authority immediately, independently of HTTP/SSE close.
@@ -116,7 +118,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    Promise.resolve().then(()=>app?.close()),
    Promise.resolve().then(()=>widgets?.close()),
    Promise.resolve().then(()=>service?service.dispose():runtime?.dispose()),
-   Promise.resolve().then(()=>isolated?.close()),
+   Promise.resolve().then(()=>{appContainerFence?.stop();return isolated?.close();}),
    Promise.resolve().then(()=>plugins?.close()),
   ]);
   const failures:unknown[]=results.filter((result):result is PromiseRejectedResult=>result.status==='rejected').map(result=>result.reason);
@@ -153,8 +155,14 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    // the operator-composed windows-appcontainer-v1 instance with its approved
    // worker binding, else the proven Docker lane. Any other backend holds
    // (HOLD_BACKEND_LAUNCH_BINDING); the direct-spawn launcher above is never reached.
-   productionLauncher:backend=>boundAppContainerWorkerLauncher(options.appContainerComposition,backend,version)??createBackendWorkerLauncher({backend,entryPath:fileURLToPath(new URL('../../dist/plugin-worker/worker-entry.mjs',import.meta.url)),genVersion:version}),
+ ...(appContainerFence?{currentness:appContainerFence}:{}),
+   // windows-appcontainer-v1 only ever uses its approval-bound launcher; there
+   // is no fallback to the generic backend launcher, direct spawn or Docker.
+   productionLauncher:backend=>backend.backendId===WINDOWS_APPCONTAINER_BACKEND_ID?boundAppContainerWorkerLauncher(options.appContainerComposition,backend,version):createBackendWorkerLauncher({backend,entryPath:fileURLToPath(new URL('../../dist/plugin-worker/worker-entry.mjs',import.meta.url)),genVersion:version}),
   });
+  // Live revocation: the backend terminates every owned launch on lapse; the
+  // isolated lane also revokes its leases. No fallback backend is selected.
+  if(appContainerFence){const lane=isolated;appContainerFence.onLapse(()=>{void lane.revokeAll();});appContainerFence.start();}
   if(capabilityEnabled('plugins.isolatedV1')){
    for(const record of await readPluginIndex(pluginRoot).catch(()=>[])){
     try{const admitted=await admitIsolatedPackage(join(pluginRoot,record.id,record.version),record.digest);if(admitted)isolated.register(admitted.manifest,{packageDir:admitted.verified.directory,dataDir:join(pluginRoot,'data',record.id)});}catch{/* an ineligible or invalid declaration stays trusted-only */}

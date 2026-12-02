@@ -9,6 +9,8 @@ import {WORKER_PROTOCOL_VERSION,pluginManifestV2Schema} from '../packages/contra
 import type {ExecutionBackend} from '../packages/core/execution-policy.ts';
 import type {WindowsAppContainerBackend} from '../packages/core/windows-appcontainer-backend.ts';
 import {createAppContainerWorkerLauncher} from '../packages/plugins/appcontainer-worker-launcher.ts';
+import {createApprovalFence,type ApprovalFence} from '../packages/core/windows-appcontainer-approval-fence.ts';
+import type {ApprovalTrustAnchor} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 import {IsolatedExtensionHost,IsolatedWorkerSession,WorkerFrameDecoder,encodeWorkerFrame} from '../packages/plugins/isolated-host.ts';
 
 const sha256=(text:string)=>createHash('sha256').update(text).digest('hex');
@@ -17,11 +19,13 @@ afterEach(async()=>{await Promise.all(temporary.splice(0).map(path=>rm(path,{rec
 
 /** Synthetic windows-appcontainer-v1 backend: no native launch, it only
  * records launches and lets each test decide exit and cleanup outcomes. */
-function fakeBackend(options:{cleanupFails?:()=>boolean}={}){
+function fakeBackend(options:{cleanupFails?:()=>boolean;fence?:{assertCurrent():void}}={}){
+  const requests:{reply:(value:unknown)=>void}[]=[];
   const launches:{readRoots:readonly string[];writeRoots:readonly string[]}[]=[];
   const processes:{exit:(code:number)=>void;cleanups:number}[]=[];
   const backend={
     backendId:'windows-appcontainer-v1',
+    assertCurrent:()=>options.fence?.assertCurrent(),
     launchInteractive:async(request:{readRoots:readonly string[];writeRoots:readonly string[]})=>{
       launches.push({readRoots:request.readRoots,writeRoots:request.writeRoots});
       const stdin=new PassThrough(),stdout=new PassThrough();
@@ -31,13 +35,14 @@ function fakeBackend(options:{cleanupFails?:()=>boolean}={}){
       const decoder=new WorkerFrameDecoder();
       stdin.on('data',(chunk:Buffer)=>{for(const frame of decoder.push(chunk)){
         if(frame.kind==='HELLO')stdout.write(encodeWorkerFrame({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:0,generation:frame.generation,kind:'READY',payload:{nonce:(frame.payload as {nonce:string}).nonce,pluginId:'sample-ext',version:'1.0.0',packageDigest:'a'.repeat(64),operations:['echo']}}));
+        if(frame.kind==='REQUEST'){const id=frame.requestId,generation=frame.generation;requests.push({reply:value=>stdout.write(encodeWorkerFrame({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:id,generation,kind:'RESPONSE',payload:{ok:true,value}}))});}
         if(frame.kind==='SHUTDOWN')exit(0);
       }});
       const launched={wait:()=>exited,terminate:async()=>{proc.cleanups++;exit(1);await exited;if(options.cleanupFails?.())throw new Error('CLEANUP_FAILED');}};
       return{launched,stdin,stdout};
     },
   };
-  return{backend:backend as unknown as WindowsAppContainerBackend,launches,processes};
+  return{backend:backend as unknown as WindowsAppContainerBackend,launches,processes,requests};
 }
 async function fixture(){
   const root=await mkdtemp(join(tmpdir(),'m03-appc-lifecycle-'));temporary.push(root);
@@ -109,8 +114,8 @@ describe('windows-appcontainer-v1 worker lifecycle (synthetic backend)',()=>{
 const manifest=pluginManifestV2Schema.parse({manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',packageDigest:'a'.repeat(64),protocolVersion:1,declaredCapabilities:['tools.invoke','data.read','data.write'],toolSchemas:[{name:'echo',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK'});
 /** Host metadata for the selected windows-appcontainer-v1 backend; the
  * production binding launches only through the synthetic confined backend. */
-async function hostFixture(over:{cleanupFails?:()=>boolean;platform?:NodeJS.Platform}={}){
-  const f=await fixture(),b=fakeBackend({cleanupFails:over.cleanupFails});
+async function hostFixture(over:{cleanupFails?:()=>boolean;platform?:NodeJS.Platform;fence?:ApprovalFence}={}){
+  const f=await fixture(),b=fakeBackend({cleanupFails:over.cleanupFails,fence:over.fence});
   const platform=over.platform??process.platform;
   const selected:ExecutionBackend={backendId:'windows-appcontainer-v1',platform,installed:true,approved:true,
     proof:{platformProofRef:'proof-1',platform,status:'PASS',recordedAt:new Date().toISOString()},launch:async()=>{throw new Error('batch launch is not the worker lane');}};
@@ -119,6 +124,7 @@ async function hostFixture(over:{cleanupFails?:()=>boolean;platform?:NodeJS.Plat
     backends:()=>state.approved?[state.proof?selected:{...selected,proof:null}]:[],
     launcher:{async launch(){state.devLaunches++;throw new Error('development transport must never run');}},
     productionLauncher:backend=>backend.backendId==='windows-appcontainer-v1'?createAppContainerWorkerLauncher(b.backend,f.worker,'1.0.0'):undefined,
+    ...(over.fence?{currentness:over.fence}:{}),
     drainSettleMs:20,shutdownGraceMs:50,handshakeDeadlineMs:1_000});
   host.register(manifest,{packageDir:f.packageDir,dataDir:f.dataDir},['test-scope']);
   return{f,b,host,state};
@@ -178,5 +184,78 @@ describe('windows-appcontainer-v1 host lifecycle (synthetic backend)',()=>{
     await expect(h.host.activate('sample-ext')).rejects.toMatchObject({code:'HOLD_PLATFORM_PROOF'});
     expect(h.b.launches).toHaveLength(0);
     expect(h.state.devLaunches).toBe(0);
+  });
+});
+
+/** Synthetic approval currentness (not organizational approval): a fence over a
+ * mutable in-memory trust anchor, polled only when a test calls check(). */
+function syntheticFence(){
+  const key={keyId:'security-review-v1',role:'securityReview' as const,publicKeyHex:'b'.repeat(64)};
+  const current={statementId:'00000000-0000-4000-8000-000000000002',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[key]};
+  const anchor={value:{status:'AVAILABLE',keys:[key],revokedStatementIds:[],revokedKeyIds:[],minimumEpoch:1} as ApprovalTrustAnchor};
+  const fence=createApprovalFence(current,async()=>anchor.value,{setTimer:()=>({cancel:()=>{}})});
+  const revoke=async()=>{const before=anchor.value;anchor.value={...(before as Extract<ApprovalTrustAnchor,{status:'AVAILABLE'}>),revokedStatementIds:[current.statementId]};await fence.check();anchor.value=before;};
+  return{fence,revoke,anchor};
+}
+async function lapsedHost(over:{cleanupFails?:()=>boolean}={}){
+  const s=syntheticFence(),h=await hostFixture({...over,fence:s.fence});
+  s.fence.onLapse(()=>{void h.host.revokeAll();});
+  return{...h,...s};
+}
+
+describe('windows-appcontainer-v1 live approval revocation (synthetic backend and anchor)',()=>{
+  it('holds admission with APPROVAL_LAPSED and never revives, even when the anchor is restored',async()=>{
+    const h=await lapsedHost();
+    await h.revoke();
+    await expect(h.host.activate('sample-ext')).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect((await h.fence.check()).state).toBe('REVOKED');
+    await expect(h.host.activate('sample-ext')).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(h.b.launches).toHaveLength(0);
+    expect(h.state.devLaunches).toBe(0);
+  });
+  it('refuses to send a frame after the lapse, before awaiting the worker',async()=>{
+    const h=await hostFixture();
+    const s=syntheticFence(),b=fakeBackend({fence:s.fence});
+    const transport=await createAppContainerWorkerLauncher(b.backend,h.f.worker,'1.0.0').launch({packageDir:h.f.packageDir,dataDir:h.f.dataDir,generation:1,env:{}});
+    await s.revoke();
+    expect(()=>transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:1,generation:1,kind:'REQUEST',payload:{operation:'echo',input:{}}})).toThrow(expect.objectContaining({code:'APPROVAL_LAPSED'}));
+    expect(b.requests).toHaveLength(0);
+    await transport.terminate();
+  });
+  it('never returns a response that raced the lapse',async()=>{
+    const s=syntheticFence(),h=await hostFixture({fence:s.fence});
+    await h.host.activate('sample-ext');
+    const pending=h.host.dispatch('sample-ext','echo',{}).then(()=>'resolved',cause=>cause);
+    await expect.poll(()=>h.b.requests.length).toBe(1);
+    s.fence.revoke({state:'REVOKED',reason:'test lapse while the call is in flight'});
+    h.b.requests[0]!.reply({leaked:true});
+    expect(await pending).toMatchObject({code:'APPROVAL_LAPSED'});
+    await expect(h.host.dispatch('sample-ext','echo',{})).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(h.b.requests).toHaveLength(1);
+    await h.host.revokeAll();
+  });
+  it('revokes every live generation: cancels in-flight calls, terminates, keeps stores, launches nothing new',async()=>{
+    const h=await lapsedHost();
+    await writeFile(join(h.f.dataDir,'store.json'),'{"kept":true}');
+    await h.host.activate('sample-ext');
+    const pending=h.host.dispatch('sample-ext','echo',{}).then(()=>'resolved',cause=>cause);
+    await expect.poll(()=>h.b.requests.length).toBe(1);
+    await h.revoke();
+    expect(await pending).toMatchObject({code:'WORKER_EXITED'});
+    await expect.poll(()=>leaseState(h.host)).toBe('STOPPED');
+    expect(h.b.processes[0]!.cleanups).toBeGreaterThanOrEqual(1);
+    expect(await readFile(join(h.f.dataDir,'store.json'),'utf8')).toBe('{"kept":true}');
+    expect(h.host.catalog([]).find(row=>row.pluginId==='sample-ext')).toMatchObject({retainedData:true});
+    await expect(h.host.activate('sample-ext')).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
+    expect(h.b.launches).toHaveLength(1);
+  });
+  it('reports UNKNOWN and stays fenced when revocation cleanup is unconfirmed',async()=>{
+    const h=await lapsedHost({cleanupFails:()=>true});
+    await h.host.activate('sample-ext');
+    await expect(h.host.revokeAll()).resolves.toEqual({stopped:0,unknown:1});
+    expect(leaseState(h.host)).toBe('UNKNOWN');
+    // The namespace stays fenced by the UNKNOWN lease, independent of the approval state.
+    await expect(h.host.activate('sample-ext')).rejects.toMatchObject({code:'INVALID_STATE'});
+    expect(h.b.launches).toHaveLength(1);
   });
 });

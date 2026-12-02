@@ -1,4 +1,4 @@
-import {spawnSync} from 'node:child_process';
+import {execFile, spawnSync} from 'node:child_process';
 import {lstatSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {win32} from 'node:path';
@@ -86,10 +86,21 @@ export function systemToolEnv(): NodeJS.ProcessEnv {
 }
 
 /** Runs a PowerShell script (Windows PowerShell 5.1 in System32) that writes one JSON document. */
+const powerShellArgs = (script: string) => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')];
+const POWERSHELL = () => systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe');
 export function runPowerShellJson(script: string): unknown {
-  const result = spawnSync(systemTool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`, 'utf16le').toString('base64')], {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 30_000});
+  const result = spawnSync(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: 30_000});
   if (result.status !== 0 || !result.stdout.trim()) throw new Error(`PowerShell query failed (${result.status ?? result.error?.message ?? "no status"}): ${(result.stderr ?? "").trim().replace(/_x000D__x000A_/g, " ").replace(/<[^>]*>/g, " ").slice(-400) ?? ""}`);
   return JSON.parse(result.stdout);
+}
+/** Same query without blocking the event loop (used by the live revocation fence). */
+export function runPowerShellJsonAsync(script: string, timeoutMs = 30_000): Promise<unknown> {
+  return new Promise((accept, reject) => {
+    execFile(POWERSHELL(), powerShellArgs(script), {encoding: 'utf8', windowsHide: true, env: systemToolEnv(), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024}, (error, stdout) => {
+      if (error || !stdout.trim()) { reject(new Error(`PowerShell query failed: ${error?.message ?? 'no output'}`.slice(0, 400))); return; }
+      try { accept(JSON.parse(stdout)); } catch (cause) { reject(cause as Error); }
+    });
+  });
 }
 
 const psQuote = (value: string) => `'${value.replace(/'/g, "''")}'`;
@@ -112,9 +123,9 @@ export interface TrustAnchorSnapshot {
   revocations: {statementIds: string[] | null; statementIdsKind: string | null; keyIds: string[] | null; keyIdsKind: string | null; minimumEpoch?: number | null; minimumEpochKind?: string | null} | null;
 }
 
-export function readTrustAnchorSnapshot(): TrustAnchorSnapshot {
+function trustAnchorSnapshotScript(): string {
   const p = APPROVAL_POLICY_PATHS;
-  return runPowerShellJson(`${DESCRIBE_SECURED_OBJECT_PS}
+  return `${DESCRIBE_SECURED_OBJECT_PS}
 $o=@(); foreach($x in @(${[p.policies, p.gen, p.root, p.keys, p.revocations].map(psQuote).join(',')})){ $o+=Describe $x }
 function Kind($k,$n){ if($k.GetValueNames() -contains $n){ $k.GetValueKind($n).ToString() } else { $null } }
 $keys=@(); if(Test-Path -LiteralPath ${psQuote(p.keys)}){ foreach($c in @(Get-ChildItem -LiteralPath ${psQuote(p.keys)})){
@@ -122,8 +133,10 @@ $keys=@(); if(Test-Path -LiteralPath ${psQuote(p.keys)}){ foreach($c in @(Get-Ch
   $keys+=@{id=$c.PSChildName;role=$k.GetValue('Role');roleKind=(Kind $k 'Role');publicKey=$k.GetValue('PublicKey');publicKeyKind=(Kind $k 'PublicKey')} } }
 $rev=$null; if(Test-Path -LiteralPath ${psQuote(p.revocations)}){ $k=Get-Item -LiteralPath ${psQuote(p.revocations)}
   $rev=@{statementIds=@($k.GetValue('StatementIds'));statementIdsKind=(Kind $k 'StatementIds');keyIds=@($k.GetValue('KeyIds'));keyIdsKind=(Kind $k 'KeyIds');minimumEpoch=$k.GetValue('MinimumEpoch');minimumEpochKind=(Kind $k 'MinimumEpoch')} }
-ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`) as TrustAnchorSnapshot;
+ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`;
 }
+export const readTrustAnchorSnapshot = (): TrustAnchorSnapshot => runPowerShellJson(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
+export const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => await runPowerShellJsonAsync(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
 
 const STATEMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PUBLIC_KEY = /^[0-9a-f]{64}$/;
@@ -215,6 +228,12 @@ export function windowsHostBinding(): string | null {
 
 export function readWindowsTrustAnchor(): ApprovalTrustAnchor {
   try { return evaluateTrustAnchorSnapshot(readTrustAnchorSnapshot()); }
+  catch (cause) { return {status: 'UNAVAILABLE', reason: `HKLM trust anchor could not be read: ${(cause as Error).message}`}; }
+}
+/** Non-blocking variant for the live revocation fence; off Windows it is UNAVAILABLE. */
+export async function readWindowsTrustAnchorAsync(platform: NodeJS.Platform = process.platform): Promise<ApprovalTrustAnchor> {
+  if (platform !== 'win32') return {status: 'UNAVAILABLE', reason: 'The HKLM trust anchor exists only on Windows.'};
+  try { return evaluateTrustAnchorSnapshot(await readTrustAnchorSnapshotAsync()); }
   catch (cause) { return {status: 'UNAVAILABLE', reason: `HKLM trust anchor could not be read: ${(cause as Error).message}`}; }
 }
 

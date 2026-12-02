@@ -108,24 +108,24 @@ The proof artifact is candidate evidence. The proof script always writes:
 - `operatorSourceLockApproval: ABSENT`
 
 The host never reads any approval from the proof artifact. Composition also
-requires a separate `approvalRecord` in the operator config, with:
-- `securityReviewRef`
-- `operatorSourceLockRef`
-- `evidenceSha256`: must equal the proof's digest
-- `launcherSha256`: must equal the approved launcher
-- `signature`
+requires a separate `approvalRecord` in the operator config: the verifier's
+two-role signed statement (see the approval verifier design). The host
+recomputes every bound value itself and passes them with the record to the
+verifier, which checks it against the administrator-owned HKLM trust anchor.
+**No trust anchor or real key exists.** Production composition therefore holds
+with `APPROVAL_RECORD_ABSENT` or `APPROVAL_RECORD_UNVERIFIED`. Tests inject
+synthetic verifier outcomes only.
 
-The record must also pass `verifyApproval`, which checks it against a trust
-anchor. **No trust anchor or signing process exists yet.** The default verifier
-therefore always rejects, and production composition holds with
-`APPROVAL_RECORD_ABSENT` or `APPROVAL_RECORD_UNVERIFIED`. Tests inject a
-synthetic verifier only.
+A composed backend carries a live approval fence: a lapse (revocation, epoch
+raise, key removal, expiry, or an unreadable anchor) terminates every owned
+launch and holds admission with `APPROVAL_LAPSED` until a recomposed host
+verifies a fresh statement. Details and limits are in the verifier design's
+"Live revocation integration" section.
 
 Before activation, someone must still:
-- define the signer identity and trust anchor
+- provision the organizational signer keys and the HKLM trust anchor
 - record an actual independent security review and an operator source-lock
   approval
-- implement `verifyApproval`
 
 ## Worker lifecycle
 

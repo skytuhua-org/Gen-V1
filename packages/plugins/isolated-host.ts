@@ -485,6 +485,9 @@ export interface IsolatedHostOptions{
   * selected backend — backend metadata alone never promotes the
   * development/test transport. */
  productionLauncher?:(backend:ExecutionBackend)=>WorkerLauncher|undefined;
+ /** Live approval fence of the composed backend: checked synchronously at
+  * admission and before and after every dispatch (APPROVAL_LAPSED). */
+ currentness?:{assertCurrent():void};
  drainSettleMs?:number;
  shutdownGraceMs?:number;
  handshakeDeadlineMs?:number;
@@ -530,6 +533,7 @@ export class IsolatedExtensionHost{
   * ambiguity itself and never falls back. */
  private admission():{ok:true;launcher:WorkerLauncher}|{ok:false;hold:string;reason:string}{
   if(!this.options.enabled())return{ok:false,hold:'ACTIVATION_DISABLED',reason:'The isolated extension lane is disabled on this host.'};
+  try{this.options.currentness?.assertCurrent();}catch(cause){return{ok:false,hold:'APPROVAL_LAPSED',reason:cause instanceof Error?cause.message:'The backend approval lapsed.'};}
   const selection=selectBackend(this.options.approvedBackendId(),this.options.backends());
   if(selection.status!=='SELECTED')return{ok:false,hold:'HOLD_BACKEND_SELECTION',reason:selection.reason};
   if(!hasCurrentPlatformProof(selection.backend))return{ok:false,hold:'HOLD_PLATFORM_PROOF',reason:'The approved backend has no PASS platform proof for this host platform.'};
@@ -639,12 +643,29 @@ export class IsolatedExtensionHost{
   // cannot grant itself a missing tool or promote a hidden schema.
   if(!record.lease.registrations.some(registration=>registration.kind==='tool'&&registration.id===operation))throw new HarnessError('UNAVAILABLE','This plug-in operation is unavailable.');
   const generation=record.lease.generation,session=record.session;
+  this.assertApproval();
   const result=await session.request(operation,input,signal);
+  // A response that raced a lapse is never returned.
+  this.assertApproval();
   if(!record.lease||record.lease.state!=='ACTIVE'||record.lease.generation!==generation)throw new HarnessError('GENERATION_STALE','The isolated extension generation changed during the call.');
   return result;
  }
 
- private stop(record:IsolatedExtensionRecord):Promise<'stopped'|'unconfirmed'>{
+ private assertApproval():void{
+  try{this.options.currentness?.assertCurrent();}catch(cause){throw cause instanceof HarnessError?cause:new HarnessError('APPROVAL_LAPSED','The backend approval lapsed.');}
+ }
+
+/** Approval lapse: revoke every lease at once, cancel in-flight calls (no
+ * drain), give each owned generation a short SHUTDOWN grace, then terminate it
+ * through terminateOnce. Stores and data directories are kept. A generation
+ * whose cleanup is unconfirmed stays UNKNOWN; admission stays held
+ * (APPROVAL_LAPSED) until a recomposed host verifies a fresh statement. */
+ async revokeAll():Promise<{stopped:number;unknown:number}>{
+  const outcomes=await Promise.all([...this.records.values()].map(record=>this.stop(record,true)));
+  return{stopped:outcomes.filter(outcome=>outcome==='stopped').length,unknown:outcomes.filter(outcome=>outcome!=='stopped').length};
+ }
+
+ private stop(record:IsolatedExtensionRecord,immediate=false):Promise<'stopped'|'unconfirmed'>{
   if(record.stopping)return record.stopping;
   const lease=record.lease,session=record.session,starting=record.starting;
   if(!lease||lease.state==='STOPPED')return Promise.resolve('stopped');
@@ -672,8 +693,8 @@ export class IsolatedExtensionHost{
     if(confirmed){record.session=null;return'stopped';}
     lease.state='UNKNOWN';record.session=null;return'unconfirmed';
    }
-   if(session)await session.drain(this.drainSettleMs);
-   const shutdown=session?await session.shutdown(this.shutdownGraceMs):'stopped';
+   if(session&&!immediate)await session.drain(this.drainSettleMs);
+   const shutdown=session?await session.shutdown(immediate?Math.min(this.shutdownGraceMs,1_000):this.shutdownGraceMs):'stopped';
    if(shutdown==='stopped'){lease.state='STOPPED';record.session=null;return'stopped';}
    // Cleanup is uncertain: never report Stopped and never start a
    // replacement with an overlapping writable namespace.
