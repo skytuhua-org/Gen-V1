@@ -1,19 +1,19 @@
 START:2026-12-02T06:47:40Z
 
-> gen-v1@0.6.5 test C:\Users\Administrator\repos\Gen-V1-main-verify
+> gen-v1@0.6.5 test <checkout>
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\Users\Administrator\repos\Gen-V1-main-verify
+> gen-v1@0.6.5 build:credential-lease <checkout>
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-main-verify
+> gen-v1@0.6.5 build:widgets <checkout>
 > node scripts/build-widgets.mjs
 
 
- RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-main-verify
+ RUN  v5.1.1 <checkout>
 
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
@@ -112,7 +112,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-BIxeGH\shallow'...
+Cloning into '<home>\AppData\Local\Temp\gen-history-direct-BIxeGH\shallow'...
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 fatal: git cat-file: could not get object info
 fatal: git cat-file: could not get object info
@@ -194,7 +194,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-3l1C28/worktree/.git/index.lock': File exists.
+fatal: Unable to create '<home>/AppData/Local/Temp/harness-staged-v3-3l1C28/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
@@ -212,10 +212,10 @@ remove the file manually to continue.
 (node:704) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-1kknwg\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<home>\\AppData\\Local\\Temp\\rc-manifest-1kknwg\\install\\resources\\host\\packages\\core\\host-flags.ts"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<home>\\AppData\\Local\\Temp\\rc-m...
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
@@ -259,12 +259,12 @@ warning: in the working copy of 'compatibility..snapshot.ts', LF will be replace
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-C:\Users\Administrator\repos\Gen-V1-main-verify\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-main-verify\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -274,12 +274,12 @@ Error: AttachConsole failed
     at node:internal/main/run_main_module:33:47
 
 Node.js v24.22.2
-C:\Users\Administrator\repos\Gen-V1-main-verify\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-main-verify\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -426,12 +426,12 @@ Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
-C:\Users\Administrator\repos\Gen-V1-main-verify\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-main-verify\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)

@@ -1390,7 +1390,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-full-test-windows-after-pr3185.log",
-          "logDigest": "ee19e7e7bff37cba65805c6d3f3b6c265bb03aafb094f8fca22923d6265aa5d4"
+          "logDigest": "ddabb703fa539db6a8cd71130c5e88f19678e7ecb55b586fa50c830fab959b86"
         }
       ],
       "artifactRefs": [
