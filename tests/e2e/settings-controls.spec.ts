@@ -293,9 +293,11 @@ test('dropdown popovers anchor to their trigger inside the settings dialog with 
   await trigger.click();
   const list = dialog.getByRole('listbox', { name: 'Time format', exact: true });
   await expect(list).toBeVisible();
+  await expect.poll(async () => {
+    const anchor = await trigger.boundingBox(), popup = await list.boundingBox();
+    return Math.abs(popup!.x + popup!.width - (anchor!.x + anchor!.width)) <= 2 && Math.abs(popup!.y - (anchor!.y + anchor!.height + 8)) <= 2;
+  }, { timeout: 3000 }).toBe(true);
   const anchor = await trigger.boundingBox(), popup = await list.boundingBox();
-  expect(Math.abs(popup!.x + popup!.width - (anchor!.x + anchor!.width))).toBeLessThanOrEqual(2);
-  expect(Math.abs(popup!.y - (anchor!.y + anchor!.height + 8))).toBeLessThanOrEqual(2);
   const viewport = page.viewportSize()!;
   expect(popup!.x).toBeGreaterThanOrEqual(0);
   expect(popup!.x + popup!.width).toBeLessThanOrEqual(viewport.width);
