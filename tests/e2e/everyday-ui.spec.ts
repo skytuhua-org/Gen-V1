@@ -81,10 +81,24 @@ async function credentials(page:Page,{outerForm=false,ambiguous=false,receipt=fa
  await page.route('**/api/artifacts/task-surface/credentials/apiToken*',async route=>{const method=route.request().method();if(method==='GET')return route.fulfill({json:meta});const body=route.request().postDataJSON();writes.push({method,body});if(method==='PUT'){meta={present:true,version:meta.version+1,expiresAt:Date.now()+3600000};if(ambiguous){ambiguous=false;return route.abort('failed');}}else meta={present:false,version:meta.version+1,expiresAt:null};return route.fulfill({json:meta});});
  await page.goto('/');return {host,writes,snapshot};
 }
+function credentialBrowserStorage(page:Page){
+ return page.evaluate(async()=>{
+  const journal=await new Promise<unknown[]>((resolve,reject)=>{
+   const opening=indexedDB.open('generative-harness-journal',1);
+   opening.onsuccess=()=>{
+    const db=opening.result,request=db.transaction('entries').objectStore('entries').getAll();
+    request.onsuccess=()=>{resolve(request.result);db.close();};
+    request.onerror=()=>{reject(request.error);db.close();};
+   };
+   opening.onerror=()=>reject(opening.error);
+  });
+  return JSON.stringify({journal,local:Object.fromEntries(Object.entries(localStorage)),session:Object.fromEntries(Object.entries(sessionStorage))});
+ });
+}
 test('private credential entry clears its field and never sends a secret through commands or the draft journal',async({page})=>{
  const {host,writes}=await credentials(page,{outerForm:true});const token=page.getByLabel('Project API token',{exact:true});await expect(token).toBeEnabled();await token.fill('SYNTHETIC-ONLY-private-sentinel');await token.press('Enter');
  await expect(page.getByText('Saved for this host session',{exact:true})).toBeVisible();await expect(token).toHaveValue('');expect(writes).toHaveLength(1);expect(writes[0]).toMatchObject({method:'PUT',body:{artifactRevision:1,threadId:'task-thread',version:0,token:'SYNTHETIC-ONLY-private-sentinel'}});expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);expect(JSON.stringify(host.commands)).not.toContain('private-sentinel');
- const stored=await page.evaluate(async()=>{const records=await new Promise<unknown[]>((resolve,reject)=>{const opening=indexedDB.open('generative-harness-journal',1);opening.onsuccess=()=>{const db=opening.result,request=db.transaction('entries').objectStore('entries').getAll();request.onsuccess=()=>{resolve(request.result);db.close();};request.onerror=()=>reject(request.error);};opening.onerror=()=>reject(opening.error);});return JSON.stringify({records,local:Object.fromEntries(Object.entries(localStorage))});});expect(stored).not.toContain('private-sentinel');
+ expect(await credentialBrowserStorage(page)).not.toContain('private-sentinel');
  await page.getByRole('button',{name:'Remove token',exact:true}).click();await expect(page.getByText('No token saved',{exact:true})).toBeVisible();expect(writes[1].method).toBe('DELETE');
 });
 test('ambiguous credential writes are not replayed and metadata distinguishes saved state from an uncertain acknowledgment',async({page})=>{
@@ -411,10 +425,181 @@ test('comparison keeps its sourced observations and selected column visible afte
  expect(host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({optionId:'large',label:'Team'});
 });
 
+type CredentialMotion='full'|'reduced'|'off';
+type CredentialCue={label:string;duration:number;frames:Keyframe[]};
+
+function credentialResponse(){
+ let resolve!:()=>void;
+ const pending=new Promise<void>(release=>{resolve=release;});
+ return {pending,resolve};
+}
+
+async function authoredCredentialFixture(page:Page,motion:CredentialMotion){
+ const scene=taskDesignScenes().find(item=>item.id==='private-entry')!;
+ const snapshot=taskFixture(scene.spec,scene.inputs,scene.values);
+ snapshot.settings.theme='dark';
+ if(motion==='off')snapshot.settings.preferences={motion:'off'};
+ snapshot.artifacts[0].title=scene.title;
+ snapshot.messages[0].content=scene.request;
+ snapshot.messages[0].role='user';
+ snapshot.threads[0].title=scene.threadTitle??scene.title;
+ snapshot.threads[0].projectName='Task-specific interface review';
+ const host=await serveTaskFixture(page,snapshot);
+ const checking=credentialResponse(),saving=credentialResponse(),removing=credentialResponse();
+ let metadata={present:false,version:0,expiresAt:null as number|null};
+ const checks:{revision:string|null;thread:string|null}[]=[];
+ const writes:{method:string;body:Record<string,unknown>}[]=[];
+ await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
+ await page.route('**/api/artifacts/task-surface/credentials/projectApiToken*',async route=>{
+  const method=route.request().method();
+  if(method==='GET'){
+   const query=new URL(route.request().url()).searchParams;
+   checks.push({revision:query.get('artifactRevision'),thread:query.get('threadId')});
+   await checking.pending;
+   return route.fulfill({json:metadata});
+  }
+  if(method!=='PUT'&&method!=='DELETE')return route.fulfill({status:405});
+  writes.push({method,body:route.request().postDataJSON() as Record<string,unknown>});
+  await (method==='PUT'?saving.pending:removing.pending);
+  metadata={present:method==='PUT',version:metadata.version+1,expiresAt:method==='PUT'?Date.now()+3600000:null};
+  return route.fulfill({json:metadata});
+ });
+ await page.setViewportSize({width:1920,height:1080});
+ await page.emulateMedia({reducedMotion:motion==='reduced'?'reduce':'no-preference'});
+ return {host,checking,saving,removing,checks,writes};
+}
+
+for(const motion of ['full','reduced','off'] as const)test(`desktop private credential receipt keeps its keyboard action through scoped writes (${motion})`,async({page})=>{
+ const {host,checking,saving,removing,checks,writes}=await authoredCredentialFixture(page,motion);
+ await page.addInitScript(()=>{
+  const samples:CredentialCue[]=[];
+  Object.assign(window,{credentialCues:samples});
+  const animate=Element.prototype.animate;
+  Element.prototype.animate=function(frames,options){
+   const animation=animate.call(this,frames,options);
+   if(this.matches('.credential-status')&&Array.isArray(frames))samples.push({label:this.textContent??'',duration:Number(animation.effect?.getTiming().duration),frames});
+   return animation;
+  };
+ });
+ const cues=()=>page.evaluate(()=>(window as unknown as {credentialCues:CredentialCue[]}).credentialCues);
+ try{
+  await openApp(page);
+  expect(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio])).toEqual([1920,1080,1]);
+  const area=page.locator('.credential-entry');
+  const group=area.getByRole('group',{name:'Local host storage',exact:true});
+  const status=group.getByRole('status');
+  const field=group.getByLabel('Project API token',{exact:true});
+  const save=group.getByRole('button',{name:'Save token',exact:true});
+  const replace=group.getByRole('button',{name:'Replace token',exact:true});
+  const remove=group.getByRole('button',{name:'Remove token',exact:true});
+  await expect(status).toHaveText('Checking private token…');
+  await expect(field).toBeDisabled();
+  checking.resolve();
+  await expect(status).toHaveText('No token saved');
+  await expect(field).toBeEnabled();
+  expect.soft(await area.getByText('Local host',{exact:true}).count(),'The panel does not repeat the local host label').toBe(0);
+  expect.soft(await area.getByText('Project API',{exact:true}).count(),'The authored field already names its service').toBe(0);
+  await expect(area.getByText(/memory.*(?:one hour|1 hour).*restart/i)).toHaveCount(1);
+  await expect(field).toHaveAccessibleDescription(/memory.*(?:one hour|1 hour).*restart/i);
+  const originalGroup=await group.elementHandle(),originalField=await field.elementHandle(),originalStatus=await status.elementHandle();
+  const sentinel='SYNTHETIC_ONLY_R28_PRIVATE_UI';
+  const cancelled='SYNTHETIC_ONLY_R28_CANCELLED';
+  await expect(field).toHaveAttribute('type','password');
+  await field.fill(sentinel);
+  await group.getByRole('button',{name:'Show token',exact:true}).press('Enter');
+  await expect(field).toHaveAttribute('type','text');
+  await group.getByRole('button',{name:'Hide token',exact:true}).press('Enter');
+  await expect(field).toHaveAttribute('type','password');
+  const saveNode=await save.elementHandle(),saveBox=await save.boundingBox();
+  await save.press('Enter');
+  await expect.poll(()=>writes.length).toBe(1);
+  expect.soft(await status.innerText()).toBe('Saving token…');
+  expect.soft(await save.evaluate((el,prior)=>el===prior&&el===document.activeElement,saveNode),'The original save button owns pending keyboard focus').toBe(true);
+  expect(await save.boundingBox()).toEqual(saveBox);
+  expect.soft(await save.getAttribute('aria-disabled')).toBe('true');
+  expect.soft(await field.evaluate((input:HTMLInputElement)=>({disabled:input.disabled,readOnly:input.readOnly}))).toEqual({disabled:false,readOnly:true});
+  await expect(field).toHaveValue('');
+  await page.keyboard.press('Enter');
+  expect(await cues()).toEqual([]);
+  saving.resolve();
+  await expect(status).toHaveText('Saved for this host session');
+  await expect(replace).toBeFocused();
+  await expect(field).toBeHidden();
+  await expect(area.locator('.credential-identity').getByText('Project API token',{exact:true})).toBeVisible();
+  const replaceBox=await replace.boundingBox();
+  expect.soft(Math.abs(saveBox!.y-replaceBox!.y),'The action rail stays anchored after save').toBeLessThanOrEqual(3);
+  await replace.press('Enter');
+  await expect(field).toBeFocused();
+  await field.fill(cancelled);
+  await group.getByRole('button',{name:'Cancel',exact:true}).press('Enter');
+  await expect(replace).toBeFocused();
+  await expect(field).toHaveValue('');
+  const removeNode=await remove.elementHandle(),removeBox=await remove.boundingBox();
+  await remove.press('Enter');
+  await expect.poll(()=>writes.length).toBe(2);
+  expect.soft(await status.innerText()).toBe('Removing token…');
+  expect.soft(await remove.evaluate((el,prior)=>el===prior&&el===document.activeElement,removeNode),'The original remove button owns pending keyboard focus').toBe(true);
+  expect(await remove.boundingBox()).toEqual(removeBox);
+  expect.soft(await remove.getAttribute('aria-disabled')).toBe('true');
+  await page.keyboard.press('Enter');
+  removing.resolve();
+  await expect(status).toHaveText('No token saved');
+  await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute('type','password');
+  expect.soft(await field.evaluate((el,prior)=>el===prior&&el===document.activeElement,originalField),'After removal the original cleared password field gets focus').toBe(true);
+  expect.soft(Math.abs((await save.boundingBox())!.y-saveBox!.y),'The action rail returns to its original desktop baseline').toBeLessThanOrEqual(3);
+  expect(await group.evaluate((el,prior)=>el===prior,originalGroup)).toBe(true);
+  expect(await status.evaluate((el,prior)=>el===prior,originalStatus)).toBe(true);
+  expect(checks[0]).toEqual({revision:'1',thread:'task-thread'});
+  expect(writes).toEqual([{method:'PUT',body:{threadId:'task-thread',artifactRevision:1,version:0,token:sentinel}},
+   {method:'DELETE',body:{threadId:'task-thread',artifactRevision:1,version:1}}]);
+  const ordinary=JSON.stringify([host.commands,host.snapshot]),browserStorage=await credentialBrowserStorage(page);
+  for(const value of [sentinel,cancelled]){
+   expect(ordinary).not.toContain(value);
+   expect(browserStorage).not.toContain(value);
+  }
+  expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+  const duration=motion==='reduced'?80:160;
+  await expect.poll(cues).toEqual(motion==='off'?[]:['Saved for this host session','No token saved'].map(label=>({label,duration,frames:[{opacity:.45},{opacity:1}]})));
+ }finally{checking.resolve();saving.resolve();removing.resolve();}
+});
+
+test('desktop private credential acknowledgment respects focus moved outside the control',async({page})=>{
+ const {checking,saving,removing,writes}=await authoredCredentialFixture(page,'full');
+ const group=page.getByRole('group',{name:'Local host storage',exact:true});
+ const field=group.getByLabel('Project API token',{exact:true});
+ const outside=page.getByRole('button',{name:'Settings',exact:true});
+ try{
+  await openApp(page);
+  checking.resolve();
+  await expect(field).toBeEnabled();
+  const original=await field.elementHandle();
+  await field.fill('SYNTHETIC_ONLY_R28_FOCUS');
+  await field.press('Enter');
+  await expect.poll(()=>writes.length).toBe(1);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute('readonly','');
+  await outside.focus();
+  saving.resolve();
+  await expect(group.getByRole('status')).toHaveText('Saved for this host session');
+  await expect(outside).toBeFocused();
+  await group.getByRole('button',{name:'Remove token',exact:true}).press('Enter');
+  await expect.poll(()=>writes.length).toBe(2);
+  await outside.focus();
+  removing.resolve();
+  await expect(group.getByRole('status')).toHaveText('No token saved');
+  await expect(outside).toBeFocused();
+  await expect(field).toHaveValue('');
+  expect(await field.evaluate((node,prior)=>node===prior,original)).toBe(true);
+ }finally{checking.resolve();saving.resolve();removing.resolve();}
+});
+
 test('the credential scope panel retains its identity across local save and removal', async ({page}) => {
  await credentials(page,{receipt:true});
  const scope = page.getByRole('group',{name:'Local host storage',exact:true});
  const original = await scope.elementHandle();
+ await expect(page.locator('.credential-entry').getByText('Example project API',{exact:true})).toBeVisible();
  await expect(scope).toContainText('No token saved');
  await scope.getByLabel('Project API token',{exact:true}).fill('SYNTHETIC-ONLY-receipt');
  await scope.getByRole('button',{name:'Save token',exact:true}).click();

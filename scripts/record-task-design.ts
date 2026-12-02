@@ -30,6 +30,7 @@ const viewport={width:Number(viewportMatch?.[1]),height:Number(viewportMatch?.[2
 if(!viewportMatch||viewport.width<320||viewport.width>1920||viewport.height<480||viewport.height>1080||viewport.width%2||viewport.height%2)throw new Error('Use an even WIDTHxHEIGHT from 320×480 to 1920×1080.');
 const commandHelp='pnpm exec tsx scripts/record-task-design.ts --output <fresh-directory> [--app-url http://127.0.0.1:PORT] [--revision SHA] [--viewport WIDTHxHEIGHT] [--motion full|reduced|off] [--browser PATH] [--fixtures FILE] [--stills-only] [--scenes id,id] [--variants light,dark,narrow,recording] [--no-cursor] [--continue-on-error]';
 const captureOptions={appUrl:appUrl.href,revision,viewport,motion,cursorMode};
+const SYNTHETIC_CREDENTIAL='SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET';
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const authored=taskDesignScenes(),authoredIds=new Set(authored.map(scene=>scene.id));
 const scenes:TaskDesignScene[]=fixtureFile?JSON.parse(await readFile(fixtureFile,'utf8')) as TaskDesignScene[]:authored;
@@ -44,7 +45,8 @@ if(process.argv.includes('--list')||process.argv.includes('--dry-run')){
  console.log(JSON.stringify({provenance:TASK_DESIGN_PROVENANCE,capture:captureOptions,advertised,missing,scenes:scenes.map(scene=>({id:scene.id,title:scene.title,components:componentNames(scene)})),command:commandHelp},null,2));
 }else await record();
 
-type Fixture=Awaited<ReturnType<typeof serveTaskFixture>>;
+type FixtureHost=Awaited<ReturnType<typeof serveTaskFixture>>;
+type Fixture=Awaited<ReturnType<typeof installFixture>>;
 type Chapter={title:string;startSeconds:number;frame:string;visibleComponents:string[]};
 type Observation={component:string;scene:string;variant:string;chapter:string;frame:string;selector:string;interaction?:string};
 type ActionMark={label:string;startSeconds:number;endSeconds:number;primary:true;bounds:{x:number;y:number;width:number;height:number}};
@@ -77,7 +79,7 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
  snapshot.resources=[...assets.keys()].map(grant);
  const actionIds=new Set(Object.values(scene.spec.elements).flatMap(node=>['actionId','onOpenActionId','feedbackActionId'].flatMap(key=>typeof node.props[key]==='string'?[String(node.props[key])]:[])));
  for(const id of [...actionIds,'resolve','merge','answer','ask'])snapshot.artifacts[0].actions[id]={kind:'agent'};
- let host!:Fixture;
+ let host!:FixtureHost;
  const publish=async()=>{snapshot.artifacts[0].updatedAt=new Date().toISOString();await host.publish();};
  const phase=async(value:PRPhase,completed=0)=>{host.setInput('graph',graphData(value,completed));snapshot.artifacts[0].spec=graphSpec('vertical',value);snapshot.artifacts[0].revision++;await publish();};
  host=await serveTaskFixture(page,snapshot,async command=>{
@@ -107,11 +109,31 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
   snapshot.artifacts[0].spec!.elements.newQuestion={type:'Disclosure',props:{title:question,stateKey:'newQuestionOpen',defaultOpen:true,text:'Inspect the response and existing order using the same key before submitting a different order.'}};
   snapshot.artifacts[0].spec!.elements.questions.children!.push('newQuestion');snapshot.artifacts[0].revision++;await publish();return;
  }if(command.type!=='resource.upload')return route.fallback();const bytes=Buffer.from(String(command.payload.base64),'base64'),id='recorded-mark-'+randomUUID(),resource=grant(id);assets.set(id,{bytes,type:'image/png'});snapshot.resources.push(resource);snapshot.seq++;await route.fulfill({json:{commandId:command.id,seq:snapshot.seq,result:resource}});});
- let tokenPresent=false,version=0;
- await page.route('**/api/artifacts/task-surface/credentials/projectApiToken*',async route=>{const method=route.request().method();if(method!=='GET'){tokenPresent=method==='PUT';version++;}await route.fulfill({json:{present:tokenPresent,version,expiresAt:tokenPresent?Date.now()+3600000:null}});});
+ let tokenPresent=false,version=0,acknowledgeCredential:(()=>void)|undefined;
+ const credentialWrites:{method:string;version:number}[]=[];
+ if(scene.id==='private-entry')await page.route('**/api/artifacts/task-surface/credentials/projectApiToken*',async route=>{
+  const method=route.request().method();
+  if(method!=='GET'){
+   const body=route.request().postDataJSON();
+   expect([body.threadId,body.artifactRevision,body.version]).toEqual(['task-thread',1,version]);
+   expect(method).toBe(tokenPresent?'DELETE':'PUT');
+   expect(method==='PUT'?body.token===SYNTHETIC_CREDENTIAL:!Object.hasOwn(body,'token')).toBe(true);
+   expect(acknowledgeCredential).toBeUndefined();
+   credentialWrites.push({method,version});
+   await new Promise<void>(resolve=>{acknowledgeCredential=resolve;});
+   tokenPresent=method==='PUT';
+   version++;
+  }
+  await route.fulfill({json:{present:tokenPresent,version,expiresAt:tokenPresent?Date.now()+3600000:null}});
+ });
  const initialArtifact=snapshot.artifacts[0];
  if(!stills)snapshot.artifacts=[];
- return {...host,publishInitial:async()=>{if(!snapshot.artifacts.length){snapshot.artifacts.push(initialArtifact);await host.publish();}}};
+ return {...host,credentialWrites,acknowledgeCredential:()=>{
+  const acknowledge=acknowledgeCredential;
+  if(!acknowledge)throw new Error('The synthetic credential write has not arrived');
+  acknowledgeCredential=undefined;
+  acknowledge();
+ },publishInitial:async()=>{if(!snapshot.artifacts.length){snapshot.artifacts.push(initialArtifact);await host.publish();}}};
 }
 
 async function record(){
@@ -302,7 +324,42 @@ async function actions(c:Context){
   await chapter('After saving the selected preference');
   if(await supportingMeasurements.count()){await click(supportingMeasurements,'Close the measurements');await expect(statistic).toBeHidden();await chapter('Return to the selected plan');}
  }else if(scene.id==='private-entry'){
-  const field=page.getByLabel('Project API token',{exact:true});await expect(field).toBeEnabled();await field.fill('SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET');await click(button('Save token'),'Acknowledge the private session save');await expect(page.getByText('Saved for this host session',{exact:true})).toBeVisible();await expect(field).toHaveValue('');check('CredentialEntry','An explicitly synthetic token uses only the private fixture endpoint; ordinary state/commands contain no token.');await chapter('Private in-memory save · synthetic value');expect(JSON.stringify(host.snapshot)).not.toContain('SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET');await click(button('Remove token'),'Remove the private session value');await expect(page.getByText('No token saved',{exact:true})).toBeVisible();await chapter('Remove the saved fixture credential');
+  const entry=page.locator('.credential-entry'),field=entry.getByLabel('Project API token',{exact:true});
+  const status=entry.locator('.credential-status');
+  await expect(field).toBeEnabled();
+  await expect(field).toHaveAttribute('type','password');
+  await field.fill(SYNTHETIC_CREDENTIAL);
+  await mark('Save the masked synthetic token with the keyboard',button('Save token'),async()=>{
+   await button('Save token').press('Enter');
+   await expect.poll(()=>host.credentialWrites.length).toBe(1);
+   await expect(field).toHaveValue('');
+   await expect(status).toHaveText(/^(Checking private token|Saving token)…$/);
+   await chapter('Waiting for the save acknowledgment');
+   host.acknowledgeCredential();
+   await expect(status).toHaveText('Saved for this host session');
+  });
+  check('CredentialEntry','Only the scoped synthetic credential endpoint processes the masked entry and its removal.');
+  await chapter('Host acknowledges the session token');
+  await mark('Open replacement using the keyboard',button('Replace token'),()=>button('Replace token').press('Enter'));
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  await chapter('Replacement is a separate empty field');
+  await mark('Cancel replacement without writing',button('Cancel'),()=>button('Cancel').press('Enter'));
+  await expect(status).toHaveText('Saved for this host session');
+  await mark('Remove the saved synthetic token with the keyboard',button('Remove token'),async()=>{
+   await button('Remove token').press('Enter');
+   await expect.poll(()=>host.credentialWrites.length).toBe(2);
+   await expect(status).toHaveText(/^(Checking private token|Removing token)…$/);
+   await chapter('Waiting for the removal acknowledgment');
+   host.acknowledgeCredential();
+   await expect(status).toHaveText('No token saved');
+  });
+  await expect(field).toBeEnabled();
+  await expect(field).toHaveValue('');
+  expect(host.credentialWrites).toEqual([{method:'PUT',version:0},{method:'DELETE',version:1}]);
+  expect(JSON.stringify([host.snapshot,host.commands])).not.toContain(SYNTHETIC_CREDENTIAL);
+  expect(host.commands.filter(command=>command.type==='action.submit')).toEqual([]);
+  await chapter('Host acknowledges removal and restores entry');
  }else if(scene.id==='document'){
   const documentCanvas=page.locator('.document-preview canvas');
   const originalCanvas=await documentCanvas.elementHandle();
