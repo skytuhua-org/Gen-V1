@@ -83,11 +83,17 @@ The host verifies these at composition. Any failure holds.
   that are only consistent with each other are not accepted.
 - **Proof artifact.** The artifact at `evidenceRef` must hash to
   `evidenceSha256`. Its content must also show all of the following:
-  - schema v2, `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
+  - schema v3 (`NATIVE_PROOF_SCHEMA_VERSION`), `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
     `nativeTokenProof`
   - `status: PASS`
-  - every one of the 31 canonical case IDs (`REQUIRED_NATIVE_PROOF_CASE_IDS`)
-    present once and PASS
+  - every one of the 39 canonical case IDs (`REQUIRED_NATIVE_PROOF_CASE_IDS`)
+    present once and PASS. Version 3 adds the proof-hardening rows (H01-H04):
+    unconfined network controls, `runtime-junction-create` and
+    `host-junction-swap-midrun` (replacing `junction-swap`),
+    `cwd-outside-roots-refused`, `no-ambient-secret`,
+    `environment-allowlist-delivery` and the four concurrent two-user rows.
+    A schema v2 (31-case) artifact is rejected with a message asking for
+    regeneration.
   - a clean worktree
   - `integrityLevel: Medium`, `elevated: false` and
     `administratorsGroupMember: false`
@@ -155,7 +161,7 @@ proof's backend source blob no longer matches the running source and
 composition rejects it (`EVIDENCE_MISMATCH`). No committed proof currently
 passes for this source.
 
-Before activation, the 31-case native repository proof lane
+Before activation, the 39-case (schema v3) native repository proof lane
 (`scripts/prove-windows-appcontainer-backend.ts`) must be rerun as a standard
 user at the final merged head and committed. A packaged-proof run alone is not
 sufficient: host composition binds the proof to the Git blob ids of the

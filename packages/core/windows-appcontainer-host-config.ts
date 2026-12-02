@@ -176,11 +176,11 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   try { evidenceBytes = io.readBytes(proof.evidenceRef); } catch { return held('EVIDENCE_UNREADABLE', 'The native proof artifact named by evidenceRef could not be read.'); }
   if (bytesSha256(evidenceBytes) !== proof.evidenceSha256) return held('EVIDENCE_MISMATCH', 'The native proof artifact bytes do not match evidenceSha256.');
   let artifact: z.infer<typeof nativeProofArtifactSchema>;
-  let parsed: unknown;
-  try { parsed = JSON.parse(evidenceBytes.toString('utf8')); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
-  const version = (parsed as {schemaVersion?: unknown} | null)?.schemaVersion;
+  let evidenceJson: unknown;
+  try { evidenceJson = JSON.parse(evidenceBytes.toString('utf8')); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
+  const version = (evidenceJson as {schemaVersion?: unknown} | null)?.schemaVersion;
   if (version !== NATIVE_PROOF_SCHEMA_VERSION) return held('EVIDENCE_MISMATCH', `The native proof artifact has schemaVersion ${String(version)}; schemaVersion ${NATIVE_PROOF_SCHEMA_VERSION} with the hardened required case list is needed, so the proof must be regenerated.`);
-  try { artifact = nativeProofArtifactSchema.parse(parsed); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
+  try { artifact = nativeProofArtifactSchema.parse(evidenceJson); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
   const recorded = artifact.approvedConfiguration;
   if (recorded.launcherSha256 !== approved.launcherSha256 || recorded.launcherSourceBlobSha !== approved.launcherSourceBlobSha || recorded.backendSourceBlobSha !== approved.backendSourceBlobSha || recorded.proofScriptBlobSha !== approved.proofScriptBlobSha || artifact.host.osRelease !== approved.osRelease)
     return held('EVIDENCE_MISMATCH', 'The native proof artifact was recorded for a different launcher, source, proof script or OS release.');
