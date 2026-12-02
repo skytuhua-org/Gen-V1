@@ -17,10 +17,13 @@ describe('runEventAnnouncements', () => {
     expect(runEventAnnouncements({ ...base, status: 'failed', error: 'model offline' })).toEqual([{ text: 'Run failed: model offline', assertive: true }]);
     expect(runEventAnnouncements({ ...base, status: 'failed' })).toEqual([{ text: 'Run failed.', assertive: true }]);
   });
-  it('announces a cancelled run politely for stopped and interrupted', () => {
+  it('announces a cancelled run politely for stopped and interrupted without an error', () => {
     for (const status of ['stopped', 'interrupted']) {
       expect(runEventAnnouncements({ ...base, status })).toEqual([{ text: 'Run cancelled.', assertive: false }]);
     }
+  });
+  it('treats an interrupted run with an error as failed, matching the host runtime projection', () => {
+    expect(runEventAnnouncements({ ...base, status: 'interrupted', error: 'model offline' })).toEqual([{ text: 'Run failed: model offline', assertive: true }]);
   });
   it('assertively announces a new approval request, naming the operation', () => {
     expect(runEventAnnouncements({ ...base, pendingApprovals: ['Install package lodash'] })).toEqual([{ text: 'Approval needed: Install package lodash', assertive: true }]);

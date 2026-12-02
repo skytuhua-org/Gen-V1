@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Page,type Locator} from '@playwright/test';
 import {writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {taskFixture,serveTaskFixture} from './task-interface-fixture';
@@ -42,13 +42,20 @@ async function pendingReads(page:Page,kind:'models'|'context'){
  return()=>page.evaluate(()=>(window as any).__pendingWorkspaceReads.map(({id,url,hasSignal,aborted,completed}:any)=>({id,url,hasSignal,aborted,completed})) as {id:number;url:string;hasSignal:boolean;aborted:boolean;completed:boolean}[]);
 }
 const panel=(id:string,threadId:string,x:number,kind:PanelPlacement['kind']='thread'):PanelPlacement=>({id,kind,canvasId:'canvas',binding:{authority:{kind:'local'},threadId,...(kind==='agent'?{agentId:'agent-one'}:{})},placement:'canvas',visible:true,collapsed:false,bounds:{x,y:56,width:480,height:600},order:0,alwaysOnTop:false});
-async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:string,envelope:WorkspaceEnvelope)=>void|{code:string;message:string},preset:'custom'|'workspace'='custom'){
+async function composerAction(page:Page,scope:Locator,name:string){
+ const direct=scope.getByRole('button',{name,exact:true});
+ if(await direct.count()&&await direct.first().isVisible()){await direct.first().click();return;}
+ await scope.getByRole('button',{name:'More composer actions',exact:true}).click();
+ await page.getByRole('menuitem',{name,exact:true}).click();
+}
+async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:string,envelope:WorkspaceEnvelope)=>void|{code:string;message:string},preset:'custom'|'workspace'='custom',prepareSnapshot?:(snapshot:ReturnType<typeof taskFixture>)=>void){
  // This suite exercises explicit retained canvas recovery; normal Custom is covered by workspace-host.
  if(preset==='custom')await page.addInitScript(()=>localStorage.setItem('harness:workspace-mode:v3','retained-canvas'));
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Unused artifact fixture'}}}});
  snapshot.artifacts=[];snapshot.userStates=[];snapshot.settings.theme='dark';
  snapshot.threads[0]={...snapshot.threads[0],title:'Main investigation'};
  snapshot.threads.push({...snapshot.threads[0],id:'side',title:'Side investigation',sideParentId:'task-thread'}, {...snapshot.threads[0],id:'child',title:'Delegated investigation',kind:'delegate',parentThreadId:'task-thread'});
+ prepareSnapshot?.(snapshot);
  snapshot.messages=[{id:'parent-message',threadId:'task-thread',role:'assistant',content:'Parent transcript only',runId:null,createdAt:stamp},...Array.from({length:105},(_,index)=>({id:'child-'+index,threadId:'child',role:'assistant' as const,content:'Actual child message '+index,runId:null,createdAt:stamp}))];
  snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:stamp,value:{version:1,title:'Parent plan',steps:[],agents:[{id:'agent-one',name:'Delegated investigation',commandId:'delegate-command',taskId:'delegate-task',createdAt:stamp,updatedAt:stamp,completedRequirementIds:[],reportedPercent:null,status:'working',task:'Inspect the child source',childThreadId:'child',requirements:[]}]}});
  const host=await serveTaskFixture(page,snapshot);
@@ -65,7 +72,7 @@ async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:st
 }
 
 test('primary Workspace keeps tools fixed and preserves its anchored draft through close reopen and reload',async({page})=>{
- const host=await fixture(page,[],undefined,'workspace'),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary draft');
+ const host=await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='project';snapshot.threads[0].projectName='Fixture project';});const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary draft');
  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
  const files=page.getByRole('region',{name:'Workspace panel',exact:true});await expect(files).toBeVisible();
  await files.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Files',exact:true}).click();
@@ -75,7 +82,7 @@ test('primary Workspace keeps tools fixed and preserves its anchored draft throu
  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
  await expect(files).toBeVisible();await expect(draft).toHaveValue('Keep the primary draft');
  await page.reload();await expect(files).toBeVisible();await expect(draft).toHaveValue('Keep the primary draft');
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,page.locator('main'),'Inspect changes');
  await expect(files.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
  await expect(draft).toHaveValue('Keep the primary draft');
  expect(host.commands.some(command=>command.type==='run.stop')).toBe(false);
@@ -255,8 +262,8 @@ test('native dock refuses a panel retargeted by a concurrent profile change',asy
 
 for(const geometryOnly of [true,false])test(`canvas command ${geometryOnly?'retries native geometry only':'refuses a changed canvas'} without rebasing its owner`,async({page})=>{
  let conflicts=0;const owner=panel('owner','task-thread',24);
- const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}});
- await page.locator('[data-panel-id="owner"]').getByRole('button',{name:'Inspect changes',exact:true}).click();
+ const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}},'custom',snapshot=>{snapshot.threads[0].projectId='project';snapshot.threads[0].projectName='Fixture project';});
+ await composerAction(page,page.locator('[data-panel-id="owner"]'),'Inspect changes');
  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
  else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
  expect(conflicts).toBe(1);
@@ -303,7 +310,7 @@ test('canvas owner tool callbacks open fixed Files and Diff panels while another
  // Tool panels can overlap the originating composer; hide only their shell to continue the same owner's actions.
  files.visible=false;host.envelope.state.revision++;await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));
  await expect(page.locator(`[data-panel-id="${files.id}"]`)).toHaveCount(0);
- await owner.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,owner,'Inspect changes');
  await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(panel=>panel.kind==='diff').length).toBe(1);
  await expect(page.locator('.canvas-panel-diff')).toBeVisible();
  expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding).toMatchObject({threadId:'other-main',projectId:'other-project',liveProject:false});
@@ -346,8 +353,8 @@ test('canvas Connect project captures its owner across selection updates and pre
  const selected=panel('selected-main','task-thread',24),other=panel('other-main','other-main',560),context=panel('other-context','other-main',1096,'context');
  other.binding.projectId=context.binding.projectId='other-project';
  const host=await fixture(page,[selected,other,context]);
- host.snapshot.threads.push({...host.snapshot.threads[0],id:'other-main',title:'Other owner',projectId:'other-project',projectName:'Other project'});await page.reload();
- const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),second=page.locator('[data-panel-id="other-main"]').getByRole('textbox',{name:'Message',exact:true}),opener=page.locator('[data-panel-id="other-context"]').getByRole('button',{name:'Connect project',exact:true});
+ host.snapshot.threads.push({...host.snapshot.threads[0],id:'other-main',title:'Other owner',projectId:'other-project',projectName:'Other project',runId:null,sessionPath:null});await page.reload();
+ const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),second=page.locator('[data-panel-id="other-main"]').getByRole('textbox',{name:'Message',exact:true}),opener=page.locator('[data-panel-id="other-context"]').locator('.connect-folder-notice');
  await first.fill('Selected main draft');await second.fill('Owning main draft');await opener.click();
  await page.getByRole('dialog',{name:'Connect project'}).getByRole('button',{name:'Cancel',exact:true}).click();await expect(opener).toBeFocused();
  await opener.click();const dialog=page.getByRole('dialog',{name:'Connect project'});
@@ -442,11 +449,11 @@ test('a completed old project action cannot refresh over a retargeted context wh
 test('workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback', async ({ page }) => {
   await fixture(page, [], undefined, 'workspace');
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  const panel = page.getByRole('region', { name: 'Workspace panel', exact: true });
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
-  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Diff', exact: true }).click();
   await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveAttribute('aria-selected', 'true');
   const diffClose = panel.getByRole('button', { name: 'Close Diff tab', exact: true }), filesClose = panel.getByRole('button', { name: 'Close Files tab', exact: true });
   await expect(diffClose).toHaveCSS('opacity', '1');
@@ -463,7 +470,7 @@ test('workspace surface tabs close by button, middle-click and Delete with a sta
   await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toBeFocused();
-  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitem', { name: 'Memory', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Memory', exact: true }).click();
   await panel.getByRole('tab', { name: 'Memory', exact: true }).click({ button: 'middle' });
   await expect(panel.getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('tab')).toHaveCount(1);
@@ -476,7 +483,7 @@ test('closing the only restored surface selects Artifact and keeps focus in the 
     rightPanelOpen: true, openTabs: ['diff'], activeTab: 'diff'
   })));
   await fixture(page, [], undefined, 'workspace');
-  const panel = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  const panel = page.getByRole('region', { name: 'Workspace panel', exact: true });
   const diff = panel.getByRole('tab', { name: 'Diff', exact: true });
   await expect(panel.getByRole('tab')).toHaveCount(1);
   await diff.focus();
@@ -488,7 +495,7 @@ test('closing the only restored surface selects Artifact and keeps focus in the 
 
   for (const name of ['Files', 'Plan', 'Memory']) {
     await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-    await page.getByRole('menuitem', { name, exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name, exact: true }).click();
   }
   await panel.getByRole('button', { name: 'Close Memory tab', exact: true }).click();
   const plan = panel.getByRole('tab', { name: 'Plan', exact: true });

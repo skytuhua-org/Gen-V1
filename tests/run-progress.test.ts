@@ -3,7 +3,7 @@ import {build} from 'esbuild';
 import {dirname} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {describe, expect, it} from 'vitest';
-import {formatElapsed, threadWorking, RUN_ACTIVITY_LABELS} from '../apps/web/src/run-progress';
+import {formatElapsed, runProgressSpeechText, threadWorking, RUN_ACTIVITY_LABELS} from '../apps/web/src/run-progress';
 import type {Thread} from '../packages/contracts';
 
 const thread = (patch: Partial<Thread>): Thread => ({
@@ -29,6 +29,14 @@ describe('threadWorking', () => {
     expect(threadWorking(thread({status: 'working'}))).toBe(true);
     expect(threadWorking(thread({status: 'ready'}))).toBe(false);
     expect(threadWorking(undefined)).toBe(false);
+  });
+});
+
+describe('runProgressSpeechText', () => {
+  it('omits the changing quiet-duration clock from screen-reader text', () => {
+    expect(runProgressSpeechText(true, undefined, 'Working…')).toBe('Still working.');
+    expect(runProgressSpeechText(false, undefined, 'Working…')).toBe('Working…');
+    expect(runProgressSpeechText(false, 'Generating…', 'Working…')).toBe('Generating…');
   });
 });
 
