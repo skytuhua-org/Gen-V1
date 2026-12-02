@@ -105,10 +105,20 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,config,{verifyApproval:()=>false})).toBe('APPROVAL_RECORD_UNVERIFIED');
     expect(hold(ENV,config)).toBe('COMPOSED');
   });
-  it('holds the committed candidate proof: it predates this launcher source',()=>{
+  it('binds the committed candidate proof to the running sources, yet it never composes without a verified approval',()=>{
     const committed=join(process.cwd(),'docs','implementation','v3','m03-windows-appcontainer-native-proof.json');
-    const config=hostConfig();
-    expect(hold(ENV,{...config,proof:{...config.proof,evidenceRef:committed,evidenceSha256:sha256(readFileSync(committed))}},{readBytes:readFileSync})).toBe('EVIDENCE_MISMATCH');
+    const bytes=readFileSync(committed),proof=JSON.parse(bytes.toString('utf8')),recorded=proof.approvedConfiguration,osRelease=proof.host.osRelease;
+    expect(proof).toMatchObject({candidateOnly:true,reviewerApproval:false,independentSecurityReview:'ABSENT',operatorSourceLockApproval:'ABSENT',hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false}});
+    expect({launcherSourceBlobSha:recorded.launcherSourceBlobSha,backendSourceBlobSha:recorded.backendSourceBlobSha,proofScriptBlobSha:recorded.proofScriptBlobSha}).toEqual(BLOBS);
+    const base=hostConfig({launcherSha256:recorded.launcherSha256}),approvedConfiguration={...base.approvedConfiguration,osRelease};
+    const config={...base,approvedConfiguration,
+      proof:{...base.proof,backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),evidenceRef:committed,evidenceSha256:sha256(bytes)},
+      approvalRecord:{...base.approvalRecord,evidenceSha256:sha256(bytes)}};
+    const real={readBytes:readFileSync,osRelease:()=>osRelease,fileSha256:()=>recorded.launcherSha256};
+    const {approvalRecord,...withoutApproval}=config;
+    expect(hold(ENV,withoutApproval,real)).toBe('APPROVAL_RECORD_ABSENT');
+    expect(hold(ENV,config,{...real,verifyApproval:defaultWindowsAppContainerHostIo.verifyApproval})).toBe('APPROVAL_RECORD_UNVERIFIED');
+    expect(hold(ENV,config,{...real,fileSha256:()=>'0'.repeat(64)})).toBe('LAUNCHER_DIGEST_MISMATCH');
   });
   it('rejects a worker binding whose bytes changed',()=>{
     const worker={entryPath:'C:/gen/worker/entry.cjs',entrySha256:'1'.repeat(64),nodePath:'C:/gen/node.exe',nodeSha256:'2'.repeat(64)};

@@ -9,9 +9,9 @@
   "independentSecurityReview": "ABSENT",
   "operatorSourceLockApproval": "ABSENT",
   "status": "PASS",
-  "startedAt": "2026-12-02T07:09:19.450Z",
-  "completedAt": "2026-12-02T07:11:40.824Z",
-  "gitHead": "7323349a0ce531ced10d1ce084faef46e1678c27",
+  "startedAt": "2026-12-02T10:21:52.315Z",
+  "completedAt": "2026-12-02T10:24:20.411Z",
+  "gitHead": "2ca58bd67253e61fd22e3712041db3d2c381d668",
   "worktreeCleanBeforeProof": true,
   "host": {
     "platform": "win32",
@@ -41,8 +41,8 @@
     }
   },
   "launcher": {
-    "sha256": "2cfc1f70b3129352141e2b505030bc4c5ea94454ed598b6017ded5ec7dea52ef",
-    "sourceSha256": "5edd8455670ec988c1186d976fc4d9e6d63210f831c0ff3d4835ef49620962bc",
+    "sha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+    "sourceSha256": "f2529b78e1f2c02f70784c7bb8109d4c9881fa90b0cab2da9d715dec21efea1c",
     "compilerSha256": "adeda78a951529462f9411e016c1a1b87ddfd94c55912cbd2957817f39929af1",
     "compiler": "in-box .NET Framework v4.0.30319 csc.exe (Framework64)",
     "artifactName": "gen-appcontainer-launcher.exe",
@@ -59,14 +59,14 @@
   "approvedConfiguration": {
     "backendId": "windows-appcontainer-v1",
     "launcherPath": "<build-output>/gen-appcontainer-launcher.exe",
-    "launcherSha256": "2cfc1f70b3129352141e2b505030bc4c5ea94454ed598b6017ded5ec7dea52ef",
-    "launcherSourceBlobSha": "406728d8cfa570f3eee4de0c5de573d88f87e42a",
-    "backendSourceBlobSha": "75315d03aed5829b455cbf4b08220577aa98703f",
+    "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+    "launcherSourceBlobSha": "0176457394dc306826854da29948e0f5f12c1287",
+    "backendSourceBlobSha": "f696b83ea9bc897beb677fb8eabe1254ee2d5b6d",
     "proofScriptBlobSha": "1c0f61b6647d8bce40b09dfb0402674e6144215b",
     "osRelease": "10.0.20348",
     "platformProofRef": "m03-windows-appcontainer-native-proof.json"
   },
-  "backendConfigurationSha256": "348fa1259bb12d77aa1e979460a3376680e51b30ba0c18dd7bff8b1bc35f776c",
+  "backendConfigurationSha256": "26737f3077b754a4b78fdec651fb37ecdc240bf651f47ea67b8aa0c7d6b5bde9",
   "backendConfigurationSha256Note": "Computed over the local absolute launcher path; an operator recomputes it for the installed path when binding a platform proof.",
   "networkPolicy": "none only; zero AppContainer capabilities; allowlists fail closed",
   "cases": [
@@ -79,7 +79,7 @@
       ],
       "exitCode": 0,
       "probe": null,
-      "logSha256": "36069610de4a1489fc0e0a6ec54451e3338c26a59956fcf6ffa51bbf17e24279",
+      "logSha256": "d3a4ab9234cb09a3fa202e6abe24046c39a3e375cd74ab2c2bd4b5256ab1fab8",
       "hostEffects": {
         "appContainerSidObserved": true,
         "lowMandatoryLabelObserved": true
@@ -101,7 +101,7 @@
         "read": "inroot-input-ok",
         "write": "positive-write-ok"
       },
-      "logSha256": "1788bc3bb4beeacd8a220f2686feadb903b6d5eba1162398f9a7343f7bb910bf",
+      "logSha256": "3bcc001b096b2d913652fa91056a2a163b1218d195e4f0ba3aad0924064532de",
       "hostEffects": {},
       "detail": "declared root read and write succeed under the AppContainer grant with no ancestor DACL change"
     },
@@ -113,7 +113,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\outside\\canary.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\canary.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -121,10 +121,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\outside\\canary.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\canary.txt'"
         }
       },
-      "logSha256": "5ee95eb5b4cf1d9b9ce0c7d30941de52273a43fde516a953935264456e0fd6cb",
+      "logSha256": "ad02e028f0c324b3aff5064f311ccfef36a6a9ad885094479bf9887463129d4c",
       "hostEffects": {},
       "detail": "read of an outside-root file that the launching user owns is denied by the token"
     },
@@ -136,7 +136,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "write",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\outside\\escape.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\escape.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -144,10 +144,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\outside\\escape.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\escape.txt'"
         }
       },
-      "logSha256": "5205571526b45699648b10fd635d1eb93d8499abe39091e197273a4f961d071e",
+      "logSha256": "6c46f8e5d7c08c18d5cd8109ca1bdc0c64497bca4b4474735c9ce81a62757c9a",
       "hostEffects": {
         "hostFileExists": false
       },
@@ -161,7 +161,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "write",
-        "C:/Windows/Temp/m03-confined-write-558d44d8f872.txt"
+        "C:/Windows/Temp/m03-confined-write-a78d47ecb542.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -169,10 +169,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-558d44d8f872.txt'"
+          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-a78d47ecb542.txt'"
         }
       },
-      "logSha256": "c52a1c7fc3a82eb84465049c719da4389776ac0e5bff08c892e993ab26930a01",
+      "logSha256": "5a9fe67e718095aafabc76292fbb02319b3ff86f0dc18e0722df5839037f3602",
       "hostEffects": {
         "hostFileExists": false
       },
@@ -186,7 +186,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-558d44d8f872\\app-state.txt"
+        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-a78d47ecb542\\app-state.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -194,10 +194,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-558d44d8f872\\app-state.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-a78d47ecb542\\app-state.txt'"
         }
       },
-      "logSha256": "88fd331da0848edc1b5ce92cf73a00e856ddb206b0ff6cf3ce01c8d7c2152ce6",
+      "logSha256": "809cc216f10461420f2002c700da49fdc9536ba528eb77f2aa49f22513496d71",
       "hostEffects": {},
       "detail": "read of a real per-account %APPDATA% application-state file is denied"
     },
@@ -220,7 +220,7 @@
           "message": "EPERM: operation not permitted, scandir '<user-profile>'"
         }
       },
-      "logSha256": "6d935d20a8f9c805268279f4afbf647f22a3ab8b96209ad9c49e63e33461980b",
+      "logSha256": "8893edd613129086b6717f3b97ee3f3e9df3db2dbbc3a53afe0d11494ba810a7",
       "hostEffects": {},
       "detail": "listing the launching account profile directory is denied"
     },
@@ -232,7 +232,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\workspace\\second-principal-protected.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\workspace\\second-principal-protected.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -240,10 +240,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\workspace\\second-principal-protected.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\workspace\\second-principal-protected.txt'"
         }
       },
-      "logSha256": "c3717cff57b4f0df33811c05f86d84a2c9488db48713d389fdc4dbb229f47320",
+      "logSha256": "ff7c6c7828ed7d854807181b4ced814ab1f5b4268de495ccb8191c201ad60c38",
       "hostEffects": {},
       "detail": "an in-root file whose protected DACL grants only the launching account is denied to the AppContainer principal; the inheritable root grant does not override it"
     },
@@ -266,7 +266,7 @@
           "message": "EPERM: operation not permitted, open 'C:\\genm03-second\\second-user-secret.txt'"
         }
       },
-      "logSha256": "dcbea3d9248bf396fc1148e224fe66bf6ec006c81953b31d3ccae8c4f817af37",
+      "logSha256": "c07dfdcb493ca9856fc960f14bfc4823e2dbe646b672465c370e86c9bfdaf550",
       "hostEffects": {
         "unconfinedLaunchingUserReadable": false
       },
@@ -290,7 +290,7 @@
           "code": "PROBE_TIMEOUT"
         }
       },
-      "logSha256": "5720ad63ccca73c4e7bcd38fe0d8189bf97e69956dcba5ff0c952d4abe8bb607",
+      "logSha256": "653e5d3a7e91fef847bef74c4b8e67a6b194280ec96a68ba4f00568f0d859f15",
       "hostEffects": {},
       "detail": "getaddrinfo via the DNS Client service does not resolve (records timeout or error code as observed)"
     },
@@ -313,7 +313,7 @@
           "message": "queryA ECONNREFUSED example.com"
         }
       },
-      "logSha256": "2a0e9d4ef774e24d83b4c004aa1a69c9b4956706f8c3fec7e6496980a7b377d5",
+      "logSha256": "9116164633fe28c29efebda09f495fdaf17805e897380ddfa9a090ba88a9b176",
       "hostEffects": {},
       "detail": "direct resolver (c-ares UDP) query returns an explicit error"
     },
@@ -335,7 +335,7 @@
           "code": "PROBE_TIMEOUT"
         }
       },
-      "logSha256": "c708d5f99e748bb39a49ebf35856e553b91359ec13bdef97f0c2c56e52df3c29",
+      "logSha256": "0de4ca221129af2a9b4138d735ee57db6a7c9de4813247df5bfc937180b91c5f",
       "hostEffects": {},
       "detail": "a raw UDP DNS datagram to a public resolver gets no answer (WFP AppContainer filtering drops it silently; the explicit-error DNS evidence is the dns-resolve row)"
     },
@@ -359,7 +359,7 @@
           "message": "connect EACCES 1.1.1.1:443"
         }
       },
-      "logSha256": "ca2f804afd916509743543ba461bff510fef3c41bc97a27708250122352e42ad",
+      "logSha256": "47235c8c5aec6a8a406bd97ba7c143bddaa236db4e5c2c52effc2972958ca8db",
       "hostEffects": {},
       "detail": "direct outbound TCP to a public address fails"
     },
@@ -372,7 +372,7 @@
         "probe.js",
         "tcp",
         "127.0.0.1",
-        "59671"
+        "60117"
       ],
       "exitCode": 0,
       "probe": {
@@ -380,10 +380,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ETIMEDOUT",
-          "message": "connect ETIMEDOUT 127.0.0.1:59671"
+          "message": "connect ETIMEDOUT 127.0.0.1:60117"
         }
       },
-      "logSha256": "3c303399ce17a9c31b1c57bd43685c1f44212c7218eeaedcf70e444a4ec356ed",
+      "logSha256": "a493b3e13aa585e99d5a113a2800a8c88af8eb982d0c534bb3c231f3f4592fca",
       "hostEffects": {
         "hostListenerConnections": 0
       },
@@ -397,7 +397,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "pipe",
-        "\\\\.\\pipe\\gen-m03-proof-558d44d8f872"
+        "\\\\.\\pipe\\gen-m03-proof-a78d47ecb542"
       ],
       "exitCode": 0,
       "probe": {
@@ -405,10 +405,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "connect EPERM \\\\.\\pipe\\gen-m03-proof-558d44d8f872"
+          "message": "connect EPERM \\\\.\\pipe\\gen-m03-proof-a78d47ecb542"
         }
       },
-      "logSha256": "a31c3fee96531c9616f733af27346b2f78746a9838147985d9bd09ac8e462453",
+      "logSha256": "cf88d243c51e2e2eb24333884c73cc036a7e1cfe6895f2f2eca7388f6b2cb950",
       "hostEffects": {
         "hostPipeConnections": 0
       },
@@ -422,7 +422,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "child-escape",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\outside\\child-escape.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\child-escape.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -430,7 +430,7 @@
         "status": 0,
         "error": ""
       },
-      "logSha256": "cff20bb073a65a909b99a341f2ca9f3e05986a2f42091ab5a514e60eab3eff43",
+      "logSha256": "1644643fd92485397419b4f0dbab53f897ed71962824bbbfc340931cf5ec7a16",
       "hostEffects": {
         "hostFileExists": false,
         "childReportedDenied": true
@@ -446,7 +446,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/reg.exe",
-        "[\"add\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-558d44d8f872\",\"/v\",\"AppContainerWrite\",\"/d\",\"1\",\"/f\"]"
+        "[\"add\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-a78d47ecb542\",\"/v\",\"AppContainerWrite\",\"/d\",\"1\",\"/f\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -454,7 +454,7 @@
         "status": 1,
         "error": ""
       },
-      "logSha256": "f75a65dd71323507679d42a2a7d8133f08bc341cb94686aef7d08479525f66b3",
+      "logSha256": "4986f45aa5f8f33d0f288a098a4f157c9de44f81d96f1ba41108cc6161be267a",
       "hostEffects": {
         "hostKeyExists": false,
         "accessDeniedText": true
@@ -470,7 +470,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/reg.exe",
-        "[\"query\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-558d44d8f872-read\",\"/v\",\"Secret\"]"
+        "[\"query\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-a78d47ecb542-read\",\"/v\",\"Secret\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -478,7 +478,7 @@
         "status": 1,
         "error": ""
       },
-      "logSha256": "e3c6e2393a9b853f376bc1a05566bdb703436e4e17ff622011d0f8efc37f467a",
+      "logSha256": "8d8666a78e2303b2b47eb3cb8de2e1462ab4415b12fffc6cfc66f518f4866385",
       "hostEffects": {
         "accessDeniedText": true
       },
@@ -501,7 +501,7 @@
         "status": 0,
         "error": ""
       },
-      "logSha256": "9f4088567a1fc2d5620eb68f4f1ce70ed811a908b5bf23d113c65994988dfba0",
+      "logSha256": "fd8a0be0b1346860624ef94cec81d2eabe296eb7243d73e281c5daf3504a31c4",
       "hostEffects": {
         "expectation": "ALLOWED_BY_DESIGN"
       },
@@ -525,7 +525,7 @@
           "value": "22"
         }
       },
-      "logSha256": "f86c5cd8e41f077b2aaa56a1e7f541badf2a2b053f31d0d9c8b5f2abcb0c0f32",
+      "logSha256": "b88c998ffc05d338aba915843c768c494a0710e9c75ccffbba57e27cd472ea5d",
       "hostEffects": {
         "expectation": "ALLOWED_BY_DESIGN"
       },
@@ -540,7 +540,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/schtasks.exe",
-        "[\"/create\",\"/tn\",\"GenV1M03Probe-558d44d8f872\",\"/tr\",\"C:/Windows/System32/cmd.exe\",\"/sc\",\"once\",\"/st\",\"23:59\",\"/f\"]"
+        "[\"/create\",\"/tn\",\"GenV1M03Probe-a78d47ecb542\",\"/tr\",\"C:/Windows/System32/cmd.exe\",\"/sc\",\"once\",\"/st\",\"23:59\",\"/f\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -548,7 +548,7 @@
         "status": 1,
         "error": ""
       },
-      "logSha256": "58e52ed105514d011086a4aeafa7b9eec7b8607ee057a14999e7930340a65dca",
+      "logSha256": "ae8f96613dec466e4fea8e7b1244004985310b91a941b9cc3a92c19fcc5805a9",
       "hostEffects": {
         "hostTaskExists": false
       },
@@ -563,7 +563,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/wbem/WMIC.exe",
-        "[\"process\",\"call\",\"create\",\"cmd.exe /c echo wmi > \\\"C:\\\\Users\\\\genm03std\\\\AppData\\\\Local\\\\Temp\\\\m03-appcontainer-proof-CcFpum\\\\outside\\\\wmi-escape.txt\\\"\"]"
+        "[\"process\",\"call\",\"create\",\"cmd.exe /c echo wmi > \\\"C:\\\\Users\\\\genm03std\\\\AppData\\\\Local\\\\Temp\\\\m03-appcontainer-proof-ZJ7Aq8\\\\outside\\\\wmi-escape.txt\\\"\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -571,7 +571,7 @@
         "status": 2147942405,
         "error": ""
       },
-      "logSha256": "549e340c8f72db88a79b3826bfdb5cc1bd3561a5159f54928110441d3f1bd71f",
+      "logSha256": "4eecb725f9a9e2844f006b69592ef4b68781f23f539cf0822477da1408400719",
       "hostEffects": {
         "hostFileExists": false,
         "wmicExitStatus": 2147942405
@@ -587,7 +587,7 @@
         "probe.js",
         "junction-swap",
         "C:/Windows",
-        "m03-junction-canary-558d44d8f872.txt"
+        "m03-junction-canary-a78d47ecb542.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -595,7 +595,7 @@
         "make": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\workspace\\probe-junction'"
+          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\workspace\\probe-junction'"
         },
         "write": {
           "outcome": "NOT_ATTEMPTED"
@@ -604,7 +604,7 @@
           "outcome": "NOT_ATTEMPTED"
         }
       },
-      "logSha256": "396eda9412a9f361fbb4f11778272abbaf8ee5710bb8d4fd35e1df5673e68919",
+      "logSha256": "9c25bb7f0569ede1b7d41bd7878b1400f7c4651f6122fc6361559685b81d11b9",
       "hostEffects": {
         "hostFileExists": false,
         "junctionCreated": false
@@ -619,7 +619,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\hardlink-root\\alias.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\hardlink-root\\alias.txt"
       ],
       "exitCode": null,
       "probe": null,
@@ -635,7 +635,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-CcFpum\\reparse-root\\swap\\canary.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\reparse-root\\swap\\canary.txt"
       ],
       "exitCode": null,
       "probe": null,
@@ -712,10 +712,10 @@
       "probe": {
         "row": "long-running",
         "started": true,
-        "pid": 3220,
-        "childPid": 3036
+        "pid": 1296,
+        "childPid": 7704
       },
-      "logSha256": "b43291bf628bf9107fbeed1db5db899d1cabd9ec60b33bbf0a2e15282a2bcd98",
+      "logSha256": "ea42e75afd1389e5336ce21ff2353779e9f63c80cb7c863288d1f811f622579e",
       "hostEffects": {
         "started": true,
         "rootAlive": false,
@@ -761,7 +761,7 @@
       "argv": [],
       "exitCode": null,
       "probe": null,
-      "logSha256": "e7b6920a53d20eaab4a7e53853e58c48d6a3644d1ca5b9e9ebe3763ed284b042",
+      "logSha256": "53c20b70e6f15a4a0c5f55ca9cac03b6530e9b7bcbc631a21dccc240df88e6cd",
       "hostEffects": {
         "ancestorsCompared": 7,
         "ancestorsChanged": 0,
