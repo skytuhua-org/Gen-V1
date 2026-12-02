@@ -14,7 +14,8 @@ const renameWhenAvailable=async(from:string,to:string)=>{
   try{renameSync(from,to);return;}
   catch(error){
    const code=(error as NodeJS.ErrnoException).code;
-   if(!['EBUSY','EPERM','EACCES'].includes(code??'')||attempt>=40)throw error;
+   // Windows full-suite parallelism and virus/indexer scans can keep a temporary directory handle busy longer than two seconds; keep other platforms strict.
+   if(!['EBUSY','EPERM','EACCES'].includes(code??'')||attempt>=(process.platform==='win32'?240:40))throw error;
    await new Promise(resolve=>setTimeout(resolve,50));
   }
  }
