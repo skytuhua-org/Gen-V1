@@ -173,6 +173,37 @@ describe('M03 authenticated durable screening exceptions', () => {
     } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
   });
 
+  it('does not consume an exception when the advisory database returns a neutral match state', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gen-exception-neutral-'));
+    try {
+      const fix = await fixture(root), { store, authority } = authorityFixture(root);
+      const grant = issue(authority, fix.pkg);
+      const neutral: AdvisoryDatabase = { database: unavailable.database, query: async () => ({ status: 'NO_MATCH', asOf: '2026-12-02T03:00:00.000Z' }) };
+      const installed = await installWithGrant(fix, authority, grant.grantId, neutral);
+      expect(installed.screening).toMatchObject({ status: 'NO_KNOWN_MATCH', decision: 'ALLOW' });
+      expect(authority.audits().map(row => row.event)).toEqual(['ISSUED']);
+      store.close();
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
+  });
+
+  it('rolls back consumption when its audit row cannot persist and never activates', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gen-exception-consume-atomic-'));
+    try {
+      const fix = await fixture(root), { store, authority } = authorityFixture(root);
+      const grant = issue(authority, fix.pkg);
+      const original = store.put.bind(store);
+      store.put = ((kind: string, id: string, threadId: string | null, value: unknown) => {
+        if (kind === 'pluginScreeningExceptionAudit' && store.all('pluginScreeningExceptionAudit').length > 0) throw new Error('injected consume audit persistence failure');
+        return original(kind, id, threadId, value);
+      }) as Store['put'];
+      await expect(installWithGrant(fix, authority, grant.grantId)).rejects.toThrow(/injected consume audit persistence failure/i);
+      expect(await readPluginIndex(fix.destination)).toEqual([]);
+      store.put = original;
+      expect((store.get<{ state: string }>('pluginScreeningExceptionGrant', grant.grantId))?.state).toBe('ACTIVE');
+      store.close();
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 5 }); }
+  });
+
   it('rejects a grant when the host operator account changes after issue', async () => {
     const root = await mkdtemp(join(tmpdir(), 'gen-exception-account-'));
     try {
