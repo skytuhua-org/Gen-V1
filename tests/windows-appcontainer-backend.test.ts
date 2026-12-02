@@ -73,6 +73,9 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
   it('confines file access to the declared root and cleans up the AppContainer profile',async()=>{
     const f=await nativeFixture('confine');
     await writeFile(join(f.workspace,'p.js'),"const fs=require('fs');fs.writeFileSync('in.txt','ok');let r;try{fs.readFileSync(process.argv[2]);r='READ'}catch(e){r=e.code}let w;try{fs.writeFileSync(process.argv[3],'x');w='WROTE'}catch(e){w=e.code}console.log('RESULT',r,w)");
+    const {spawnSync}=await import('node:child_process');
+    const dacl=(path:string)=>spawnSync('icacls',[path],{encoding:'utf8',windowsHide:true}).stdout;
+    const beforeRoot=dacl(f.workspace),beforeFile=dacl(join(f.workspace,'p.js'));
     const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','p.js',join(f.outside,'secret.txt'),join(f.outside,'escape.txt')],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
     expect(launched.identityToken).toMatch(/^windows-appcontainer:S-1-15-2-/);
     expect(await launched.wait()).toEqual({exitCode:0,termination:'NONE'});
@@ -80,6 +83,8 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     await launched.terminate();
     expect(await readFile(join(f.workspace,'in.txt'),'utf8')).toBe('ok');
     expect(existsSync(join(f.outside,'escape.txt'))).toBe(false);
+    expect(dacl(f.workspace)).toBe(beforeRoot);
+    expect(dacl(join(f.workspace,'p.js'))).toBe(beforeFile);
   },60_000);
   it('builds byte-identical launchers from the same source',async()=>{
     const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');

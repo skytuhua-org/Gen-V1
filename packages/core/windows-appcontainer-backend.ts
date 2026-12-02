@@ -228,7 +228,8 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       const run=startLauncher(launcherPath,args);
       let status:LauncherStatus|null=null,exited=false;
       void run.exit.then(()=>{exited=true;},()=>{exited=true;});
-      for(let attempt=0;attempt<600&&!status;attempt++){
+      // The launcher may wait up to 60 s for a live launch on an overlapping root.
+      for(let attempt=0;attempt<3200&&!status;attempt++){
         status=await readStatus(statusFile);
         if(!status&&exited)break;
         if(!status)await pause(25);

@@ -23,6 +23,7 @@ static class Native {
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)] public static extern int CreateAppContainerProfile(string name, string display, string desc, IntPtr caps, uint count, out IntPtr sid);
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)] public static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)] public static extern int DeleteAppContainerProfile(string name);
+  [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool SetFileSecurityW(string path, uint info, byte[] descriptor);
   [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool ConvertSidToStringSid(IntPtr sid, out IntPtr str);
   [DllImport("kernel32.dll")] public static extern IntPtr LocalFree(IntPtr p);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
@@ -55,6 +56,7 @@ static class Native {
 sealed class LauncherError : Exception { public readonly int Code; public LauncherError(int code, string message) : base(message) { Code = code; } }
 
 static class Program {
+  const uint DACL_SECURITY_INFORMATION = 4;
   const int HRESULT_ALREADY_EXISTS = unchecked((int)0x800700B7);
   static readonly Regex ProfileName = new Regex("^gen-m03-[a-z0-9]{8,48}$");
 
@@ -143,12 +145,70 @@ static class Program {
   }
   static bool Live(string profile) { Mutex m; if (Mutex.TryOpenExisting(@"Local\" + profile, out m)) { m.Dispose(); return true; } return false; }
 
-  static string LedgerPath(Options o) { return o.Ledger == null ? null : Path.Combine(o.Ledger, o.Profile + ".ledger"); }
+  static string LedgerPath(Options o) { return Path.Combine(o.Ledger, o.Profile + ".ledger"); }
   static void WriteLedger(Options o) {
-    var path = LedgerPath(o); if (path == null) return;
-    Directory.CreateDirectory(o.Ledger);
+    var path = LedgerPath(o);
     var lines = new List<string>(); foreach (var d in o.Rw) lines.Add("rw " + d); foreach (var d in o.Ro) lines.Add("ro " + d);
     File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
+  }
+
+  static string AclPath(Options o) { return Path.Combine(o.Ledger, o.Profile + ".acl"); }
+
+  // Changing a root's DACL re-propagates inheritance to every descendant (it sets
+  // SE_DACL_AUTO_INHERITED and adds inherited ACEs to children that had none), so
+  // the exact DACL bytes of each root and pre-existing descendant are recorded
+  // before the grant and written back with SetFileSecurityW (no propagation).
+  static KeyValuePair<string, byte[]> AclEntry(string path, bool directory) {
+    FileSystemSecurity acl = directory ? (FileSystemSecurity)new DirectorySecurity(path, AccessControlSections.Access) : new FileSecurity(path, AccessControlSections.Access);
+    return new KeyValuePair<string, byte[]>(path, acl.GetSecurityDescriptorBinaryForm());
+  }
+  static void WriteSnapshot(Options o, IEnumerable<string> roots) {
+    var lines = new List<string>();
+    foreach (var root in roots) {
+      var pending = new Stack<string>(); pending.Push(root);
+      var top = AclEntry(root, true); lines.Add(Convert.ToBase64String(top.Value) + "|" + top.Key);
+      while (pending.Count > 0) foreach (var entry in new DirectoryInfo(pending.Pop()).EnumerateFileSystemInfos()) {
+        if (lines.Count > MaxVerifyEntries) throw new LauncherError(2, "Declared roots exceed the DACL snapshot limit.");
+        if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) throw new LauncherError(2, "Declared roots cannot contain reparse points: " + entry.FullName);
+        bool directory = (entry.Attributes & FileAttributes.Directory) != 0;
+        var item = AclEntry(entry.FullName, directory); lines.Add(Convert.ToBase64String(item.Value) + "|" + item.Key);
+        if (directory) pending.Push(entry.FullName);
+      }
+    }
+    File.WriteAllLines(AclPath(o), lines.ToArray(), new UTF8Encoding(false));
+  }
+  static void RestoreSnapshot(Options o, List<string> failures) {
+    var path = AclPath(o); if (!File.Exists(path)) { failures.Add("DACL snapshot missing for " + o.Profile); return; }
+    foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
+      int split = line.IndexOf('|'); if (split <= 0) continue;
+      string target = line.Substring(split + 1);
+      if (!File.Exists(target) && !Directory.Exists(target)) continue;
+      if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0) { failures.Add(target + ": became a reparse point; DACL not restored"); continue; }
+      if (!Native.SetFileSecurityW(target, DACL_SECURITY_INFORMATION, Convert.FromBase64String(line.Substring(0, split)))) failures.Add(target + ": restore failed: " + new Win32Exception(Marshal.GetLastWin32Error()).Message);
+    }
+  }
+
+  static bool Overlaps(string a, string b) {
+    string x = a.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, y = b.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+    return x.StartsWith(y, StringComparison.OrdinalIgnoreCase) || y.StartsWith(x, StringComparison.OrdinalIgnoreCase);
+  }
+  // Returns holding the ACL lock once no live launch in this ledger owns a root
+  // equal to, inside, or containing one of ours. Overlapping launches serialise;
+  // disjoint launches run concurrently.
+  static Mutex Reserve(Options o, List<string> roots) {
+    var deadline = DateTime.UtcNow.AddSeconds(60);
+    while (true) {
+      var gate = AclLock(); bool busy = false;
+      if (Directory.Exists(o.Ledger)) foreach (var path in Directory.GetFiles(o.Ledger, "gen-m03-*.ledger")) {
+        string other = Path.GetFileNameWithoutExtension(path);
+        if (other == o.Profile || !Live(other)) continue;
+        foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) if (line.Length > 3) foreach (var root in roots) if (Overlaps(root, line.Substring(3))) busy = true;
+      }
+      if (!busy) return gate;
+      Release(gate);
+      if (DateTime.UtcNow > deadline) throw new LauncherError(6, "Another live launch holds an overlapping root.");
+      Thread.Sleep(200);
+    }
   }
 
   static int Sweep(Options o) {
@@ -203,6 +263,7 @@ static class Program {
     }
     for (i++; i < args.Length; i++) o.Argv.Add(args[i]);
     if (o.Mode != "sweep" && (o.Profile == null || !ProfileName.IsMatch(o.Profile))) throw new LauncherError(2, "profile name must match gen-m03-[a-z0-9]{8,48}");
+    if (o.Ledger == null) throw new LauncherError(2, o.Mode + " requires --ledger");
     if (o.Mode == "run" && (o.Argv.Count == 0 || o.Cwd == null || o.Status == null || o.EnvFile == null)) throw new LauncherError(2, "run requires --cwd, --status, --env-file and -- executable");
     return o;
   }
@@ -211,14 +272,21 @@ static class Program {
     IntPtr raw; var sid = ContainerSid(o.Profile, false, out raw);
     var failures = new List<string>();
     var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
-    var gate = AclLock();
-    try { foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); } }
-    finally { Release(gate); }
+    var ledger = LedgerPath(o);
+    // Roots are touched only if this launch reserved them (its ledger exists).
+    if (File.Exists(ledger)) {
+      var gate = AclLock();
+      try {
+        foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); }
+        RestoreSnapshot(o, failures);
+      } finally { Release(gate); }
+    }
     int hr = Native.DeleteAppContainerProfile(o.Profile);
     foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
     if (hr != 0 && hr != unchecked((int)0x80070002)) failures.Add("DeleteAppContainerProfile 0x" + hr.ToString("x8"));
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
-    var ledger = LedgerPath(o); if (ledger != null && File.Exists(ledger)) File.Delete(ledger);
+    if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
+    if (File.Exists(ledger)) File.Delete(ledger);
     Console.Out.WriteLine("GEN_APPC_CLEANUP_OK " + sid.Value);
     return 0;
   }
@@ -229,10 +297,13 @@ static class Program {
     var live = Liveness(o.Profile);
     try {
       IntPtr raw; var sid = ContainerSid(o.Profile, true, out raw);
+      var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
       try {
-        WriteLedger(o);
-        var gate = AclLock();
+        Directory.CreateDirectory(o.Ledger);
+        var gate = Reserve(o, roots);
         try {
+          WriteLedger(o);
+          WriteSnapshot(o, roots);
           foreach (var dir in o.Rw) SetRootGrant(dir, sid, FileSystemRights.Modify, true);
           foreach (var dir in o.Ro) SetRootGrant(dir, sid, FileSystemRights.ReadAndExecute, true);
         } finally { Release(gate); }
