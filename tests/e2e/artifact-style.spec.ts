@@ -207,6 +207,11 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
   const region = page.getByRole('region', { name: 'Immutable source for Source order, revision 1' });
   await expect(region).toBeVisible();
   expect(await region.evaluate(element => element.previousElementSibling?.classList.contains('artifact-header') === true && element.nextElementSibling?.classList.contains('artifact-body') === true)).toBe(true);
+  const sourceStyles = await region.evaluate(element => {
+    const regionStyle = getComputedStyle(element), heading = getComputedStyle(element.firstElementChild!), pre = getComputedStyle(element.querySelector('pre')!);
+    return { borderTop: regionStyle.borderTopWidth, borderBottom: regionStyle.borderBottomWidth, padding: regionStyle.padding, animationName: regionStyle.animationName, animationDuration: regionStyle.animationDuration, animationTimingFunction: regionStyle.animationTimingFunction, headingMinHeight: heading.minHeight, headingPadding: heading.padding, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight, preMargin: pre.margin, prePadding: pre.padding, preFontSize: pre.fontSize, preLineHeight: pre.lineHeight, preWhiteSpace: pre.whiteSpace, preOverflowX: pre.overflowX, preMaxHeight: pre.maxHeight };
+  });
+  expect(sourceStyles).toMatchObject({ borderTop: '0px', borderBottom: '1px', padding: '0px', animationName: 'artifact-source-open', animationDuration: '0.12s', animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)', headingMinHeight: '32px', headingPadding: '6px 16px', headingFontSize: '11px', headingLineHeight: '16px', preMargin: '0px', prePadding: '0px 16px 12px', preFontSize: '11px', preLineHeight: '16px', preWhiteSpace: 'pre', preOverflowX: 'auto', preMaxHeight: '320px' });
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Close source', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -222,6 +227,46 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
   expect(state.snapshot.artifacts[0].placement).toBe('expanded');
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAccessibleName('View artifact source');
+});
+
+test('artifact source horizontal scrolling stays inside the pre at 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  const long = 'artifact-source-horizontal-'.repeat(12);
+  const sourceSpec: Spec = { root: 'root', elements: {
+    root: { type: 'Stack', props: { gap: 'sm' }, children: ['action'] },
+    action: { type: 'Button', props: { label: 'Artifact body action', actionId: 'inspect', payload: { token: long } } },
+  } };
+  await host(page, fixture(sourceSpec, 'Narrow source'));
+  await openApp(page);
+  await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
+  await page.getByRole('button', { name: 'View artifact source' }).click();
+  const pre = page.getByLabel('Artifact source text', { exact: true });
+  await expect(pre).toBeVisible();
+  expect(await pre.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.locator('.artifact').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+});
+
+test('workspace artifact source pre height follows the artifact body allowance', async ({ page }) => {
+  const lines = Array.from({ length: 80 }, (_, index) => `workspace source line ${index}`);
+  const sourceSpec: Spec = { root: 'root', elements: {
+    root: { type: 'Stack', props: { gap: 'sm' }, children: ['copy'] },
+    copy: { type: 'Text', props: { text: lines.join('\n') } },
+  } };
+  await host(page, fixture(sourceSpec, 'Workspace source'));
+  await openApp(page);
+  await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
+  await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
+  const artifact = page.locator('.artifact-in-workspace');
+  await expect(artifact).toBeVisible();
+  await artifact.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const pre = artifact.getByLabel('Artifact source text', { exact: true });
+  await expect(pre).toBeVisible();
+  await expect.poll(async () => artifact.evaluate(element => {
+    const body = element.querySelector('.artifact-body')!, preElement = element.querySelector('.artifact-source pre')!;
+    const expected = Math.min(280, Math.max(160, (body as HTMLElement).offsetHeight * .35));
+    return Math.abs(Number.parseFloat(getComputedStyle(preElement).maxHeight) - expected);
+  })).toBeLessThanOrEqual(2);
 });
 
 test('tall inline artifact chrome stays within its own scroll bounds', async ({ page }) => {

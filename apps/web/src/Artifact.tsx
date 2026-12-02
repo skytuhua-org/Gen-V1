@@ -62,6 +62,8 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const [sourceOpen, setSourceOpen] = useState(false);
   const sourceTrigger = useRef<HTMLButtonElement>(null);
   const sourceClose = useRef<HTMLButtonElement>(null);
+  const sourceCloseTimer = useRef<number | null>(null);
+  const [sourceClosing, setSourceClosing] = useState(false);
   const [archiveGuard, setArchiveGuard] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const widget = useRef<WidgetHandle>(null);
@@ -166,9 +168,30 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     await journalFlush();
   };
   useDesktopCloseGuard(`artifact:${artifact.id}`,async()=>{if(detached)return;try{await prepareDetach();}catch(cause){setError(cause instanceof Error?cause.message:'Save the artifact before closing.');throw cause;}});
+  useEffect(() => () => { if (sourceCloseTimer.current !== null) window.clearTimeout(sourceCloseTimer.current); }, []);
+  useLayoutEffect(() => {
+    const artifactElement = section.current, body = entranceBody.current;
+    if (!inWorkspace || !(sourceOpen || sourceClosing) || !artifactElement || !body) return;
+    const measure = () => artifactElement.style.setProperty('--artifact-source-body-height', body.offsetHeight + 'px');
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    measure();
+    return () => { observer.disconnect(); artifactElement.style.removeProperty('--artifact-source-body-height'); };
+  }, [inWorkspace, sourceOpen, sourceClosing]);
   const closeSource = () => {
+    if (sourceClosing) return;
     setSourceOpen(false);
+    setSourceClosing(true);
+    const motion = document.documentElement.getAttribute('data-motion');
+    const closeDelay = motion === 'off' ? 0 : motion === 'reduced' ? 1 : 100;
+    sourceCloseTimer.current = window.setTimeout(() => { setSourceClosing(false); sourceCloseTimer.current = null; }, closeDelay);
     requestAnimationFrame(() => { if (sourceTrigger.current?.isConnected) sourceTrigger.current.focus(); });
+  };
+  const toggleSource = () => {
+    if (sourceOpen) return closeSource();
+    if (sourceCloseTimer.current !== null) { window.clearTimeout(sourceCloseTimer.current); sourceCloseTimer.current = null; }
+    setSourceClosing(false);
+    setSourceOpen(true);
   };
   // Mount the inert tree immediately so disclosure reservations precede journal I/O.
   const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
@@ -176,11 +199,11 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     <header ref={chromeHeader} className="artifact-header"><span className="artifact-title"><strong>{artifact.title}</strong></span><div className="artifact-tools">
       
       {artifact.kind === 'structured' ? <button disabled={editorHeld || !ready} className={`save-state ${state.status === 'Saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={state.status === 'Saved' ? 'Saved state · save now' : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
-      <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button ref={sourceTrigger} className="icon-button" aria-label={sourceOpen ? 'Hide artifact source' : 'View artifact source'} aria-expanded={sourceOpen} aria-controls={`artifact-source-${artifact.id}`} title={sourceOpen ? 'Hide artifact source' : 'View artifact source'} onClick={() => setSourceOpen(value => !value)} onKeyDown={event => { if (sourceOpen && event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); sourceClose.current?.focus(); } }}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} aria-pressed={incoming.pinned} title={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} onClick={() => void act('artifact.pin', { pinned: !incoming.pinned })}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={() => void act('artifact.archive', {})}><Archive size={13} /></button></div>
+      <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button ref={sourceTrigger} className="icon-button" aria-label={sourceOpen ? 'Hide artifact source' : 'View artifact source'} aria-expanded={sourceOpen} aria-controls={`artifact-source-${artifact.id}`} title={sourceOpen ? 'Hide artifact source' : 'View artifact source'} onClick={toggleSource} onKeyDown={event => { if (sourceOpen && event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); sourceClose.current?.focus(); } }}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} aria-pressed={incoming.pinned} title={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} onClick={() => void act('artifact.pin', { pinned: !incoming.pinned })}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={() => void act('artifact.archive', {})}><Archive size={13} /></button></div>
       {!embedded&&<><button disabled={editorHeld || !ready && !expanded} className="icon-button" aria-label={expanded ? 'Collapse artifact' : 'Expand artifact'} title={expanded ? 'Collapse artifact' : 'Expand artifact'} onClick={() => void act('artifact.expand', { expanded: !expanded })}>{expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
       <button disabled={editorHeld || !ready} className="icon-button" aria-label={inWorkspace ? 'Return artifact to conversation' : 'Open artifact in workspace'} title={inWorkspace ? 'Return to conversation' : 'Open in workspace'} onClick={() => inWorkspace ? workspace.closeArtifact() : workspace.requestOpenArtifact(artifact.id)}>{inWorkspace ? <X size={14} /> : <PanelRightOpen size={14} />}</button></>}
     </div></header>
-    {sourceOpen && <div id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
+    {(sourceOpen || sourceClosing) && <div id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}

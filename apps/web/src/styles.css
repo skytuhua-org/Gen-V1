@@ -243,10 +243,20 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .artifact-expanded.artifact-width-wide .artifact-content { max-width:1120px; }
 .artifact-expanded.artifact-width-compact .artifact-content { max-width:760px; }
 .artifact-expanded .widget-frame { min-height:60vh; }
-.artifact-source { max-height:280px; overflow:auto; padding:14px 16px; background:var(--subtle); border-top:1px solid var(--border); }
-.artifact-source>div { display:flex; align-items:center; justify-content:space-between; font-size:11px; margin-bottom:8px; color:var(--muted); }
-.artifact-source pre { white-space:pre; }
-.artifact-source>p { font-size:11px; color:var(--muted); margin-bottom:10px; }
+@keyframes artifact-source-open { from { opacity:0; } to { opacity:1; } }
+@keyframes artifact-source-close { from { opacity:1; } to { opacity:0; } }
+.artifact-source { overflow:hidden; background:var(--subtle); border-bottom:1px solid var(--border); animation:artifact-source-open var(--ui-motion-hover) cubic-bezier(.22,1,.36,1); }
+.artifact-source[data-closing=true] { animation:artifact-source-close 100ms cubic-bezier(.55,0,.55,1) forwards; }
+.artifact .artifact-source.artifact-source>div { min-height:32px; padding:6px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:11px; font-weight:500; line-height:16px; color:var(--muted); }
+.artifact-source>div .icon-button { width:28px; height:28px; border-radius:7px; color:var(--muted); }
+.artifact-source>div .icon-button:hover { background:var(--hover); color:var(--text); }
+.artifact-source pre { margin:0; padding:0 16px 12px; font-size:11px; line-height:16px; color:var(--text); white-space:pre; overflow:auto; max-height:320px; }
+.artifact-source pre:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:2px; }
+.artifact-expanded>.artifact-source pre { max-height:240px; }
+.artifact .artifact-source.artifact-source>p { font-size:11px; line-height:16px; color:var(--muted); padding:0 16px 8px; margin:0; }
+:root[data-motion=reduced] .artifact-source { animation-duration:1ms!important; }
+:root[data-motion=off] .artifact-source { animation:none!important; }
+:root[data-motion=off] .artifact-source[data-closing=true] { opacity:0; }
 .artifact-archived { opacity:.7; }
 .artifact[data-artifact-pending] .artifact-body { min-height:160px; position:relative; }
 .artifact-frame-canvas[data-artifact-pending] .artifact-body { min-height:200px; }
