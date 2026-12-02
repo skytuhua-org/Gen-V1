@@ -8,7 +8,7 @@ import {checkpointOwnerKey,checkpointReviewPaths,disabledCheckpointAdapter,readC
 
 const hash='a'.repeat(64),otherHash='b'.repeat(64);
 const owner:CheckpointOwner={projectId:'project',threadId:'thread',workingCopyId:null,binding:hash};
-const checkpoint:FileCheckpoint={id:'one',label:'Before editing',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,expiresAt:null};
+const checkpoint:FileCheckpoint={id:'one',label:'Before editing',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,capturedCount:1,excludedCount:0,retention:'AVAILABLE',sourceCut:hash,expiresAt:null};
 const list=()=>({owner,items:[checkpoint],nextCursor:null});
 const file=(path='src/file.ts')=>({path,targetHash:hash,bytes:20,restorable:true,reason:null});
 const detail=()=>({owner,checkpoint,files:[file()]});
@@ -44,12 +44,19 @@ describe('frozen checkpoint read seam',()=>{
   expect(checkpointOwnerKey(owner)).not.toBe(checkpointOwnerKey({...owner,binding:otherHash}));
   expect(readCheckpointList({...list(),owner:{...owner,threadId:null}}, {...owner,threadId:null}).owner.threadId).toBeNull();
  });
+ it('accepts a manual_edit checkpoint in list, detail and review (issue #1344 T05)',()=>{
+  const manual:FileCheckpoint={...checkpoint,id:'manual',label:'Manual edit: notes.md',provenance:{kind:'manual_edit',operationId:'man-00000000-0000-4000-8000-000000000000'}};
+  expect(readCheckpointList({owner,items:[manual],nextCursor:null},owner).items).toEqual([manual]);
+  expect(readCheckpointDetail({owner,checkpoint:manual,files:[file()]},owner,manual).checkpoint).toEqual(manual);
+  expect(readCheckpointReview(review(),owner,manual,['src/file.ts']).files).toEqual(review().files);
+ });
  it.each(['projectId','threadId','workingCopyId','binding'] as const)('rejects a foreign %s in every response',key=>{
   const foreign={...owner,[key]:key==='binding'?otherHash:'other'};
   expect(()=>readCheckpointList({...list(),owner:foreign},owner)).toThrow('owner changed');
   expect(()=>readCheckpointDetail({...detail(),owner:foreign},owner,checkpoint)).toThrow('revision changed');
   expect(()=>readReview({...review(),owner:foreign})).toThrow('revision changed');
  });
+ it('accepts project source paths beneath a github directory',()=>{expect(readCheckpointDetail({...detail(),files:[file('src/github/file.ts')]},owner,checkpoint).files[0].path).toBe('src/github/file.ts');});
  it.each(['/etc/passwd','../secret','src/../secret','C:/secret','src\\file.ts','a//b','a/./b','a\0b','src/a ','src. /a','src/a.','NUL.txt','a/COM1','a/LPT³.md','con .txt','a/CONIN$','a/.GIT/config','accounts/token','nested/hermes/state','checkpoints/file','harness.sqlite','x'.repeat(1025),'é'.repeat(513),'a\ud800'])('rejects unsafe or oversized path %j',path=>{
   expect(readCheckpointDetail(detail(),owner,checkpoint)).toEqual(detail());expect(readReview(review())).toEqual(review());
   const code=path.length>1024?'too_big':'custom';

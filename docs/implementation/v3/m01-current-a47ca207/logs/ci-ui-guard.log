@@ -1,0 +1,32 @@
+##[group]Run pnpm test:ui-guard
+2026-12-01T03:56:45.5466017Z [36;1mpnpm test:ui-guard[0m
+2026-12-01T03:56:45.5492582Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-01T03:56:45.5492815Z env:
+2026-12-01T03:56:45.5493097Z   GIT_CONFIG_COUNT: 1
+2026-12-01T03:56:45.5493252Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-01T03:56:45.5493398Z   GIT_CONFIG_VALUE_0: true
+2026-12-01T03:56:45.5493603Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-01T03:56:45.5493874Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:45.5494161Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-01T03:56:45.5494437Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:45.5494692Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:45.5494935Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:45.5495250Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-01T03:56:45.5495488Z ##[endgroup]
+2026-12-01T03:56:45.8736357Z 
+2026-12-01T03:56:45.8736628Z > gen-v1@0.6.5 test:ui-guard D:\a\Gen-V1\Gen-V1
+2026-12-01T03:56:45.8737119Z > vitest run tests/ui-guard.test.ts tests/ui-numeric-children.test.ts --maxWorkers=1
+2026-12-01T03:56:45.8737319Z 
+2026-12-01T03:56:46.2190227Z 
+2026-12-01T03:56:46.2191737Z [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mD:/a/Gen-V1/Gen-V1[39m
+2026-12-01T03:56:46.2192060Z 
+2026-12-01T03:56:51.2964324Z  [32m✓[39m tests/ui-guard.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 4689[2mms[22m[39m
+2026-12-01T03:56:51.2965224Z    [33m[2m✓[22m[39m the CLI exits nonzero for seeded numeric and overlay violations in an existing legacy file[33m 1426[2mms[22m[39m
+2026-12-01T03:56:51.9319258Z  [32m✓[39m tests/ui-numeric-children.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-12-01T03:56:51.9356733Z 
+2026-12-01T03:56:51.9359764Z [2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+2026-12-01T03:56:51.9360506Z [2m      Tests [22m [1m[32m31 passed[39m[22m[90m (31)[39m
+2026-12-01T03:56:51.9360983Z [2m   Start at [22m 03:56:46
+2026-12-01T03:56:51.9363771Z [2m   Duration [22m 5.70s[2m (tests 85%, transform 8%, import 6%)[22m
+2026-12-01T03:56:51.9371933Z 
+2026-12-01T03:56:52.0781898Z 

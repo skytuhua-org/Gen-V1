@@ -1,0 +1,22 @@
+> gen-v1@0.6.5 test:browser D:\a\Gen-V1\Gen-V1
+2026-11-30T18:24:56.8988156Z > node --import tsx scripts/test-browser.ts "--suite" "project-memory-host"
+2026-11-30T18:24:56.8988744Z 
+2026-11-30T18:24:57.1033660Z Browser results: D:\a\Gen-V1\Gen-V1\test-results\browser\run-1796063097092-f5127c88-1dde-4e8a-b9a8-ea07d36749ee
+2026-11-30T18:24:57.1036806Z 
+2026-11-30T18:24:57.1037160Z Browser suite: project-memory-host (1 spec files)
+2026-11-30T18:25:04.5629657Z 
+2026-11-30T18:25:04.5630709Z Running 8 tests using 1 worker
+2026-11-30T18:25:04.5631515Z 
+2026-11-30T18:25:18.3247220Z   ok 1 tests\e2e\project-memory-host.spec.ts:184:1 › keeps the project defaults catalog across same-thread snapshot updates (11.7s)
+2026-11-30T18:25:29.8511485Z   ok 2 tests\e2e\project-memory-host.spec.ts:250:3 › manual compaction through the real App and host with compiler observation on › retains the applied compaction panel after the admitted maintenance epoch and inspector reopen (11.5s)
+2026-11-30T18:25:41.4335976Z   ok 3 tests\e2e\project-memory-host.spec.ts:250:3 › manual compaction through the real App and host with compiler observation off › retains the applied compaction panel after the admitted maintenance epoch and inspector reopen (11.6s)
+2026-11-30T18:25:52.7930111Z   ok 4 tests\e2e\project-memory-host.spec.ts:372:3 › compaction cancellation through the real App and host › pending activation is single-owner, stop prevents native commit and the composer draft survives (11.3s)
+2026-11-30T18:26:07.4150605Z   ok 5 tests\e2e\project-memory-host.spec.ts:491:3 › compaction request costs through the real App and host › retains failed, zero and unavailable costs by candidate after retry and SQLite restart (14.6s)
+2026-11-30T18:26:30.0101716Z   ok 6 tests\e2e\project-memory-host.spec.ts:703:1 › enabled project memory uses real HTTP through proposal, recall, request exclusion, Forget and Store restart (22.6s)
+2026-11-30T18:26:58.5888560Z   ok 7 tests\e2e\project-memory-host.spec.ts:900:1 › real concurrent user corrections stay out of recall until explicitly resolved and expire immediately (28.6s)
+2026-11-30T18:27:12.7983084Z   ok 8 tests\e2e\project-memory-host.spec.ts:1090:1 › the repeated-task runner preserves control custody and unknown spend through the real host protocol (14.2s)
+2026-11-30T18:27:13.0015099Z 
+2026-11-30T18:27:13.0018572Z   8 passed (2.2m)
+2026-11-30T18:27:13.3845174Z 
+2026-11-30T18:27:13.3845979Z > gen-v1@0.6.5 test:browser D:\a\Gen-V1\Gen-V1
+2026-11-30T18:27:13.3846574Z 

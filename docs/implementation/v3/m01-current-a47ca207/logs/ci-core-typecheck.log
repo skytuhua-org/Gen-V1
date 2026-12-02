@@ -1,0 +1,21 @@
+##[group]Run pnpm typecheck
+2026-12-01T03:57:11.4322461Z [36;1mpnpm typecheck[0m
+2026-12-01T03:57:11.4345647Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-01T03:57:11.4345847Z env:
+2026-12-01T03:57:11.4346096Z   GIT_CONFIG_COUNT: 1
+2026-12-01T03:57:11.4346232Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-01T03:57:11.4346390Z   GIT_CONFIG_VALUE_0: true
+2026-12-01T03:57:11.4346565Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-01T03:57:11.4346804Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:11.4347061Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-01T03:57:11.4347334Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:11.4347569Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:11.4347795Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:11.4348083Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-01T03:57:11.4348308Z ##[endgroup]
+2026-12-01T03:57:11.7675930Z 
+2026-12-01T03:57:11.7676526Z > gen-v1@0.6.5 typecheck D:\a\Gen-V1\Gen-V1
+2026-12-01T03:57:11.7676816Z > bun check --no-script
+2026-12-01T03:57:11.7676904Z 
+2026-12-01T03:57:13.0218440Z ✓ No type errors in 1,813 files [1242.01ms]
+2026-12-01T03:57:13.1907199Z 
