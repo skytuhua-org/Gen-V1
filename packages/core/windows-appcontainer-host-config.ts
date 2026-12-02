@@ -6,6 +6,9 @@ import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
 import {Sha256Hex} from '../contracts/hashing.ts';
 import type {PlatformProof} from './execution-policy.ts';
+import {approvalConfigurationSha256, approvalKeyIdLabel, approvalRecordSchema, DEFAULT_APPROVAL_ROLE_KEY_IDS, verifyWindowsAppContainerApproval, type ApprovalRecord, type ApprovalRole, type ApprovalTrustAnchor, type ApprovalVerification, type ApprovalVerifierInput} from './windows-appcontainer-approval-verifier.ts';
+import {createWindowsApprovalVerifierDeps, readWindowsTrustAnchorAsync} from './windows-appcontainer-approval-host.ts';
+import {createApprovalFence, type ApprovalFence} from './windows-appcontainer-approval-fence.ts';
 import {createWindowsAppContainerBackend, windowsAppContainerConfigurationSha256, WINDOWS_APPCONTAINER_BACKEND_ID, type WindowsAppContainerBackend} from './windows-appcontainer-backend.ts';
 
 /** Host/operator-owned composition for the windows-appcontainer-v1 backend.
@@ -67,13 +70,9 @@ export const windowsAppContainerHostConfigSchema = z.strictObject({
   /** Independent security review + operator/source-lock approval, recorded
    * outside the proof artifact. The proof artifact is candidate evidence
    * (candidateOnly, reviewerApproval=false) and never approves anything. */
-  approvalRecord: z.strictObject({
-    securityReviewRef: z.string().min(1).max(512),
-    operatorSourceLockRef: z.string().min(1).max(512),
-    evidenceSha256: sha256,
-    launcherSha256: sha256,
-    signature: z.string().min(1).max(8192),
-  }).optional(),
+  approvalRecord: approvalRecordSchema.optional(),
+  /** Role key ids the signatures must use; the keys themselves live only in the HKLM anchor. */
+  approvalRoleKeyIds: z.strictObject({securityReview: approvalKeyIdLabel, operatorSourceLock: approvalKeyIdLabel}).optional(),
 });
 export type WindowsAppContainerHostConfig = z.infer<typeof windowsAppContainerHostConfigSchema>;
 
@@ -84,7 +83,7 @@ export type WindowsAppContainerHostHold =
   | 'APPROVAL_RECORD_ABSENT' | 'APPROVAL_RECORD_UNVERIFIED' | 'WORKER_DIGEST_MISMATCH' | 'BACKEND_REJECTED';
 
 export type WindowsAppContainerHostComposition =
-  | {status: 'COMPOSED'; approvedBackendId: typeof WINDOWS_APPCONTAINER_BACKEND_ID; backend: WindowsAppContainerBackend; config: WindowsAppContainerHostConfig}
+  | {status: 'COMPOSED'; approvedBackendId: typeof WINDOWS_APPCONTAINER_BACKEND_ID; backend: WindowsAppContainerBackend; config: WindowsAppContainerHostConfig; approval: {statementId: string; audit: 'RECORDED' | 'UNRECORDED'}; fence: ApprovalFence}
   | {status: 'HELD'; hold: WindowsAppContainerHostHold; reason: string};
 
 const held = (hold: WindowsAppContainerHostHold, reason: string): WindowsAppContainerHostComposition => ({status: 'HELD', hold, reason});
@@ -127,10 +126,12 @@ const nativeProofArtifactSchema = z.object({
   return new Set(ids).size === ids.length && REQUIRED_NATIVE_PROOF_CASE_IDS.every(id => ids.includes(id));
 });
 
-/** verifyApproval must cryptographically verify an approval record against a
- * trust anchor. No trust anchor exists yet, so production always holds. */
-export interface WindowsAppContainerHostIo {verifyApproval(record: NonNullable<WindowsAppContainerHostConfig['approvalRecord']>): boolean; readConfig(path: string): string; readBytes(path: string): Buffer; fileSha256(path: string): string; exists(path: string): boolean; osRelease(): string; platform(): NodeJS.Platform}
-export const defaultWindowsAppContainerHostIo: WindowsAppContainerHostIo = {verifyApproval: () => false, readConfig: path => readFileSync(path, 'utf8'), readBytes: path => readFileSync(path), fileSha256, exists: existsSync, osRelease: release, platform: () => process.platform};
+/** verifyApproval verifies the signed two-role statement against the
+ * administrator-owned HKLM trust anchor and the values this host recomputed.
+ * With no provisioned anchor (the default everywhere) it fails, so production
+ * holds APPROVAL_RECORD_UNVERIFIED. readTrustAnchorAsync feeds the live fence. */
+export interface WindowsAppContainerHostIo {verifyApproval(record: ApprovalRecord, expected: ApprovalVerifierInput, roleKeyIds: Readonly<Record<ApprovalRole, string>>): ApprovalVerification; readTrustAnchorAsync(): Promise<ApprovalTrustAnchor>; readConfig(path: string): string; readBytes(path: string): Buffer; fileSha256(path: string): string; exists(path: string): boolean; osRelease(): string; platform(): NodeJS.Platform}
+export const defaultWindowsAppContainerHostIo: WindowsAppContainerHostIo = {verifyApproval: (record, expected, roleKeyIds) => verifyWindowsAppContainerApproval(record, expected, createWindowsApprovalVerifierDeps(), roleKeyIds), readTrustAnchorAsync: () => readWindowsTrustAnchorAsync(), readConfig: path => readFileSync(path, 'utf8'), readBytes: path => readFileSync(path), fileSha256, exists: existsSync, osRelease: release, platform: () => process.platform};
 
 /** Composes at most one backend from explicit operator input. Unrelated
  * approvedBackendId values (for example the Docker lane) are left untouched. */
@@ -145,18 +146,25 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   const parsed = windowsAppContainerHostConfigSchema.safeParse(raw);
   if (!parsed.success) return held('CONFIG_INVALID', 'The operator AppContainer configuration does not match the exact schema.');
   const config = parsed.data, approved = config.approvedConfiguration;
+  // Bound configuration digest: SHA-256 of the RFC 8785 canonical UTF-8 JSON of
+  // the raw parsed file with only approvalRecord removed.
+  let configurationSha256: string;
+  try { configurationSha256 = approvalConfigurationSha256(raw as Record<string, unknown>); } catch { return held('CONFIG_INVALID', 'The operator AppContainer configuration cannot be canonicalized.'); }
   if (!io.exists(approved.launcherPath)) return held('LAUNCHER_MISSING', 'The approved AppContainer launcher is not installed at the configured path.');
-  if (io.fileSha256(approved.launcherPath) !== approved.launcherSha256) return held('LAUNCHER_DIGEST_MISMATCH', 'The installed AppContainer launcher bytes do not match the approved digest.');
+  const observedLauncherSha256 = io.fileSha256(approved.launcherPath);
+  if (observedLauncherSha256 !== approved.launcherSha256) return held('LAUNCHER_DIGEST_MISMATCH', 'The installed AppContainer launcher bytes do not match the approved digest.');
   if (io.osRelease() !== approved.osRelease) return held('OS_RELEASE_MISMATCH', 'The host OS release differs from the release the proof was recorded on.');
   const proof = config.proof;
   if (proof.platformProofRef !== approved.platformProofRef || proof.backendSourceBlobSha !== approved.backendSourceBlobSha || proof.proofScriptBlobSha !== approved.proofScriptBlobSha || proof.backendConfigurationSha256 !== windowsAppContainerConfigurationSha256(approved))
     return held('PROOF_BINDING_MISMATCH', 'The supplied PASS proof is not bound to the exact approved launcher configuration.');
   // The blob ids are not trusted as operator assertions: they must equal the
   // sources this host is running and the ones the native proof artifact recorded.
+  const observedBlobs = {} as Record<keyof typeof WINDOWS_APPCONTAINER_SOURCE_FILES, string>;
   for (const [field, path] of Object.entries(WINDOWS_APPCONTAINER_SOURCE_FILES) as [keyof typeof WINDOWS_APPCONTAINER_SOURCE_FILES, string][]) {
     let bytes: Buffer;
     try { bytes = io.readBytes(path); } catch { return held('SOURCE_UNVERIFIABLE', `The running ${field} source is not present on disk, so its blob cannot be verified.`); }
-    if (gitBlobSha(bytes) !== approved[field]) return held('SOURCE_MISMATCH', `The running source does not match the approved ${field}.`);
+    observedBlobs[field] = gitBlobSha(bytes);
+    if (observedBlobs[field] !== approved[field]) return held('SOURCE_MISMATCH', `The running source does not match the approved ${field}.`);
   }
   let evidenceBytes: Buffer;
   try { evidenceBytes = io.readBytes(proof.evidenceRef); } catch { return held('EVIDENCE_UNREADABLE', 'The native proof artifact named by evidenceRef could not be read.'); }
@@ -168,13 +176,21 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
     return held('EVIDENCE_MISMATCH', 'The native proof artifact was recorded for a different launcher, source, proof script or OS release.');
   const approval = config.approvalRecord;
   if (!approval) return held('APPROVAL_RECORD_ABSENT', 'No independent security review / operator source-lock approval record was supplied; candidate proof evidence alone never approves the backend.');
-  if (approval.evidenceSha256 !== proof.evidenceSha256 || approval.launcherSha256 !== approved.launcherSha256 || !io.verifyApproval(approval))
-    return held('APPROVAL_RECORD_UNVERIFIED', 'The approval record is not bound to this evidence and launcher or could not be verified against a trust anchor.');
-  if (config.worker && (!io.exists(config.worker.entryPath) || !io.exists(config.worker.nodePath) || io.fileSha256(config.worker.entryPath) !== config.worker.entrySha256 || io.fileSha256(config.worker.nodePath) !== config.worker.nodeSha256))
-    return held('WORKER_DIGEST_MISMATCH', 'The configured confined worker entry or Node runtime does not match its approved digest.');
+  let workerEntrySha256: string | null = null, nodeSha256: string | null = null;
+  if (config.worker) {
+    if (!io.exists(config.worker.entryPath) || !io.exists(config.worker.nodePath)) return held('WORKER_DIGEST_MISMATCH', 'The configured confined worker entry or Node runtime is missing.');
+    workerEntrySha256 = io.fileSha256(config.worker.entryPath); nodeSha256 = io.fileSha256(config.worker.nodePath);
+    if (workerEntrySha256 !== config.worker.entrySha256 || nodeSha256 !== config.worker.nodeSha256) return held('WORKER_DIGEST_MISMATCH', 'The configured confined worker entry or Node runtime does not match its approved digest.');
+  }
+  // Every bound value is what this host observed, never a value from the record.
+  const expected: ApprovalVerifierInput = {evidenceSha256: bytesSha256(evidenceBytes), launcherSha256: observedLauncherSha256, ...observedBlobs, osRelease: io.osRelease(), workerEntrySha256, nodeSha256, configurationSha256};
+  let verification: ApprovalVerification;
+  try { verification = io.verifyApproval(approval, expected, config.approvalRoleKeyIds ?? DEFAULT_APPROVAL_ROLE_KEY_IDS); } catch { verification = {ok: false, failure: 'TRUST_ANCHOR_UNAVAILABLE', detail: 'The approval verifier failed.'}; }
+  if (!verification.ok) return held('APPROVAL_RECORD_UNVERIFIED', `The approval record did not verify (${verification.failure}): ${verification.detail}`);
+  const fence = createApprovalFence(verification.currentness, () => io.readTrustAnchorAsync());
   try {
-    const backend = createWindowsAppContainerBackend({backendId: WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: approved.launcherPath, stagingRoot: config.stagingRoot, installed: true, approved: config.approved, proof: proof as PlatformProof, approvedConfiguration: approved});
-    return {status: 'COMPOSED', approvedBackendId: WINDOWS_APPCONTAINER_BACKEND_ID, backend, config};
+    const backend = createWindowsAppContainerBackend({backendId: WINDOWS_APPCONTAINER_BACKEND_ID, launcherPath: approved.launcherPath, stagingRoot: config.stagingRoot, installed: true, approved: config.approved, proof: proof as PlatformProof, approvedConfiguration: approved, fence});
+    return {status: 'COMPOSED', approvedBackendId: WINDOWS_APPCONTAINER_BACKEND_ID, backend, config, approval: {statementId: verification.statementId, audit: verification.audit}, fence};
   } catch (error) {
     return held('BACKEND_REJECTED', error instanceof Error ? error.message : 'The AppContainer backend rejected the configuration.');
   }
