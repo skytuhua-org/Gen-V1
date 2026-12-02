@@ -1,24 +1,205 @@
-import { test, expect, type Page } from '@playwright/test';
-import { graphData, graphSpec } from '../../scripts/review-fixtures';
-import { branchGraphData, branchGraphSpec, migrationTableSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { graphData, graphSpec, type PRPhase } from '../../scripts/review-pr';
+import { taskDesignScenes } from '../../scripts/task-design-scenes';
+import { branchGraphData, branchGraphSpec, migrationTableSpec, serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
-test('PR phases retain busy actions and add resolution history before merged checks exit', async ({ page }) => {
-  const initial = taskFixture(graphSpec('vertical', 'conflicts'), { graph: graphData('conflicts') });
-  initial.artifacts[0].actions = { resolve: { kind: 'agent' }, merge: { kind: 'agent' } };
-  const fixture = await serveTaskFixture(page, initial); await page.goto('/');
-  const resolve = page.getByRole('button', { name: 'Resolve conflicts', exact: true }); await expect(resolve).toBeVisible();
-  const identity = await resolve.elementHandle(), beforeRows = await page.locator('[data-node-id]').count();
-  fixture.snapshot.artifacts[0].spec = graphSpec('vertical', 'resolving'); fixture.setInput('graph', graphData('resolving', 8)); await fixture.publish();
-  const busy = page.getByRole('button', { name: 'Resolving…', exact: true }); await expect(busy).toBeDisabled();
-  expect(await busy.evaluate((node, old) => node === old, identity)).toBe(true);
-  fixture.snapshot.artifacts[0].spec = graphSpec('vertical', 'ready'); fixture.setInput('graph', graphData('ready')); await fixture.publish();
-  await expect(page.getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
-  expect(await page.locator('[data-node-id]').count()).toBeGreaterThan(beforeRows);
-  fixture.snapshot.artifacts[0].spec = graphSpec('vertical', 'merged'); fixture.setInput('graph', graphData('merged')); await fixture.publish();
-  await expect(page.locator('.task-graph')).toHaveAttribute('data-tone', 'merged');
-  await expect(page.locator('.task-graph-checks')).toHaveCount(0);
+type PrimaryColors = { foreground: string; background: string; opacity: number; contrast: number };
+type GraphSummaryCue = { duration: number; translates: boolean };
+
+function primaryColors(element: Locator, observeHover = false): Promise<PrimaryColors> {
+  return element.evaluate((node, watchHover) => {
+    const rgba = (color: string) => {
+      const [r, g, b, alpha = 1] = color.match(/[\d.]+/g)!.map(Number);
+      return { channels: [r, g, b], alpha };
+    };
+    const over = (front: ReturnType<typeof rgba>, back: number[]) => front.channels.map((channel, i) => channel * front.alpha + back[i] * (1 - front.alpha));
+    const luminance = (rgb: number[]) => rgb.map(channel => {
+      const value = channel / 255;
+      return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+    }).reduce((sum, channel, i) => sum + channel * [.2126, .7152, .0722][i], 0);
+    const behind: string[] = [];
+    for (let ancestor = node.parentElement; ancestor; ancestor = ancestor.parentElement) behind.unshift(getComputedStyle(ancestor).backgroundColor);
+    const surface = behind.reduce((back, background) => over(rgba(background), back), [255, 255, 255]);
+    const read = () => {
+      const style = getComputedStyle(node), opacity = Number(style.opacity), foreground = style.color, background = style.backgroundColor;
+      const fill = over(rgba(background), surface), ink = over(rgba(foreground), fill);
+      const fadedFill = luminance(over({ channels: fill, alpha: opacity }, surface));
+      const fadedInk = luminance(over({ channels: ink, alpha: opacity }, surface));
+      return { foreground, background, opacity, contrast: (Math.max(fadedInk, fadedFill) + .05) / (Math.min(fadedInk, fadedFill) + .05) };
+    };
+    if (watchHover) Object.assign(window, { operationHover: new Promise<PrimaryColors[]>(resolve => {
+      node.addEventListener('pointerenter', () => {
+        const frames: PrimaryColors[] = [];
+        let measuring = true;
+        const sample = () => {
+          if (!measuring) return;
+          frames.push(read());
+          requestAnimationFrame(sample);
+        };
+        sample();
+        requestAnimationFrame(async () => {
+          const transitions = node.getAnimations().filter(animation => animation instanceof CSSTransition && animation.transitionProperty === 'background-color');
+          await Promise.allSettled(transitions.map(transition => transition.finished));
+          measuring = false;
+          resolve([...frames, read()]);
+        });
+      }, { once: true });
+    }) });
+    return read();
+  }, observeHover);
+}
+
+const prAppearances = [
+  { name: 'default dark', theme: 'dark', accent: null, motion: 'full', ordinary: ['rgb(255, 255, 255)', 'rgb(49, 81, 214)'] },
+  { name: 'bright custom dark', theme: 'dark', accent: '#6B8CD3', motion: 'full', ordinary: ['rgb(0, 0, 0)', 'rgb(107, 140, 211)'] },
+  { name: 'dark custom dark', theme: 'dark', accent: '#7C5AC8', motion: 'reduced', ordinary: ['rgb(255, 255, 255)', 'rgb(124, 90, 200)'] },
+  { name: 'bright custom light', theme: 'light', accent: '#6B8CD3', motion: 'off', ordinary: ['rgb(0, 0, 0)', 'rgb(107, 140, 211)'] },
+] as const;
+
+function withOrdinaryPrimary(spec: TaskSpec): TaskSpec {
+  const root = spec.elements[spec.root];
+  root.children = [...(root.children ?? []), 'ordinary'];
+  spec.elements.ordinary = { type: 'Button', props: { label: 'Ordinary primary', actionId: 'ordinary', tone: 'primary' } };
+  return spec;
+}
+
+for (const appearance of prAppearances) test(`PR phases retain readable authored operations and merge history (${appearance.name})`, async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: appearance.motion === 'reduced' ? 'reduce' : 'no-preference' });
+  const scene = taskDesignScenes().find(item => item.id === `pr-${appearance.theme}`)!;
+  const initial = taskFixture(withOrdinaryPrimary(structuredClone(scene.spec)), structuredClone(scene.inputs));
+  initial.artifacts[0].title = scene.title;
+  initial.messages[0].content = scene.request;
+  initial.messages[0].role = 'user';
+  initial.threads[0].title = scene.threadTitle ?? scene.title;
+  initial.threads[0].projectName = 'Task-specific interface review';
+  initial.settings.theme = appearance.theme;
+  initial.settings.preferences = { customAccent: appearance.accent, motion: appearance.motion === 'off' ? 'off' : 'system' };
+  initial.artifacts[0].actions = { resolve: { kind: 'agent' }, merge: { kind: 'agent' }, ordinary: { kind: 'agent' } };
+  let releaseResolve!: () => void, releaseMerge!: () => void;
+  const resolvingHeld = new Promise<void>(resolve => { releaseResolve = resolve; });
+  const mergingHeld = new Promise<void>(resolve => { releaseMerge = resolve; });
+  const publish = async (phase: PRPhase, checks = 0) => {
+    initial.artifacts[0].spec = withOrdinaryPrimary(graphSpec('vertical', phase));
+    initial.artifacts[0].revision++;
+    fixture.setInput('graph', graphData(phase, checks));
+    await fixture.publish();
+  };
+  const fixture = await serveTaskFixture(page, initial, async ({ payload }) => {
+    if (payload.actionId === 'resolve') {
+      await publish('resolving', 8);
+      await resolvingHeld;
+      await publish('ready');
+    }
+    if (payload.actionId === 'merge') {
+      await publish('merging');
+      await mergingHeld;
+      await publish('merged');
+    }
+    return { synthetic: true };
+  });
+  const commands = () => fixture.commands.filter(command => command.type === 'action.submit');
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.addInitScript(() => {
+    const cues: GraphSummaryCue[] = [];
+    Object.assign(window, { graphSummaryCues: cues });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function(frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches('.task-graph-summary') && Array.isArray(frames)) {
+        cues.push({ duration: Number(animation.effect?.getTiming().duration), translates: frames.some(frame => frame.transform !== undefined) });
+      }
+      return animation;
+    };
+  });
+  try {
+    await page.goto('/');
+    expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', appearance.theme);
+    const graph = page.locator('.task-graph'), footer = graph.locator('.task-graph-footer-actions');
+    const button = (name: string) => footer.getByRole('button', { name, exact: true });
+    const ordinary = page.getByRole('button', { name: 'Ordinary primary', exact: true });
+    const resolve = button('Resolve conflicts');
+    await expect(resolve).toBeEnabled();
+    const [foreground, background] = appearance.ordinary;
+    expect(await primaryColors(ordinary)).toMatchObject({ foreground, background, opacity: 1 });
+    const graphIdentity = await graph.elementHandle(), resolveIdentity = await resolve.elementHandle();
+    const assertActive = async (action: Locator) => {
+      const colors = await primaryColors(action);
+      expect.soft(colors.foreground).toBe('rgb(255, 255, 255)');
+      expect.soft(colors.background).toBe(appearance.theme === 'dark' ? 'rgb(31, 31, 31)' : 'rgb(32, 32, 32)');
+      expect.soft(colors.contrast).toBeGreaterThanOrEqual(4.5);
+    };
+    const assertBusy = async (action: Locator, prior: Awaited<ReturnType<Locator['elementHandle']>>) => {
+      await expect(action).toBeDisabled();
+      expect(await action.evaluate((node, before) => node === before && (node as HTMLButtonElement).disabled, prior)).toBe(true);
+      await action.evaluate(async node => {
+        void getComputedStyle(node).color;
+        const transitions = node.getAnimations().filter(animation => animation instanceof CSSTransition);
+        await Promise.allSettled(transitions.map(transition => transition.finished));
+      });
+      const colors = await primaryColors(action);
+      expect.soft(colors.opacity).toBe(1);
+      expect.soft(colors.contrast).toBeGreaterThanOrEqual(4.5);
+    };
+    await assertActive(resolve);
+    if (appearance.name === 'bright custom dark') {
+      await primaryColors(resolve, true);
+      await resolve.hover();
+      const hover = await page.evaluate(() => (window as unknown as { operationHover: Promise<PrimaryColors[]> }).operationHover);
+      expect(hover.length).toBeGreaterThan(1);
+      expect.soft(Math.min(...hover.map(color => color.contrast))).toBeGreaterThanOrEqual(4.5);
+      expect.soft(new Set(hover.map(color => color.foreground))).toEqual(new Set(['rgb(255, 255, 255)']));
+      expect.soft(hover.at(-1)?.background).toBe('rgb(38, 38, 38)');
+      await page.mouse.move(10, 10);
+    }
+    const existingRow = graph.getByRole('button', { name: 'Handle inactive sessions', exact: true });
+    await existingRow.press('Enter');
+    const rowIdentity = await existingRow.elementHandle();
+    await resolve.press('Enter');
+    const resolving = button('Resolving…');
+    await assertBusy(resolving, resolveIdentity);
+    await expect(graph.locator('.task-graph-summary')).toHaveText('Running checks · 8/42');
+    await expect(graph.locator('[data-node-id=resolution]')).toContainText('Resolve overlapping session changes');
+    await resolving.press('Enter');
+    expect(commands()).toHaveLength(1);
+    releaseResolve();
+    const merge = button('Merge');
+    await expect(merge).toBeEnabled();
+    const mergeIdentity = await merge.elementHandle();
+    await assertActive(merge);
+    await expect(graph.getByLabel('Source check summaries')).toContainText('Preview');
+    await merge.press('Enter');
+    const merging = button('Merging…');
+    await assertBusy(merging, mergeIdentity);
+    await expect(graph.locator('.task-graph-summary')).toHaveText('Merging…');
+    await merging.press('Enter');
+    expect(commands()).toHaveLength(2);
+    releaseMerge();
+    await expect(graph).toHaveAttribute('data-tone', 'merged');
+    await expect(graph.locator('.task-graph-summary')).toHaveText('Merged');
+    await expect(graph.locator('.task-graph-checks')).toHaveCount(0);
+    await expect(footer).toHaveCount(0);
+    await expect(graph.locator('[data-node-id=merge]')).toContainText('Merge pull request #128');
+    await expect(existingRow).toHaveAttribute('aria-pressed', 'true');
+    expect(await graph.evaluate((node, before) => node === before, graphIdentity)).toBe(true);
+    expect(await existingRow.evaluate((node, before) => node === before, rowIdentity)).toBe(true);
+    await graph.getByText('Inspect source', { exact: true }).press('Enter');
+    await expect(graph.getByText('Recorded PR fixture. External GitHub and CI effects are simulated.', { exact: true })).toBeVisible();
+    const cues = await page.evaluate(() => (window as unknown as { graphSummaryCues: GraphSummaryCue[] }).graphSummaryCues);
+    const full = appearance.motion === 'full';
+    expect(cues).toEqual(appearance.motion === 'off' ? [] : Array.from({ length: 4 }, () => ({ duration: full ? 220 : 80, translates: full })));
+    expect(await primaryColors(ordinary)).toMatchObject({ foreground, background, opacity: 1 });
+    expect(commands().map(({ payload }) => ({ action: payload.actionId, revision: payload.revision, dataRevisions: payload.dataRevisions, payload: payload.payload }))).toEqual([
+      { action: 'resolve', revision: 1, dataRevisions: { 'input-graph': 1 }, payload: {} },
+      { action: 'merge', revision: 3, dataRevisions: { 'input-graph': 3 }, payload: {} },
+    ]);
+  } finally {
+    releaseResolve();
+    releaseMerge();
+  }
 });
 
 test('vertical row dots and existing SVG endpoints remain attached throughout history insertion', async ({ page }) => {

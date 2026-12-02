@@ -95,8 +95,12 @@
 .task-graph-conflict-summary { position:relative; padding:0; color:inherit; text-align:left; text-underline-offset:4px; text-decoration:underline dotted color-mix(in srgb,currentColor 35%,transparent); }
 .task-graph-footer-actions { flex-shrink:0; display:flex; align-items:center; gap:6px; }
 .task-graph-footer-actions button { border-radius:18px; min-height:30px; padding:5px 12px; font-size:12px; }
-.task-graph-footer-actions button.primary { background:var(--accent-soft); color:var(--accent); border:0; }
-:root[data-theme=light] .task-graph-footer-actions button.primary { background:#202020; color:#fff; }
+/* The graph pairs its neutral action fill with its own readable ink. */
+:root[data-theme] .task-graph-footer-actions button.primary { background:var(--accent-soft); color:#fff; border:0; }
+:root[data-theme=light] .task-graph-footer-actions button.primary { background:#202020; }
+:root[data-theme=dark] .task-graph-footer-actions button.primary:hover:enabled { background:var(--hover); }
+:root[data-theme] .task-graph-footer-actions button.primary:disabled { background:var(--subtle); color:var(--muted); opacity:1; }
+:root[data-theme=light] .task-graph-footer-actions button.primary:disabled { background:var(--muted); color:#fff; }
 .task-graph-relationships { margin-top:3px; color:var(--muted); font-size:10px; }
 .task-graph-relationships summary { width:max-content; cursor:pointer; }
 .task-graph-relationships p { margin:8px 0; font-size:11px; line-height:1.5; }

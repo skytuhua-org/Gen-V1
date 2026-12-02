@@ -6,7 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {expect,type Page,type Locator} from '@playwright/test';
 import {CAPABILITIES,validateSurface} from '../packages/ui-catalog/index.ts';
 import type {HostCommand} from '../packages/contracts/index.ts';
-import {DEFAULT_PREFERENCES} from '../packages/contracts/preferences.ts';
+import {DEFAULT_PREFERENCES,projectColorSchema} from '../packages/contracts/preferences.ts';
 import {taskFixture,serveTaskFixture} from '../tests/e2e/task-interface-fixture.ts';
 import {createSigningPdfFixture} from '../tests/e2e/document-preview-fixture.ts';
 import {proceduralComparisonPng} from './expanded-review-host.ts';
@@ -16,7 +16,8 @@ import {taskDesignScenes,TASK_DESIGN_SELECTORS,TASK_DESIGN_PROVENANCE,type TaskD
 
 const argument=(name:string)=>{const index=process.argv.indexOf(name);return index<0?undefined:process.argv[index+1];};
 const themeArgument=argument('--theme');
-const requestedTheme=captureTheme(themeArgument);
+const requestedTheme=captureTheme(themeArgument),customAccent=argument('--custom-accent');
+if(process.argv.includes('--custom-accent')&&!projectColorSchema.safeParse(customAccent).success)throw new Error('Use a six-digit hex color for --custom-accent.');
 const cursorMode:'synthetic'|'none'=process.argv.includes('--no-cursor')?'none':'synthetic';
 const appUrlArgument=argument('--app-url'),fixtureFile=argument('--fixtures'),browserExecutable=argument('--browser');
 const revision=argument('--revision')??null;
@@ -28,8 +29,8 @@ if(!['http:','https:'].includes(appUrl.protocol)||!['127.0.0.1','localhost','[::
 const viewportArgument=argument('--viewport')??'1920x1080',viewportMatch=/^(\d{3,4})x(\d{3,4})$/.exec(viewportArgument);
 const viewport={width:Number(viewportMatch?.[1]),height:Number(viewportMatch?.[2])};
 if(!viewportMatch||viewport.width<320||viewport.width>1920||viewport.height<480||viewport.height>1080||viewport.width%2||viewport.height%2)throw new Error('Use an even WIDTHxHEIGHT from 320×480 to 1920×1080.');
-const commandHelp='pnpm exec tsx scripts/record-task-design.ts --output <fresh-directory> [--app-url http://127.0.0.1:PORT] [--revision SHA] [--viewport WIDTHxHEIGHT] [--motion full|reduced|off] [--browser PATH] [--fixtures FILE] [--stills-only] [--scenes id,id] [--variants light,dark,narrow,recording] [--no-cursor] [--continue-on-error]';
-const captureOptions={appUrl:appUrl.href,revision,viewport,motion,cursorMode};
+const commandHelp='pnpm exec tsx scripts/record-task-design.ts --output <fresh-directory> [--app-url http://127.0.0.1:PORT] [--revision SHA] [--custom-accent HEX] [--viewport WIDTHxHEIGHT] [--motion full|reduced|off] [--browser PATH] [--fixtures FILE] [--stills-only] [--scenes id,id] [--variants light,dark,narrow,recording] [--no-cursor] [--continue-on-error]';
+const captureOptions={appUrl:appUrl.href,revision,viewport,motion,cursorMode,customAccent};
 const SYNTHETIC_CREDENTIAL='SYNTHETIC_RECORDING_TOKEN_NOT_A_SECRET';
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const authored=taskDesignScenes(),authoredIds=new Set(authored.map(scene=>scene.id));
@@ -68,7 +69,7 @@ async function installFixture(page:Page,scene:TaskDesignScene,theme:'light'|'dar
  await page.addInitScript({content:'globalThis.__name = (target, name) => Object.defineProperty(target, "name", {value: name, configurable: true});'});
  const snapshot=taskFixture(structuredClone(scene.spec),structuredClone(scene.inputs),structuredClone(scene.values??{}));
  snapshot.settings.theme=theme;snapshot.artifacts[0].title=scene.title;snapshot.artifacts[0].purpose='Synthetic renderer review';snapshot.messages[0].content=scene.request;snapshot.messages[0].role='user';snapshot.threads[0].title=scene.threadTitle??'Task review';snapshot.threads[0].projectName='Task-specific interface review';
- snapshot.settings.preferences={...DEFAULT_PREFERENCES,...snapshot.settings.preferences,motion:motion==='off'?'off':'system'};
+ snapshot.settings.preferences={...DEFAULT_PREFERENCES,...snapshot.settings.preferences,motion:motion==='off'?'off':'system',...(customAccent?{customAccent}:{})};
  const referencedResources=new Set(Object.values(scene.spec.elements).flatMap(node=>
   ['resourceId','beforeResourceId','afterResourceId'].flatMap(key=>typeof node.props[key]==='string'?[node.props[key]]:[])));
  const assets=new Map<string,{bytes:Uint8Array;type:string}>();
@@ -167,7 +168,9 @@ async function record(){
    let stop:undefined|(()=>Promise<Record<string,unknown>>);let started=performance.now();const base=scene.id+'-'+variant,observed=new Set<string>(),interactions=new Map<string,string>();
    try{
     const host=await installFixture(page,scene,theme,stills);await page.goto(appUrl.href);await expect(page.locator('textarea[aria-label="Message"]')).toBeVisible({timeout:30000});await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
-    await expect(page.locator('html')).toHaveAttribute('data-motion',motion==='off'?'off':'system');audit.reset();
+    await expect(page.locator('html')).toHaveAttribute('data-motion',motion==='off'?'off':'system');
+    if(customAccent)await expect(page.locator('html')).toHaveCSS('--project-accent',customAccent);
+    audit.reset();
     const effectiveMotion=await page.evaluate(()=>document.documentElement.dataset.motion==='off'?'off':matchMedia('(prefers-reduced-motion: reduce)').matches?'reduced':'full');
     expect(effectiveMotion,'The browser uses the requested motion policy').toBe(motion);
     if(stills){audit.reset();}else{result.video=base+'.mp4';stop=await recordWindow(browser.server,page,join(output,result.video),{cursor:cursorMode});started=performance.now();await delay(900);await host.publishInitial();}
@@ -442,6 +445,8 @@ async function actions(c:Context){
   await chapter('Review confirmed without submitting');
  }else if(scene.id.startsWith('pr-')){
   const resolve=button('Resolve conflicts');await click(resolve,'Resolve the fixture conflicts');await expect(button('Resolving…')).toBeDisabled();check('Button','The clicked operation control remains disabled in its source-declared busy phase.');await chapter('Resolve stays mounted while source phases change');await expect(button('Merge')).toBeVisible({timeout:10000});check('RelationshipGraph','The same vertical history grows a resolution and source-declared readiness checks.');await chapter('Resolution history and readiness');await click(button('Merge'),'Merge after the supplied checks');await expect(button('Merging…')).toBeDisabled();await chapter('Source-declared merging phase');await expect(page.locator('.task-graph')).toHaveAttribute('data-tone','merged',{timeout:10000});await chapter('Purple completion · simulated external effect');
+  const submissions=host.commands.filter(command=>command.type==='action.submit').map(({payload})=>({actionId:payload.actionId,payload:payload.payload}));
+  expect(submissions).toEqual([{actionId:'resolve',payload:{}},{actionId:'merge',payload:{}}]);
  }else if(scene.id==='questions'){
   const questionButton=(name:string)=>page.getByRole('navigation',{name:'Questions',exact:true}).getByRole('button',{name,exact:true});
   await click(questionButton('How should retries work?'),'Reveal the source answer and follow-up');await expect(page.getByText('Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.',{exact:true})).toBeVisible();await expect(questionButton('When should the key change?')).toBeVisible();check('Code','The request snippet is part of the specific retry explanation.');await chapter('Read the answer and its request example');
