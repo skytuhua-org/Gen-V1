@@ -40,7 +40,7 @@ export function GitHistory({base,query,preferences,connectable=true}:{base:strin
   },[base,queryKey,attempt,cursor]);
   return <div className="file-checkpoints-history git-history">
     <div hidden={Boolean(selected)}>
-      <div className="file-checkpoints-heading"><h3>Git history</h3><button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={refresh}><RotateCw size={13} aria-hidden="true"/>Refresh history</button></div>
+      <div className="file-checkpoints-heading"><h3>Git history</h3>{!error?.unavailable&&<button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={refresh}><RotateCw size={13} aria-hidden="true"/>Refresh history</button>}</div>
       <p className="file-checkpoints-caption">Recent commits on this working copy, newest first.</p>
       {upstreamRef&&<p className="file-checkpoints-note" role="note">Unpushed marks commits missing from local {upstreamRef}; that copy may be out of date.</p>}
       {!upstreamRef&&commits.some(row=>row.pushState==='unknown')&&<p className="file-checkpoints-note" role="note">Push status unavailable.</p>}
