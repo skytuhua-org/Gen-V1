@@ -97,11 +97,11 @@ test('rapid repeated activation queues only one settings write and restores focu
 
 test('font sizes accept individual keystrokes and commit only bounded values',async({page})=>{
   const {dialog,nav,commands}=await openSettings(page);await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
-  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});await size.focus();await size.press('Control+a');await size.pressSequentially('20');
+  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});await size.fill('');await size.pressSequentially('20');
   await expect(size).toHaveValue('20');await dialog.getByRole('button',{name:'Apply',exact:true}).click();
   await expect.poll(()=>commands.filter(command=>command.type==='settings.update').at(-1)?.payload.preferences).toMatchObject({chatFontSize:20});
-  await size.focus();await size.press('Control+a');await size.press('Backspace');await size.press('Tab');await expect(size).toHaveValue('20');
-  await size.focus();await size.press('Control+a');await size.pressSequentially('99');await size.press('Tab');await expect(size).toHaveValue('20');
+  await size.fill('');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('');
+  await size.fill('');await size.pressSequentially('99');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('99');expect(commands.filter(command=>command.type==='settings.update')).toHaveLength(1);
 });
 
 test('saving a project color preserves the active appearance preview',async({page})=>{
