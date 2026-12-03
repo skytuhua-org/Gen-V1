@@ -4655,6 +4655,7 @@
     "tests/update-readiness.test.ts",
     "tests/usage-accounting-v3.test.ts",
     "tests/use-polling.test.ts",
+    "tests/vendor-integrations-validation.test.ts",
     "tests/verification-artifact-gate-v3.test.ts",
     "tests/verification-artifact-routes.test.ts",
     "tests/verification-artifacts-schema.test.ts",
