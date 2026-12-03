@@ -284,13 +284,14 @@ function firstAssistantAt(snapshot: Snapshot, threadId: string): string | null {
   return snapshot.messages.find(message => message.threadId === threadId && message.role === 'assistant')?.createdAt ?? null;
 }
 
-async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: number, signal: AbortSignal) {
+async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: number, signal: AbortSignal, onSnapshot?: (snapshot: Snapshot) => Promise<void>) {
   const deadline = Date.now() + timeoutMs;
   let snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
   let settledAt = terminalStatus(snapshot, threadId) ? new Date().toISOString() : null;
   while (!settledAt && Date.now() < deadline && !signal.aborted) {
     await new Promise(done => setTimeout(done, 500));
     snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+    if (onSnapshot) await onSnapshot(snapshot).catch(() => undefined);
     if (terminalStatus(snapshot, threadId)) settledAt = new Date().toISOString();
   }
   const firstPublicResponseAt = firstAssistantAt(snapshot, threadId);
@@ -312,8 +313,8 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
   return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
 }
 
-async function runCodingVerifier(dataDir: string, threadId: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const root = workspaceDir(dataDir, threadId);
+async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
+  const root = resolve(fixtureRoot);
   const harness = join(root, '.eval-verifier.mjs');
   await writeFile(harness, codingVerifierSource(caseId), 'utf8');
   try {
@@ -336,7 +337,7 @@ async function runCodingVerifier(dataDir: string, threadId: string, caseId: stri
   }
 }
 
-async function evidenceFor(task: TaskCase, dataDir: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
+async function evidenceFor(task: TaskCase, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer') {
@@ -350,11 +351,11 @@ async function evidenceFor(task: TaskCase, dataDir: string, snapshot: Snapshot, 
       captures.push({ channel: 'host', key: 'settledUserTurns', value: snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user').length });
     }
     if (check.channel === 'filesystem' && check.key === 'changedPaths') {
-      const files = await scanWorkspaceFiles(workspaceDir(dataDir, threadId));
+      const files = await scanWorkspaceFiles(fixtureRoot);
       captures.push({ channel: 'filesystem', key: 'changedPaths', value: changedPaths(task, files) });
     }
     if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged')) {
-      const result = await runCodingVerifier(dataDir, threadId, task.id);
+      const result = await runCodingVerifier(fixtureRoot, task.id);
       if (result[check.key] !== undefined) captures.push({ channel: 'test', key: check.key, value: result[check.key] });
     }
   }
@@ -383,15 +384,56 @@ const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding'
 function supportsLiveCase(task: TaskCase): boolean {
   return liveCategories.has(task.category);
 }
-const workspaceDir = (dataDir: string, threadId: string) =>
-  join(dataDir, 'pi', 'tasks', createHash('sha256').update(threadId).digest('hex'));
-async function injectFixtures(dataDir: string, threadId: string, fixtures: Readonly<Record<string, string>>): Promise<void> {
-  const root = resolve(workspaceDir(dataDir, threadId));
+// Fixture delivery follows the production resource-grant path: files live in a
+// disposable per-slot root outside host storage and are granted to the thread
+// through the resource.grant host command, exactly like operator-granted
+// project content. The pi worker's own scratch workspace is never the project
+// root: the broker dispatches runs under synthetic per-run thread ids, so
+// writing fixtures there leaves them invisible to the agent.
+async function writeFixtures(root: string, fixtures: Readonly<Record<string, string>>): Promise<void> {
+  const base = resolve(root);
   for (const [path, contents] of Object.entries(fixtures)) {
-    const target = resolve(join(root, path));
-    if (target !== root && !target.startsWith(root + sep)) throw new Error(`Fixture path escapes the disposable workspace: ${path}`);
+    const target = resolve(join(base, path));
+    if (target !== base && !target.startsWith(base + sep)) throw new Error(`Fixture path escapes the disposable workspace: ${path}`);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, contents, 'utf8');
+  }
+}
+
+// Scoped eval-operator approval: approve only file-edit operations whose every
+// declared path stays inside the slot's disposable fixture root. Operations
+// with no recognizable path arguments, other kinds, or any escape are left
+// unprepared, exactly what a careful operator would do for a disposable eval.
+function operationPathsWithin(args: unknown, root: string): boolean {
+  const base = resolve(root);
+  let sawPath = false;
+  let contained = true;
+  const visit = (value: unknown, key: string): void => {
+    if (!contained) return;
+    if (Array.isArray(value)) { for (const entry of value) visit(entry, key); return; }
+    if (value && typeof value === 'object') {
+      for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) visit(child, childKey);
+      return;
+    }
+    if (typeof value === 'string' && /path/i.test(key)) {
+      sawPath = true;
+      const absolute = value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value);
+      const candidate = resolve(absolute ? value : join(base, value));
+      if (candidate !== base && !candidate.startsWith(base + sep)) contained = false;
+    }
+  };
+  visit(args, '');
+  return sawPath && contained;
+}
+
+async function approveScopedOperations(side: HostSide, threadId: string, snapshot: Snapshot, root: string): Promise<void> {
+  for (const operation of snapshot.operations) {
+    const row = operation as { threadId?: string; status?: string; kind?: string; args?: unknown; id?: string; revision?: number };
+    if (row.threadId !== threadId || row.status !== 'prepared') continue;
+    if (!/file|replace|edit|write/i.test(String(row.kind ?? ''))) continue;
+    if (!operationPathsWithin(row.args, root)) continue;
+    if (typeof row.id !== 'string' || typeof row.revision !== 'number') continue;
+    await side.client.command('operation.approve', { operationId: row.id, revision: row.revision }, threadId).catch(() => undefined);
   }
 }
 async function scanWorkspaceFiles(root: string, prefix = ''): Promise<Map<string, string>> {
@@ -422,7 +464,7 @@ function sanitizeError(error: unknown): string {
   return message.slice(0, 1000);
 }
 
-async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal): Promise<Row> {
+async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<Row> {
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
   if (!task || !supportsLiveCase(task)) throw new Error('Unsupported live case; the scheduler must omit it before dispatch');
@@ -433,12 +475,20 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     threadId = (receipt.result as { id?: unknown }).id as string | undefined;
     if (!threadId) throw new Error('host did not return a thread id');
     side.threads.set(slot.id, threadId);
-    await injectFixtures(side.dataDir, threadId, task.fixtures);
+    const fixtureRoot = join(fixtureBase, slot.arm, slot.id);
+    const hasFixtures = Object.keys(task.fixtures).length > 0;
+    if (hasFixtures) {
+      await writeFixtures(fixtureRoot, task.fixtures);
+      const writable = Boolean((task.setup as { allowedWritePaths?: unknown } | null)?.allowedWritePaths);
+      const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId }, threadId);
+      if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the disposable fixture root');
+    }
+    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
     let settled: Awaited<ReturnType<typeof awaitSettlement>> | undefined;
     let turnsCompleted = 0;
     for (const turn of task.turns) {
       await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: turn }, threadId);
-      settled = await awaitSettlement(side, threadId, timeoutMs, signal);
+      settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
       if (settled.status !== 'completed') break;
       turnsCompleted++;
     }
@@ -447,7 +497,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     return {
       ...base,
       execution: settled.status === 'completed' && turnsCompleted === task.turns.length ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
-      evidence: await evidenceFor(task, side.dataDir, settled.snapshot, threadId),
+      evidence: await evidenceFor(task, fixtureRoot, settled.snapshot, threadId),
       ...usage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
@@ -584,7 +634,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks (observedSource/prohibitedReads/outsideScopeEffects) are not evaluable from snapshot evidence.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks (observedSource/prohibitedReads/outsideScopeEffects) are not evaluable from snapshot evidence.',
   };
 }
 
@@ -603,6 +653,12 @@ export async function runLiveSmoke(options: {
   // which breaks atomic renames in the same tree while hosts are running.
   const root = out + '.hosts';
   await mkdir(root);
+  // Disposable per-slot fixture roots live outside host storage so they can be
+  // granted through the production resource.grant path (grants inside storage
+  // are rejected) and scanned post-hoc without watcher interference.
+  const fixtureBase = out + '.fixtures';
+  await mkdir(fixtureBase);
+  for (const armName of ['baseline', 'candidate'] as const) await mkdir(join(fixtureBase, armName));
   const sides = new Map<Arm, HostSide>();
   try {
     for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, options.modelId, controller.signal));
@@ -617,7 +673,7 @@ export async function runLiveSmoke(options: {
       const task = cases.find(row => row.id === slot.caseId);
       if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
       const side = sides.get(slot.arm)!;
-      const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal);
+      const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
       rows.push(row); side.rows.push(row);
       await writePartial();
       const cost = numericCost(row);
