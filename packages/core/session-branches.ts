@@ -69,7 +69,7 @@ function sourceCut(store: Store, selected: readonly Message[]): SourceCutV1 {
 
 /** Inside a host transaction: copies a bounded frozen view of the source
  * thread's projected messages. New events can never move this cut. */
-export function captureThreadHistory(store: Store, thread: Thread): SessionCaptureV1 {
+function captureThreadHistory(store: Store, thread: Thread): SessionCaptureV1 {
   const all = store.all<Message>('message', thread.id).filter(message => message.threadId === thread.id);
   const selected: Message[] = [];
   let bytes = 0;

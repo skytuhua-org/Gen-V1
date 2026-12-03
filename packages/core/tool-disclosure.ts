@@ -7,7 +7,7 @@ import { digest, type Store } from '../storage/store.ts';
 import type { RegistryEntry, ToolAuthority } from './tool-authority.ts';
 
 /** Reviewed adapters with actual host read handlers. Configuration can only narrow this list. */
-export const PROGRAM_READ_TOOLS = Object.freeze([
+const PROGRAM_READ_TOOLS = Object.freeze([
   'repository_files', 'repository_read', 'repository_status', 'repository_diff',
   'repository_log', 'text_import', 'database_inspect', 'pdf_inspect',
 ] as const);
