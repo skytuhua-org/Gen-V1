@@ -5,7 +5,7 @@ import {realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {packageContentManifest, verifyInstalledDesktop, type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
-import {seedInstalledWorkbenchProfile, verifyInstalledWorkbenchUI, observeInstalledWorkbenchStorage, type InstalledWorkbenchObservation, type InstalledWorkbenchSeed} from './installed-workbench-provider-dispatch.ts';
+import {seedInstalledWorkbenchProfile, verifyInstalledWorkbenchUI, observeInstalledWorkbenchStorage, opencodeWorkbenchProvider, type InstalledWorkbenchObservation, type InstalledWorkbenchSeed} from './installed-workbench-provider-dispatch.ts';
 import {startOwnedProviderFixture} from './owned-opencode-fixture.ts';
 
 const firstFixtureResponse = 'Owned fixture first response complete.';
@@ -57,7 +57,7 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
       onVerifiedInstalledPage: async context => {
         if (!seed) throw Error('M15 provider seed missing.');
         if (context.provenance.sourceSha !== productSourceSha || context.provenance.installerSha256 !== installerSha256 || context.provenance.payloadSha256 !== expected.sha256) throw Error('M15 callback provenance mismatch.');
-        await verifyInstalledWorkbenchUI(context.page, seed, context.iteration, observations, fixture);
+        await verifyInstalledWorkbenchUI(context.page, seed, context.iteration, observations, opencodeWorkbenchProvider(fixture));
         return {
           kind: 'm15-provider-dispatch', status: 'PASS', iteration: context.iteration,
           sourceSha: productSourceSha, harnessSourceSha, buildReference: context.buildReference,

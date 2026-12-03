@@ -21,7 +21,7 @@ import {LoadingState, PendingStatus} from './LoadingState';
 import {SettingsSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
 import {ShellSidebar} from './ShellSidebar';
 import {getShellNavigationItem} from './shell-read-api';
-import {focusSidebarSearch, matchesShortcut, readShellLayout, useShellLayout} from './shell-layout';
+import {focusSidebarSearch, matchesShortcut, editableShortcutTarget, readShellLayout, useShellLayout} from './shell-layout';
 import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {useSidebarCollapse} from './sidebar-collapse';
 import {useShellNavigation} from './shell-navigation';
@@ -240,11 +240,13 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      const editableTarget = (event.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]');
+      const editableTarget = editableShortcutTarget(event.target);
       if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts')) && shortcuts.current.settingsOpen) {
         event.preventDefault(); shortcuts.current.toggleShortcuts(); return;
       }
       if (document.querySelector('dialog[open]')) return;
+      const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+      if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
       if (matchesShortcut(event, preferences.keybindings.openSettings)) {event.preventDefault(); shortcuts.current.openSettings();}
       else if (matchesShortcut(event, preferences.keybindings.newThread)) {event.preventDefault(); shortcuts.current.action('new-thread');}
       else if (matchesShortcut(event, preferences.keybindings.search)) {event.preventDefault(); setOpen(true); setLayout(value => ({...value, sidebarCollapsed: false})); setSearchFocusRequest(value => value + 1);}

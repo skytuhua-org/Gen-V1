@@ -102,8 +102,8 @@ export function createToolEffectFlags(overrides?: Partial<Record<ToolEffectFlag,
 
 export class ToolEffectLedger {
   private readonly admissionPolicy: EffectAdmissionPolicy;
-  constructor(private readonly store: Store, private readonly authority: ToolAuthority, private readonly flags = createToolEffectFlags(), private readonly authenticator?: EffectAuthenticator) {
-    this.admissionPolicy = new EffectAdmissionPolicy(store, flags);
+  constructor(private readonly store: Store, private readonly authority: ToolAuthority, private readonly flags = createToolEffectFlags(), private readonly authenticator?: EffectAuthenticator, admissionPolicyScope = 'global') {
+    this.admissionPolicy = new EffectAdmissionPolicy(store, flags, admissionPolicyScope);
   }
   admissionsDisabled(): boolean { return this.admissionPolicy.disabled; }
   assertAdmissionsEnabled(): void { this.admissionPolicy.assertEnabled(); }

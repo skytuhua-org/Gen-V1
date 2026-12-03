@@ -6,7 +6,7 @@ import {HarnessError} from '../contracts/index.ts';
 import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
-import {canonical,fileSha256,inside} from './security.ts';
+import {canonical,fileSha256,inside,stableJson} from './security.ts';
 
 /** Windows Docker container execution backend. This is a separately named
  * container boundary, not native restricted-token proof. The backend never
@@ -78,11 +78,6 @@ function assertImageReference(reference:string):void{
     backendError('INVALID_INPUT','The Windows container image must be pinned by digest.');
 }
 const SHA256=/^[a-f0-9]{64}$/i;
-function stableJson(value:unknown):string{
-  if(Array.isArray(value))return `[${value.map(stableJson).join(',')}]`;
-  if(value&&typeof value==='object')return `{${Object.keys(value as Record<string,unknown>).sort().map(key=>`${JSON.stringify(key)}:${stableJson((value as Record<string,unknown>)[key])}`).join(',')}}`;
-  return JSON.stringify(value);
-}
 export function windowsContainerConfigurationSha256(configuration:WindowsContainerApprovedBackendConfiguration):string{
   return digestBytes(Buffer.from(stableJson(configuration),'utf8'));
 }
