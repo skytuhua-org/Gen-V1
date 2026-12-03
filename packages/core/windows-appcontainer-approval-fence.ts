@@ -18,7 +18,7 @@ import {checkApprovalCurrentness, type ApprovalCurrentness, type ApprovalCurrent
  * Worst-case revocation latency after an HKLM change is intervalMs +
  * readTimeoutMs (default 60 s + 30 s); expiry is enforced on the next
  * assertCurrent() call and by the expiry timer. */
-export type ApprovalLapse = Exclude<ApprovalCurrentnessState, {state: 'CURRENT'}>;
+type ApprovalLapse = Exclude<ApprovalCurrentnessState, {state: 'CURRENT'}>;
 export interface ApprovalFence {
   readonly state: ApprovalCurrentnessState;
   assertCurrent(): void;
@@ -38,7 +38,7 @@ export interface ApprovalFenceOptions {
 }
 const defaultTimer = (fn: () => void, ms: number) => { const timer = setTimeout(fn, ms); timer.unref?.(); return {cancel: () => clearTimeout(timer)}; };
 
-export function approvalLapsedError(lapse: ApprovalLapse): HarnessError {
+function approvalLapsedError(lapse: ApprovalLapse): HarnessError {
   return new HarnessError('APPROVAL_LAPSED', `The windows-appcontainer-v1 approval is no longer current (${lapse.state}): ${lapse.reason}`, {state: lapse.state});
 }
 
