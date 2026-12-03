@@ -201,7 +201,8 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
       usage: report.attempts,
-      usageCoverage: report.attempts.length && !report.retainedLimitReached && !report.invalidRows && !report.missingLineage ? 'complete' : 'unknown',
+      // Retained host receipts cannot independently prove whole-task dispatch coverage.
+      usageCoverage: 'unknown',
     };
   } finally { store.close(); }
 }
@@ -238,28 +239,38 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
 }
 
 type RedactedAttempt = {
+  attemptScope?: string;
   dispatch?: string;
   normalized?: { logicalInput?: number | null; totalOutput?: number | null };
   cost?: { derived?: number | null; derivedCurrency?: string | null };
 };
 
+const physical = (attempt: RedactedAttempt) => attempt.attemptScope === 'physical_attempt' && attempt.dispatch === 'dispatched';
+
 function numericCost(row: Row): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
-  let billable = 0;
+  let measured = 0;
+  let uncertain = false;
   for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
-    if (attempt.dispatch === 'not_dispatched') continue;
-    billable++;
+    if (!physical(attempt)) {
+      if (attempt.dispatch === 'dispatch_uncertain') uncertain = true;
+      continue;
+    }
+    measured++;
     if (typeof attempt.cost?.derived !== 'number' || attempt.cost.derivedCurrency !== 'USD') return null;
     sum += attempt.cost.derived;
   }
-  return billable ? sum : 0;
+  return measured ? sum : uncertain ? null : 0;
 }
 
 function usageTotals(rows: readonly Row[]) {
-  const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unknown: false };
+  const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
-    if (attempt.dispatch === 'not_dispatched') continue;
+    if (!physical(attempt)) {
+      if (attempt.dispatch === 'dispatch_uncertain') total.unresolvedCoverage++;
+      continue;
+    }
     total.attempts++;
     const input = attempt.normalized?.logicalInput, output = attempt.normalized?.totalOutput;
     if (typeof input !== 'number' || !Number.isSafeInteger(input) || typeof output !== 'number' || !Number.isSafeInteger(output)) total.unknown = true;
