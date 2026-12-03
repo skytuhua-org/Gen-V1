@@ -125,6 +125,13 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
 
   const itemOf = (id: string) => Object.values(state.current.lists()).flat().find(row => row.id === id);
   const clear = () => { dragged.current = null; setDragging(null); setTarget(null); };
+  const cancelDrag = () => {
+    if (!dragged.current) return false;
+    cancelTouchDrag.current?.();
+    clear();
+    state.current.onReorderOutcome({kind:'cancelled'});
+    return true;
+  };
 
   const commit = async (item: Thread, patch: Patch, writes: OrderWrite[], viaPointer = true) => {
     const mine = writes.find(write => write.id === item.id)?.order ?? writes.at(-1)?.order ?? 0;
@@ -307,18 +314,16 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     };
   }, [nav]);
 
-  /* Escape cancels an in-flight touch drag (HTML5 dragend covers the pointer path). */
+  /* Escape cancels an in-flight drag. Keep the listener armed because a keypress
+     can land before the state-driven passive effect following dragstart. */
   useEffect(() => {
-    if (!dragging) return;
     const key = (event: KeyboardEvent) => {
-      if (!dragged.current || !matchesShortcut(event, chordFor('thread-drag-cancel'))) return;
-      cancelTouchDrag.current?.();
-      clear();
-      state.current.onReorderOutcome({kind:'cancelled'});
+      if (!matchesShortcut(event, chordFor('thread-drag-cancel'))) return;
+      cancelDrag();
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [dragging]);
+  }, []);
 
   return {
     dragging,
@@ -326,6 +331,8 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     /** Call from the row's onDragStart after the workspace payload has been written. */
     begin(item: Thread) { dragged.current = item; setDragging(item); },
     end: clear,
+    /** Cancel an active drag; returns false when no drag is active. */
+    cancel: cancelDrag,
     /** Reorder inside the row's own section through the same path as Alt+ArrowUp/Down. */
     move,
     /** Alt+ArrowUp/Down reorder inside the row's own section. Returns true when handled. */
