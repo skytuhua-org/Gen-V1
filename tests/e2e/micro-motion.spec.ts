@@ -210,7 +210,7 @@ test('an empty short chat with no models keeps its setup action within reach',as
  await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
  await page.setViewportSize({width:400,height:500});
  await page.goto('/');
- const setup=page.getByRole('button',{name:'Connect a model to get started',exact:true});
+ const setup=page.locator('.empty-workspace-setup li').filter({hasText:'Connect a model'}).getByRole('button',{name:'Connect',exact:true});
  await expect(setup).toBeInViewport({ratio:1});
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeInViewport({ratio:1});
  await setup.focus();await expect(setup).toBeFocused();
