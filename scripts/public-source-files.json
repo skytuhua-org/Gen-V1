@@ -6117,6 +6117,7 @@
     "packages/workspace/git-history.ts",
     "packages/workspace/git-storage.ts",
     "packages/workspace/github-auth.ts",
+    "packages/workspace/github-file-link.ts",
     "packages/workspace/github.ts",
     "packages/workspace/managed-child.ts",
     "packages/workspace/publish.ts",
