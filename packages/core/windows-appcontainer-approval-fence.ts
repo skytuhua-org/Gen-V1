@@ -38,7 +38,7 @@ export interface ApprovalFenceOptions {
 }
 const defaultTimer = (fn: () => void, ms: number) => { const timer = setTimeout(fn, ms); timer.unref?.(); return {cancel: () => clearTimeout(timer)}; };
 
-export function approvalLapsedError(lapse: ApprovalLapse): HarnessError {
+function approvalLapsedError(lapse: ApprovalLapse): HarnessError {
   return new HarnessError('APPROVAL_LAPSED', `The windows-appcontainer-v1 approval is no longer current (${lapse.state}): ${lapse.reason}`, {state: lapse.state});
 }
 

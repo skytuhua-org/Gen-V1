@@ -137,8 +137,8 @@ $rev=$null; if(Test-Path -LiteralPath ${psQuote(p.revocations)}){ $k=Get-Item -L
   $rev=@{statementIds=@($k.GetValue('StatementIds'));statementIdsKind=(Kind $k 'StatementIds');keyIds=@($k.GetValue('KeyIds'));keyIdsKind=(Kind $k 'KeyIds');minimumEpoch=$k.GetValue('MinimumEpoch');minimumEpochKind=(Kind $k 'MinimumEpoch')} }
 ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`;
 }
-export const readTrustAnchorSnapshot = (): TrustAnchorSnapshot => runPowerShellJson(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
-export const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => await runPowerShellJsonAsync(trustAnchorSnapshotScript(), 30_000) as TrustAnchorSnapshot;
+const readTrustAnchorSnapshot = (): TrustAnchorSnapshot => runPowerShellJson(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
+const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => await runPowerShellJsonAsync(trustAnchorSnapshotScript(), 30_000) as TrustAnchorSnapshot;
 
 const STATEMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PUBLIC_KEY = /^[0-9a-f]{64}$/;
@@ -182,9 +182,9 @@ export interface TokenGroup {sid: string; attributes: string}
 /** Refuses SYSTEM, any Administrators/admin-account/domain-admin group
  * (including deny-only), and High or System integrity. Only Medium passes. */
 /** Operator groups that confer administrator-equivalent capability. */
-export const PRIVILEGED_GROUP_SIDS = new Set([ADMINISTRATORS, 'S-1-5-114', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551']);
+const PRIVILEGED_GROUP_SIDS = new Set([ADMINISTRATORS, 'S-1-5-114', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551']);
 /** Privileges that defeat file/registry DACLs or token isolation; present (even disabled) means PRIVILEGED. */
-export const DANGEROUS_PRIVILEGES = new Set(['SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeCreateTokenPrivilege', 'SeDebugPrivilege', 'SeImpersonatePrivilege', 'SeLoadDriverPrivilege', 'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeRestorePrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTakeOwnershipPrivilege', 'SeTcbPrivilege']);
+const DANGEROUS_PRIVILEGES = new Set(['SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeCreateTokenPrivilege', 'SeDebugPrivilege', 'SeImpersonatePrivilege', 'SeLoadDriverPrivilege', 'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeRestorePrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTakeOwnershipPrivilege', 'SeTcbPrivilege']);
 export function evaluateHostToken(userSid: string, groups: readonly TokenGroup[], privileges: readonly string[]): HostTokenState {
   if (!/^S-1-[0-9-]+$/.test(userSid)) return {status: 'UNKNOWN', reason: 'The host user SID could not be read.'};
   if (userSid === SYSTEM) return {status: 'PRIVILEGED', reason: 'The host runs as SYSTEM.'};
@@ -206,7 +206,7 @@ function whoami(...args: string[]): string[][] {
   return result.stdout.split(/\r?\n/).filter(line => line.trim()).map(parseCsvLine);
 }
 
-export function inspectWindowsHostToken(): HostTokenState {
+function inspectWindowsHostToken(): HostTokenState {
   try {
     const user = whoami('/user')[0]?.[1] ?? '';
     const groups = whoami('/groups').map(row => ({sid: row[2] ?? '', attributes: row[3] ?? ''}));
