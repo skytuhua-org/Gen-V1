@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 import {expect, type Browser, type Page} from '@playwright/test';
 
 // Decision-level coverage for useTableControls (issue #1360): sort cycling,
@@ -40,9 +40,7 @@ describe('useTableControls', () => {
   beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
   afterAll(async () => { await browser?.close(); }, 45000);
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser, script);
     await expect(page.locator('tbody tr')).toHaveCount(3);
     return page;
   }
