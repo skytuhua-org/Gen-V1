@@ -422,6 +422,7 @@ export class Service {
       qaEnabled:()=>this.verificationQa.available(),
       roleProofs:{qa:(ctx,admission)=>this.verificationQa.proof(ctx,admission),...options.agentWorkRoleProofs},roleHandlers:{qa:(call,work)=>this.verificationQa.handle(call,work),...options.agentWorkRoleHandlers},
       observedUsage:work=>this.verificationQa.observedUsage(work),
+      captureAttemptUsage:options.captureModelAttemptUsage===true,
       newTaskProfile:async role=>{
         if(!capabilityEnabled('models.newTaskProfilesV1'))return null;
         const mapping=this.preferences.taskModelProfiles,profile=mapping[role];
