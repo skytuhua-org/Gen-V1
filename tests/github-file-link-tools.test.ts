@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import{mkdirSync}from'node:fs';
 import {afterEach,expect,it,vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,rm,writeFile,symlink} from 'node:fs/promises';
@@ -25,7 +26,7 @@ async function fixture(origin='https://github.com/acme/widgets.git',gitExe?:stri
  const store=new Store(join(root,'data')),tools=new RealProjectTools(store,{git:gitExe??(process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git')});
  cleanup.push(async()=>{await tools.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  const git=(...args:string[])=>execFileSync('git',['-C',path,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
+ git('init','-q','-b','main');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
  if(origin)git('remote','add','origin',origin);
  await writeFile(join(path,'one.txt'),'base\n');git('add','.');git('commit','-qm','base');
  const receipt=await tools.connect({id:'connect',type:'workspace.project.connect',payload:{name:'Fixture',path}}),projectId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
@@ -98,23 +99,29 @@ it('reports origin-not-github for non-admitted remotes and no-origin without a r
  expect(await none.tools.githubFileLink(none.projectId,undefined,'one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'no-origin'});
 });
 it('reports upstream-not-origin when the configured upstream belongs to another remote',async()=>{
- const f=await fixture(),branch=f.git('rev-parse','--abbrev-ref','HEAD');
- f.git('config','branch.'+branch+'.remote','fork');f.git('config','branch.'+branch+'.merge','refs/heads/'+branch);
- expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'upstream-not-origin',detail:{branch}});
+ // Legacy views deliberately cannot see source branch configuration: the guarded snapshot writes a fixed view config because source config is untrusted input. Upstream indirection is only visible in managed views, whose config is host-written.
+ const f=await fixture(),binding=await f.add('worker');
+ const managed=(args:string[])=>execFileSync('git',['--git-dir',binding.workspace!.commonDirectory,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ const branch=binding.workspace!.branch;
+ managed(['config','branch.'+branch+'.remote','fork']);managed(['config','branch.'+branch+'.merge','refs/heads/'+branch]);
+ expect(await f.tools.githubFileLink(f.projectId,'worker','one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'upstream-not-origin',detail:{branch}});
 });
 it('resolves a configured origin upstream and reports not-regular-file for symlinks and gitlinks',async()=>{
- const f=await fixture();if(process.platform!=='win32')await symlink('one.txt',join(f.path,'alias.txt'));
- const nested=join(f.root,'nested');await mkdir(nested);execFileSync('git',['-C',nested,'init','-q'],{windowsHide:true});
- execFileSync('git',['-C',nested,'config','user.name','Fixture'],{windowsHide:true});execFileSync('git',['-C',nested,'config','user.email','fixture@example.invalid'],{windowsHide:true});
- execFileSync('git',['-C',nested,'commit','-q','--allow-empty','-m','nested'],{windowsHide:true});
- f.git('-c','protocol.file.allow=always','submodule','-q','add',nested,'vendor/nested');
- if(process.platform!=='win32')f.git('add','alias.txt');f.git('commit','-qm','extra');
- const head=f.git('rev-parse','HEAD'),branch=f.git('rev-parse','--abbrev-ref','HEAD');
- f.git('config','branch.'+branch+'.remote','origin');f.git('config','branch.'+branch+'.merge','refs/heads/release');
- f.git('update-ref','refs/remotes/origin/release',head);
- if(process.platform!=='win32')expect(await f.tools.githubFileLink(f.projectId,undefined,'alias.txt',sha256('one.txt'))).toEqual({state:'unavailable',reason:'not-regular-file'});
- expect(await f.tools.githubFileLink(f.projectId,undefined,'vendor/nested',sha256(''))).toEqual({state:'unavailable',reason:'not-regular-file'});
- const ready=await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'));
+ // Managed view: host-written config makes upstream indirection visible (see the upstream-not-origin note). A tree gitlink entry needs no real submodule checkout; --cacheinfo writes the mode-160000 entry directly and avoids nesting a foreign repository inside the guarded projection.
+ const f=await fixture(),binding=await f.add('worker');
+ const managed=(args:string[])=>execFileSync('git',['-C',binding.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ const branch=binding.workspace!.branch,wt=binding.path;
+ if(process.platform!=='win32')await symlink('one.txt',join(wt,'alias.txt'));
+ mkdirSync(join(wt,'vendor','nested'),{recursive:true}); // A real submodule checkout leaves a directory at the gitlink path; the permalink resolver resolves the path on disk before inspecting the tree entry.
+ managed(['update-index','--add','--cacheinfo','160000,'+f.git('rev-parse','HEAD')+',vendor/nested']);
+ if(process.platform!=='win32')execFileSync('git',['-C',wt,'add','alias.txt'],{windowsHide:true});
+ execFileSync('git',['-C',wt,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','extra'],{windowsHide:true});
+ const head=managed(['rev-parse','refs/heads/'+branch]);
+ managed(['config','branch.'+branch+'.remote','origin']);managed(['config','branch.'+branch+'.merge','refs/heads/release']);
+ managed(['update-ref','refs/remotes/origin/release',head]);
+ if(process.platform!=='win32')expect(await f.tools.githubFileLink(f.projectId,'worker','alias.txt',sha256('one.txt'))).toEqual({state:'unavailable',reason:'not-regular-file'});
+ expect(await f.tools.githubFileLink(f.projectId,'worker','vendor/nested',sha256(''))).toEqual({state:'unavailable',reason:'not-regular-file'});
+ const ready=await f.tools.githubFileLink(f.projectId,'worker','one.txt',sha256('base\n'));
  expect(ready).toMatchObject({state:'ready',upstream:'origin/release',commit:head,repository:'acme/widgets'});
 },60000);
 it('keeps managed-view upstream state independent of the legacy view',async()=>{
@@ -152,6 +159,7 @@ const spyScript=(log:string,mutateOnLsTree?:string)=>[
  'exec git "$@"',
 ].join('\n');
 it('runs only read-only git verbs with literal, fixed arguments',async()=>{
+ if(process.platform==='win32')return; // Shell-script spies are not spawnable executables on Windows (runProcess uses shell:false); the read-only invariant is platform-independent and enforced in Linux lanes.
  const f=await fixture(),log=join(f.root,'spy.log'),spy=join(f.root,'git-spy.sh');
  await writeFile(spy,spyScript(log),{mode:0o755});
  const tools2=new RealProjectTools(f.store,{git:spy});cleanup.push(async()=>{await tools2.dispose();});
@@ -176,6 +184,7 @@ it('runs only read-only git verbs with literal, fixed arguments',async()=>{
  }
 },60000);
 it('reports changed-during-check when HEAD moves mid-verification',async()=>{
+ if(process.platform==='win32')return; // Same spy-spawn constraint as the read-only-verbs case above.
  const f=await fixture(),log=join(f.root,'spy2.log'),spy=join(f.root,'git-spy2.sh');
  await writeFile(spy,spyScript(log,'yes'),{mode:0o755});
  const tools2=new RealProjectTools(f.store,{git:spy});cleanup.push(async()=>{await tools2.dispose();});

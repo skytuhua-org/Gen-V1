@@ -487,7 +487,7 @@ export class ProjectTools{
   const family=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
   return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
    if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
-   if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');return family.origin;
+   if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.',family.foreignOrigin?{foreignOrigin:true}:undefined);return family.origin;
   });
  });}
  async gitComparison(projectId:string,threadId:string|undefined,input:unknown):Promise<ComparisonRead>{
@@ -613,7 +613,8 @@ export class ProjectTools{
   if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   let origin:string|undefined;try{origin=await this.gitReviewOrigin(projectId,threadId);}catch(error){
    const code=error instanceof HarnessError?error.code:undefined;
-   if(code==='GITHUB_REMOTE_REQUIRED'||code==='GIT_ERROR')return{state:'unavailable',reason:'no-origin'};
+   if(code==='GITHUB_REMOTE_REQUIRED')return{state:'unavailable',reason:(error as HarnessError).details&&(error as HarnessError).details!==null&&(error as {details?:{foreignOrigin?:boolean}}).details?.foreignOrigin?'origin-not-github':'no-origin'};
+   if(code==='GIT_ERROR')return{state:'unavailable',reason:'no-origin'};
    if(code==='CAPABILITY_DENIED'||code==='NOT_FOUND'||code==='PROJECT_NOT_CONNECTED'||code==='CANCELLED')throw error;
    return{state:'unavailable',reason:'check-failed'};
   }
@@ -622,10 +623,10 @@ export class ProjectTools{
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,worktree,signal)=>{
    const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,worktree,args,signal);
    try{
-    const symbolic=(await git(['rev-parse','--symbolic-full-name','HEAD'])).trim();
+    let head:string;try{head=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
+    let symbolic:string;try{symbolic=(await git(['rev-parse','--symbolic-full-name','HEAD'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
     if(symbolic==='HEAD')return{state:'unavailable',reason:'detached-head'} as GitHubFileLink;
     const branch=symbolic.startsWith('refs/heads/')?symbolic.slice('refs/heads/'.length):symbolic;
-    let head:string;try{head=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
     const listing=await git(['config','--list','--null']),config:{remote?:string;merge?:string}={};
     for(const entry of listing.split('\0')){const line=entry.split('\n'),name=line[0]??'',value=line.slice(1).join('\n');
      if(name==='branch.'+branch+'.remote')config.remote=value;else if(name==='branch.'+branch+'.merge')config.merge=value;}
