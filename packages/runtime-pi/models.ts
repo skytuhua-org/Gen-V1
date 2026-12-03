@@ -3,7 +3,7 @@ import { loadSdk, type PiSdk } from "./sdk.ts";
 import type {CreateAgentSessionOptions} from '@earendil-works/pi-coding-agent';
 import { SUBSCRIPTION_PROVIDER_IDS, SUBSCRIPTION_OAUTH_PROVIDER_IDS, SUBSCRIPTION_PLAN_PROVIDER_IDS, isSubscriptionProviderId, type SubscriptionProviderId } from '../contracts/connections.ts';
 import { isPlanCredential, isPlanProvider, registerPlanKeyProvider } from './plan-keys.ts';
-import { createLiteralCredentialStore } from './credentials.ts';
+import { createLiteralCredentialStore, isOpenAiEvaluationCredential } from './credentials.ts';
 export function thinkingForModel(model:{thinkingLevelMap?:Record<string,unknown>},level?:string|null):CreateAgentSessionOptions['thinkingLevel']{
   if(level===undefined)return undefined;
   if(level===null)return 'medium'; // Explicit Default resets a resumed session; SDK clamps to model capabilities.
@@ -19,14 +19,36 @@ export async function createSubscriptionRuntime(authPath: string, options: { pro
   const credentials = await createLiteralCredentialStore(authPath);
   const stored = new Map(await Promise.all(SUBSCRIPTION_PROVIDERS.filter(id => !options.provider || options.provider === id).map(async id => [id, await credentials.read(id)] as const)));
   const oauth = SUBSCRIPTION_OAUTH_PROVIDER_IDS.filter(id => stored.get(id)?.type === 'oauth');
+  const openAiEvaluation = stored.get('openai')?.type === 'api_key' && isOpenAiEvaluationCredential(stored.get('openai')) ? ['openai' as const] : [];
   const plans = SUBSCRIPTION_PLAN_PROVIDER_IDS.filter(id => isPlanCredential(id, stored.get(id)));
-  const candidates = [...oauth, ...plans], eligible: SubscriptionProviderId[] = [];
+  const candidates = [...oauth, ...openAiEvaluation, ...plans], eligible: SubscriptionProviderId[] = [];
   if (!candidates.length) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
   const runtime = await sdk.ModelRuntime.create({ authPath, credentials, modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   let unavailable: unknown;
   for (const id of candidates) {
     try {
       if (isPlanProvider(id)) await registerPlanKeyProvider(runtime, id, { authPath, readStoredCredential: sdk.readStoredCredential });
+      else if (id === 'openai' && openAiEvaluation.includes(id)) {
+        const provider = runtime.getProvider(id);
+        if (!provider?.auth.apiKey) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
+        // Eval-only direct-key admission is pinned to the exact stored credential.
+        // Replacing the resolver also prevents ambient environment keys or later
+        // credential removal from becoming an unintended billing fallback.
+        runtime.registerNativeProvider({ ...provider, auth: { apiKey: {
+          name: 'OpenAI evaluation API key',
+          async login() { throw new HarnessError('PI_AUTH_REQUIRED', AUTH_HELP); },
+          async check({ credential }: { credential?: unknown }) {
+            const storedCredential = await credentials.read('openai');
+            return isOpenAiEvaluationCredential(storedCredential) && isOpenAiEvaluationCredential(credential) && storedCredential.key === credential.key
+              ? { type: 'api_key' as const, source: 'Explicit OpenAI evaluation credential' } : undefined;
+          },
+          async resolve({ credential }: { credential?: unknown }) {
+            const storedCredential = await credentials.read('openai');
+            return isOpenAiEvaluationCredential(storedCredential) && isOpenAiEvaluationCredential(credential) && storedCredential.key === credential.key
+              ? { auth: { apiKey: storedCredential.key }, source: 'Explicit OpenAI evaluation credential' } : undefined;
+          },
+        } } });
+      }
       else {
         const provider = runtime.getProvider(id);
         if (!provider?.auth.oauth?.isSubscription) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
@@ -37,7 +59,7 @@ export async function createSubscriptionRuntime(authPath: string, options: { pro
     } catch (error) { if (!options.tolerateUnavailable) throw error; unavailable ??= error; }
   }
   if (!eligible.length) throw unavailable ?? new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
-  return { sdk, runtime, eligible };
+  return { sdk, runtime, eligible, storedOpenAiEvaluation: openAiEvaluation.length === 1 };
 }
 
 export async function subscriptionModels(authPath: string,provider?:SubscriptionProviderId): Promise<ModelInfo[]> {
@@ -59,12 +81,13 @@ export async function selectSubscriptionModel(authPath: string, modelId: string)
   const slash = modelId.indexOf("/");
   const provider = modelId.slice(0, slash), id = modelId.slice(slash + 1);
   if (slash < 1 || !isSubscriptionProviderId(provider)) throw new HarnessError("PI_MODEL_UNAVAILABLE", `The selected subscription model is unavailable. ${AUTH_HELP}`);
-  const { sdk, runtime, eligible } = await createSubscriptionRuntime(authPath, { provider });
+  const { sdk, runtime, eligible, storedOpenAiEvaluation } = await createSubscriptionRuntime(authPath, { provider });
   if (!eligible.includes(provider)) throw new HarnessError("PI_MODEL_UNAVAILABLE", `The selected subscription model is unavailable. ${AUTH_HELP}`);
   const model = runtime.getModel(provider, id);
   if (!model) throw new HarnessError("PI_MODEL_UNAVAILABLE", "The selected model is not in the installed Pi SDK catalog. Refresh the model list and select an available subscription model.");
   const auth = await runtime.checkAuth(provider);
-  if (auth?.type !== (isPlanProvider(provider) ? 'api_key' : 'oauth')) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
+  const expected = isPlanProvider(provider) || (provider === 'openai' && storedOpenAiEvaluation) ? 'api_key' : 'oauth';
+  if (auth?.type !== expected) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
   const available = await runtime.getAvailable(provider);
   if (!available.some(candidate => candidate.provider === provider && candidate.id === id)) throw new HarnessError("PI_MODEL_UNAVAILABLE", "The selected model is unavailable for this subscription account. Refresh models and choose an available model.");
   return { sdk, runtime, model };

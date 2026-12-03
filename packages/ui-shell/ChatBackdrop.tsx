@@ -4,14 +4,25 @@ const MAX_SHIFT_PX = 12;
 const SPRING_STIFFNESS = 0.11;
 const SETTLE_EPSILON = 0.04;
 
+export function chatBackdropMotionEnabled(reducedMotion: boolean, documentMotion: string | undefined, panelAnimations: string | undefined): boolean {
+  return !reducedMotion && !['reduced', 'off'].includes(documentMotion ?? '') && panelAnimations !== 'false';
+}
+
+export function chatBackdropParallaxTarget(clientX: number, clientY: number, rect: {left: number; top: number; width: number; height: number}): {x: number; y: number} | null {
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+  const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+  return {x: nx * MAX_SHIFT_PX, y: ny * MAX_SHIFT_PX};
+}
+
 function motionEnabled(): boolean {
   if (typeof window === 'undefined') return false;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
-  const doc = document.documentElement;
-  if (['reduced', 'off'].includes(doc.dataset.motion ?? '')) return false;
   const shell = document.querySelector<HTMLElement>('.app-shell');
-  if (shell?.dataset.panelAnimations === 'false') return false;
-  return true;
+  return chatBackdropMotionEnabled(
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+    document.documentElement.dataset.motion,
+    shell?.dataset.panelAnimations,
+  );
 }
 
 /** Subtle GPU-composited halftone/dithered aurora backdrop with spring-damped mouse parallax. */
@@ -57,12 +68,10 @@ export function ChatBackdrop() {
 
     const onPointerMove = (event: PointerEvent) => {
       if (!active || event.pointerType === 'touch') return;
-      const rect = owner.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
-      const ny = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
-      targetX = nx * MAX_SHIFT_PX;
-      targetY = ny * MAX_SHIFT_PX;
+      const target = chatBackdropParallaxTarget(event.clientX, event.clientY, owner.getBoundingClientRect());
+      if (!target) return;
+      targetX = target.x;
+      targetY = target.y;
       schedule();
     };
 

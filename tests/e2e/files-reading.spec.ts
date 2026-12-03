@@ -80,6 +80,26 @@ async function granted(
 	);
 }
 
+test("folder entries use readable sizes and keep exact bytes in the tooltip", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	await project(page, [
+		{ ...entry("large.bin"), bytes: 1536 },
+		{ ...entry("small.txt"), bytes: 999 },
+	]);
+	await go();
+	const large = page.getByRole("button", { name: "large.bin", exact: true });
+	await expect(large).toContainText("1.5 KB");
+	await expect(large.locator("small")).toHaveAttribute(
+		"title",
+		"1,536 bytes",
+	);
+	await expect(
+		page.getByRole("button", { name: "small.txt", exact: true }),
+	).toContainText("999 B");
+});
+
 test("RED source: denied A then successful B clears the project preview error", async ({
 	page,
 }) => {
@@ -1044,6 +1064,34 @@ test("an accepted project read copies the exact relative path; failure is retrya
 	});
 });
 
+test("an accepted text read copies the exact file contents and retries clipboard failure", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	const go = await fixture(page);
+	await project(page);
+	await go();
+	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	const copy = page.getByRole("button", { name: "Copy file contents" });
+	await expect(copy).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Copy relative path" }),
+	).toBeVisible();
+	await page.evaluate(() => {
+		window.__clipboardFixture.failures = 1;
+	});
+	await copy.click();
+	await expect(page.locator(".ui-toast")).toContainText(
+		"Copy failed. Try again.",
+	);
+	await copy.click();
+	await expect(copy).toHaveAttribute("title", "Copied");
+	expect(await clipboard(page)).toEqual(["Current file", "Current file"]);
+});
+
 test("binary and empty accepted reads still copy the path only", async ({
 	page,
 }) => {
@@ -1075,6 +1123,9 @@ test("binary and empty accepted reads still copy the path only", async ({
 	);
 	await copy.click();
 	expect(await clipboard(page)).toEqual(["empty.txt", "blob.bin"]);
+	await expect(
+		page.getByRole("button", { name: "Copy file contents" }),
+	).toHaveCount(0);
 });
 
 for (const blocker of ["held", "failed", "inactive", "granted"] as const)
@@ -1184,7 +1235,7 @@ for (const path of [
 		expect(await clipboard(page)).toEqual([]);
 	});
 
-test("keyboard reaches the copy control before the preview body and each key writes once", async ({
+test("keyboard reaches the copy controls before the preview body and each key writes once", async ({
 	page,
 }) => {
 	await page
@@ -1208,8 +1259,12 @@ test("keyboard reaches the copy control before the preview body and each key wri
 		})
 		.click();
 	const copy = page.getByRole("button", { name: "Copy relative path" });
+	const contentCopy = page.getByRole("button", { name: "Copy file contents" });
 	await expect(copy).toBeVisible();
+	await expect(contentCopy).toBeVisible();
 	await page.locator(".files-preview-content").focus();
+	await page.keyboard.press("Shift+Tab");
+	await expect(contentCopy).toBeFocused();
 	await page.keyboard.press("Shift+Tab");
 	await expect(copy).toBeFocused();
 	await page.keyboard.press("Enter");

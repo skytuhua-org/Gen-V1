@@ -43,6 +43,13 @@ describe('installed app exit wait',()=>{
   expect(child.listenerCount('exit')).toBe(0);
   expect(child.listenerCount('close')).toBe(0);
  });
+ it('retries close after a transient renderer refusal without treating the first refusal as success',async()=>{
+  const child=Object.assign(new EventEmitter(),{exitCode:null as number|null,signalCode:null as NodeJS.Signals|null});
+  let calls=0,closed=false;
+  const page={isClosed:()=>closed,evaluate:async<T>()=>{calls++;if(calls===2){closed=true;child.exitCode=0;}return undefined as T}};
+  await installedVerification.closeInstalledApplication(page,child,1000,1);
+  expect(calls).toBe(2);
+ });
 });
 describe('installed desktop verification custody',()=>{
  it('creates a separate ordinary ownership receipt for the enabled phase before its native Save lease',async()=>{
@@ -277,15 +284,16 @@ describe('installed project memory retention fixture',()=>{
   for(const args of [[],['setup'],['setup','unpacked','--enable-memory'],['setup','unpacked','--project-memory-enabled'],['setup','unpacked','--project-memory-retention','--project-memory-retention'],['setup','unpacked','--project-memory-retention','--project-memory-enabled','--project-memory-enabled']])expect(()=>installedVerification.readInstalledVerificationArguments(args)).toThrow(/usage|pass|option/i);
  });
  it('activates only explicitly approved feature flags for enabled launches and never inherits ambient feature flags',()=>{
-  vi.stubEnv('HARNESS_FLAG_MEMORY_PROJECT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1','true');vi.stubEnv('HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTEXT_COMPILER_V1','true');
+  vi.stubEnv('HARNESS_FLAG_MEMORY_PROJECT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1','true');vi.stubEnv('HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1','true');vi.stubEnv('HARNESS_FLAG_CONTEXT_COMPILER_V1','true');vi.stubEnv('GEN_LOCAL_OPENAI_BASE_URL','http://127.0.0.1:8080/v1');vi.stubEnv('GEN_LOCAL_OPENAI_DISABLE_THINKING','1');
   try{
    const enabled=installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'enabled');
    const control=installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],undefined,true);
-   expect(enabled.HARNESS_FLAG_MEMORY_PROJECT_V1).toBe('true');
+   expect(enabled.HARNESS_FLAG_MEMORY_PROJECT_V1).toBe('true');expect(enabled.HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1).toBe('true');expect(enabled.GEN_LOCAL_OPENAI_BASE_URL).toBe('http://127.0.0.1:8080/v1');expect(enabled.GEN_LOCAL_OPENAI_DISABLE_THINKING).toBe('1');
    expect(control.HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1).toBe('true');
    for(const env of [enabled,control,installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off'),installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319])]){
     expect(env.HARNESS_DESKTOP_TEST_DATA_DIR).toBe('disposable');expect(env.HARNESS_DESKTOP_PORT).toBe('4317');expect(env.HARNESS_DESKTOP_WIDGET_PORT).toBe('4318');
     expect(env.HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1).toBeUndefined();expect(env.HARNESS_FLAG_CONTEXT_COMPILER_V1).toBeUndefined();
+    if(env!==enabled)expect(env.GEN_LOCAL_OPENAI_BASE_URL).toBeUndefined();
    }
    expect(installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off').HARNESS_FLAG_MEMORY_PROJECT_V1).toBeUndefined();
    expect(installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319]).HARNESS_FLAG_MEMORY_PROJECT_V1).toBeUndefined();
@@ -337,10 +345,15 @@ describe('installed project memory retention fixture',()=>{
     expect(view).toMatchObject({available:false,enabled:false,sourceThreadIds:[seed.threadId]});
     expect(access).toMatchObject({profileId:seed.profileId,projectIdentity:seed.projectIdentity,accountId:null});
     expect(store.get('thread',seed.threadId)).toMatchObject({modelId:null,accountId:null,runId:null,status:'completed'});
-    expect(view.items).toHaveLength(4);
+    expect(view.items).toHaveLength(6);
     expect(view.items.find(row=>row.item.id===seed.items.edit.id)?.item).toMatchObject({state:'ACCEPTED',revision:2,text:INSTALLED_MEMORY_CASE.initialText});
     expect(view.items.find(row=>row.item.id===seed.items.reject.id)?.item.state).toBe('PROPOSED');
     expect(view.items.find(row=>row.item.id===seed.items.accept.id)?.item.state).toBe('PROPOSED');
+    expect(view.items.find(row=>row.item.id===seed.items.stale.id)?.item).toMatchObject({state:'ACCEPTED',revision:2});
+    expect(view.items.find(row=>row.item.id===seed.items.missing.id)?.item).toMatchObject({state:'ACCEPTED',revision:2});
+    const emptyAccess=await memory.access(seed.empty.projectId,seed.empty.threadId),emptyView=memory.read(emptyAccess);
+    expect(emptyAccess.projectIdentity).toBe(seed.empty.projectIdentity);
+    expect(emptyView).toMatchObject({available:false,enabled:false,sourceThreadIds:[],items:[],tombstones:[]});
     expect(memory.source(access,seed.items.edit.id,2,seed.items.edit.source.digest,seed.items.edit.source).content).toBe(INSTALLED_MEMORY_CASE.sourceText);
     expect(store.get<{content:string}>('message',seed.items.edit.source.sourceId)?.content).toBe(INSTALLED_MEMORY_CASE.changedSourceText);
     expect(memory.accepted(access)).toEqual([]);
@@ -586,5 +599,16 @@ describe('installed verifier integration seam',()=>{
   const provenance={sourceSha:'4'.repeat(40),packageVersion:'0.6.5',installerSha256:'5'.repeat(64),executableSha256:'6'.repeat(64),payloadSha256:'7'.repeat(64)};
   const page={url:()=>'http://127.0.0.1:4100/'} as unknown as Parameters<typeof installedVerification.invokeInstalledVerifierIntegration>[0]['page'];
   await expect(installedVerification.invokeInstalledVerifierIntegration({offer:{callback:async()=>{throw Error('refused-input');},provenance,buildReference:'ci-run/44418295418',controlAddon:null},page,directory:'d',origin:'o',iteration:1,receipt:{}})).rejects.toThrow('refused-input');
+ });
+});
+
+describe('elapsed installed retention proof gate',()=>{
+ it('holds before the real eligibility instant and permits it only afterward',async()=>{
+  const {assertElapsedRetentionEligible}=await import('../scripts/verify-m05-elapsed-retention.ts');
+  const start={eligibleAfter:'2026-12-08T09:54:35.648Z',itemId:'item',deletionRevision:3,sourceExclusion:{sourceId:'source',digest:'d'},affectedDerivedArtifacts:[],preservedFixture:'C:/fixture',originalEvidence:'C:/evidence',installer:{path:'C:/installer.exe',sha256:'a',bytes:1},seed:{evidenceRoot:{path:'C:/evidence',dev:'1',ino:'2'},profile:{path:'C:/evidence/host',dev:'1',ino:'3'},projectId:'project',threadId:'thread',items:{forget:{id:'item'}}}};
+  expect(()=>assertElapsedRetentionEligible(start,Date.parse('2026-12-08T09:54:35.647Z'))).toThrow(/HOLD_ELAPSED_INSTALLED_RETENTION/);
+  expect(assertElapsedRetentionEligible(start,Date.parse('2026-12-08T09:54:35.648Z'))).toBe(true);
+  expect(assertElapsedRetentionEligible(start,Date.parse('2026-12-08T09:54:35.649Z'))).toBe(true);
+  expect(()=>assertElapsedRetentionEligible({...start,eligibleAfter:'not-a-date'},Date.parse('2026-12-08T09:54:35.649Z'))).toThrow(/timestamp/i);
  });
 });

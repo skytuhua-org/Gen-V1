@@ -13,7 +13,6 @@
 .connection-row { border-top: 1px solid var(--border); padding: 12px 0; }
 .connection-row>header,.connection-row>footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .connection-row>header strong { font-size: 17px;color:var(--text);font-weight:600; }.connection-row>header span { margin-left: auto; font-size: 11px; }
-.connection-ready { color: var(--success); }.connection-pending { color: var(--muted); }
 .connection-row a { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); }
 .connection-row code { padding: 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 11px; overflow-wrap: anywhere; }
 @media(max-width:600px) { .connection-row>header span { margin-left: 0; }.connection-row a { margin-left: 0; } }
@@ -25,7 +24,6 @@
 .connection-account-badge { display: inline-flex; align-items: center; gap: 3px; flex: none; animation: connection-default-in var(--ui-motion-status) var(--ui-ease-enter); }
 .connection-account-badge svg { flex: none; }
 .connection-account-inactive { color: var(--muted); }
-.connection-list .connection-account-selection { font-size: 11px; margin: 8px 0 0; color: var(--text); }
 .connection-account-line,.connection-account-choice,.connection-account-actions,.connection-account-toolbar,.connection-account-form { display: flex; align-items: center; gap: 10px; }
 .connection-account-line { justify-content: space-between; }
 .connection-account-choice { min-width: 0; font-size: 13px; cursor: pointer; }

@@ -217,7 +217,7 @@ describe("model refresh API", () => {
   });
   it('includes the exact legacy auth target in the existing abortable browser model request',async()=>{
     const urls:string[]=[],controller=new AbortController();
-    vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBeUndefined();return Response.json({models:catalog});});
+    vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBeInstanceOf(AbortSignal);return Response.json({models:catalog});});
     await getModels(true,undefined,controller.signal,{providerId:'openai',accountId:null});
     expect(urls).toEqual(['/api/models?refresh=1&providerId=openai&accountId=']);
   });

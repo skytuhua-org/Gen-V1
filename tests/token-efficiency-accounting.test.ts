@@ -18,7 +18,7 @@ const raw = { input: 100, output: 20, cacheRead: 45, cacheWrite: 0, reasoning: 5
 const sample = {
   attemptId: 'attempt-one', phase: 'foreground', attemptScope: 'physical_attempt',
   dispatch: 'dispatched', outcome: 'completed', source: 'provider_response',
-  format: 'openai-responses', raw, measurementRef: 'synthetic-provider-response-v1',
+  format: 'openai-responses', raw, pricing: { amount: 0.001, currency: 'USD', version: 'synthetic-pricing-v1' }, measurementRef: 'synthetic-provider-response-v1',
 } as const;
 
 function native() {
@@ -166,6 +166,7 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
   const previous = native();
   const baseline = new Service(store, previous.runtime);
   expect(previous.callbacks.onAttemptUsage).toBeUndefined();
+  expect(previous.callbacks.onNativeAttemptUsage).toBeUndefined();
   await baseline.dispose();
   const run = native();
   const service = new Service(store, run.runtime, { captureModelAttemptUsage: true });
@@ -185,7 +186,11 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
     capture?.({ ...receipt, binding: { ...receipt.binding, accountId: 'wrong-account' }, attemptId: 'wrong-account' });
     capture?.({ ...receipt, binding: { ...receipt.binding, modelId: 'openai/wrong-model' }, attemptId: 'wrong-model' });
     capture?.(receipt);
-    expect(new TaskAttemptEvidenceLog(store).report(current.threadId).totals.dispatched).toBe(1);
+    const nativeCapture = run.callbacks.onNativeAttemptUsage;
+    expect(nativeCapture).toBeTypeOf('function');
+    nativeCapture?.({ ...current, epoch: current.epoch + 1 }, { ...sample, attemptId: 'native-stale-owner' });
+    nativeCapture?.(current, { ...sample, attemptId: 'native-physical' });
+    expect(new TaskAttemptEvidenceLog(store).report(current.threadId).totals.dispatched).toBe(2);
     const snapshot = JSON.stringify(store.snapshot());
     expect(snapshot).not.toContain('privateTaskModelAttempt');
     expect(snapshot).not.toContain(sample.attemptId);
@@ -204,9 +209,10 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
     }
     capture?.({ ...receipt, attemptId: 'outside-teardown' });
     const stopped = new TaskAttemptEvidenceLog(store).report(current.threadId);
-    expect(stopped.attempts).toHaveLength(2);
+    expect(stopped.attempts).toHaveLength(3);
     expect(stopped.attempts.at(-1)).toMatchObject({ outcome: reason === 'stop' ? 'cancelled' : 'failed', dispatch: 'dispatch_uncertain' });
-    expect(stopped.totals).toMatchObject({ dispatched: 1, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
+    expect(stopped.attempts.some(attempt => attempt.cost.derived === 0.001 && attempt.cost.pricingVersion === 'synthetic-pricing-v1')).toBe(true);
+    expect(stopped.totals).toMatchObject({ dispatched: 2, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
 
   } finally {
     await service.dispose();

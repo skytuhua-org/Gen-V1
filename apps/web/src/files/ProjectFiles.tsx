@@ -277,6 +277,18 @@ function ProjectFilesReader({
 	const lines =
 		line && file?.text ? file.text.split(/(\r\n|\r|\n)/) : undefined;
 	const lineIndex = line ? (line - 1) * 2 : -1;
+	const contentCopy =
+		active &&
+		selected &&
+		file &&
+		!editing &&
+		!stale &&
+		!preview.pending &&
+		!preview.error &&
+		!file.binary &&
+		!!file.text
+			? { text: file.text, label: "Copy file contents" }
+			: undefined;
 	const copyTarget =
 		active &&
 		selected &&
@@ -550,6 +562,7 @@ function ProjectFilesReader({
 					body: previewBody,
 				}}
 				copyTarget={copyTarget}
+				contentCopy={contentCopy}
 				limitNote={
 					(folder.value?.entries.length ?? 0) >= 500
 						? "Showing up to 500 entries; more files may exist."

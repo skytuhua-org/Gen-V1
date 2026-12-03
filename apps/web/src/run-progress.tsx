@@ -15,6 +15,9 @@ export const RUN_ACTIVITY_LABELS: Record<string, string> = {
 export const threadWorking = (thread: Thread | undefined | null) =>
   Boolean(thread?.runId) || thread?.status === 'working';
 
+export const runProgressSpeechText = (stalled: boolean, label: string | undefined, fallback: string) =>
+  stalled ? 'Still working.' : label ?? fallback;
+
 export function formatElapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -78,6 +81,8 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
 
   return {
     working,
+    stalled,
+    activityLabel: label,
     statusText: (fallback: string) =>
       stalled ? `Still working, no update for ${formatElapsed(quietFor)}` : label ?? fallback,
     elapsed: working ? Math.max(0, storedElapsed ?? now - startedAt) : 0,
@@ -94,7 +99,7 @@ export function RunProgressCard({ thread, snapshot, onStop }: { thread: Thread |
     <div className="run-progress-card" role="status">
       <RunSpinner size={28} />
       <h1 className="run-progress-title">Working on it…</h1>
-      <p className="run-progress-status" aria-live="polite">{progress.statusText('Thinking')}</p>
+      <p className="run-progress-status" aria-live="polite"><span aria-hidden="true">{progress.statusText('Thinking')}</span><span className="sr-only">{runProgressSpeechText(progress.stalled, progress.activityLabel, 'Thinking')}</span></p>
       <p className="run-progress-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</p>
       <button type="button" className="secondary run-progress-stop" onClick={onStop}>Stop agent</button>
     </div>
@@ -106,7 +111,7 @@ export function RunStrip({ thread, snapshot, onStop }: { thread: Thread | undefi
   return (
     <div className="working-status run-strip" role="status">
       <RunSpinner size={12} />
-      <span className="run-strip-label">{`Agent is working · ${progress.statusText('Working…')}`}</span>
+      <span className="run-strip-label"><span aria-hidden="true">{`Agent is working · ${progress.statusText('Working…')}`}</span><span className="sr-only">{`Agent is working · ${runProgressSpeechText(progress.stalled, progress.activityLabel, 'Working…')}`}</span></span>
       <span className="run-strip-right">
         <span className="run-strip-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</span>
         <button type="button" className="quiet run-strip-stop" onClick={onStop}>Stop</button>

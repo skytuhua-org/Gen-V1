@@ -1511,7 +1511,7 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   expect(state.mounts).toBe(3);
 });
 
-for (const edge of ['center', 'right'] as const) test(`dirty widget ownership survives a sidebar thread drop at ${edge}`, async ({ page }) => {
+for (const edge of ['center', 'top-strip-center', 'right'] as const) test(`dirty widget ownership survives a sidebar thread drop at ${edge}`, async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const state = await host(page, widgetWorkspace()); await page.goto('/');
   const frame = page.frameLocator('iframe.widget-frame');
@@ -1519,9 +1519,11 @@ for (const edge of ['center', 'right'] as const) test(`dirty widget ownership su
   await page.evaluate(() => Object.assign(window, { __dropWidget: document.querySelector('iframe.widget-frame') }));
   const bounds = await page.locator('.split-pane-slot').boundingBox(); expect(bounds).not.toBeNull();
   const dataTransfer = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('application/x-gen-thread', JSON.stringify({ threadId: 'two', binding: { authority: { kind: 'local' }, threadId: 'two' } })); return data; });
-  await page.locator('.split-workspace').dispatchEvent('drop', { dataTransfer, clientX: bounds!.x + (edge === 'center' ? bounds!.width * .5 : bounds!.width - 24), clientY: bounds!.y + bounds!.height * .5 });
+  const clientX = bounds!.x + (edge === 'right' ? bounds!.width - 24 : bounds!.width * .5);
+  const clientY = edge === 'top-strip-center' ? bounds!.y + 10 : bounds!.y + bounds!.height * .5;
+  await page.locator('.split-workspace').dispatchEvent('drop', { dataTransfer, clientX, clientY });
   await expect(page.locator('[data-split-view="thread:two"]')).toBeVisible();
-  if (edge === 'center') await page.getByRole('tab', { name: 'First task', exact: true }).click();
+  if (edge !== 'right') await page.getByRole('tab', { name: 'First task', exact: true }).click();
   else await expect(page.locator('.split-divider')).toHaveCount(1);
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Retain during drop');
   expect(state.mounts).toBe(1); expect(await unloadIsGuarded(page)).toBe(true);
@@ -1638,5 +1640,59 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   await page.keyboard.press('Escape');
   await openDrafts();
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
+});
+
+test('sidebar thread search completes a keyboard loop without leaking Escape', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await input.fill('quiet');
+  await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('x');
+  await expect(input).toHaveValue('x');
+
+  await input.fill('');
+  await second.click();
+  await input.fill('task');
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  const focusRing = await second.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { width: style.outlineWidth, style: style.outlineStyle, offset: style.outlineOffset };
+  });
+  expect(focusRing).toEqual({ width: '2px', style: 'solid', offset: '1px' });
+  await expect(second).toHaveAttribute('tabindex', '0');
+  await expect(first).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-current', 'page');
+
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.locator('.sidebar')).toBeVisible();
+  expect(state.commands.filter(item => item.type === 'run.stop' || item.type === 'conversation.stop')).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
+
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
 });
 

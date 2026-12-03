@@ -47,7 +47,7 @@ import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type DataRecord, type HostCommand, type InputRequest, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -67,7 +67,7 @@ const modelResultSelections: ReadonlyMap<string, ModelResultSelection> = new Map
 import type { ToolEffectRecord, ToolOwner } from "../contracts/tool-effects.ts";
 import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1 } from "../contracts/model-request.ts";
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
-import { TaskAttemptEvidenceLog } from '../runtime/request-metrics.ts';
+import { TaskAttemptEvidenceLog, modelAttemptDigest } from '../runtime/request-metrics.ts';
 import { resolveNewTaskProfile } from '../runtime/request-scheduler.ts';
 import type { ToolLoopFact } from './token-efficiency-loop.ts';
 import { buildToolRegistry, ToolAuthority, type ActorRole } from "./tool-authority.ts";
@@ -169,6 +169,7 @@ export interface ServiceOptions {
   requestContextHooks?:RequestContextHooks;
   memoryExtractionRuntimeFactory?:(job:Readonly<MemoryExtractionJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   memoryExtractionAdmission?:MemoryExtractionAdmission;
+  memoryExtractionTimeoutMs?:number;
   /** Trusted host-approved M04 auxiliary route; absent or null means zero auxiliary dispatch. */
   contextAuxiliaryApproval?:(purpose:ContextAuxiliaryPurpose,ownerThreadId:string)=>ContextAuxiliaryApproval|null;
   contextAuxiliaryRuntimeFactory?:(job:Readonly<ContextAuxiliaryJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
@@ -415,7 +416,7 @@ export class Service {
       },
       runtimeFactory:options.agentWorkRuntimeFactory});
     if(options.captureModelAttemptUsage===true)this.modelAttemptEvidence=new TaskAttemptEvidenceLog(store);
-    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt)}), onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
+    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
@@ -479,7 +480,7 @@ export class Service {
   }
   private memoryHost():ProjectMemoryHost {
     if(this.closed)throw new HarnessError('CANCELLED_RUN','The memory host has closed.');
-    return this.memoryHostInstance??=new ProjectMemoryHost(this.store,{extractionFactory:this.options.memoryExtractionRuntimeFactory,extractionAdmission:this.options.memoryExtractionAdmission,
+    return this.memoryHostInstance??=new ProjectMemoryHost(this.store,{extractionFactory:this.options.memoryExtractionRuntimeFactory,extractionAdmission:this.options.memoryExtractionAdmission,extractionTimeoutMs:this.options.memoryExtractionTimeoutMs,
       readFileSource:(owner,ref)=>this.sourceWorkbench.retainedFile({logicalOwner:owner,ref}),
       canExtract:()=>!this.closed&&!this.updateClosing&&!this.predictionMutations&&!this.store.all<Thread>('thread').some(thread=>!!thread.runId||thread.status==='working'||thread.status==='awaiting_input'),
       beforeExtract:async()=>{if(this.reviewing)await this.cancelReview();},
@@ -2495,6 +2496,18 @@ export class Service {
   }
   private flushDeltas(threadId: string): void {
     for (const [key, buffer] of this.deltaBuffers) if (buffer.threadId === threadId) this.flushDelta(key);
+  }
+  private recordNativeTaskAttemptUsage(ctx: RunContext, receipt: NativeAttemptUsageV1): void {
+    if(this.closed||!this.modelAttemptEvidence)return;
+    const thread=this.store.get<Thread>('thread',ctx.threadId);
+    if(!thread?.modelId)return;
+    this.recordTaskAttemptUsage({
+      ...receipt,version:1,taskKey:thread.id,requestId:ctx.runId,parentAttemptId:null,
+      owner:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},
+      binding:{providerId:modelProvider(thread.modelId),modelId:thread.modelId,accountId:thread.accountId??null,
+        configDigest:modelAttemptDigest(JSON.stringify([thread.modelId,thread.thinkingLevel??null]))},
+      reportedCurrency:null,pricing:receipt.pricing??null,estimate:null,
+    });
   }
   private recordTaskAttemptUsage(receipt: AttemptUsageInputV1): void {
     if(this.closed||!this.modelAttemptEvidence)return;

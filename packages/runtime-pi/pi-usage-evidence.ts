@@ -1,15 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 
 type Stream = AgentSession['agent']['streamFunction'];
-type Model = Pick<Parameters<Stream>[0], 'provider' | 'id' | 'api' | 'baseUrl'>;
+type Model = Pick<Parameters<Stream>[0], 'provider' | 'id' | 'api' | 'baseUrl' | 'cost'>;
 type Phase = AttemptUsageInputV1['phase'];
 type Outcome = AttemptUsageInputV1['outcome'];
 type Raw = AttemptUsageInputV1['raw'];
 
 export type PiAttemptUsage = Pick<AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'
 > & { providerId: string; modelId: string };
 
 const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
@@ -19,6 +19,24 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
 const rawCounter = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null;
 const sameModel = (left: Model, right: Model): boolean =>
   left.provider === right.provider && left.api === right.api && left.id === right.id && left.baseUrl === right.baseUrl;
+
+
+const finiteRate = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+function derivedPricing(selected: Model, raw: Raw): AttemptUsageInputV1['pricing'] {
+  const cost = object(selected.cost);
+  const rates = [cost?.input, cost?.output, cost?.cacheRead, cost?.cacheWrite].map(finiteRate);
+  if (rates.some(value => value === null)) return null;
+  const [inputRate, outputRate, cacheReadRate, cacheWriteRate] = rates as number[];
+  const counters = [raw.input, raw.output, raw.cacheRead, raw.cacheWrite];
+  if (counters.some(value => value === null || !Number.isSafeInteger(value) || value < 0)) return null;
+  const [input, output, cacheRead, cacheWrite] = counters as number[];
+  const uncached = input - cacheRead;
+  if (uncached < 0) return null;
+  const amount = (uncached * inputRate + cacheRead * cacheReadRate + cacheWrite * cacheWriteRate + output * outputRate) / 1_000_000;
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  const version = `pi-openai-cost-${createHash('sha256').update(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).digest('hex').slice(0, 16)}`;
+  return { amount, currency: 'USD', version };
+}
 
 function responseUsage(value: unknown): Raw {
   const usage = object(value);
@@ -50,7 +68,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
-      raw: { ...absentUsage }, measurementRef: 'pi-ai@1.4.0:opaque-dispatch-coverage',
+      raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.4.0:opaque-dispatch-coverage',
     };
     publish(coverage);
     const active = new Map<string, PiAttemptUsage>();
@@ -71,7 +89,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
         receipt = {
           ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'physical_attempt',
           dispatch: 'dispatched', outcome: 'unknown', source: 'provider_response', format: 'openai-responses',
-          raw: { ...absentUsage }, measurementRef: 'pi-ai@1.4.0:openai@7.19.0:responses-provider-stream',
+          raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.4.0:openai@7.19.0:responses-provider-stream',
         };
         if (type === 'response.created') {
           active.set(id, receipt);
@@ -81,7 +99,8 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
       }
       if (type === 'response.created') return;
       active.delete(id);
-      publish({ ...receipt, outcome: type === 'response.completed' ? 'completed' : 'failed', raw: responseUsage(response?.usage) });
+      const raw = responseUsage(response?.usage);
+      publish({ ...receipt, outcome: type === 'response.completed' ? 'completed' : 'failed', raw, pricing: derivedPricing(selected, raw) });
     };
     const settle = (outcome: Outcome) => {
       if (outcome === 'unknown') return;

@@ -41,7 +41,7 @@ export function createCapabilityFlags<K extends string>(definitions: readonly Ca
 // M02 flag set: the single process registry the host owns. Both flags gate the
 // M02 authority gate / effect ledger and stay off until coverage and regression
 // gates pass.
-export const M02_FLAG_KEYS = ["audit.effectsV1", "security.authorityV1"] as const;
+const M02_FLAG_KEYS = ["audit.effectsV1", "security.authorityV1"] as const;
 export type M02FlagKey = (typeof M02_FLAG_KEYS)[number];
 
 // M04 flag set: context compiler observation, progressive tool disclosure and
@@ -76,7 +76,7 @@ export function createToolProgramFlags(overrides?: Partial<Record<M12FlagKey, bo
 export const M04_CORE_FLAG_KEYS = ["context.compilerV1"] as const;
 export type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 
-export const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
+const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
 export type M05FlagKey = (typeof M05_FLAG_KEYS)[number];
 
 // M09 flag set: typed multi-agent work. The single key admits the
@@ -88,7 +88,7 @@ export type M09FlagKey = (typeof M09_FLAG_KEYS)[number];
 // M11 flag set: model transport. Instrumentation ships on; the optimizer
 // surfaces each stay behind its own key until paired cold/repeated evidence,
 // account isolation and cancellation tests pass.
-export const M11_FLAG_KEYS = [
+const M11_FLAG_KEYS = [
   "models.requestMetricsV1",
   "models.publicStreamingV1",
   "models.statelessPoolExperimentV1",
@@ -118,7 +118,7 @@ export type M10FlagKey = (typeof M10_FLAG_KEYS)[number];
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
 // keeps its own key and its own proof; one core test never unlocks both.
-export const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
+const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
 export type M16FlagKey = (typeof M16_FLAG_KEYS)[number];
 
 // M13 flag set: isolated extension worker lane. Activation requires an M03
@@ -136,14 +136,14 @@ export type M17FlagKey = (typeof M17_FLAG_KEYS)[number];
 // M18 flag set: CI failure log excerpts and one-click fix-with-agent sends.
 // Off until the host excerpt/redaction proof and the quoted-data send path
 // carry their own evidence; no route or UI unlocks before it.
-export const M18_FLAG_KEYS = ["workspace.ciFixV1"] as const;
+const M18_FLAG_KEYS = ["workspace.ciFixV1"] as const;
 export type M18FlagKey = (typeof M18_FLAG_KEYS)[number];
 
 // Publish flag set: one reviewed thread action that commits the managed
 // worktree's changes, pushes its branch and opens a draft pull request.
 // Off until the publish review, fenced operation steps and recovery slices
 // each land their own proof; no milestone claims this key yet.
-export const PUBLISH_FLAG_KEYS = ["workspace.publishV1"] as const;
+const PUBLISH_FLAG_KEYS = ["workspace.publishV1"] as const;
 export type PublishFlagKey = (typeof PUBLISH_FLAG_KEYS)[number];
 
 // Data flag set: database browser. Connections, schema browsing, read-only
