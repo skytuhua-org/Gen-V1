@@ -148,6 +148,9 @@ export class VerificationHostFixture {
         queueMicrotask(() => {void (async () => {
           callbacks.onEvent({...input, type: 'usage', usage: {inputTokens: 5, outputTokens: 5}});
           await callbacks.onTool({name: 'qa_run', args: {}}, input);
+          await callbacks.onTool({name: 'qa_observe', args: {finding: {findingId: 'contract-review', path: 'app.ts', line: 1,
+            observation: 'The approved source contract is advisory-reviewed.', impact: 'A drifted contract can invalidate verification evidence.',
+            reproduction: 'Inspect app.ts line 1 under the approved source cut.'}}}, input);
           await callbacks.onTool({name: 'qa_result', args: {output: {outcome: 'COMPLETED', summary: 'Injected advisory review only.', evidenceRefs: [], requirementIds: ['contract-check'], observations: []}}}, input);
         })().catch(error => {observation.error = error instanceof Error ? error.message : String(error); callbacks.onEvent({...input, type: 'error'});});});
       }, followUp: async () => {throw Error('The QA fixture does not permit steering.');}, cancel: async () => {observation.cancelled++;},

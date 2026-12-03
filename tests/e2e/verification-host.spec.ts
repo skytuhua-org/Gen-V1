@@ -114,6 +114,8 @@ test('ordinary approval records injected checks and advisory QA; primary convers
   expect(host.launches).toEqual([expect.objectContaining({executionId: intent.executionId, argv: ['check'], terminated: true})]);
   expect(host.qa).toEqual([expect.objectContaining({policy: ['qa_run', 'qa_observe', 'qa_context', 'qa_result'], disposed: 1, error: null})]);
   expect(host.store.all('verificationQaReview')).toEqual([expect.objectContaining({executionId: intent.executionId, evidenceQuality: 'ADVISORY', observedTokens: 10})]);
+  expect(host.store.all('securityFinding')).toEqual([expect.objectContaining({findingId: 'contract-review', status: 'OPEN', evidenceQuality: 'ADVISORY',
+    source: expect.objectContaining({path: 'app.ts', line: 1}), provenance: expect.objectContaining({executionId: intent.executionId})})]);
   await expect.poll(async () => (await readVerification(page, thread.id)).label).toBe('VERIFIED');
   const first = await readVerification(page, thread.id);
   await receipt(info, 'recorded-evidence-http.json', first);
@@ -123,6 +125,15 @@ test('ordinary approval records injected checks and advisory QA; primary convers
   // Deliberately stays in the real primary conversation, never a panel fixture.
   await expect(panel(page)).toBeVisible();
   await expect(panel(page).getByText('Verified', {exact: true})).toBeVisible();
+  expect(first.findings.rows).toEqual([expect.objectContaining({findingId: 'contract-review', path: 'app.ts', line: 1, sourceState: 'CURRENT', status: 'OPEN', reproductionRecorded: true})]);
+  const findings = panel(page).getByRole('region', {name: 'Security findings', exact: true});
+  await expect(findings).toContainText('app.ts:1');
+  await expect(findings).toContainText('Current');
+  await expect(findings).toContainText('Read-only local source review under operation');
+  await expect(findings).toContainText('The approved source contract is advisory-reviewed.');
+  await expect(findings).toContainText('Recorded (not executable here)');
+  await expect(findings).toContainText('Advisory: recorded observation, not an executed check');
+  await page.screenshot({path: info.outputPath('verification-security-finding-current.png'), fullPage: true});
   await panel(page).getByRole('button', {name: `Check details for ${observed.checkId} (contract-check)`, exact: true}).click();
   const log = page.getByLabel('Retained log', {exact: true});
   await expect(log).toHaveText(INJECTED_LOG);
@@ -146,10 +157,13 @@ test('ordinary approval records injected checks and advisory QA; primary convers
 
   await writeFile(host.sourcePath, VERIFICATION_CHANGED_SOURCE);
   await expect.poll(async () => (await readVerification(page, thread.id)).rows.find(row => row.checkId === observed.checkId)?.freshness).toBe('STALE');
+  await expect.poll(async () => (await readVerification(page, thread.id)).findings.rows.find(row => row.findingId === 'contract-review')?.sourceState).toBe('STALE');
   await expect(panel(page)).toContainText('Stale results');
+  await expect(findings).toContainText('Stale: source edited since recording');
   await expect(page.getByLabel('Recorded outcome', {exact: true})).toHaveText('PASS');
   await expect(page.getByLabel('Current freshness', {exact: true})).toHaveText('STALE');
   await page.screenshot({path: info.outputPath('verification-stale-source.png'), fullPage: true});
+  await page.screenshot({path: info.outputPath('verification-security-finding-stale.png'), fullPage: true});
 
   await panel(page).getByRole('button', {name: 'Rerun checks', exact: true}).click();
   await expect.poll(() => host.store.all<Operation>('operation', thread.id).filter(value => value.kind === 'verification.run' && value.id !== operation.id).length).toBe(1);
