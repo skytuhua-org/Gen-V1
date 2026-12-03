@@ -141,15 +141,13 @@ const requirementAssessmentSchema = z.enum(['VERIFIED', 'FAILED', 'UNVERIFIED', 
 const completionLabelSchema = z.enum(['VERIFIED', 'COMPLETED_UNVERIFIED', 'FAILED', 'BLOCKED']);
 export type CompletionLabel = z.infer<typeof completionLabelSchema>;
 
-export const sourceCutV1Schema = z.strictObject({
+const sourceCutV1Schema = z.strictObject({
   headSha: sha1.nullable(),
   codeDigest: sha256HexSchema,
   dependencyDigest: sha256HexSchema,
   environmentId: boundedText(200),
   recordedAt: isoTimestamp,
 });
-export type SourceCutV1 = z.infer<typeof sourceCutV1Schema>;
-
 const assessedRequirementSchema = z.strictObject({
   id: boundedText(200),
   checkRefs: z.array(boundedText(200)).max(64),

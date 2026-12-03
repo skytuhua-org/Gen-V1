@@ -18,7 +18,7 @@ export type BranchModelBindingV1 = z.infer<typeof branchModelBindingV1Schema>;
 /** Host-captured immutable cut. `sequence` is the host event-log position at
  * capture time; `revisionDigest` binds the ordered [id:revision] message set.
  * It never claims a native engine checkpoint. */
-export const sourceCutV1Schema = z.strictObject({
+const sourceCutV1Schema = z.strictObject({
   sequence: z.number().int().nonnegative(),
   messageCount: z.number().int().nonnegative(),
   revisionDigest: Sha256Hex,
