@@ -1,6 +1,6 @@
 import {afterAll, beforeAll, describe, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, expect, type Browser, type Page} from '@playwright/test';
+import {createBundledBrowser} from './fixtures/bundled-browser.ts';
+import {expect, type Browser, type Page} from '@playwright/test';
 
 type FixtureWindow = Window & typeof globalThis & {__sent: {id: string; payload: Record<string, any>}[]; __failList: boolean; __failCreate: boolean};
 
@@ -42,10 +42,7 @@ createRoot(document.getElementById('root')).render(<AgentWorkPanel threadId="thr
 
 describe('AgentWorkPanel admission UI', () => {
   let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
+  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
   afterAll(async () => { await browser?.close(); }, 45000);
   async function open(): Promise<Page> {
     const page = await browser.newPage();

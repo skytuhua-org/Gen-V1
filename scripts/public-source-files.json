@@ -4243,6 +4243,7 @@
     "tests/file-checkpoints-history-empty.test.ts",
     "tests/file-checkpoints.test.ts",
     "tests/files-display-path.test.ts",
+    "tests/fixtures/bundled-browser.ts",
     "tests/fixtures/ci-logs/blob-missing.xml",
     "tests/fixtures/ci-logs/failed-job.txt",
     "tests/fixtures/deferred.ts",
