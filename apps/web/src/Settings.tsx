@@ -190,7 +190,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
     const reject = (message: string) => { setConflict(null); setError(message); };
     if (!modified) {
       if (event.key === 'Escape' && action === 'stop') { commit('Escape'); return; }
-      if (/^F(?:[1-9]|1[0-2])$/.test(key)) { commit(key); return; }
+      if (/^F(?:[1-9]|1[0-2])$/.test(key)) { if (!desktop && isReservedChord(key)) return reject('Chrome keeps that shortcut. Pick another.'); commit(key); return; }
       return reject(reserved ? "That key can't be a shortcut." : 'Add a modifier: shortcuts must use Ctrl, Alt or Shift.');
     }
     if (reserved) return reject("That key can't be a shortcut.");

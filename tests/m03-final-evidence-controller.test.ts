@@ -6,7 +6,7 @@ import type { CommandEvidence } from '../packages/contracts/implementation-evide
 import { gitBlobSha, REQUIRED_NATIVE_PROOF_CASE_IDS } from '../packages/core/windows-appcontainer-host-config.ts';
 import {
   auditExistingM03Bundles, checkLegacyRecord, consumeM03FinalBundle, evaluateM03FinalEvidence, LEGACY_M03_RECORD, M03_BOUND_SOURCES,
-  matchesRequiredCommand, publishM03FinalBundle, REQUIRED_PACKAGED_CASE_IDS, REQUIRED_VALIDATION_COMMANDS, REQUIRED_WIRING_TEST_FILES,
+  matchesRequiredCommand, NATIVE_PROOF_SCHEMA_VERSION, publishM03FinalBundle, REQUIRED_PACKAGED_CASE_IDS, REQUIRED_VALIDATION_COMMANDS, REQUIRED_WIRING_TEST_FILES,
   repositoryIo, type ControllerIo, type M03FinalInputs,
 } from '../scripts/m03-final-evidence-controller.ts';
 
@@ -38,7 +38,7 @@ function fixture() {
   const launcherSha256 = sha256(files.get(LAUNCHER)!);
   files.set(LOCK, json({ schemaVersion: 3, auditAncestorSha: BASE, executionBaseSha: BASE, inspectedPaths: Object.values(M03_BOUND_SOURCES).map(path => ({ path, blobSha: blob(path) })), publicContracts: [], acceptedDependencyCommits: [], approvedDrift: [] }));
   const native = {
-    schemaVersion: 2, proofKind: 'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK', nativeTokenProof: true, backendId: 'windows-appcontainer-v1', candidateOnly: true,
+    schemaVersion: NATIVE_PROOF_SCHEMA_VERSION, proofKind: 'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK', nativeTokenProof: true, backendId: 'windows-appcontainer-v1', candidateOnly: true,
     reviewerApproval: false, status: 'PASS', startedAt: '2030-01-01T00:01:00.000Z', completedAt: '2030-01-01T00:02:00.000Z', gitHead: BASE, worktreeCleanBeforeProof: true,
     host: { platform: 'win32', osRelease: OS }, hostTokenContext: token,
     approvedConfiguration: { backendId: 'windows-appcontainer-v1', launcherSha256, launcherSourceBlobSha: blob(M03_BOUND_SOURCES.launcherSourceBlobSha),
@@ -47,11 +47,14 @@ function fixture() {
   };
   const packaged = {
     schemaVersion: 1, proofKind: 'WINDOWS_APPCONTAINER_PACKAGED_LAUNCHER_NO_NETWORK', backendId: 'windows-appcontainer-v1', nativeTokenProof: true,
+    candidateOnly: true, independentSecurityReview: 'ABSENT', operatorSourceLockApproval: 'ABSENT', networkPolicy: 'none only; allowlist fails closed',
     reviewerApproval: false, activates: false, status: 'PASS', harness: { gitBlobSha: blob(M03_BOUND_SOURCES.packagedHarnessBlobSha) },
     packagedBinding: {
       gitHead: BASE, trackedWorktreeClean: true, inputs: { ok: true, launcherSha256 },
       sourceBlobs: (['launcherSourceBlobSha', 'backendSourceBlobSha', 'proofScriptBlobSha'] as const).map(field => ({ field, path: M03_BOUND_SOURCES[field], gitHead: blob(M03_BOUND_SOURCES[field]), match: true })),
       hostConfigBlob: { path: M03_BOUND_SOURCES.hostConfigBlobSha, gitHead: blob(M03_BOUND_SOURCES.hostConfigBlobSha), match: true },
+      hostRuntimeBlobs: (['serverMainBlobSha', 'serverHostBlobSha', 'approvalFenceBlobSha', 'approvalHostBlobSha', 'approvalVerifierBlobSha', 'installCustodyBlobSha', 'trustedModuleResolutionBlobSha', 'trustedModuleResolutionPreloadBlobSha'] as const)
+        .map(field => ({ path: M03_BOUND_SOURCES[field], gitHead: blob(M03_BOUND_SOURCES[field]), present: true, match: true })),
       rebuild: { matchesPackaged: true }, installed: { launcherSha256, sameLauncherAsUnpacked: true },
     },
     matrixRun: { startedAt: '2030-01-01T00:04:00.000Z', completedAt: '2030-01-01T00:05:00.000Z', osRelease: OS, launcherSha256, hostTokenContext: token },
@@ -131,6 +134,17 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
     expect(codes(result.issues)).toEqual(expect.arrayContaining(['STALE_PROOF_BASE', 'PLATFORM_MISMATCH', 'PRIVILEGED_PROOF_TOKEN', 'EXECUTABLE_DIGEST_MISMATCH']));
   });
 
+  it('requires every packaged host-runtime source to be present and bound to the current blob', () => {
+    const { files, native, packaged } = fixture();
+    const missing = { ...packaged, packagedBinding: { ...packaged.packagedBinding, hostRuntimeBlobs: packaged.packagedBinding.hostRuntimeBlobs.filter((row: { path: string }) => row.path !== M03_BOUND_SOURCES.installCustodyBlobSha) } };
+    let result = evaluateM03FinalEvidence(inputsFor(files, native, missing), memoryIo(files));
+    expect(codes(result.issues)).toContain('STALE_HOST_RUNTIME_SOURCE');
+    expect(phaseStatus(result, 'packaged-launcher-proof')).toBe('BLOCKED');
+    const staleRows = packaged.packagedBinding.hostRuntimeBlobs.map((row: { path: string; gitHead: string; present: boolean; match: boolean }) => row.path === M03_BOUND_SOURCES.trustedModuleResolutionBlobSha ? { ...row, gitHead: '0'.repeat(40) } : row);
+    result = evaluateM03FinalEvidence(inputsFor(files, native, { ...packaged, packagedBinding: { ...packaged.packagedBinding, hostRuntimeBlobs: staleRows } }), memoryIo(files));
+    expect(codes(result.issues)).toContain('STALE_HOST_RUNTIME_SOURCE');
+  });
+
   it('never turns BLOCKED or INCONCLUSIVE rows into PASS and checks the recorded roll-up', () => {
     const { files, native, packaged } = fixture();
     const extra = [...packaged.cases, { caseId: 'restart-approval-revocation', kind: 'LIFECYCLE', status: 'BLOCKED' }];
@@ -148,8 +162,11 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
   it('requires the exact trusted-layout, junction, pair and firewall packaged rows', () => {
     for (const id of ['trusted-layout-custody', 'per-user-install-custody-held', 'trusted-layout-user-write-denied', 'trusted-layout-removed',
       'runtime-junction-create', 'host-junction-swap-midrun', 'preexisting-junction-refused', 'concurrent-second-user-staging-B-kill-first-A',
-      'concurrent-kill-isolation-kill-first-B', 'negative-control-tcp-public', 'firewall-state-restored']) expect(REQUIRED_PACKAGED_CASE_IDS).toContain(id);
+      'concurrent-kill-isolation-kill-first-B', 'negative-control-tcp-public', 'firewall-state-restored', 'secret-ref-revocation-isolation',
+      'approval-absent-no-launch', 'approval-unverified-no-launch', 'approval-verified-launch', 'live-statement-revocation', 'restart-no-resurrection',
+      'anchor-removal-fences', 'epoch-floor-revocation', 'key-revocation', 'approval-ledger-recorded', 'stores-preserved-after-revocation', 'synthetic-anchor-removed']) expect(REQUIRED_PACKAGED_CASE_IDS).toContain(id);
     expect(REQUIRED_PACKAGED_CASE_IDS).not.toContain('junction-swap');
+    expect(REQUIRED_PACKAGED_CASE_IDS).not.toContain('restart-approval-revocation');
     expect(new Set(REQUIRED_PACKAGED_CASE_IDS).size).toBe(REQUIRED_PACKAGED_CASE_IDS.length);
     const { files, native, packaged } = fixture();
     const without = packaged.cases.filter(row => !row.caseId.startsWith('trusted-layout-'));
