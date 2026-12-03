@@ -441,7 +441,6 @@ async function main() {
       for (let attempt = 0; attempt < 200 && !started; attempt++) { started = parseProbe((await launched.log()).text); if (!started) await pause(50); }
       await launched.terminate();
       killLog = (await launched.log()).text;
-      const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
       const childPid = Number(started?.childPid ?? 0);
       const leaks = Object.values(sddlSnapshot([], [workspace])).filter(value => value.includes(sid)).length;
       const stagingLeft = (await readdir(staging)).filter(name => name !== 'ledger').length;
@@ -465,7 +464,6 @@ async function main() {
       tool('taskkill', ['/pid', String(launcher.pid), '/f']);
       await new Promise(accept => launcher.once('exit', accept));
       await pause(500);
-      const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
       const orphan = {workloadAlive: status?.pid ? alive(Number(status.pid)) : null, aceLeft: Object.values(sddlSnapshot([crashRoot], [])).some(value => value.includes(sid)), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger'))};
       const sweep = await sweepWindowsAppContainerOrphans(built.artifact, crashStaging);
       const swept = {aceLeft: Object.values(sddlSnapshot([], [crashRoot])).some(value => value.includes(sid)), mappingLeft: mappingExists(sid), ledgerLeft: existsSync(join(ledger, profile + '.ledger')), sweptCount: sweep.swept};
