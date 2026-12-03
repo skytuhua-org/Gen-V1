@@ -1,0 +1,551 @@
+# pnpm test at main c3e247f2c2684c9e6f77fd11b6c535f507076378 (linux-x64, Node v24.11.1, pnpm 10.30.3)
+# bounded extract of full log sha256 a616d72cb5492f3cddedea9590198e6a0af53ca49883fe744485169e06ea954b (384546 bytes, not committed)
+ Test Files  113 failed | 601 passed | 7 skipped (721)
+      Tests  360 failed | 8120 passed | 465 skipped (8945)
+   Duration  319.56s (tests 83%, import 15%, transform 2%)
+# failed files (113)
+❯ tests/source-workbench-host-v3.test.ts (62 tests | 1 failed | 3 skipped) 3219ms
+❯ tests/rename-recovery-v3.test.ts (27 tests | 15 failed) 448ms
+❯ tests/skill-invocation.test.ts (36 tests | 36 failed) 179ms
+❯ tests/workspace-action-outcomes.test.ts (30 tests | 28 failed) 1627ms
+❯ tests/checkpoint-restore-v3.test.ts (26 tests | 18 failed | 2 skipped) 263ms
+❯ tests/interactive-control-decisions-v6.test.ts (22 tests | 1 failed) 459ms
+❯ tests/path-access.test.ts (32 tests | 11 failed) 1656ms
+❯ tests/capabilities.test.ts (24 tests | 13 failed) 1350ms
+❯ tests/task-memory-recovery.test.ts (4 tests | 1 failed) 1093ms
+❯ tests/hermes-service.test.ts (19 tests | 10 failed) 1043ms
+❯ tests/runtime-router.test.ts (23 tests | 3 failed) 162ms
+❯ tests/personal-visuals-ui.test.ts (7 tests | 7 failed) 943ms
+❯ tests/code-review-comparisons.test.ts (13 tests | 12 failed) 659ms
+❯ tests/hermes-original-integration.test.ts (4 tests | 1 failed | 3 skipped) 45ms
+❯ tests/private-git-family.test.ts (24 tests | 13 failed) 949ms
+❯ tests/git-history.test.ts (16 tests | 5 failed) 1945ms
+❯ tests/inbox-presentation.test.ts (16 tests | 6 failed) 1399ms
+❯ tests/project-search-host.test.ts (52 tests | 1 failed) 22004ms
+❯ tests/service.test.ts (20 tests | 2 failed) 584ms
+❯ tests/workspace-action-outcome-routes.test.ts (11 tests | 11 failed) 719ms
+❯ tests/skill-catalog.test.ts (23 tests | 19 failed) 166ms
+❯ tests/integration-mcp.test.ts (15 tests | 5 failed) 15898ms
+❯ tests/selective-commit-v3.test.ts (13 tests | 13 failed) 475ms
+❯ tests/manual-edit-host.test.ts (15 tests | 9 failed) 648ms
+❯ tests/packaged-providers.test.ts (15 tests | 1 failed) 1989ms
+❯ tests/desktop-host.test.ts (15 tests | 2 failed) 6474ms
+❯ tests/project-memory-preparation-ui.test.ts (16 tests | 2 failed) 794ms
+❯ tests/skills-integration.test.ts (11 tests | 9 failed) 1254ms
+❯ tests/project-tools.test.ts (9 tests | 6 failed) 550ms
+❯ tests/server.test.ts (14 tests | 1 failed) 1146ms
+❯ tests/account-parity.test.ts (11 tests | 11 failed) 259ms
+❯ tests/git-sync.test.ts (9 tests | 9 failed) 408ms
+❯ tests/managed-git-family.test.ts (16 tests | 4 failed) 546ms
+❯ tests/integration-context7-unit.test.ts (17 tests | 2 failed) 112ms
+❯ tests/wo8-color-pairing.test.ts (13 tests | 1 failed) 958ms
+❯ tests/integration-host.test.ts (9 tests | 1 failed) 2085ms
+❯ tests/review-host.test.ts (10 tests | 2 failed) 15389ms
+❯ tests/expanded-review-fixtures.test.ts (11 tests | 1 failed) 2695ms
+❯ tests/project-trust-v3.test.ts (9 tests | 1 failed) 80ms
+❯ tests/dev-plugin-runtime.test.ts (3 tests | 1 failed) 9729ms
+❯ tests/account-profile.test.ts (10 tests | 4 failed) 33ms
+❯ tests/run-progress.test.ts (7 tests | 2 failed) 150ms
+❯ tests/cursor-sdk-mcp-metadata.test.ts (4 tests | 1 failed) 1507ms
+❯ tests/hermes-host.test.ts (1 test | 1 failed) 447ms
+❯ tests/hermes-client.test.ts (13 tests | 8 failed) 10347ms
+❯ tests/database-inspection-staging.test.ts (4 tests | 3 failed) 20471ms
+❯ tests/integrations.test.ts (5 tests | 1 failed) 729ms
+❯ tests/code-review-reader.test.ts (16 tests | 1 failed) 37ms
+❯ tests/skill-catalog-apps.test.ts (4 tests | 2 failed) 55ms
+❯ tests/hermes-multi-original.test.ts (1 test | 1 failed) 17ms
+❯ tests/skill-catalog-http.test.ts (2 tests | 1 failed) 268ms
+❯ tests/context7-launch-errors.test.ts (3 tests | 1 failed) 56ms
+❯ tests/plugin-validation-policy.test.ts (2 tests | 1 failed) 6848ms
+❯ tests/m05-evidence-log-bound.test.ts (1 test | 1 failed) 252ms
+❯ tests/resource-tree.test.ts (1 test | 1 failed) 149ms
+❯ tests/cursor-offline-executor.test.ts (3 tests | 1 failed) 213ms
+❯ tests/git-metadata-guard.test.ts (1 test | 1 failed) 18ms
+❯ tests/account-login.test.ts (6 tests | 3 failed) 60081ms
+❯ tests/github-workspace.test.ts (47 tests | 31 failed) 300735ms
+❯ tests/widget-isolation.test.ts (22 tests | 16 skipped) 5450ms
+❯ tests/artifact-settle.test.ts (11 tests | 11 skipped) 885ms
+❯ tests/sidebar-filter-a11y.test.ts (6 tests | 6 skipped) 341ms
+❯ tests/gesture-cleanup.test.ts (24 tests | 24 skipped) 805ms
+❯ tests/feedback-primitives.test.ts (19 tests | 19 skipped) 303ms
+❯ tests/plugin-frame-custody.test.ts (8 tests | 8 skipped) 1010ms
+❯ tests/composer-commands.test.ts (18 tests | 11 skipped) 355ms
+❯ tests/plugin-tools-dock.test.ts (12 tests | 12 skipped) 870ms
+❯ tests/task-memory.test.ts (9 tests | 5 skipped) 696ms
+❯ tests/credential-entry-ime.test.ts (17 tests | 17 skipped) 426ms
+❯ tests/ime-artifact-dismissal.test.ts (15 tests | 15 skipped) 299ms
+❯ tests/web-panel-surfaces.test.ts (7 tests | 7 skipped) 136ms
+❯ tests/widget-action-owner.test.ts (12 tests | 12 skipped) 293ms
+❯ tests/web-guard-panels.test.ts (7 tests | 7 skipped) 373ms
+❯ tests/task-action-ownership.test.ts (6 tests | 6 skipped) 117ms
+❯ tests/loading-state.test.ts (7 tests | 7 skipped) 419ms
+❯ tests/agents-workspace-grid.test.ts (6 tests | 6 skipped) 442ms
+❯ tests/widget-checkpoint-revision.test.ts (5 tests | 5 skipped) 313ms
+❯ tests/view-loading-state.test.ts (12 tests | 12 skipped) 103ms
+❯ tests/artifact-draft-recovery.test.ts (2 tests | 2 skipped) 579ms
+❯ tests/agent-work-panel.test.ts (3 tests | 3 skipped) 371ms
+❯ tests/agent-work-admission-ui.test.ts (2 tests | 2 skipped) 418ms
+❯ tests/paired-devices-panel.test.ts (5 tests | 5 skipped) 159ms
+❯ tests/plugin-floating-owner-browser.test.ts (4 tests | 4 skipped) 257ms
+❯ tests/content-motion.test.ts (6 tests | 6 skipped) 375ms
+❯ tests/notes-delete-confirm.test.ts (9 tests | 5 skipped) 295ms
+❯ tests/overlay-motion.test.ts (17 tests | 17 skipped) 11ms
+❯ tests/toast-composer-clearance.test.ts (8 tests | 8 skipped) 291ms
+❯ tests/composer-commands-keys.test.ts (3 tests | 3 skipped) 394ms
+❯ tests/workspace-tabstrip.test.ts (3 tests | 3 skipped) 359ms
+❯ tests/widget-committed-owner.test.ts (3 tests | 3 skipped) 431ms
+❯ tests/composer-commands-empty.test.ts (5 tests | 5 skipped) 342ms
+❯ tests/composer-attachments-a11y.test.ts (5 tests | 5 skipped) 351ms
+❯ tests/startup-feedback.test.ts (8 tests | 8 skipped) 16ms
+❯ tests/saved-drafts-suspended-audit.test.ts (2 tests | 2 skipped) 317ms
+❯ tests/side-draft-owner.test.ts (4 tests | 4 skipped) 404ms
+❯ tests/project-context-committed-action.test.ts (5 tests | 5 skipped) 86ms
+❯ tests/composer-commands-a11y.test.ts (3 tests | 3 skipped) 360ms
+❯ tests/pull-requests-body.test.ts (3 tests | 3 skipped) 771ms
+❯ tests/task-memory-note-age.test.ts (5 tests | 5 skipped) 276ms
+❯ tests/task-table-controls-dom.test.ts (3 tests | 3 skipped) 301ms
+❯ tests/conversation-find-empty.test.ts (4 tests | 4 skipped) 316ms
+❯ tests/task-memory-trim-parity.test.ts (2 tests | 2 skipped) 279ms
+❯ tests/action-menu-tab.test.ts (3 tests | 3 skipped) 298ms
+❯ tests/source-selection-dom-v3.test.ts (5 tests | 1 skipped) 66ms
+❯ tests/update-control-a11y.test.ts (2 tests | 2 skipped) 307ms
+❯ tests/project-action-owner.test.ts (4 tests | 4 skipped) 422ms
+❯ tests/rename-dialog-focus.test.ts (2 tests | 2 skipped) 318ms
+❯ tests/artifact-restoring.test.ts (3 tests | 3 skipped) 9ms
+❯ tests/error-action.test.ts (3 tests | 3 skipped) 14ms
+❯ tests/table-overflow.test.ts (1 test | 1 skipped) 76ms
+❯ tests/files-read-commit-owner.test.ts (2 tests | 2 skipped) 137ms
+❯ tests/chat-gesture-audit.test.ts (1 test | 1 skipped) 387ms
+❯ tests/workspace-error-padding.test.ts (2 tests | 2 skipped) 10ms
+# failed cases
+tests/account-login.test.ts > does not admit a successor sign-in when an expired lease still has a live owner
+tests/account-login.test.ts > reserves the exact named profile for sign-in and releases it after a failed native login
+tests/account-login.test.ts > retains a durable account hold when native login shutdown is unconfirmed
+tests/account-parity.test.ts > delegates through Service using the parent account after future defaults change before asynchronous child creation
+tests/account-parity.test.ts > inherits the parent account for a new side conversation while defaults change before and during startup
+tests/account-parity.test.ts > keeps claude-code task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps cursor-sdk task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps gemini-cli task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps github-copilot task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps kimi-coding task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps openai task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps openai-codex task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps opencode-go task routing through compaction and history-aware recovery after its default changes
+tests/account-parity.test.ts > keeps xai task routing through compaction and history-aware recovery after its default changes
+tests/account-profile.test.ts > keeps each writable account directory nonempty with a pinned ordinary marker
+tests/account-profile.test.ts > keeps official home namespaces pinned while native credential files remain atomically replaceable
+tests/account-profile.test.ts > pins native directories while allowing legitimate atomic credential replacement
+tests/account-profile.test.ts > rejects an accounts junction and holds the acquired namespace against replacement
+tests/action-menu-tab.test.ts [ tests/action-menu-tab.test.ts ]
+tests/agent-work-admission-ui.test.ts > AgentWorkPanel admission UI
+tests/agent-work-panel.test.ts > AgentWorkPanel
+tests/agents-workspace-grid.test.ts > agents workspace grid layout
+tests/artifact-draft-recovery.test.ts > artifact draft recovery (#1964)
+tests/artifact-restoring.test.ts > artifact-restoring placeholder
+tests/artifact-settle.test.ts > artifact settle and deliberate collapse
+tests/capabilities.test.ts > PDF local export > inspects fields, fills supported types and places typed/drawn marks in a new local export
+tests/capabilities.test.ts > disposable fixtures and held-out evaluations > creates fixtures only at an exclusive new destination including real git conflict
+tests/capabilities.test.ts > domain permission wrapper and file operations > cancels the actual process tree and records cancellation instead of success
+tests/capabilities.test.ts > domain permission wrapper and file operations > executes approved replacement, publishes actual results and re-resolves write permissions
+tests/capabilities.test.ts > domain permission wrapper and file operations > prepares without writing and rejects absent approval and changed source bytes
+tests/capabilities.test.ts > domain permission wrapper and file operations > publishes resource sourced text with an exact content hash
+tests/capabilities.test.ts > domain permission wrapper and file operations > reconciles before/after replacement hashes read-only and leaves changed bytes unknown
+tests/capabilities.test.ts > domain permission wrapper and file operations > rejects readonly grants at prepare and rejects cross-thread or non-running operation dispatch
+tests/capabilities.test.ts > domain permission wrapper and file operations > runs the exact node-test recipe and reports actual success and failure exits
+tests/capabilities.test.ts > real selected SQLite > bounds inspect rows by serialized bytes and reports truncation
+tests/capabilities.test.ts > real selected SQLite > inspects real rows and applies exact prepared counts with integrity/version checks
+tests/capabilities.test.ts > real selected SQLite > reports actual migration DML counts independently from schema statements
+tests/capabilities.test.ts > real selected SQLite > rolls back wrong counts, denies attachment and rejects stale database versions
+tests/chat-gesture-audit.test.ts > chat gesture lifecycle
+tests/checkpoint-restore-v3.test.ts > captures approved files and keeps excluded files visible as outside coverage
+tests/checkpoint-restore-v3.test.ts > collects unreferenced blobs only
+tests/checkpoint-restore-v3.test.ts > conflicts rather than overwrite content the recovery checkpoint cannot hold
+tests/checkpoint-restore-v3.test.ts > keeps recorded file identities durable across a store reopen
+tests/checkpoint-restore-v3.test.ts > lets at most one of two outstanding restores write the same paths
+tests/checkpoint-restore-v3.test.ts > preserves a destination created between preview and apply instead of clobbering it
+tests/checkpoint-restore-v3.test.ts > preserves both versions and reports PARTIAL_RECOVERY_REQUIRED when a write is edited during rollback
+tests/checkpoint-restore-v3.test.ts > provisions only manifest-pinned non-secret files
+tests/checkpoint-restore-v3.test.ts > recreates a file the working copy deleted
+tests/checkpoint-restore-v3.test.ts > refuses a restore plan under a different scope
+tests/checkpoint-restore-v3.test.ts > refuses restore of a checkpoint whose blobs expired and reports MISSING blobs
+tests/checkpoint-restore-v3.test.ts > refuses to re-apply a plan left APPLYING by a killed process
+tests/checkpoint-restore-v3.test.ts > reports a conflict when a selected path disappears between preview and apply
+tests/checkpoint-restore-v3.test.ts > requires the exact approval for a restore plan
+tests/checkpoint-restore-v3.test.ts > restores selected paths exactly with a recorded pre-restore checkpoint
+tests/checkpoint-restore-v3.test.ts > reviews a checkpoint with bounded side-by-side diffs
+tests/checkpoint-restore-v3.test.ts > rolls written files back on a conflict and reports CONFLICT
+tests/checkpoint-restore-v3.test.ts > stops on cancellation after the first write and reports PARTIAL_RECOVERY_REQUIRED
+tests/code-review-comparisons.test.ts > denies delegates, Company, cross-project and replaced-directory reads before remote transport
+tests/code-review-comparisons.test.ts > distinguishes omitted, binary and incomplete remote patches without fetching metadata URLs
+tests/code-review-comparisons.test.ts > keeps legacy reads tracked-only and can compare a remote PR without a managed checkout or matching HEAD
+tests/code-review-comparisons.test.ts > keeps snapshots isolated from returned mutable data and never accepts another owner
+tests/code-review-comparisons.test.ts > never reads a hardlinked changed file into a patch
+tests/code-review-comparisons.test.ts > pins remote PR patches to exact three-dot identity without substituting local unstaged changes
+tests/code-review-comparisons.test.ts > reads an already-attested remote origin without a source Git checkout or source file projection
+tests/code-review-comparisons.test.ts > reads index and worktree overlap separately and binds selected patches to the complete revision
+tests/code-review-comparisons.test.ts > reads staged deletions and renames by exact selected paths
+tests/code-review-comparisons.test.ts > rejects mismatched remote identities and reports empty and capped file inventories honestly
+tests/code-review-comparisons.test.ts > reports clean, untracked text, binary and bounded large patches honestly
+tests/code-review-comparisons.test.ts > returns explicit transport errors and never calls a local diff as fallback
+tests/code-review-reader.test.ts > bounds complete local hashing before reading an oversized sparse file
+tests/composer-attachments-a11y.test.ts [ tests/composer-attachments-a11y.test.ts ]
+tests/composer-commands-a11y.test.ts > slash-command palette combobox semantics
+tests/composer-commands-empty.test.ts > slash-command palette empty state
+tests/composer-commands-keys.test.ts > slash-command palette list navigation keys
+tests/composer-commands.test.ts > slash-command palette
+tests/content-motion.test.ts > content motion
+tests/context7-launch-errors.test.ts > context7 launch error contract > reports PRECONDITION_FAILED when an approved file changes before dispatch
+tests/conversation-find-empty.test.ts [ tests/conversation-find-empty.test.ts ]
+tests/credential-entry-ime.test.ts [ tests/credential-entry-ime.test.ts ]
+tests/cursor-offline-executor.test.ts > loads the actual lazy local executor and native parser, then fails closed before account/inference transport
+tests/cursor-sdk-mcp-metadata.test.ts > observes actual SDK send metadata through production gate and HostMcp with no tool execution or auth transport
+tests/database-inspection-staging.test.ts > cleans the staged snapshot when cancellation interrupts copying
+tests/database-inspection-staging.test.ts > rejects an ordinary fixture record mutation without returning partial inspection output
+tests/database-inspection-staging.test.ts > stages ordinary read-only inspections without whole-file source reads and preserves identical output shape
+tests/desktop-host.test.ts > does not leave its backend running after the owning IPC channel disconnects
+tests/desktop-host.test.ts > launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token
+tests/dev-plugin-runtime.test.ts > prepares widgets and shared runtime before dev children, serves the trusted frame, and closes owned children
+tests/error-action.test.ts > error-action link
+tests/expanded-review-fixtures.test.ts > explicit expanded recording fixtures > runs the named local test only after exact native approval and derives failure from exit status
+tests/feedback-primitives.test.ts > feedback primitives
+tests/files-read-commit-owner.test.ts > file read committed ownership
+tests/gesture-cleanup.test.ts > gesture cleanup
+tests/git-history.test.ts > authorizes commit detail only for served rows and labels rename, binary and root diffs
+tests/git-history.test.ts > lists history for the managed working copy with subject, author and counts
+tests/git-history.test.ts > never marks commits unpushed without a locally known upstream
+tests/git-history.test.ts > pages without gaps or repeats and rejects a tampered cursor
+tests/git-history.test.ts > refuses continuation after the tip moves and expires served snapshots
+tests/git-metadata-guard.test.ts > pins a read-only Git config while allowing index creation in the same pinned metadata directory
+tests/git-sync.test.ts > blocks Pull while the thread has an active run and reports detached/no-remote states
+tests/git-sync.test.ts > counts ahead and behind against the upstream ref
+tests/git-sync.test.ts > does not flag DIRTY_OVERLAP for ignored files outside the pull range
+tests/git-sync.test.ts > fetch moves only refs/remotes/origin/* and pull fast-forwards a clean behind branch
+tests/git-sync.test.ts > flags DIRTY_OVERLAP only when an uncommitted path changes in the pull range
+tests/git-sync.test.ts > flags DIRTY_OVERLAP when upstream replaces a directory that holds only ignored files
+tests/git-sync.test.ts > prefers the configured branch upstream over the same-name ref (R2)
+tests/git-sync.test.ts > pull refuses non-behind states and dirty overlap without changing the tree
+tests/git-sync.test.ts > reports no-upstream before the thread branch exists on origin
+tests/github-workspace.test.ts > cleans private create input while preserving a remote failure
+tests/github-workspace.test.ts > cleans private review input while preserving a remote failure
+tests/github-workspace.test.ts > denies an untrackable 1234567 token before credential-bearing push
+tests/github-workspace.test.ts > denies an untrackable short token before credential-bearing push
+tests/github-workspace.test.ts > does not undo clear while a legacy GitHub migration temp write is in flight
+tests/github-workspace.test.ts > does not undo sign-in while a legacy GitHub migration temp write is in flight
+tests/github-workspace.test.ts > fences cancel during private credential writing before rename and preserves the prior token
+tests/github-workspace.test.ts > fences expire during private credential writing before rename and preserves the prior token
+tests/github-workspace.test.ts > fences replace during private credential writing before rename and preserves the prior token
+tests/github-workspace.test.ts > keeps device authorization tokens private and requires a Gen V1 credential before CLI use
+tests/github-workspace.test.ts > reads legacy GitHub credentials and migrates when storage is success
+tests/github-workspace.test.ts > reads legacy GitHub credentials and migrates when storage is unavailable
+tests/github-workspace.test.ts > rechecks writable authority after remote validation before draft creation
+tests/github-workspace.test.ts > redacts a synthetic token echoed through the real managed-Git/nativeGit boundary
+tests/github-workspace.test.ts > redacts supported-token variants from a failed credential-bearing push
+tests/github-workspace.test.ts > refuses to create a PR when the GitHub branch differs from the reviewed local commit
+tests/github-workspace.test.ts > rejects changed capability while preparing a private review input
+tests/github-workspace.test.ts > rejects changed head while preparing a private review input
+tests/github-workspace.test.ts > rejects changed revision while preparing a private review input
+tests/github-workspace.test.ts > reports a completed sign-in when credential commit wins the cancellation race
+tests/github-workspace.test.ts > retains publication state after success even when exact directory cleanup is refused
+tests/github-workspace.test.ts > retains publication state after verification failure even when exact directory cleanup is refused
+tests/github-workspace.test.ts > retains the already-created PR URL after failed read without creating it again
+tests/github-workspace.test.ts > retains the already-created PR URL after malformed JSON without creating it again
+tests/github-workspace.test.ts > retains the already-created PR URL after missing head without creating it again
+tests/github-workspace.test.ts > retains the created PR URL when its actual head differs from the reviewed commit
+tests/github-workspace.test.ts > returns a created PR only after its actual head matches the reviewed commit
+tests/github-workspace.test.ts > serializes polling per flow and treats cancellation of an older flow as harmless
+tests/github-workspace.test.ts > submits a writable exact-head review against its reviewed commit
+tests/github-workspace.test.ts > uses file-backed review JSON without changing newlines, Unicode or literal backslashes
+tests/github-workspace.test.ts > writes long Unicode PR text exactly to a private file before push and removes it after success
+tests/hermes-client.test.ts > awaits owned host callbacks and returns their results over the private channel
+tests/hermes-client.test.ts > closes its worker and revokes unanswered requests when disposed
+tests/hermes-client.test.ts > drains owned host callbacks even when process cancellation fails
+tests/hermes-client.test.ts > fails pending requests safely on malformed worker output
+tests/hermes-client.test.ts > forwards source events without inventing entry or settlement events
+tests/hermes-client.test.ts > preserves Unicode through chunked replies and resolves concurrent request IDs independently
+tests/hermes-client.test.ts > treats a denied host callback as an ordinary tool result during teardown
+tests/hermes-client.test.ts > uses an isolated home and does not pass provider credentials to Python
+tests/hermes-host.test.ts > serves original source CRUD, approval-aware UI saves, archive/restore/history and restart through the default host
+tests/hermes-multi-original.test.ts > runs two real original engines against one canonical library with isolated sessions and bounded scripted native calls
+tests/hermes-original-integration.test.ts > runs original Python and ACP through the native broker, persists a skill and finishes through the real Service
+tests/hermes-service.test.ts > bounds hook admission while preserving every successful write and ordinary receipt
+tests/hermes-service.test.ts > carries an actual approved replacement privately to the next idle source turn, never prepare or steering
+tests/hermes-service.test.ts > does not infer missing legacy write authority from current selection
+tests/hermes-service.test.ts > does not infer missing no_project write authority from current selection
+tests/hermes-service.test.ts > does not reauthorize an approved write hook after rebind
+tests/hermes-service.test.ts > does not reauthorize an approved write hook after recovery
+tests/hermes-service.test.ts > does not reauthorize an approved write hook after revision
+tests/hermes-service.test.ts > does not reauthorize an approved write hook after stop
+tests/hermes-service.test.ts > never supplies completed-write custody for unapproved or failed effects
+tests/hermes-service.test.ts > retains an unknown callback claim across stop/resume without replaying its write
+tests/ime-artifact-dismissal.test.ts [ tests/ime-artifact-dismissal.test.ts ]
+tests/inbox-presentation.test.ts > advances row ages on the mounted tick and clears the interval on unmount
+tests/inbox-presentation.test.ts > keeps the open unread-filter row pinned after auto-mark-read until it is dismissed
+tests/inbox-presentation.test.ts > reconciles busy-stream invalidation after an older Inbox read without overlapping reads
+tests/inbox-presentation.test.ts > reconciles mutation invalidation after an older Inbox read without overlapping reads
+tests/inbox-presentation.test.ts > reconciles reconnect invalidation after an older Inbox read without overlapping reads
+tests/inbox-presentation.test.ts > reconciles stream invalidation after an older Inbox read without overlapping reads
+tests/integration-context7-unit.test.ts > context7 execution binding > dispatches inside the unchanged approved binding
+tests/integration-context7-unit.test.ts > context7 execution binding > fails closed when a file changed after approval and honours cancellation
+tests/integration-host.test.ts > keeps Biome write proposals and Spec Kit initialization unavailable in plan mode
+tests/integration-mcp.test.ts > builds a real Graphify code graph, queries its stdio server and exports GraphML without a model
+tests/integration-mcp.test.ts > executes the pinned native Biome and Impeccable engines
+tests/integration-mcp.test.ts > initializes only project-local genuine Spec Kit assets and dispatches its original workflow through the host
+tests/integration-mcp.test.ts > refuses linked Graphify graph input and linked export directories inside the owned fixture
+tests/integration-mcp.test.ts > routes Biome proposals through the registered granted-file approval flow
+tests/integrations.test.ts > admits exactly the ten bundled integrations without starting their MCP services
+tests/interactive-control-decisions-v6.test.ts > M16-D06 real-platform acceptance stays BLOCKED without an approved installed driver
+tests/loading-state.test.ts > project leaf loading states
+tests/m05-evidence-log-bound.test.ts > reports an oversize log without reading it
+tests/managed-git-family.test.ts > keeps cleaning a snapshot when one removal fails, without hiding the real outcome
+tests/managed-git-family.test.ts > passes only the host-resolved family for the granted domain repository root
+tests/managed-git-family.test.ts > requires host attestation for linked worktrees and retains ordinary repositories
+tests/managed-git-family.test.ts > snapshots the attested worktree HEAD, index and source, without other worktrees or hooks
+tests/manual-edit-host.test.ts > flag off: file() response has no edit key and the baseline shape is unchanged
+tests/manual-edit-host.test.ts > flag on: file() reports editable state, BOM and line separators
+tests/manual-edit-host.test.ts > save route: checkpoint capture records the manual-edit preimage
+tests/manual-edit-host.test.ts > saveFile denies traversal, .git, absolute, NUL, symlink, hard-linked, directory and secret paths; leaves no temp
+tests/manual-edit-host.test.ts > saveFile keeps the file mode on POSIX
+tests/manual-edit-host.test.ts > saveFile on a side thread is denied
+tests/manual-edit-host.test.ts > saveFile rejects NUL text and text over the 1 MiB cap
+tests/manual-edit-host.test.ts > saveFile round trip keeps CRLF and BOM bytes and returns the new SHA
+tests/manual-edit-host.test.ts > saveFile with a stale SHA fails PRECONDITION_FAILED with the disk SHA and writes nothing
+tests/notes-delete-confirm.test.ts > Notes delete confirmation interaction
+tests/overlay-motion.test.ts > overlay entry motion
+tests/packaged-providers.test.ts > packaged provider custody > imports the actual installed SDK with an explicit empty store and runs only the stock rg version helper
+tests/paired-devices-panel.test.ts > paired devices panel
+tests/path-access.test.ts > allows ordinary child replacement while its parent directory is guarded
+tests/path-access.test.ts > denies an approved replacement after the resolved parent is swapped to protected storage
+tests/path-access.test.ts > diffs the acquired deletion when a protected junction is inserted immediately before real Git launch
+tests/path-access.test.ts > does not consume a protected temporary ignore file configured by a selected repository
+tests/path-access.test.ts > does not let repository config redirect snapshot Git to a post-acquisition metadata file
+tests/path-access.test.ts > ignores metadata paths inserted after acquisition immediately before real Git status
+tests/path-access.test.ts > keeps the original database parent and journal inode pinned through actual COMMIT
+tests/path-access.test.ts > performs approved ordinary replacement and PDF export under native guards
+tests/path-access.test.ts > rejects a substituted replacement source and preserves a nonowned cleanup inode
+tests/path-access.test.ts > retains a user save made after the final capability read but before replacement
+tests/path-access.test.ts > serves approved ordinary bytes and holds every directory ancestor through final access
+tests/personal-visuals-ui.test.ts > accepted import survives replacement confirmation autosave handoff reload save and export
+tests/personal-visuals-ui.test.ts > explains the workspace purpose until dismissed and restores it from About Visuals
+tests/personal-visuals-ui.test.ts > keeps JSON typing focused through autosave and renders source labels as text inside an opaque frame
+tests/personal-visuals-ui.test.ts > keeps a preexisting compact near-limit durable record and raw draft recoverable
+tests/personal-visuals-ui.test.ts > oversized formatted import retains every previous state owner
+tests/personal-visuals-ui.test.ts > persists intro dismissal through the host presentation bridge
+tests/personal-visuals-ui.test.ts > rejected import preserves pending autosave and unconfirmed save identity
+tests/plugin-floating-owner-browser.test.ts [ tests/plugin-floating-owner-browser.test.ts ]
+tests/plugin-frame-custody.test.ts [ tests/plugin-frame-custody.test.ts ]
+tests/plugin-tools-dock.test.ts [ tests/plugin-tools-dock.test.ts ]
+tests/plugin-validation-policy.test.ts > boots the actual presentation bundle in an opaque browser frame without Node globals or dynamic code
+tests/private-git-family.test.ts > does not consume original metadata after private import and ignores dependency bulk for managed status
+tests/private-git-family.test.ts > imports once into protected private bare storage and creates three independent native worktrees
+tests/private-git-family.test.ts > imports safe author and GitHub origin scalars and drops arbitrary source configuration
+tests/private-git-family.test.ts > keeps incremental legacy objects out of the authoritative managed family
+tests/private-git-family.test.ts > keeps original bindings in place, reports tracked-only coverage and rejects legacy mutations
+tests/private-git-family.test.ts > refuses a legacy scratch view inside a broad source grant
+tests/private-git-family.test.ts > refuses stored commonDirectoryIdentity substitution before managed Git starts
+tests/private-git-family.test.ts > refuses stored gitDirectoryIdentity substitution before managed Git starts
+tests/private-git-family.test.ts > refuses stored identity substitution before managed Git starts
+tests/private-git-family.test.ts > rejects a context read when the admitted model changes during its Git read
+tests/private-git-family.test.ts > reports each admitted managed copy rather than the original repository root in hover context
+tests/private-git-family.test.ts > returns a stable opaque bindingId on folder and file reads per admitted copy
+tests/private-git-family.test.ts > streams metadata beyond the unchanged ordinary snapshot budget with a bounded buffer
+tests/project-action-owner.test.ts > project action owner
+tests/project-context-committed-action.test.ts > project context committed action owner
+tests/project-memory-preparation-ui.test.ts > keeps visible prepared controls on their committed disabled during a suspended render
+tests/project-memory-preparation-ui.test.ts > keeps visible prepared controls on their committed input during a suspended render
+tests/project-search-host.test.ts > uses an acquired real Windows guard for ordinary reads; unsupported platforms fail closed
+tests/project-tools.test.ts > blocks undo for remote-tracked, root, merge and busy-run states
+tests/project-tools.test.ts > enrolls a local project and assigns new agents separate real branches and working copies
+tests/project-tools.test.ts > keeps Git status inside the enrolled root even when repository config names another worktree
+tests/project-tools.test.ts > previews undo eligibility through project context
+tests/project-tools.test.ts > reports live managed untracked/staged changes and refuses an action against an old revision
+tests/project-tools.test.ts > undoes the tip commit in a managed copy and stages its changes without touching the worktree
+tests/project-trust-v3.test.ts > reading an ordinary granted text file still works while execution approval stays distinct
+tests/pull-requests-body.test.ts [ tests/pull-requests-body.test.ts ]
+tests/rename-dialog-focus.test.ts [ tests/rename-dialog-focus.test.ts ]
+tests/rename-recovery-v3.test.ts > a crash between postimage journal and apply completion still recovers the write
+tests/rename-recovery-v3.test.ts > a redirected recovery target does not block later workspace restores
+tests/rename-recovery-v3.test.ts > a resolved journal with conflicts reports PARTIAL_RECOVERY_REQUIRED
+tests/rename-recovery-v3.test.ts > a resolved recovery journal remains readable after workspace removal
+tests/rename-recovery-v3.test.ts > an external edit of a renamed file stops recovery with PARTIAL_RECOVERY_REQUIRED
+tests/rename-recovery-v3.test.ts > an external write at replacement time survives apply and reconciles as a conflict
+tests/rename-recovery-v3.test.ts > an external write during recovery replacement is never overwritten
+tests/rename-recovery-v3.test.ts > an identity-changing atomic-save at replacement time survives apply
+tests/rename-recovery-v3.test.ts > an identity-changing symlink at replacement time survives apply
+tests/rename-recovery-v3.test.ts > an operational replacement failure leaves recovery available for earlier writes
+tests/rename-recovery-v3.test.ts > an operational restore failure preserves earlier progress for retry
+tests/rename-recovery-v3.test.ts > guarded apply writes a durable journal and backups before the first change
+tests/rename-recovery-v3.test.ts > post-crash reconcile restores only paths still matching the written postimage
+tests/rename-recovery-v3.test.ts > recovery persists its dispositions: a resolved journal reconciles without re-processing
+tests/rename-recovery-v3.test.ts > recovery refuses a journal that targets paths outside the granted roots
+tests/resource-tree.test.ts > lists one granted directory lazily, omits unsafe leaves and denies traversal
+tests/review-host.test.ts > isolated actual-host recording fixtures > prepares and exports a real local PDF only after exact native operation approval
+tests/review-host.test.ts > isolated actual-host recording fixtures > shows actual before/after SQLite rows and valid row-change annotations
+tests/run-progress.test.ts > retains live run clocks across views and releases completed identities from accepted snapshots
+tests/run-progress.test.ts > suppresses every run progress animation for reduced motion while retaining normal motion
+tests/runtime-router.test.ts > lazily isolates account adapters, pins routing and denies cross-account sessions
+tests/runtime-router.test.ts > rejects a resolver that changes the provider of an already acquired account profile
+tests/runtime-router.test.ts > scopes named-account model discovery to its provider and blocks a profile being signed in
+tests/saved-drafts-suspended-audit.test.ts > saved draft committed ownership
+tests/selective-commit-v3.test.ts > commits a brand-new untracked file as a single proven hunk
+tests/selective-commit-v3.test.ts > commits an untracked UTF-8 file without dropping its BOM
+tests/selective-commit-v3.test.ts > commits one hunk of a file and leaves the sibling hunk behind
+tests/selective-commit-v3.test.ts > commits only the selected hunks and leaves the rest uncommitted
+tests/selective-commit-v3.test.ts > keeps a path unattributed when its live bytes no longer match the proven receipt
+tests/selective-commit-v3.test.ts > labels hunk attribution from the provenance journal and requires explicit selection for unproven edits
+tests/selective-commit-v3.test.ts > never offers an untracked non-UTF-8 file as a commit candidate
+tests/selective-commit-v3.test.ts > never uses blanket staging: an unselected file is absent from the commit
+tests/selective-commit-v3.test.ts > records the commit and observed head when the branch update is uncertain
+tests/selective-commit-v3.test.ts > refuses a stale expected head and records nothing
+tests/selective-commit-v3.test.ts > rejects a hunk whose digest no longer matches the live postimage
+tests/selective-commit-v3.test.ts > requires a managed working copy
+tests/selective-commit-v3.test.ts > retains a dirty managed worktree when its operation is cancelled
+tests/server.test.ts > serves a selected file under a directory grant and denies paths outside it
+tests/service.test.ts > thread and UI integrity > a generated operation button leads to native approval and cannot approve by its label
+tests/service.test.ts > thread and UI integrity > records a completed effect arriving after Stop without reviving its run
+tests/side-draft-owner.test.ts > side draft error ownership
+tests/sidebar-filter-a11y.test.ts [ tests/sidebar-filter-a11y.test.ts ]
+tests/skill-catalog-apps.test.ts > discovers only declared installed metadata with verified package custody and never activates the host
+tests/skill-catalog-apps.test.ts > invalidates installed references after content tampering, registry revocation, or untracked additions
+tests/skill-catalog-http.test.ts > requires the existing host/session gate and returns metadata without bodies or file paths
+tests/skill-catalog.test.ts > accepts bound references for the full declared source-identity length
+tests/skill-catalog.test.ts > binds authenticated cursors to inventory, search, page size and connection context
+tests/skill-catalog.test.ts > bounds file counts and bytes without truncating a package into an available reference
+tests/skill-catalog.test.ts > counts bytes consumed by rejected packages against the root budget
+tests/skill-catalog.test.ts > denies file/directory symlinks and hardlinks while retaining other safe packages
+tests/skill-catalog.test.ts > detects replacement during capture and never returns mixed metadata/custody
+tests/skill-catalog.test.ts > discovers only the selected worktree and invalidates its references after rebinding or revocation
+tests/skill-catalog.test.ts > enumerates every page, keeps colliding names distinct, and exposes metadata without source bytes
+tests/skill-catalog.test.ts > includes nested installed skill entries beneath another skill package
+tests/skill-catalog.test.ts > keeps a root skill distinct from a child named after the root directory
+tests/skill-catalog.test.ts > marks an exhausted root inventory unavailable instead of silently presenting a partial catalog
+tests/skill-catalog.test.ts > pins exact bytes and supporting-file custody, rejecting edits even when size and display name stay equal
+tests/skill-catalog.test.ts > preserves exact references and pagination after unrelated project metadata updates
+tests/skill-catalog.test.ts > preserves exact references and pagination after unrelated status updates
+tests/skill-catalog.test.ts > preserves exact references and pagination after unrelated title updates
+tests/skill-catalog.test.ts > preserves exact references and pagination after unrelated working-copy branch updates
+tests/skill-catalog.test.ts > rejects namespace escalation and source substitution without resolving a display name
+tests/skill-catalog.test.ts > reuses the real bundled integration inventory and covers all declared skills across pages
+tests/skill-catalog.test.ts > uses canonical connected project/worktree bindings and separates unavailable project authority
+tests/skill-invocation.test.ts > aborts after capture while the final source recheck is in flight
+tests/skill-invocation.test.ts > accepts the parent raw skills array while taking expected authority only from host options
+tests/skill-invocation.test.ts > admits all selected references in order, never silently dropping a stale second selection
+tests/skill-invocation.test.ts > bounds Harness entry bytes before materializing an oversized saved document
+tests/skill-invocation.test.ts > captures only a verified installed App package, without activating its host, and rechecks registry revocation
+tests/skill-invocation.test.ts > denies a changed runtime thinking level even when the model is unchanged
+tests/skill-invocation.test.ts > denies a package exceeding fileBytes instead of silently truncating it
+tests/skill-invocation.test.ts > denies a package exceeding files instead of silently truncating it
+tests/skill-invocation.test.ts > denies a package exceeding packageBytes instead of silently truncating it
+tests/skill-invocation.test.ts > denies directory-swap between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > denies entry-bytes between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > denies extra-file between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > denies file-swap between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > denies forged admissions, mismatched runtime owners and arbitrary support paths
+tests/skill-invocation.test.ts > denies hardlink between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > denies junction between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > denies replay tampering and key loss instead of falling back to rediscovery
+tests/skill-invocation.test.ts > denies stale support, forged identity, cross-source and private-provider references
+tests/skill-invocation.test.ts > denies support-bytes between fresh catalog custody and materialization
+tests/skill-invocation.test.ts > fences authority changes during catalog awaits and again before commit/runtime/support reads
+tests/skill-invocation.test.ts > honors pre-abort and an abort that wins a catalog await without producing an admission
+tests/skill-invocation.test.ts > materializes exact entry bytes and captured support without changing prompt or resources
+tests/skill-invocation.test.ts > precommit authority revalidation leaves message/outbox/capture storage empty on a race
+tests/skill-invocation.test.ts > preserves UTF-8 BOM and original line endings in admitted guidance
+tests/skill-invocation.test.ts > reads the exact Harness version/document with no latest-name or ambient projection fallback
+tests/skill-invocation.test.ts > rejects command-ID reuse with changed content, model, thinking, reference or authority
+tests/skill-invocation.test.ts > rejects every changed authority dimension before admission
+tests/skill-invocation.test.ts > rejects malformed payloads rather than accepting browser supplied text, paths or authority grants
+tests/skill-invocation.test.ts > replays the same command after an actual Store reopen without another message or current-source read
+tests/skill-invocation.test.ts > resolves only the connected canonical project/worktree and denies its root identity changing
+tests/skill-invocation.test.ts > restores authenticated exact bytes across host restart without rediscovering changed skills
+tests/skill-invocation.test.ts > returns cancellation while an obsolete catalog read is still pending
+tests/skill-invocation.test.ts > revalidates the canonical source after capture rather than accepting its earlier index
+tests/skill-invocation.test.ts > sanitizes authority-provider failures at precommit without leaking host paths
+tests/skill-invocation.test.ts > selection preserves every reference field without a body read or admission capability, and bundles for browsers
+tests/skill-invocation.test.ts > uses the bundled manifest pin and denies an index replacement between custody and capture
+tests/skills-integration.test.ts > keeps claude-code automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps cursor-sdk automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps gemini-cli automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps github-copilot automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps kimi-coding automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps openai automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps openai-codex automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps opencode-go automatic skill review account-pinned through changed defaults, settlement and restart
+tests/skills-integration.test.ts > keeps xai automatic skill review account-pinned through changed defaults, settlement and restart
+tests/source-selection-dom-v3.test.ts > source selection keyboard affordances
+tests/source-workbench-host-v3.test.ts > admits file captures under the real Linux leaf guard
+tests/startup-feedback.test.ts > static startup feedback
+tests/table-overflow.test.ts > useTableOverflow
+tests/task-action-ownership.test.ts > task action ownership
+tests/task-memory-note-age.test.ts [ tests/task-memory-note-age.test.ts ]
+tests/task-memory-recovery.test.ts > keeps artifacts, saved edits, accepted inputs and a completed effect authoritative after note recovery
+tests/task-memory-trim-parity.test.ts [ tests/task-memory-trim-parity.test.ts ]
+tests/task-memory.test.ts > MemoryNote age ticking
+tests/task-memory.test.ts > TaskMemory structural announcements
+tests/task-table-controls-dom.test.ts > useTableControls
+tests/toast-composer-clearance.test.ts [ tests/toast-composer-clearance.test.ts ]
+tests/update-control-a11y.test.ts [ tests/update-control-a11y.test.ts ]
+tests/view-loading-state.test.ts > structure-matched first-load feedback
+tests/web-guard-panels.test.ts > web guard panels
+tests/web-panel-surfaces.test.ts > web panel surfaces (#1360)
+tests/widget-action-owner.test.ts > widget pending action ownership
+tests/widget-checkpoint-revision.test.ts > widget checkpoint revision binding (#1980)
+tests/widget-committed-owner.test.ts > widget committed render ownership
+tests/widget-isolation.test.ts > real browser worker isolation
+tests/wo8-color-pairing.test.ts > renders catalog Timeline status aliases with fixed theme semantics under custom accents
+tests/workspace-action-outcome-routes.test.ts > admits one create-PR effect when the original command is repeated before acknowledgment
+tests/workspace-action-outcome-routes.test.ts > an exact local stale-head preflight is not-applied before entering a mutation
+tests/workspace-action-outcome-routes.test.ts > an exact local stale-worktree preflight is not-applied before entering a mutation
+tests/workspace-action-outcome-routes.test.ts > keeps credential-bearing after write failures outside HTTP results and durable events
+tests/workspace-action-outcome-routes.test.ts > keeps credential-bearing before write failures outside HTTP results and durable events
+tests/workspace-action-outcome-routes.test.ts > rejects an over-limit undo message before mutation as not-applied
+tests/workspace-action-outcome-routes.test.ts > returns an unsuccessful response for an unconfirmed action so existing controls retain their draft
+tests/workspace-action-outcome-routes.test.ts > routes an undo write through durable identity and confirms the restored message
+tests/workspace-action-outcome-routes.test.ts > routes supported writes through durable identity and keeps inspection read-only
+tests/workspace-action-outcome-routes.test.ts > serves the local-only sync read at /git/sync with no-store, 4xx on unknown project, READ_ONLY on legacy
+tests/workspace-action-outcome-routes.test.ts > valid Unicode review text fits submission and exact read-only inspection
+tests/workspace-action-outcomes.test.ts > a create preflight refusal is not-applied and permits a fresh reviewed intent
+tests/workspace-action-outcomes.test.ts > commits intent before local write and private result before event, then replays after Store restart
+tests/workspace-action-outcomes.test.ts > denies reuse of an ID with a changed payload
+tests/workspace-action-outcomes.test.ts > denies reuse of an ID with a changed projectId
+tests/workspace-action-outcomes.test.ts > denies reuse of an ID with a changed threadId
+tests/workspace-action-outcomes.test.ts > denies reuse of an ID with a changed type
+tests/workspace-action-outcomes.test.ts > fetch failure before the write edge is not-applied; pull failure after beginWrite stays uncertain
+tests/workspace-action-outcomes.test.ts > fetch skips the head preflight, receipts a bounded summary and replays duplicates
+tests/workspace-action-outcomes.test.ts > inspects original payload/revision without current diff, review reads, or any write
+tests/workspace-action-outcomes.test.ts > keeps a post-push create failure uncertain without pushing the original intent again
+tests/workspace-action-outcomes.test.ts > keeps an active prepared reservation uncertain until its owner durably proves no execution began
+tests/workspace-action-outcomes.test.ts > keeps completed external write uncertain if durable result commit fails
+tests/workspace-action-outcomes.test.ts > keeps failures after started uncertain even when there is no receipt
+tests/workspace-action-outcomes.test.ts > keeps missing and legacy records uncertain without adopting unbound receipts
+tests/workspace-action-outcomes.test.ts > keeps private intent, result, credentials and errors out of events, receipts and snapshots
+tests/workspace-action-outcomes.test.ts > never publishes a created result for a different repository or reviewed revision
+tests/workspace-action-outcomes.test.ts > pins profile access while GitHubTools is awaiting remote validation
+tests/workspace-action-outcomes.test.ts > records not-applied only after host rejection before starting and never restarts that ID
+tests/workspace-action-outcomes.test.ts > recovers a confirmed review when the remote branch name differs from the managed local branch
+tests/workspace-action-outcomes.test.ts > recovers an admitted legacy create receipt without a new effect or extra result fields
+tests/workspace-action-outcomes.test.ts > refuses a recovered PR request whose pinned repository changed
+tests/workspace-action-outcomes.test.ts > rejects a profile replaced between inspection identity capture and credential read
+tests/workspace-action-outcomes.test.ts > retains an uncertain create command across restart without repeating its effect
+tests/workspace-action-outcomes.test.ts > retains interrupted remote write as uncertain across restart without submitting it again
+tests/workspace-action-outcomes.test.ts > returns revoked after working copy or account access changes, including confirmed receipts
+tests/workspace-action-outcomes.test.ts > serializes same-ID attempts across separate Store connections without a double write
+tests/workspace-action-outcomes.test.ts > supports local unstage and commit through the original revision and replays a commit without a second write
+tests/workspace-action-outcomes.test.ts > surfaces a fetch auth refusal with its real code after rolling the started marker back to not-applied
+tests/workspace-error-padding.test.ts > workspace panel .error-text padding (#1743)
+tests/workspace-tabstrip.test.ts > Workspace tab strip (#1741)
+# top error signatures
+     71 Error: browserType.launch: Executable doesn't exist at /home/ubuntu/.cache/ms-playwright/chromium_headless_shell-1194/chrome-linux/headless_shell
+     32 TypeError: Cannot read properties of undefined (reading 'ref')
+     29 HarnessError: File access check failed — the folder could not be opened safely for this action
+     10 Serialized Error: { code: 'CAPABILITY_DENIED', details: undefined }
+      5 Caused by: HarnessError: File access check failed — the folder could not be opened safely for this action
+      5 AssertionError: promise rejected "HarnessError: File access check failed — … { …(2) }" instead of resolving
+      3 TestTimeoutError: Test timed out in .
+      3 AssertionError: expected HarnessError: File access check failed — … { …(2) } to match object { code: 'GITHUB_AUTH_EXPIRED' }
+      3 AssertionError: expected 403 to be 200 // Object.is equality
+      3 AssertionError: expected 'APPLIED' to be 'RECOVERED' // Object.is equality
+      3 AssertionError: expected 'APPLIED' to be 'PARTIAL_RECOVERY_REQUIRED' // Object.is equality
+      2 Error: Timed out waiting for snapshot staging
+      2 AssertionError: expected { status: 'unavailable', …(1) } to deeply equal { status: 'unavailable', …(1) }
+      2 AssertionError: expected false to be true // Object.is equality
+      2 AssertionError: expected HarnessError: File access check failed — … { …(2) } to match object { code: 'REVISION_CHANGED', …(2) }

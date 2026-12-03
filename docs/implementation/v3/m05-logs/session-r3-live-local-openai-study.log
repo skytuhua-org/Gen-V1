@@ -1,0 +1,13 @@
+corepack pnpm exec tsx evals/project-memory-study.ts --out m05-study-live --host http://127.0.0.1:4317 --model local-openai/qwen3-1.7b.gguf --project ee8949b4-fc6c-4db8-9cec-5197ee35c871 --source-thread a9585b32-fbd5-47f6-aed9-945e30368c4c --repetitions 5 --timeout-ms 120000
+{
+  "status": "EXECUTED",
+  "summary": {
+    "controlCorrectness": 0,
+    "treatmentCorrectness": 0,
+    "recallUsefulness": 0,
+    "totalAuxiliaryCost": 0,
+    "injectedBytes": 11625,
+    "retrievalLatencyMs": 188.01349999953527
+  },
+  "gates": []
+}

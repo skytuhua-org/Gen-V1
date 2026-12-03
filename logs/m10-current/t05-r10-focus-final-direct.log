@@ -1,0 +1,27 @@
+
+> gen-v1@0.6.5 test:browser <checkout>
+> node --import tsx scripts/test-browser.ts "--suite" "background-work"
+
+Browser results: <checkout>\test-results\browser\run-1796162403912-4f1c244c-ed26-4d57-ad43-13d2f64cca47
+
+Browser suite: background-work (1 spec files)
+
+Running 15 tests using 1 worker
+
+  ok  1 tests\e2e\background-work.spec.ts:23:1 › drawer shows every required state with command, owner, elapsed and Open child task (795ms)
+  ok  2 tests\e2e\background-work.spec.ts:55:1 › human card responds with the exact request revision and declines without approval (658ms)
+  ok  3 tests\e2e\background-work.spec.ts:82:1 › decline settles the human step as cancelled without an approval (591ms)
+  ok  4 tests\e2e\background-work.spec.ts:105:1 › credential steps expose no plaintext entry and point at the secure surface (515ms)
+  ok  5 tests\e2e\background-work.spec.ts:116:1 › failed and stale responses surface errors without completing work (633ms)
+  ok  6 tests\e2e\background-work.spec.ts:143:1 › output uses cursor-based retrieval and refresh keeps the returned cursor (709ms)
+  ok  7 tests\e2e\background-work.spec.ts:178:1 › schedules expose next occurrence, display timezone, last run and pause custody (710ms)
+  ok  8 tests\e2e\background-work.spec.ts:210:1 › external inbox separates proposed from approved and gates approval on a model (1.0s)
+  ok  9 tests\e2e\background-work.spec.ts:256:1 › close warning never promises sleep execution and quarantine stays visible (489ms)
+  ok 10 tests\e2e\background-work.spec.ts:265:1 › loading, empty, offline and retry states stay distinct from success (596ms)
+  ok 11 tests\e2e\background-work.spec.ts:307:1 › announces an identical successful refresh again without removing the work cards (663ms)
+  ok 12 tests\e2e\background-work.spec.ts:357:1 › cancel is offered only for live work and records the owned stop (602ms)
+  ok 13 tests\e2e\background-work.spec.ts:381:1 › keyboard actions keep focus in the acted-on unit and the output disclosure names its region (825ms)
+  ok 14 tests\e2e\background-work.spec.ts:444:1 › R10-M10-05 composition keys never submit before composition end (624ms)
+  ok 15 tests\e2e\background-work.spec.ts:475:1 › R10-M10-04/06 same-owner refresh retains drafts but revision or owner change clears them (676ms)
+
+  15 passed (15.7s)

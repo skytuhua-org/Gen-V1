@@ -10,7 +10,7 @@
       "testIds": [
         "tests/device-pairing-v3.test.ts::M17-C01 DeviceGrantV1 contract: device identity, session binding, scopes, projects, generation, no attestation"
       ],
-      "reason": "DeviceGrantV1: deviceId, identity display metadata/fingerprint, authenticated user/session binding, scopes[], approvedProjects[], issuedAt, expiresAt, revokedAt, grantGeneration. Scope names limited to VIEW_TASKS|VIEW_EVIDENCE|SUBMIT_INPUT; VIEW_EVIDENCE needs separate consent; SUBMIT_INPUT stays reserved/denied. Device metadata is display-only, never attestation."
+      "reason": "DeviceGrantV1: deviceId, identity display metadata/fingerprint, authenticated user/session binding, scopes[], approvedProjects[], issuedAt, expiresAt, revokedAt, grantGeneration. Scope names limited to VIEW_TASKS|VIEW_EVIDENCE|SUBMIT_INPUT; VIEW_EVIDENCE needs separate consent; SUBMIT_INPUT is default-off and admissible only after explicit scope approval plus live M09 durable-input/M02 authority proof. Device metadata is display-only, never attestation."
     },
     {
       "id": "M17-C02",
@@ -46,7 +46,7 @@
         "tests/read-sync-v3.test.ts::M17-S01/T05 remote transport is disabled without configured TLS+auth; there is no HTTP fallback",
         "tests/read-sync-decisions-v6.test.ts::M17-D06 offline replay: saved unsent text never executes; TLS failure has no plain-HTTP fallback"
       ],
-      "reason": "Remote transport requires an explicit configured TLS identity plus client authentication before any listener exists; absent configuration the remote server builder refuses with REMOTE_TRANSPORT_DISABLED and no plain-HTTP fallback exists. Live non-loopback deployment stays disabled: HOLD_REMOTE_TRANSPORT until a real cert/auth deployment config is supplied through the separate gate."
+      "reason": "Remote transport requires explicit TLS identity plus client authentication before any listener exists; missing or malformed configuration leaves REMOTE_TRANSPORT_DISABLED with no HTTP fallback. Host startup accepts only explicit HARNESS_REMOTE_HOST/HARNESS_REMOTE_PORT/HARNESS_REMOTE_TLS_CERT/HARNESS_REMOTE_TLS_KEY configuration and never exposes the local API as a substitute. Production activation remains a separate operator release decision."
     },
     {
       "id": "M17-S02",
@@ -129,11 +129,12 @@
         "apps/server/device-pairing.ts"
       ],
       "testIds": [
-        "tests/device-pairing-v3.test.ts::M17-S08/D05 SUBMIT_INPUT can never be approved, even when the device requests it",
+        "tests/device-pairing-v3.test.ts::M17-S08/D05 SUBMIT_INPUT is default-off and requires an exact explicit grant when enabled",
         "tests/read-sync-v3.test.ts::M17-S08/D05 submit-input and operation-approve reject before durable input admission",
-        "tests/read-sync-decisions-v6.test.ts::M17-D05 read-only scope: a VIEW_TASKS device calling submit-input or operation-approve rejects before durable input admission"
+        "tests/read-sync-v3.test.ts::M17-S08/T04 admitted remote input forwards exact durable commands only inside grant scope",
+        "tests/remote-transport-v3.test.ts::M17-S08/T02/T04 owned-test TLS remote input: durable idempotent admission and exact M02 operation approval"
       ],
-      "reason": "SUBMIT_INPUT rejects with REMOTE_INPUT_DISABLED before any durable-input admission; the remote UI control stays hidden/disabled with that reason. Actual submission stays BLOCKED: HOLD_REMOTE_INPUT until the exact M09 durable-input and M02 authority contracts are bound and tested."
+      "reason": "SUBMIT_INPUT is independently gated and fails closed unless the host proves M09 durable input plus authenticated M02 exact-operation authority. When explicitly granted, remote input uses immutable HostCommand admission: message.send admits durable input; operation.approve carries exactly one operationId+revision. Offline retries reuse the same inputId and dedupe to one durable input/receipt."
     },
     {
       "id": "M17-S09",
@@ -181,9 +182,10 @@
         "apps/web/src/PairedDevicesPanel.tsx"
       ],
       "testIds": [
-        "tests/read-sync-v3.test.ts::M17-C4 client: snapshot paging, Offline/Stale display, resync and explicit refresh"
+        "tests/read-sync-v3.test.ts::M17-C4 client: snapshot paging, Offline/Stale display, resync and explicit refresh",
+        "tests/paired-devices-panel.test.ts::keeps submit-input approval disabled without host proof and enables only an exact explicit grant"
       ],
-      "reason": "The remote view model carries sourceTimestamp and SYNCED/STALE/OFFLINE states; mutation controls are disabled unless explicitly granted and online — SUBMIT_INPUT keeps them off entirely."
+      "reason": "The remote view model carries sourceTimestamp and SYNCED/STALE/OFFLINE states. Mutation controls remain disabled unless SUBMIT_INPUT was explicitly granted, the client is online after read synchronization, and the host proves durable input plus exact M02 authority; unavailable input is presented as fail-closed."
     },
     {
       "id": "M17-U03",
@@ -239,9 +241,10 @@
       ],
       "testIds": [
         "tests/read-sync-v3.test.ts::M17-T03/T04 duplicate and out-of-order pages stay consistent; drafts never execute offline",
-        "tests/read-sync-decisions-v6.test.ts::M17-D06 offline replay: saved unsent text never executes; TLS failure has no plain-HTTP fallback"
+        "tests/read-sync-decisions-v6.test.ts::M17-D06 offline replay: saved unsent text never executes; TLS failure has no plain-HTTP fallback",
+        "tests/read-sync-v3.test.ts::M17-S08/T04 client draft submission uses one exact immutable input ID across uncertain retries"
       ],
-      "reason": "Offline drafts do not execute; reconnection requires valid current owner/grant and exact idempotent input ID — which stays disabled this phase."
+      "reason": "Offline drafts never execute by reconnection alone. After read synchronization and explicit input authorization, unchanged draft text reuses one immutable inputId; uncertain retries replay byte-identical input and host receipts dedupe. Editing draft text requires a new inputId."
     },
     {
       "id": "M17-T05",

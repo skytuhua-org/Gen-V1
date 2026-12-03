@@ -1,0 +1,624 @@
+{
+  "generatedAt": "2026-12-01T04:40:49.665Z",
+  "scope": "OFFLINE_CORE_ONLY",
+  "receipts": [
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "cancellation",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "Identical ready owned Node child: explicit normal-release control versus AbortSignal cancellation scenario",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 72.08260000000001,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": null,
+            "outputBytes": 12800,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 109.023,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": null,
+            "outputBytes": 0,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Both arms use the real shell-free runProcess launcher and the same child readiness handshake.",
+          "The control is released to produce deterministic output. The scenario is cancelled while waiting and must produce no output.",
+          "Elapsed covers child launch through actual process settlement; abort-to-close latency is separately observed.",
+          "Output bytes are captured stdout plus stderr. Process, filesystem, and provider input bytes are not measured and remain null.",
+          "The arms intentionally have different successful fixture outcomes. This is cancellation behavior, not an optimization or historical-build comparison.",
+          "This does not certify native confinement, arbitrary descendants, model cancellation, or a full application workflow."
+        ]
+      },
+      "observations": {
+        "expected": {
+          "baseline": "succeeded",
+          "candidate": "cancelled"
+        },
+        "baseline": {
+          "status": "succeeded",
+          "exitCode": 0,
+          "signal": null,
+          "cancelled": false,
+          "timedOut": false,
+          "pid": 1848,
+          "readinessObserved": true,
+          "readinessMs": 50.321000000000026,
+          "abortToCloseMs": null
+        },
+        "candidate": {
+          "status": "cancelled",
+          "exitCode": 1,
+          "signal": null,
+          "cancelled": true,
+          "timedOut": false,
+          "pid": 3808,
+          "readinessObserved": true,
+          "readinessMs": 42.69399999999999,
+          "abortToCloseMs": 66.3281
+        }
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "concurrent-edits",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "16 identical left/right edit pairs: serial current revisions versus same-revision clients and explicit merged retry",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 106.45139999999992,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 8796,
+            "outputBytes": 7640,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 105.74779999999998,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 13195,
+            "outputBytes": 9651,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Both arms execute current Service state.save commands and real SQLite transactions, preserving identical accepted values and final state.",
+          "The scenario submits both client promises before awaiting, observes one stale rejection, then explicitly merges the saved state.",
+          "Input bytes are serialized command envelopes; output bytes are actual receipts or typed public error envelopes.",
+          "Elapsed includes receipt serialization and saved-state rereads, with setup and final assertions outside the measured loop.",
+          "The scenario performs 16 extra rejected commands. This is conflict-recovery overhead, not an optimization, browser benchmark, or historical-build comparison."
+        ]
+      },
+      "observations": {
+        "rounds": 16,
+        "baseline": {
+          "accepted": 32,
+          "rejected": 0,
+          "durableSaves": 32
+        },
+        "candidate": {
+          "accepted": 32,
+          "rejected": 16,
+          "durableSaves": 32
+        },
+        "final": {
+          "revision": 32,
+          "schemaVersion": 1,
+          "values": {
+            "left": "seed-42-left-15",
+            "right": "seed-42-right-15"
+          }
+        },
+        "rejectedCode": "STALE_USER_STATE",
+        "rejectedCommandsPersisted": 0,
+        "runtimeCalls": 0
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "large-ui-history",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "Same retained operations: full same-thread Store read versus bounded task-inspection metadata projection",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 27.607999999999947,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": null,
+            "outputBytes": 16936671,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 17.96900000000005,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": null,
+            "outputBytes": 3249,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Current core code with synthetic local inputs; no provider or native model request was executed.",
+          "Elapsed time measures one local core call sequence; no latency improvement or product performance claim.",
+          "Read-model response bytes only; this does not measure browser rendering or history virtualization. SQLite page input bytes are unmeasured; retained full results are checked after inspection."
+        ]
+      },
+      "observations": {
+        "retainedOperations": 2000,
+        "resultBytesPerOperation": 8192,
+        "fullResultsPreserved": true
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "long-session",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "16 growing cuts of 64 sources: fresh compiler per cut versus incremental compiler reuse",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 76.51210000000003,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 4628828,
+            "outputBytes": 1530331,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 24.643700000000024,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 544682,
+            "outputBytes": 1530331,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Current core code with synthetic local inputs; no provider or native model request was executed.",
+          "Elapsed time measures one local core call sequence; no latency improvement or product performance claim.",
+          "Input bytes are actual SQLite source text reads, including repeated reads; output bytes are serialized metadata receipts. Fixture writes and output serialization are outside the timer."
+        ]
+      },
+      "observations": {
+        "sourceCount": 1024,
+        "cuts": 16,
+        "baselineSourceReads": 8704,
+        "candidateSourceReads": 1024,
+        "identicalReceipts": true
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "memory-conflict",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "32 pairs of identical desired note edits: serial current revisions versus stale rejection and explicit reread/retry",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 103.6993,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 12579,
+            "outputBytes": 19165,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 95.31810000000019,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 18868,
+            "outputBytes": 22237,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Both arms execute the current Service memory.save command and real SQLite transactions, and commit the same desired sequence/final note.",
+          "Input bytes are serialized command envelopes; output bytes are actual receipts or typed public error envelopes.",
+          "The measured sequence includes command receipt serialization and source rereads; thread/setup/cleanup and final assertions are outside it.",
+          "The scenario includes 32 extra rejected commands. This compares conflict-recovery overhead, not a product optimization or historical implementation."
+        ]
+      },
+      "observations": {
+        "rounds": 32,
+        "baseline": {
+          "accepted": 64,
+          "rejected": 0,
+          "final": {
+            "key": "decision",
+            "content": "seed-42-final-edit-31",
+            "revision": 65,
+            "author": "user"
+          }
+        },
+        "candidate": {
+          "accepted": 64,
+          "rejected": 32,
+          "final": {
+            "key": "decision",
+            "content": "seed-42-final-edit-31",
+            "revision": 65,
+            "author": "user"
+          }
+        },
+        "rejectedCode": "STALE_MEMORY",
+        "rejectedCommandsPersisted": 0,
+        "runtimeCalls": 0
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "oversized-output",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "Same 4 MiB durable result after reopen: full storage read versus authorized 4096-byte range",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 4.530599999999993,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 4194304,
+            "outputBytes": 4194304,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 8.04690000000005,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 4194304,
+            "outputBytes": 4096,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Input bytes count payload data returned by the real storage.get method; metadata/header reads are outside this count.",
+          "Output bytes are actual returned payload bytes. The current range implementation still reads the full stored payload.",
+          "Fixture generation, durable spill, assertions, and receipt serialization are outside the measured reads.",
+          "No disk-I/O reduction, latency improvement, provider behavior, or end-to-end runtime wiring is claimed."
+        ]
+      },
+      "observations": {
+        "sourceDigest": "e12456ebfdede27df6b4bc239dd7d88d459a9d28b53a6d6677f12e01d8dc2e47",
+        "retainedBytes": 4194304,
+        "previewBytes": 16384,
+        "offset": 1048593,
+        "requestedBytes": 4096,
+        "baselineStatus": "FULL_RESULT",
+        "candidateStatus": "OK",
+        "reopened": true,
+        "foreignOwnerStatus": "UNAVAILABLE"
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "tool-catalog-100",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "Same admitted schemas, two request projections: all direct versus one direct plus one described deferred tool",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 0.9753999999999792,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 22291,
+            "outputBytes": 40176,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 0.4241000000000099,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 22489,
+            "outputBytes": 609,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Current core code with synthetic local inputs; no provider or native model request was executed.",
+          "Elapsed time measures one local core call sequence; no latency improvement or product performance claim.",
+          "Input bytes serialize registered catalog entries; output bytes sum the two actual frozen tool-schema arrays. Discovery permissions are identical; no invocation occurred."
+        ]
+      },
+      "observations": {
+        "registeredTools": 100,
+        "baselineVisibleTools": [
+          99,
+          99
+        ],
+        "candidateVisibleTools": [
+          1,
+          2
+        ]
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    },
+    {
+      "scope": "OFFLINE_CORE_ONLY",
+      "workflowSha": null,
+      "runtime": {
+        "node": "v24.22.2",
+        "platform": "win32",
+        "architecture": "x64"
+      },
+      "sampleCountPerArm": 1,
+      "record": {
+        "fixture": "tool-catalog-500",
+        "model": null,
+        "account": null,
+        "seed": 42,
+        "config": "Same admitted schemas, two request projections: all direct versus one direct plus one described deferred tool",
+        "baseline": {
+          "role": "baseline",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 2.995900000000006,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 111891,
+            "outputBytes": 203374,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "candidate": {
+          "role": "candidate",
+          "status": "PASS",
+          "measurement": {
+            "elapsedMs": 1.3362999999999943,
+            "coldStartMs": null,
+            "firstPublicResponseMs": null,
+            "requests": null,
+            "inputBytes": 112889,
+            "outputBytes": 609,
+            "cacheInputBytes": null,
+            "cacheOutputBytes": null,
+            "totalCostBytes": null,
+            "backgroundCostBytes": null,
+            "completionQuality": null
+          }
+        },
+        "notes": [
+          "Current core code with synthetic local inputs; no provider or native model request was executed.",
+          "Elapsed time measures one local core call sequence; no latency improvement or product performance claim.",
+          "Input bytes serialize registered catalog entries; output bytes sum the two actual frozen tool-schema arrays. Discovery permissions are identical; no invocation occurred."
+        ]
+      },
+      "observations": {
+        "registeredTools": 500,
+        "baselineVisibleTools": [
+          499,
+          499
+        ],
+        "candidateVisibleTools": [
+          1,
+          2
+        ]
+      },
+      "limitations": [
+        "Current code and owned deterministic inputs, with no provider or model request.",
+        "Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.",
+        "PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."
+      ]
+    }
+  ]
+}

@@ -5,7 +5,7 @@ export interface MemoryCheckpointRequirementV1 {apiVersion:2;required:true}
 export interface MemoryCheckpointRequestV1 {
  apiVersion:2;
  requestId:string;
- adapterId:'pi'|'hermes';
+ adapterId:'pi'|'hermes'|'local-openai';
  ctx:RunContext;
  sessionPath:string;
  modelId:string;

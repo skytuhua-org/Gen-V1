@@ -1,0 +1,1642 @@
+{
+  "schemaVersion": 3,
+  "bundleId": "M01-current-3c4d2180",
+  "baseSha": "3c4d2180edbea46e18d4bbf919309563ea5db24f",
+  "sourceLockDigest": "71edf380cd6e87a98bc27350cff0105dac650c568266e8da261083ae8ceaabca",
+  "platform": "win32-x64",
+  "nodeVersion": "v24.22.2",
+  "packageManagerVersion": "10.30.3",
+  "phases": [
+    {
+      "id": "core.source-custody",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "worktree-isolated",
+          "status": "PASS",
+          "evidence": "Evidence branch used isolated worktree C:\\Users\\Administrator\\repos\\Gen-V1-m01-current; original checkout was read-only."
+        },
+        {
+          "id": "execution-base-pinned",
+          "status": "PASS",
+          "evidence": "HEAD and origin/main were pinned to 3c4d2180edbea46e18d4bbf919309563ea5db24f before execution."
+        },
+        {
+          "id": "origin-verified",
+          "status": "PASS",
+          "evidence": "Origin identity recorded."
+        },
+        {
+          "id": "audit-ancestor-verified",
+          "status": "PASS",
+          "evidence": "Audit ancestor a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54 is an ancestor of the execution base."
+        },
+        {
+          "id": "source-lock-current",
+          "status": "PASS",
+          "evidence": "44 inspected paths locked at current base; seven drift rows are explicit approvedDrift entries with accepted dependency commits."
+        },
+        {
+          "id": "original-checkout-preserved",
+          "status": "PASS",
+          "evidence": "Original checkout status and HEAD recorded; no reset, clean, stash or overwrite performed."
+        },
+        {
+          "id": "current-main-compared",
+          "status": "PASS",
+          "evidence": "origin/main matched the execution base when evidence execution started."
+        },
+        {
+          "id": "no-product-activation",
+          "status": "PASS",
+          "evidence": "No host/capability flag was enabled and no product/provider implementation was added."
+        },
+        {
+          "id": "custody-negative-fixtures",
+          "status": "PASS",
+          "evidence": "source-lock/evidence/dependency tests cover stale, incompatible, missing and self-reported PASS rejection."
+        },
+        {
+          "id": "finite-host-registry",
+          "status": "PASS",
+          "evidence": "host-capability-flags tests cover finite keys, default-false state and unknown-key rejection."
+        },
+        {
+          "id": "no-requalification-by-hash-substitution",
+          "status": "PASS",
+          "evidence": "source-lock ancestry/drift tests preserve blob identity and reject unapproved substitution."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "git",
+            "config",
+            "--get",
+            "remote.origin.url"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:14:09.438Z",
+          "endedAt": "2026-11-30T19:14:09.460Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-01-origin-url.log",
+          "logDigest": "ebe929f9b0f150013f2ab34f1af070a9a57e73153ade396ff1af91a4f24801e4"
+        },
+        {
+          "argv": [
+            "git",
+            "rev-parse",
+            "HEAD"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:14:09.461Z",
+          "endedAt": "2026-11-30T19:14:09.483Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-02-head-sha.log",
+          "logDigest": "3f0cb00224aff51552bff45fc15e7d13f7602fb9a7eeae5625ac725a49bd8c8a"
+        },
+        {
+          "argv": [
+            "git",
+            "status",
+            "--porcelain",
+            "--untracked-files=all"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:14:09.483Z",
+          "endedAt": "2026-11-30T19:14:09.542Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-03-status.log",
+          "logDigest": "8e1ed6999bb7c2d04a0e4b0bb04ac363de6b94020d7fe4698129d46f72af5f3f"
+        },
+        {
+          "argv": [
+            "git",
+            "merge-base",
+            "--is-ancestor",
+            "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
+            "HEAD"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:14:09.543Z",
+          "endedAt": "2026-11-30T19:14:09.601Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-04-audit-ancestor.log",
+          "logDigest": "1d5817ea8baec8b4554cd16593f360e1ff31b39104cf96d44d84336a1a9015c7"
+        },
+        {
+          "argv": [
+            "git",
+            "-C",
+            "C:/Users/Administrator/repos/Gen-V1",
+            "status",
+            "--porcelain=v1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:21:17.803Z",
+          "endedAt": "2026-11-30T19:21:18.305Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-05-original-status.log",
+          "logDigest": "34fe9bf45a2b6e1ab21a55b465d4dfec4bb12fef906fa11ca18175556f5dba92"
+        },
+        {
+          "argv": [
+            "git",
+            "-C",
+            "C:/Users/Administrator/repos/Gen-V1",
+            "rev-parse",
+            "HEAD"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:21:18.306Z",
+          "endedAt": "2026-11-30T19:21:18.334Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-06-original-head.log",
+          "logDigest": "ca0c78b5ffae3fb483d7352b0149d7643353e8af27e4e449c0324b2f82461464"
+        },
+        {
+          "argv": [
+            "git",
+            "rev-parse",
+            "origin/main"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:21:18.334Z",
+          "endedAt": "2026-11-30T19:21:18.357Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-07-origin-main-head.log",
+          "logDigest": "0fd277b156fa3ad79163d5f173d1e1cc6816dcbe140d99ac76acb91f6331e951"
+        },
+        {
+          "argv": [
+            "git",
+            "worktree",
+            "list",
+            "--porcelain"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "git",
+          "startedAt": "2026-11-30T19:21:18.358Z",
+          "endedAt": "2026-11-30T19:21:18.389Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/src-08-worktree-list.log",
+          "logDigest": "0cb6528a961ac21a4d639999d4fac891bc8997522c31e3acf347d3c84a8415fc"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "exec",
+            "vitest",
+            "run",
+            "--maxWorkers=1",
+            "tests/baseline-cancellation-v3.test.ts",
+            "tests/baseline-command-timeout-v3.test.ts",
+            "tests/baseline-concurrent-edits-v3.test.ts",
+            "tests/baseline-evidence-redaction-v3.test.ts",
+            "tests/baseline-memory-conflict-v3.test.ts",
+            "tests/baseline-oversized-output-v3.test.ts",
+            "tests/baseline-package-manager-v3.test.ts",
+            "tests/baseline-workloads-v3.test.ts",
+            "tests/browser-runner.test.ts",
+            "tests/build-runner.test.ts",
+            "tests/capabilities.test.ts",
+            "tests/dependency-contract-execution-v3.test.ts",
+            "tests/evidence-aggregation-v3.test.ts",
+            "tests/host-capability-flags.test.ts",
+            "tests/regression-selection-keys-v3.test.ts",
+            "tests/regression-selection.test.ts",
+            "tests/research-baseline.test.ts",
+            "tests/source-lock-ancestry-v3.test.ts",
+            "tests/source-lock-drift-v3.test.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:21:40.990Z",
+          "endedAt": "2026-11-30T19:25:24.363Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/m01-01-focused-matrix.log",
+          "logDigest": "695629d68faa221f76c675da4fcd8856398c6cd0c061275fd4ac65b5d99a38c8"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/source-lock.json"
+      ]
+    },
+    {
+      "id": "core.compatibility",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "node-version",
+          "status": "PASS",
+          "evidence": "Node v24.22.2 satisfies the declared >=24.10.0 prerequisite."
+        },
+        {
+          "id": "package-manager-version",
+          "status": "PASS",
+          "evidence": "pnpm 10.30.3 exactly matches packageManager."
+        },
+        {
+          "id": "frozen-lockfile-install",
+          "status": "PASS",
+          "evidence": "Frozen lockfile install completed without lockfile modification."
+        },
+        {
+          "id": "dependency-contract-tests",
+          "status": "PASS",
+          "evidence": "59 passed, 0 failed, 0 unexecuted across exact dependency contract test files."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "--version"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:14:09.601Z",
+          "endedAt": "2026-11-30T19:14:09.618Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-01-node-version.log",
+          "logDigest": "176d4c12e7c9714d91885c7880040799a1816bfa544f4aca952e1ed36dc40eb3"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "--version"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:14:09.619Z",
+          "endedAt": "2026-11-30T19:14:09.954Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-02-pnpm-version.log",
+          "logDigest": "3f4e945fb29d97f73b05e0eead1bfda825b3e52dc9abb7da5d37bbddee978cbc"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "install",
+            "--frozen-lockfile"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:14:09.955Z",
+          "endedAt": "2026-11-30T19:14:27.510Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-00-frozen-install.log",
+          "logDigest": "d7ed2d0e87c3b90f3104d30cf882d81216304e8bb80850c698f0a6bd58654725"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "--import",
+            "tsx",
+            "scripts/run-dependency-contracts.ts",
+            "--source-lock",
+            "C:/Users/Administrator/repos/m01-current-source-lock-3c4d2180.json",
+            "--out",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/dependency-receipt"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:14:27.511Z",
+          "endedAt": "2026-11-30T19:14:29.478Z",
+          "exitCode": 2,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/dep-00-contracts.log",
+          "logDigest": "744beca06e8b449c5dca24e6d886340355111efdfbda81dcddc878176730984f"
+        },
+        {
+          "argv": [
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "--version"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-current",
+          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+          "startedAt": "2026-11-30T19:16:04.608Z",
+          "endedAt": "2026-11-30T19:16:04.952Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/dep-00-package-manager.log",
+          "logDigest": "431f1c8159d7d085e459b8eea705f6446ab7574ac9b7a9146a0d80091acae745"
+        },
+        {
+          "argv": [
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+            "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+            "exec",
+            "vitest",
+            "run",
+            "--config",
+            "C:\\Users\\Administrator\\repos\\m01-evidence-run-current\\dependency-receipt-2\\vitest.config.mjs"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-current",
+          "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+          "startedAt": "2026-11-30T19:16:04.958Z",
+          "endedAt": "2026-11-30T19:18:22.877Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/dep-10-contract-tests.log",
+          "logDigest": "dd8d45af4669190f08a122cc688c85bae8d52a87eee7e6bfb791b53e919723ba"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/dependency-compatibility.json"
+      ]
+    },
+    {
+      "id": "core.contracts",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "widget-build",
+          "status": "PASS",
+          "evidence": "Local widget asset build."
+        },
+        {
+          "id": "typecheck-local",
+          "status": "PASS",
+          "evidence": "Local exact package script pnpm typecheck."
+        },
+        {
+          "id": "lint-local",
+          "status": "PASS",
+          "evidence": "Local exact package script pnpm lint."
+        },
+        {
+          "id": "production-build-local",
+          "status": "PASS",
+          "evidence": "Local exact package script pnpm build."
+        },
+        {
+          "id": "typecheck-merge-group",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group Windows typecheck receipt."
+        },
+        {
+          "id": "lint-merge-group",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group Windows lint receipt."
+        },
+        {
+          "id": "production-build-merge-group",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group Windows production build receipt."
+        },
+        {
+          "id": "ui-guard-merge-group",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group UI guard tests."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "build:widgets"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:20:55.372Z",
+          "endedAt": "2026-11-30T19:20:55.927Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-03-build-widgets.log",
+          "logDigest": "1b398520c8d68cf0bae465c48ff7c1a8b68413133396836c3f1fbe013e285f8c"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "typecheck"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:20:55.928Z",
+          "endedAt": "2026-11-30T19:21:00.832Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-04-typecheck.log",
+          "logDigest": "26d78868cda44fe2dfb09e5e5b7fd1e53b1d6c03f30f037e2845ab8a9a820c2d"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "lint"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:21:00.833Z",
+          "endedAt": "2026-11-30T19:21:29.812Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-05-lint.log",
+          "logDigest": "8456e853411e8528bfe59afc38cd3ef8e79572f9612db4e4101c22f06108f59d"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "build"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:21:29.813Z",
+          "endedAt": "2026-11-30T19:21:40.988Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/core-06-build.log",
+          "logDigest": "0c33c604ab502c0ed47b80c7a859746faea89df3c3ff7846162dedb900ac061e"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:21:59.7909082Z",
+          "endedAt": "2026-11-30T18:22:03.3037439Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-core-typecheck.log",
+          "logDigest": "7e481e878de58bb42a0eb52d01d8e098c7405d88b8214c8e1956c1533152f840"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "lint"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:21:27.1707774Z",
+          "endedAt": "2026-11-30T18:21:59.7908719Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-core-lint.log",
+          "logDigest": "f6897d8be48b74a668d50a3a6ceefb581f5499bfb8d97b34d2be9f41668a9127"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "build"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:20:34.8732709Z",
+          "endedAt": "2026-11-30T18:21:15.8871114Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-core-build.log",
+          "logDigest": "d52865500267eaf394754b867877b6e962f2bd8f42a3e69f925fc0768d9034ce"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:ui-guard"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:21:16.9478523Z",
+          "endedAt": "2026-11-30T18:21:27.1707444Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-ui-guard.log",
+          "logDigest": "679a13f454ae5b384a70ab563ef3962f04f9a03d03235a0b396330cfa606c554"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/merge-group-ci.json",
+        "docs/implementation/v3/m01-current-3c4d2180/requirements-matrix.md"
+      ]
+    },
+    {
+      "id": "integration.offline-benchmarks",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "fixture-cancellation",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt cancellation emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-concurrent-edits",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt concurrent-edits emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-large-ui-history",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt large-ui-history emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-long-session",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt long-session emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-memory-conflict",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt memory-conflict emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-oversized-output",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt oversized-output emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-tool-catalog-100",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt tool-catalog-100 emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixture-tool-catalog-500",
+          "status": "PASS",
+          "evidence": "Offline benchmark receipt tool-catalog-500 emitted with OFFLINE_CORE_ONLY scope."
+        },
+        {
+          "id": "fixed-seed-control-reproducibility",
+          "status": "PASS",
+          "evidence": "research-baseline.test.ts reproduced identical control actions and effect counts for fixed seeds 1, 2, 7, 42 and 99."
+        },
+        {
+          "id": "oversized-output",
+          "status": "PASS",
+          "evidence": "baseline-oversized-output-v3 included in focused matrix."
+        },
+        {
+          "id": "memory-conflict",
+          "status": "PASS",
+          "evidence": "baseline-memory-conflict-v3 included in focused matrix."
+        },
+        {
+          "id": "concurrent-edits",
+          "status": "PASS",
+          "evidence": "baseline-concurrent-edits-v3 included in focused matrix."
+        },
+        {
+          "id": "cancellation",
+          "status": "PASS",
+          "evidence": "baseline-cancellation-v3 and command-timeout fixtures included."
+        },
+        {
+          "id": "offline-scope-honest",
+          "status": "PASS",
+          "evidence": "No offline fixture proves provider quality, live latency, monetary cost, or product performance."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "exec",
+            "vitest",
+            "run",
+            "--maxWorkers=1",
+            "tests/baseline-cancellation-v3.test.ts",
+            "tests/baseline-command-timeout-v3.test.ts",
+            "tests/baseline-concurrent-edits-v3.test.ts",
+            "tests/baseline-evidence-redaction-v3.test.ts",
+            "tests/baseline-memory-conflict-v3.test.ts",
+            "tests/baseline-oversized-output-v3.test.ts",
+            "tests/baseline-package-manager-v3.test.ts",
+            "tests/baseline-workloads-v3.test.ts",
+            "tests/browser-runner.test.ts",
+            "tests/build-runner.test.ts",
+            "tests/capabilities.test.ts",
+            "tests/dependency-contract-execution-v3.test.ts",
+            "tests/evidence-aggregation-v3.test.ts",
+            "tests/host-capability-flags.test.ts",
+            "tests/regression-selection-keys-v3.test.ts",
+            "tests/regression-selection.test.ts",
+            "tests/research-baseline.test.ts",
+            "tests/source-lock-ancestry-v3.test.ts",
+            "tests/source-lock-drift-v3.test.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:21:40.990Z",
+          "endedAt": "2026-11-30T19:25:24.363Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/m01-01-focused-matrix.log",
+          "logDigest": "695629d68faa221f76c675da4fcd8856398c6cd0c061275fd4ac65b5d99a38c8"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-collect-benchmarks.py",
+            "C:/Users/Administrator/repos/Gen-V1-m01-current/test-results/m01-benchmarks",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/offline-benchmark-input.json"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T19:25:24.364Z",
+          "endedAt": "2026-11-30T19:25:24.403Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/m01-02-collect-benchmarks.log",
+          "logDigest": "d44d55bf5dd01d2220c63dc68fed924d2d1eb9b127556db612f61dc14471c151"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "--import",
+            "tsx",
+            "C:/Users/Administrator/repos/m01-build-benchmark-report.mjs",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/offline-benchmark-input.json",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/offline-benchmarks.json",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/offline-benchmarks.html"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:25:59.418Z",
+          "endedAt": "2026-11-30T19:25:59.884Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/m01-03-benchmark-report.log",
+          "logDigest": "bdc29f3068491452c78294ed0c9d1aa7ce7393a393098978a1e3edb2b8f9f2fc"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/offline-benchmarks.json",
+        "docs/implementation/v3/m01-current-3c4d2180/offline-benchmarks.html"
+      ]
+    },
+    {
+      "id": "integration.unit-baseline",
+      "status": "FAIL",
+      "requiredCases": [
+        {
+          "id": "merge-group-unit-shard-1",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group shard 1/4: 2407 passed, 3 skipped, zero failed."
+        },
+        {
+          "id": "merge-group-unit-shard-2",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group shard 2/4: 2059 passed, 3 skipped, zero failed."
+        },
+        {
+          "id": "merge-group-unit-shard-3",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group shard 3/4: 2174 passed, 14 skipped, zero failed."
+        },
+        {
+          "id": "merge-group-unit-shard-4",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group shard 4/4: 2232 passed, 78 skipped, zero failed."
+        },
+        {
+          "id": "focused-m01-matrix",
+          "status": "PASS",
+          "evidence": "Current-source focused M01 matrix: 19 files passed; 229 passed, 4 skipped, zero failed."
+        },
+        {
+          "id": "local-full-pnpm-test",
+          "status": "FAIL",
+          "evidence": "Local full pnpm test retained with its actual outcome: 698 files passed, 21 failed, 5 skipped; 8812 tests passed, 60 failed, 98 skipped; exit code 1. The exact-base merge-group shards are the authoritative distributed CI lane and passed, while this unsharded Windows failure is preserved rather than erased."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=1/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-1.json"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:20:53.3555410Z",
+          "endedAt": "2026-11-30T18:34:25.6549270Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-1.log",
+          "logDigest": "8125091eec11457c7d38440515f32babe6c4c1bdc669bd7dc58ca3e7e1b49d9f"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=2/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-2.json"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:20:56.9451909Z",
+          "endedAt": "2026-11-30T18:32:44.3318766Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-2.log",
+          "logDigest": "4c4d36b2aca8275836ce145f502060c0053fc122252b2b9820c21aaaa2dd0b17"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=3/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-3.json"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:20:56.3757424Z",
+          "endedAt": "2026-11-30T18:32:03.6815210Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-3.log",
+          "logDigest": "3fa7563eec326bfda07659ec9b99cfa3c0f06328eed593f54f2021c864e68038"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test",
+            "--maxWorkers=1",
+            "--shard=4/4",
+            "--reporter=default",
+            "--reporter=json",
+            "--outputFile=test-results/durations/shard-4.json"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:21:04.1213498Z",
+          "endedAt": "2026-11-30T18:31:43.9491229Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-4.log",
+          "logDigest": "a5c403774c210b07ce924b1cf1bbb385f399690978d47d537339664e66252c88"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "exec",
+            "vitest",
+            "run",
+            "--maxWorkers=1",
+            "tests/baseline-cancellation-v3.test.ts",
+            "tests/baseline-command-timeout-v3.test.ts",
+            "tests/baseline-concurrent-edits-v3.test.ts",
+            "tests/baseline-evidence-redaction-v3.test.ts",
+            "tests/baseline-memory-conflict-v3.test.ts",
+            "tests/baseline-oversized-output-v3.test.ts",
+            "tests/baseline-package-manager-v3.test.ts",
+            "tests/baseline-workloads-v3.test.ts",
+            "tests/browser-runner.test.ts",
+            "tests/build-runner.test.ts",
+            "tests/capabilities.test.ts",
+            "tests/dependency-contract-execution-v3.test.ts",
+            "tests/evidence-aggregation-v3.test.ts",
+            "tests/host-capability-flags.test.ts",
+            "tests/regression-selection-keys-v3.test.ts",
+            "tests/regression-selection.test.ts",
+            "tests/research-baseline.test.ts",
+            "tests/source-lock-ancestry-v3.test.ts",
+            "tests/source-lock-drift-v3.test.ts"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:21:40.990Z",
+          "endedAt": "2026-11-30T19:25:24.363Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/m01-01-focused-matrix.log",
+          "logDigest": "695629d68faa221f76c675da4fcd8856398c6cd0c061275fd4ac65b5d99a38c8"
+        },
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "test"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:26:17.703Z",
+          "endedAt": "2026-11-30T19:50:02.357Z",
+          "exitCode": 1,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/unit-01-pnpm-test.log",
+          "logDigest": "82d4c3ed98de3f951f9fdd000c5630c1e7d9002e567b2c9bf7fb2e25622408d6"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/merge-group-ci.json"
+      ]
+    },
+    {
+      "id": "integration.browser-baseline",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "split-workspace",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group split workspace browser validation passed: 71/71 preflight tests."
+        },
+        {
+          "id": "browser-suite-project-memory",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group browser suite project-memory: 18 passed."
+        },
+        {
+          "id": "browser-suite-project-memory-host",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group browser suite project-memory-host: 8 passed."
+        },
+        {
+          "id": "browser-suite-usage-context",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group browser suite usage-context: 79 passed."
+        },
+        {
+          "id": "browser-suite-frontend-refinement",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group browser suite frontend-refinement: 105 passed."
+        },
+        {
+          "id": "browser-suite-inbox-controls",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group browser suite inbox-controls: 42 passed."
+        },
+        {
+          "id": "browser-suite-root",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group browser suite root: 175 passed."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/split-workspace-renderer.test.ts",
+            "tests/split-app-browser.test.ts",
+            "--maxWorkers=1"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:21:05.7004459Z",
+          "endedAt": "2026-11-30T18:24:28.8169425Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-split-workspace.log",
+          "logDigest": "c0afe44c515e92a7092442756ce799f240032d0ad1de4ee3acc69023c4ec66bc"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "project-memory"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:24:29.4352128Z",
+          "endedAt": "2026-11-30T18:24:56.8988156Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-project-memory.log",
+          "logDigest": "dce59e4c369a0462c8a3c23f408bf07399226e9e28f255525c328ceaeaed6eaf"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "project-memory-host"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:24:56.8988156Z",
+          "endedAt": "2026-11-30T18:27:13.3846574Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-project-memory-host.log",
+          "logDigest": "f6914f329ddbcfad13e2e46f3a27150c39f9fb3d2e9732c4f2c3099a90d67780"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "usage-context"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:27:13.3846574Z",
+          "endedAt": "2026-11-30T18:28:49.3379072Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-usage-context.log",
+          "logDigest": "208807e17812d792b6719eaf230bc4a342e3685e00263cb056121fe6cd24db32"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "frontend-refinement"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:28:49.3379072Z",
+          "endedAt": "2026-11-30T18:33:25.3461663Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-frontend-refinement.log",
+          "logDigest": "683d7eb96efabd75d215aba26b184682cb19a4769eb5ea558988c5e2bfc3f0ea"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "inbox-controls"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:33:25.3461663Z",
+          "endedAt": "2026-11-30T18:34:25.4764158Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-inbox-controls.log",
+          "logDigest": "0d8d26e25c02838f710aab3fd9d3ca7aae9132acd430fb9b3682d7897e2e23bc"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "test:browser",
+            "--suite",
+            "root"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:34:25.4764158Z",
+          "endedAt": "2026-11-30T18:43:19.0778503Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-root.log",
+          "logDigest": "4d39b51260e4d4c7841f49e34e61a9bb84a4b57ee15e951bea58873e7a44743c"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/merge-group-ci.json"
+      ]
+    },
+    {
+      "id": "platform.native-installed",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "desktop-build",
+          "status": "PASS",
+          "evidence": "Exact-base merge-group desktop build passed."
+        },
+        {
+          "id": "hermes-source-contract",
+          "status": "PASS",
+          "evidence": "Hermes source contract passed."
+        },
+        {
+          "id": "hermes-atomic-controls",
+          "status": "PASS",
+          "evidence": "Hermes atomic controls passed."
+        },
+        {
+          "id": "hermes-source-worker",
+          "status": "PASS",
+          "evidence": "Hermes source worker passed."
+        },
+        {
+          "id": "memory-native-checkpoint",
+          "status": "PASS",
+          "evidence": "Native memory checkpoint validation passed."
+        },
+        {
+          "id": "installed-desktop-package",
+          "status": "PASS",
+          "evidence": "Unsigned local packaging output was produced for validation; signing absent is explicit in the CI log."
+        },
+        {
+          "id": "installed-single-install-acceptance-combined",
+          "status": "PASS",
+          "evidence": "Combined M16 single-install acceptance passed its owned default-off and enabled memory-mode launches; this is not relabeled as a separate standalone M01 native-authority lane."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "pnpm",
+            "desktop:build"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:22:23.2932466Z",
+          "endedAt": "2026-11-30T18:22:24.4067321Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-desktop-build.log",
+          "logDigest": "3541a99598a573b6ff8d20fd8dc30fd06f9a41bf769ba39085cce33de857da61"
+        },
+        {
+          "argv": [
+            "python",
+            "-I",
+            "-S",
+            "-B",
+            "tests/hermes_source_contract.py",
+            "-v"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "python",
+          "startedAt": "2026-11-30T18:22:24.4067854Z",
+          "endedAt": "2026-11-30T18:22:29.2838171Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-hermes-source-contract.log",
+          "logDigest": "74ebc448c1403b15cad50cd237f9a1743ef31adb2d3903ba718546012efd93b5"
+        },
+        {
+          "argv": [
+            "python",
+            "-I",
+            "-S",
+            "-B",
+            "tests/hermes_atomic_controls.py",
+            "-v"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "python",
+          "startedAt": "2026-11-30T18:22:29.2838722Z",
+          "endedAt": "2026-11-30T18:22:33.3412256Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-hermes-atomic-controls.log",
+          "logDigest": "bdaeb809694bbd4ab12a55dce8225b98c46d20cb7940bf72f0feb11f112212e6"
+        },
+        {
+          "argv": [
+            "python",
+            "-I",
+            "-S",
+            "-B",
+            "tests/hermes_source_worker.py",
+            "-v"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "python",
+          "startedAt": "2026-11-30T18:22:33.3412774Z",
+          "endedAt": "2026-11-30T18:25:34.7632915Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-hermes-source-worker.log",
+          "logDigest": "0110e1ae67ae43c533e46d0a6ceb2d2be63777ce9c1aa75d601744c91ec48efe"
+        },
+        {
+          "argv": [
+            "python",
+            "-B",
+            "tests/memory_native_checkpoint_v3.py",
+            "-v"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "python",
+          "startedAt": "2026-11-30T18:25:34.7633477Z",
+          "endedAt": "2026-11-30T18:25:53.9244155Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-memory-native-checkpoint.log",
+          "logDigest": "a8c7f36d89a1ee2c82ff09152fdee17953e82a7b9bee644353394ee37b25d7ce"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "desktop:package",
+            "--output-root",
+            ".harness-installed-package"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:20:41.1736861Z",
+          "endedAt": "2026-11-30T18:35:53.8997913Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-desktop-package-installed.log",
+          "logDigest": "4b802cdbdd1875afdb81a77f3b3b07477d4fde9b5d8d313375b2136a663a9c03"
+        },
+        {
+          "argv": [
+            "pnpm",
+            "exec",
+            "tsx",
+            "scripts/m16-installed-identity.ts",
+            "D:\\a\\Gen-V1\\Gen-V1\\.harness-installed-package\\desktop-release-0.6.5\\Gen-V1-Setup-0.6.5-win-x64.exe",
+            "D:\\a\\Gen-V1\\Gen-V1\\.harness-installed-package\\desktop-release-0.6.5\\win-unpacked",
+            "--single-install-acceptance"
+          ],
+          "cwdIdentity": "D:\\a\\Gen-V1\\Gen-V1",
+          "executableIdentity": "pnpm",
+          "startedAt": "2026-11-30T18:35:53.9005339Z",
+          "endedAt": "2026-11-30T18:51:32.6046997Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/ci-installed-identity-memory.log",
+          "logDigest": "7078d66ab9c6921e8df541fac663e0749f1e0dd3773b614e8acaf60ac113e8bd"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/merge-group-ci.json"
+      ]
+    },
+    {
+      "id": "integration.eval-manifest-control",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "manifest-only-without-host-model",
+          "status": "PASS",
+          "evidence": "host/model null, zero model results, pending score, frozen caseset digest matched."
+        },
+        {
+          "id": "nonzero-exit-recorded-honestly",
+          "status": "PASS",
+          "evidence": "The eval CLI exit 2 is retained as FAIL command evidence; it is not relabeled expected-negative or success."
+        },
+        {
+          "id": "live-authorization-inventory",
+          "status": "PASS",
+          "evidence": "Provider CLI/credential presence inventory recorded booleans only; exact authorized live tuple absent."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+            "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js",
+            "eval",
+            "--out",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/eval-manifest",
+            "--repetitions",
+            "1"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos/Gen-V1-m01-current",
+          "executableIdentity": "C:/hostedtoolcache/node/24.22.2/x64/node.exe",
+          "startedAt": "2026-11-30T19:25:24.450Z",
+          "endedAt": "2026-11-30T19:25:25.420Z",
+          "exitCode": 2,
+          "termination": "NONE",
+          "status": "FAIL",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/eval-01-manifest-only.log",
+          "logDigest": "c2587cf7375dae45a9d9dea7580088b8c92468fb6d013e9009d2b6c49d6cb338"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-check-eval-manifest.py",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/eval-manifest"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T19:25:25.421Z",
+          "endedAt": "2026-11-30T19:25:25.458Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/eval-02-manifest-check.log",
+          "logDigest": "3f8b1d175eea6dd547fcfb54dd9836da8acf6ddee7d1272964c6ab2e4378b9b0"
+        },
+        {
+          "argv": [
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-live-auth-inventory.py",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/live-authorization-inventory.json"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T19:31:00.581Z",
+          "endedAt": "2026-11-30T19:31:00.680Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/live-01-authorization-inventory.log",
+          "logDigest": "f21712e8c6be6e3e18e5cd8b47518061d49370ba0b4f4a55ec1481046f6198cd"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/eval-results.json",
+        "docs/implementation/v3/m01-current-3c4d2180/eval-frozen-cases.json",
+        "docs/implementation/v3/m01-current-3c4d2180/live-authorization-inventory.json"
+      ]
+    },
+    {
+      "id": "acceptance.remaining-gates",
+      "status": "BLOCKED",
+      "requiredCases": [
+        {
+          "id": "paired-live-workload-cost",
+          "status": "NOT_RUN",
+          "evidence": "#2060 requires an exact operator-provided authorized host/provider/model/account/budget/protocol and paired driver; none exists in this environment, so no live invocation or cost evidence is claimed."
+        },
+        {
+          "id": "m02-m03-service-boundary-qualification",
+          "status": "NOT_RUN",
+          "evidence": "T05 service-boundary qualification is outside this M01 evidence-production claim and is not requalified by these offline/infrastructure receipts."
+        },
+        {
+          "id": "standalone-native-authority-proof",
+          "status": "NOT_RUN",
+          "evidence": "The combined installed single-install acceptance is genuine evidence, but it does not by itself satisfy every T06 native effect/authority hard-kill, signed approval and replay case; HOLD_NATIVE_AUTHORITY_PROOF remains for unobserved cases."
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "C:/Program Files/Python313/python.exe",
+            "-X",
+            "utf8",
+            "C:/Users/Administrator/repos/m01-live-auth-inventory.py",
+            "C:/Users/Administrator/repos/m01-evidence-run-current/live-authorization-inventory.json"
+          ],
+          "cwdIdentity": "C:/Users/Administrator/repos",
+          "executableIdentity": "C:/Program Files/Python313/python.exe",
+          "startedAt": "2026-11-30T19:31:00.581Z",
+          "endedAt": "2026-11-30T19:31:00.680Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m01-current-3c4d2180/logs/live-01-authorization-inventory.log",
+          "logDigest": "f21712e8c6be6e3e18e5cd8b47518061d49370ba0b4f4a55ec1481046f6198cd"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m01-current-3c4d2180/live-authorization-inventory.json"
+      ]
+    }
+  ],
+  "changedFiles": [
+    "docs/implementation/v3/M01-verification.json",
+    "docs/implementation/v3/m01-current-3c4d2180/dependency-compatibility.json",
+    "docs/implementation/v3/m01-current-3c4d2180/eval-frozen-cases.json",
+    "docs/implementation/v3/m01-current-3c4d2180/eval-results.json",
+    "docs/implementation/v3/m01-current-3c4d2180/live-authorization-inventory.json",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-split-workspace.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-frontend-refinement.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-inbox-controls.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-project-memory-host.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-project-memory.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-root.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-browser-suite-usage-context.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-core-build.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-core-lint.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-core-typecheck.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-desktop-build.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-desktop-package-installed.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-hermes-atomic-controls.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-hermes-source-contract.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-hermes-source-worker.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-installed-identity-memory.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-memory-native-checkpoint.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-ui-guard.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-1.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-2.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-3.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/ci-unit-shard-4.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-00-frozen-install.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-01-node-version.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-02-pnpm-version.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-03-build-widgets.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-04-typecheck.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-05-lint.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/core-06-build.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/dep-00-contracts.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/dep-00-package-manager.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/dep-10-contract-tests.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/eval-01-manifest-only.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/eval-02-manifest-check.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/live-01-authorization-inventory.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/m01-01-focused-matrix.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/m01-02-collect-benchmarks.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/m01-03-benchmark-report.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-01-origin-url.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-02-head-sha.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-03-status.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-04-audit-ancestor.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-05-original-status.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-06-original-head.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-07-origin-main-head.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/src-08-worktree-list.log",
+    "docs/implementation/v3/m01-current-3c4d2180/logs/unit-01-pnpm-test.log",
+    "docs/implementation/v3/m01-current-3c4d2180/merge-group-ci.json",
+    "docs/implementation/v3/m01-current-3c4d2180/offline-benchmarks.html",
+    "docs/implementation/v3/m01-current-3c4d2180/offline-benchmarks.json",
+    "docs/implementation/v3/m01-current-3c4d2180/requirements-matrix.md",
+    "docs/implementation/v3/m01-current-3c4d2180/source-lock.json",
+    "docs/implementation/v3/m01-current-3c4d2180/verification.json",
+    "docs/implementation/v3/source-lock.json"
+  ],
+  "dependencyContracts": [
+    {
+      "name": "runtime-adapter",
+      "version": "23a8906fa36d8cab6d943bb82db0f175b43a338b",
+      "testIds": [
+        "tests/capabilities.test.ts",
+        "tests/store.test.ts"
+      ]
+    },
+    {
+      "name": "store-command",
+      "version": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
+      "testIds": [
+        "tests/store.test.ts"
+      ]
+    },
+    {
+      "name": "process-launcher",
+      "version": "488307541c9049a7049dcdbe46fa31536eb5efc6",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ]
+    },
+    {
+      "name": "eval-runner",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ]
+    },
+    {
+      "name": "browser-suite-registry",
+      "version": "8bbeda3b8832b25db11bca982cf30f00d517c8a9",
+      "testIds": [
+        "tests/browser-runner.test.ts"
+      ]
+    },
+    {
+      "name": "preference-schema",
+      "version": "72932c2d8927ed925b4d5862ab4ca9d8ae567532",
+      "testIds": [
+        "tests/store.test.ts",
+        "tests/compact-settings.test.ts"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "key": "agents.workV1",
+      "enabled": false
+    },
+    {
+      "key": "audit.effectsV1",
+      "enabled": false
+    },
+    {
+      "key": "coding.debuggerV1",
+      "enabled": false
+    },
+    {
+      "key": "coding.intelligenceV1",
+      "enabled": false
+    },
+    {
+      "key": "coding.renameV1",
+      "enabled": false
+    },
+    {
+      "key": "context.compilerV1",
+      "enabled": false
+    },
+    {
+      "key": "context.lossAwareCompactionV1",
+      "enabled": false
+    },
+    {
+      "key": "context.precomputeExperimentV1",
+      "enabled": false
+    },
+    {
+      "key": "control.consentedBrowserV1",
+      "enabled": false
+    },
+    {
+      "key": "control.selectedDesktopV1",
+      "enabled": false
+    },
+    {
+      "key": "data.databaseBrowserV1",
+      "enabled": false
+    },
+    {
+      "key": "integrations.intakeV1",
+      "enabled": false
+    },
+    {
+      "key": "jobs.backgroundV1",
+      "enabled": false
+    },
+    {
+      "key": "jobs.idleReviewV1",
+      "enabled": false
+    },
+    {
+      "key": "jobs.serviceLifetimeV1",
+      "enabled": false
+    },
+    {
+      "key": "memory.externalRecallExperimentV1",
+      "enabled": false
+    },
+    {
+      "key": "memory.projectV1",
+      "enabled": false
+    },
+    {
+      "key": "models.newTaskProfilesV1",
+      "enabled": false
+    },
+    {
+      "key": "models.publicStreamingV1",
+      "enabled": false
+    },
+    {
+      "key": "models.requestMetricsV1",
+      "enabled": false
+    },
+    {
+      "key": "models.statelessPoolExperimentV1",
+      "enabled": false
+    },
+    {
+      "key": "plugins.isolatedV1",
+      "enabled": false
+    },
+    {
+      "key": "remote.readSyncV1",
+      "enabled": false
+    },
+    {
+      "key": "remote.submitInputV1",
+      "enabled": false
+    },
+    {
+      "key": "security.authorityV1",
+      "enabled": false
+    },
+    {
+      "key": "security.executionProfilesV1",
+      "enabled": false
+    },
+    {
+      "key": "security.projectTrustV1",
+      "enabled": false
+    },
+    {
+      "key": "security.secretRefsV1",
+      "enabled": false
+    },
+    {
+      "key": "sessions.branchV1",
+      "enabled": false
+    },
+    {
+      "key": "sessions.inertImportV1",
+      "enabled": false
+    },
+    {
+      "key": "tools.deferredV1",
+      "enabled": false
+    },
+    {
+      "key": "ui.sourceWorkbenchV1",
+      "enabled": false
+    },
+    {
+      "key": "verification.workflowV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.checkpointsV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.ciFixV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.manualEditV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.provenanceV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.publishV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.restoreV1",
+      "enabled": false
+    },
+    {
+      "key": "workspace.writeDelegateV1",
+      "enabled": false
+    }
+  ],
+  "remainingGates": [
+    "LIVE-MODEL PAIRED WORKLOAD/COST NOT_RUN: no operator-provided authorized host/provider/model/account/budget/protocol exists in this environment; no provider was invented, no account was borrowed, no paid credential was used, and no live call was made.",
+    "OFFLINE CORE ONLY: benchmark receipts do not prove provider quality, live latency, monetary cost or end-to-end product performance; unknown measurements remain null.",
+    "T05/T06 ACCEPTANCE NOT_COMPLETE: service-boundary qualification and every standalone native authority proof are outside the completed evidence lanes here; unobserved cases remain NOT_RUN/HOLD_NATIVE_AUTHORITY_PROOF.",
+    "reviewerApproval remains false; release permission is a separate independent review gate."
+  ],
+  "reviewerApproval": false
+}

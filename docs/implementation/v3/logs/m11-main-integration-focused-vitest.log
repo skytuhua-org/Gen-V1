@@ -1,0 +1,9 @@
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m11-completion
+
+
+ Test Files  7 passed (7)
+      Tests  218 passed (218)
+   Start at  06:03:44
+   Duration  18.06s (tests 87%, import 9%, transform 4%)
+

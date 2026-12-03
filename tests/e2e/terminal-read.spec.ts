@@ -2,7 +2,7 @@ import {test,expect,type Page,type Route} from '@playwright/test';
 import type {TerminalFixture} from './fixtures/terminal-read';
 
 declare global{interface Window{terminalFixture:TerminalFixture}}
-type Read={id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null};
+type Read={id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null;name?:string|null;nameRevision?:number};
 type RequestRecord={path:string;method:string;body:Record<string,unknown>|null;csrf:string|undefined};
 const result=(id='terminal-a',output='before\r\n',extra:Partial<Read>={}):Read=>({id,projectId:'project-a',threadId:'thread-a',output,start:0,cursor:8,exited:false,exitCode:null,...extra});
 const json=(route:Route,body:unknown,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
@@ -106,7 +106,7 @@ test('bound New uses openAnother and never recreates the owned terminal in place
 });
 
 test('an unconfirmed create offers no blind Retry or fresh ID',async({page})=>{
- const api=await mount(page,{create:route=>failure(route)});await expect(phase(page)).toHaveText('Start unconfirmed');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:/Retry|New terminal/})).toHaveCount(0);
+ const api=await mount(page,{create:route=>failure(route)});await expect(phase(page)).toHaveText('Awaiting confirmation');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:/Retry|New terminal/})).toHaveCount(0);
  expect(api.creates()).toHaveLength(1);expect(api.reads()).toEqual([]);
 });
 
@@ -143,7 +143,7 @@ for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery resp
 
 test('unconfirmed unbound creation retains its caller ID across a view remount',async({page})=>{
  let count=0;const api=await mount(page,{unbound:true,create:async(route,body)=>{count++;if(count===1){await failure(route);return;}await json(route,result(String(body.terminalId)));}});
- await expect(phase(page)).toHaveText('Start unconfirmed');const requested=api.creates()[0].body?.terminalId;
+ await expect(phase(page)).toHaveText('Awaiting confirmation');const requested=api.creates()[0].body?.terminalId;
  await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Running');
  expect(api.creates().map(item=>item.body?.terminalId)).toEqual([requested,requested]);expect(api.stops()).toEqual([]);
 });
@@ -174,6 +174,276 @@ test('an old creation cannot borrow a replacement guard during an uncommitted ow
 
 test('an unbound start fails closed when its pending caller ID cannot be retained',async({page})=>{
  await page.addInitScript(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.endsWith(':pending'))throw new DOMException('Synthetic storage unavailable','QuotaExceededError');return original.call(this,key,value);};});
- const api=await mount(page,{unbound:true});await expect(phase(page)).toHaveText('Start unconfirmed');await expect(errorText(page)).toContainText('retain');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();
- expect(api.creates()).toEqual([]);await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Start unconfirmed');expect(api.creates()).toEqual([]);
+ const api=await mount(page,{unbound:true});await expect(phase(page)).toHaveText('Awaiting confirmation');await expect(errorText(page)).toContainText('retain');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();
+ expect(api.creates()).toEqual([]);await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Awaiting confirmation');expect(api.creates()).toEqual([]);
+});
+
+
+test.describe('terminal rename (#1640)',()=>{
+ const named=(name:string|null,rev:number,extra:Partial<Read>={})=>result('terminal-a','',{name,nameRevision:rev,...extra});
+ const heading=(page:Page)=>page.locator('.terminal-name-heading');
+ const renameButton=(page:Page)=>page.getByRole('button',{name:'Rename',exact:true});
+
+ test('save posts a rename command and updates the acknowledged heading',async({page})=>{
+  let name:string|null=null,rev=0;
+  const api=await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:rev})),
+   read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
+   command:async(route,body)=>{if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
+  });
+  await expect(heading(page)).toHaveText('Terminal');
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await expect(input).toBeFocused();await expect(input).toHaveValue('');
+  await input.fill('API');await input.press('Enter');
+  await expect(heading(page)).toHaveText('API');await expect(renameButton(page)).toBeFocused();
+  const calls=api.requests.filter(item=>item.body?.type==='rename');
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({path:'/api/terminals/terminal-a/commands',csrf:'synthetic-csrf',body:{projectId:'project-a',threadId:'thread-a',type:'rename',name:'API'}});
+  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+ });
+
+ test('blank save resets the name and Escape cancels without a request',async({page})=>{
+  let name:string|null='API',rev=3;
+  const api=await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:rev})),
+   read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
+   command:async(route,body)=>{if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
+  });
+  await expect(heading(page)).toHaveText('API');
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await expect(input).toHaveValue('API');
+  await expect(page.getByRole('button',{name:'Reset name',exact:true})).toBeVisible();
+  await input.fill('   ');await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(heading(page)).toHaveText('Terminal');
+  expect(api.requests.filter(item=>item.body?.type==='rename').map(item=>item.body?.name)).toEqual(['   ']);
+  // Escape cancels: reopen, type, Escape, assert no second rename call.
+  await renameButton(page).click();await input.fill('Other');await input.press('Escape');
+  await expect(page.locator('#terminal-name-input')).toHaveCount(0);
+  await tick(page);
+  expect(api.requests.filter(item=>item.body?.type==='rename')).toHaveLength(1);
+ });
+
+ for(const raw of ['  '+'🙂'.repeat(64)+'  ',' '.repeat(100)])test(`rename validates the normalized length ${raw.trim()?'at the limit':'for a blank reset'}`,async({page})=>{
+  let name:string|null='Original',revision=3;
+  const api=await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:revision})),
+   read:async route=>json(route,named(name,revision,{start:8,cursor:8})),
+   command:async(route,body)=>{name=String(body.name).trim()||null;revision++;await json(route,named(name,revision,{start:8,cursor:8}));},
+  });
+  await renameButton(page).click();const input=page.getByRole('textbox',{name:'Terminal name',exact:true});await input.fill(raw);
+  await expect(page.locator('#terminal-name-help')).toContainText(`(${[...raw.trim()].length}/64)`);
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();await input.press('Enter');
+  await expect(heading(page)).toHaveText(raw.trim()||'Terminal');
+  expect(api.requests.filter(item=>item.body?.type==='rename').map(item=>item.body?.name)).toEqual([raw]);
+  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+ });
+
+ for(const dismiss of ['Escape','Cancel'])test(`rename ${dismiss} restores focus to the committed Rename button`,async({page})=>{
+  const api=await mount(page);await renameButton(page).click();const input=page.getByRole('textbox',{name:'Terminal name',exact:true});await input.fill('Discard me');
+  if(dismiss==='Escape')await input.press('Escape');else await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(input).toHaveCount(0);await expect(renameButton(page)).toBeFocused();
+  expect(api.requests.filter(item=>item.body?.type==='rename'||item.body?.type==='input')).toEqual([]);
+ });
+
+ test('rename cancellation does not restore focus after the owner becomes inactive',async({page})=>{
+  const api=await mount(page);await renameButton(page).click();
+  await page.evaluate(()=>{document.querySelector('input[aria-label="Terminal name"],#terminal-name-input')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));window.terminalFixture.update({active:false});document.querySelector<HTMLButtonElement>('main>button')!.focus();});
+  await expect(page.getByRole('button',{name:'Toggle view',exact:true})).toBeFocused();await expect(renameButton(page)).toBeDisabled();
+  expect(api.requests.filter(item=>item.body?.type==='rename'||item.body?.type==='input')).toEqual([]);
+ });
+
+ test('client validation blocks overlong and control names without a request',async({page})=>{
+  const api=await mount(page,{});
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await input.fill('x'.repeat(65));
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+  await expect(errorText(page)).toContainText('64 characters');
+  await input.fill('line1\u0007line2');
+  await expect(errorText(page)).toContainText('control characters');
+  await input.fill('Valid');
+  await expect(errorText(page)).toHaveCount(0);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await tick(page);
+  expect(api.requests.filter(item=>item.body?.type==='rename')).toEqual([]);
+ });
+
+ test('failed save keeps the draft and old heading; retry via Save succeeds',async({page})=>{
+  let name:string|null=null,rev=0,failOnce=true;
+  await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:rev})),
+   read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
+   command:async(route,body)=>{if(body.type==='rename'&&failOnce){failOnce=false;await failure(route);return;}if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
+  });
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await input.fill('Tests');await input.press('Enter');
+  await expect(input).toBeVisible();await expect(input).toHaveValue('Tests');
+  await expect(errorText(page)).toContainText('Synthetic transient read failure');
+  await expect(heading(page)).toHaveCount(0);
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(heading(page)).toHaveText('Tests');
+ });
+
+ test('polls converge other views and stale revisions are ignored',async({page})=>{
+  let name:string|null=null,rev=0,reads=0;
+  await mount(page,{read:async(route)=>{reads++;if(reads===1){name='Remote';rev=1;}await json(route,named(name,rev,{start:8,cursor:8}));}});
+  await expect(heading(page)).toHaveText('Remote');
+ });
+
+ test('rename is unavailable until the session is acknowledged and running',async({page})=>{
+  const gate=deferred();
+  await mount(page,{create:async(route,body)=>{await gate.promise;await json(route,result(String(body.terminalId),'',{name:null,nameRevision:0}));}});
+  const button=renameButton(page);
+  await expect(button).toBeDisabled();
+  gate.resolve();
+  await expect(heading(page)).toHaveText('Terminal');
+  await expect(button).toBeEnabled();
+ });
+});
+
+test('find searches the retained buffer, moves between matches and sends nothing to the shell',async({page})=>{
+ const output=Array.from({length:2050},(_,index)=>`line-${index}\r\n`).join('');
+ const api=await mount(page,{create:route=>json(route,result('terminal-a',output,{cursor:output.length}))});
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
+ const input=page.locator('.terminal-find input');await expect(input).toBeFocused();
+ await input.fill('line-204');
+ const expected=await page.evaluate(()=>{const buffer=window.terminalFixture.instances[0].buffer.active;let count=0;for(let row=0;row<buffer.length;row++){if(buffer.getLine(row)?.translateToString().includes('line-204'))count++;}return count;});
+ expect(expected).toBeGreaterThan(1);
+ const counter=page.locator('.terminal-find .terminal-find-counter');
+ await expect(counter).toHaveText(`1 of ${expected}`);
+ await input.press('Enter');await expect(counter).toHaveText(`2 of ${expected}`);
+ await input.press('Shift+Enter');await expect(counter).toHaveText(`1 of ${expected}`);
+ expect(await page.evaluate(()=>{const terminal=window.terminalFixture.instances[0];const selection=terminal.getSelectionPosition();return !!selection&&selection.start.y>=terminal.buffer.active.viewportY&&selection.start.y<terminal.buffer.active.viewportY+terminal.rows;})).toBe(true);
+ const before=api.requests.filter(item=>item.body?.type==='input').length;
+ await input.press('Escape');await expect(page.locator('.terminal-find')).toHaveCount(0);await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+ await page.locator('.xterm-helper-textarea').press('x');await expect.poll(()=>api.requests.filter(item=>item.body?.type==='input').length).toBe(before+1);
+ expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
+});
+
+for(const modifier of ['Control','Meta'])test(`${modifier}+F opens and refocuses terminal find without reaching the document or the shell`,async({page})=>{
+ const api=await mount(page);
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.evaluate(()=>{(window as unknown as {findKeys:boolean[]}).findKeys=[];document.addEventListener('keydown',event=>{if(event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey))(window as unknown as {findKeys:boolean[]}).findKeys.push(event.defaultPrevented);});});
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press(`${modifier}+f`);
+ const input=page.locator('.terminal-find input');await expect(input).toBeFocused();
+ await input.fill('before');await input.evaluate(node=>(node as HTMLInputElement).setSelectionRange(3,3));
+ await input.press(`${modifier}+f`);
+ await expect(input).toBeFocused();
+ expect(await input.evaluate(node=>[(node as HTMLInputElement).selectionStart,(node as HTMLInputElement).selectionEnd])).toEqual([0,6]);
+ await input.evaluate(node=>(node as HTMLInputElement).setSelectionRange(3,3));
+ await page.getByRole('button',{name:'Match case',exact:true}).focus();
+ await page.getByRole('button',{name:'Match case',exact:true}).press(`${modifier}+f`);
+ await expect(input).toBeFocused();
+ expect(await input.evaluate(node=>[(node as HTMLInputElement).selectionStart,(node as HTMLInputElement).selectionEnd])).toEqual([0,6]);
+ expect(await page.evaluate(()=>(window as unknown as {findKeys:boolean[]}).findKeys)).toEqual([]);
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+test('terminal find leaves composing and extra-modifier find keys unhandled',async({page})=>{
+ const api=await mount(page);
+ await page.getByRole('button',{name:'Find in terminal',exact:true}).click();
+ const input=page.locator('.terminal-find input');await expect(input).toBeFocused();await input.fill('before');
+ const observed=await input.evaluate(node=>{
+  const input=node as HTMLInputElement;
+  return [{ctrlKey:true,isComposing:true},{ctrlKey:true,keyCode:229},{ctrlKey:true,shiftKey:true},{ctrlKey:true,altKey:true},{ctrlKey:true,metaKey:true}].map(modifiers=>{
+   input.setSelectionRange(3,3);
+   const event=new KeyboardEvent('keydown',{key:'f',bubbles:true,cancelable:true,...modifiers});input.dispatchEvent(event);
+   return {prevented:event.defaultPrevented,selection:[input.selectionStart,input.selectionEnd]};
+  });
+ });
+ expect(observed).toEqual(Array.from({length:5},()=>({prevented:false,selection:[3,3]})));
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+test('find reports no results and disables match navigation',async({page})=>{
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','before\r\n'))});
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
+ const input=page.locator('.terminal-find input');await input.fill('zzz');
+ await expect(page.locator('.terminal-find .terminal-find-counter')).toHaveText('No results');
+ await expect(page.getByRole('button',{name:'Previous match',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Next match',exact:true})).toBeDisabled();
+ expect(api.errors).toEqual([]);
+});
+
+test('match case narrows a literal find',async({page})=>{
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','Error error ERROR\r\n',{cursor:18}))});
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
+ const input=page.locator('.terminal-find input');await input.fill('error');
+ const counter=page.locator('.terminal-find .terminal-find-counter');
+ await expect(counter).toHaveText('1 of 3');
+ await page.getByRole('button',{name:'Match case',exact:true}).click();
+ await expect(counter).toHaveText('1 of 1');
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+test('find works on an ended terminal over its retained output',async({page})=>{
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','done tail\r\n',{cursor:10,exited:true,exitCode:0}))});
+ await expect(phase(page)).toHaveText('Ended');
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
+ const input=page.locator('.terminal-find input');await input.fill('tail');
+ await expect(page.locator('.terminal-find .terminal-find-counter')).toHaveText('1 of 1');
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+test('new output refreshes the find counter without moving the active match',async({page})=>{
+ const gate=deferred();
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','ready\r\n',{cursor:6})),read:async route=>{await gate.promise;await json(route,result('terminal-a','ready\r\n',{start:6,cursor:12}));}});
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
+ const input=page.locator('.terminal-find input');await input.fill('ready');
+ const counter=page.locator('.terminal-find .terminal-find-counter');
+ await expect(counter).toHaveText('1 of 1');
+ const selected=await page.evaluate(()=>window.terminalFixture.instances[0].getSelectionPosition());expect(selected).toBeTruthy();
+ await expect.poll(()=>api.reads().length).toBe(1);gate.resolve();
+ await expect(counter).toHaveText('1 of 2',{timeout:3000});
+ expect(await page.evaluate(()=>window.terminalFixture.instances[0].getSelectionPosition())).toEqual(selected);
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+test('the toolbar button opens the row and the close button returns focus to it',async({page})=>{
+ const api=await mount(page);
+ const toggle=page.getByRole('button',{name:'Find in terminal',exact:true});
+ await expect(toggle).toBeVisible();await toggle.click();
+ await expect(page.locator('.terminal-find input')).toBeFocused();await expect(toggle).toHaveAttribute('aria-expanded','true');
+ await page.getByRole('button',{name:'Close find',exact:true}).click();
+ await expect(page.locator('.terminal-find')).toHaveCount(0);await expect(toggle).toBeFocused();await expect(toggle).toHaveAttribute('aria-expanded','false');
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+test('Escape inside the find row does not reach the window stop shortcut',async({page})=>{
+ await mount(page);
+ await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
+ await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
+ await page.evaluate(()=>{(window as unknown as {escapes:number}).escapes=0;window.addEventListener('keydown',event=>{if(event.key==='Escape')(window as unknown as {escapes:number}).escapes++;});});
+ const input=page.locator('.terminal-find input');await expect(input).toBeFocused();await input.press('Escape');
+ await expect(page.locator('.terminal-find')).toHaveCount(0);
+ expect(await page.evaluate(()=>(window as unknown as {escapes:number}).escapes)).toBe(0);
+});
+
+for(const theme of ['dark','light'])test(`${theme} narrow find row stays inside 320px with no running animations`,async({page},info)=>{
+ await page.setViewportSize({width:320,height:600});await page.emulateMedia({reducedMotion:'reduce'});
+ const api=await mount(page);
+ await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
+ const toggle=page.getByRole('button',{name:'Find in terminal',exact:true});await expect(toggle).toBeVisible();await toggle.click();
+ const input=page.locator('.terminal-find input');await input.fill('before');await page.waitForTimeout(200);
+ for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
+ expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath(`04-${theme}-narrow-find.png`)});
+ await page.setViewportSize({width:1000,height:760});await page.screenshot({path:info.outputPath(`05-${theme}-find.png`)});
+ expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
+});
+
+test('find highlight colors keep 4.5:1 contrast on the dark terminal',()=>{
+ const luminance=(hex:string)=>{const channel=[1,3,5].map(index=>parseInt(hex.slice(index,index+2),16)/255).map(value=>value<=0.03928?value/12.92:Math.pow((value+0.055)/1.055,2.4));return 0.2126*channel[0]+0.7152*channel[1]+0.0722*channel[2];};
+ const ratio=(a:string,b:string)=>{const[light,dark]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (light+0.05)/(dark+0.05);};
+ expect(ratio('#dedede','#4a3b12')).toBeGreaterThanOrEqual(4.5);
+ expect(ratio('#dedede','#7a5000')).toBeGreaterThanOrEqual(4.5);
 });

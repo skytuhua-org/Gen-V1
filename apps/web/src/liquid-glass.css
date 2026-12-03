@@ -1,0 +1,279 @@
+/* Apple-inspired Liquid Glass surfaces: translucent refraction, directional specular rim highlights, and accessible fallbacks. */
+
+.composer {
+  background: var(--glass-bg-elevated);
+  background-image: none;
+  border-color: var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+  transition: border-color var(--ui-motion-hover) var(--ui-ease-move), box-shadow var(--ui-motion-hover) var(--ui-ease-move), background-color var(--ui-motion-hover) var(--ui-ease-move);
+}
+
+.composer:focus-within {
+  border-color: var(--glass-border-focus);
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight-strong), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.working-status.run-strip {
+  width: calc(100% - 44px);
+  max-width: var(--narrative-width, 760px);
+  height: 30px;
+  margin: 0 auto 6px;
+  padding: 0 6px 0 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--glass-border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--glass-bg-elevated));
+  background-image: none;
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+  color: var(--text);
+  font-size: 11.5px;
+  gap: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+.working-status.run-strip .run-spinner {
+  width: 13px;
+  height: 13px;
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  border-top-color: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.working-status.run-strip .run-strip-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.working-status.run-strip .run-strip-elapsed {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.working-status.run-strip .run-strip-stop {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-pill-bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  box-shadow: inset 0 1px 0 var(--glass-highlight-soft);
+  transition: background-color var(--ui-motion-hover) var(--ui-ease-move), border-color var(--ui-motion-hover) var(--ui-ease-move);
+}
+
+.working-status.run-strip .run-strip-stop:hover {
+  background: var(--glass-pill-hover);
+  border-color: var(--glass-highlight);
+  text-decoration: none;
+}
+
+.workspace-switcher,
+.split-pane-header,
+.chat-view-surface > .workspace-header {
+  background: var(--glass-bg-subtle);
+  background-image: none;
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(140%);
+  box-shadow: none;
+}
+
+.app-shell .sidebar .sidebar-thread-row.active,
+.sidebar .sidebar-thread-row.active {
+  background: var(--hover);
+  background-image: none;
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.artifact {
+  background: var(--glass-bg);
+  background-image: none;
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+
+.artifact.artifact-expanded,
+.artifact.artifact-in-workspace {
+  background: var(--surface);
+  background-image: none;
+}
+
+.ui-popover,
+.project-overview-popover,
+.docked-summary {
+  background: var(--glass-bg-elevated);
+  background-image: none;
+  border-color: var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(205%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(205%) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.ui-modal,
+dialog.ui-modal {
+  background: var(--glass-bg-elevated);
+  background-image: none;
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+dialog.ui-modal.settings-dialog {
+  background: transparent;
+  background-image: none;
+  border-color: color-mix(in srgb, var(--glass-highlight) 85%, var(--glass-border));
+  box-shadow: 0 26px 68px -16px rgb(0 0 0 / 0.62), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-inner-shadow);
+}
+
+.settings-dialog > .ui-modal-header,
+.settings-dialog .settings-layout {
+  background: color-mix(in srgb, var(--glass-bg) 72%, transparent);
+  background-image: none;
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(210%) brightness(var(--glass-brightness));
+}
+
+.split-surface-float,
+.chat-view-surface:not([data-chat-mode=full]) {
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow-elevated), inset 0 1px 0 var(--glass-highlight);
+}
+
+.split-float-header {
+  background: var(--glass-bg-elevated);
+  backdrop-filter: blur(var(--glass-blur-soft)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(185%);
+  border-bottom-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.composer .pill,
+.composer .attach-button {
+  background: var(--glass-pill-bg);
+  border: 1px solid var(--glass-hairline);
+  box-shadow: inset 0 1px 0 var(--glass-highlight-soft);
+}
+
+.composer .pill:hover:not(:disabled),
+.composer .attach-button:hover:not(:disabled) {
+  background: var(--glass-pill-hover);
+  border-color: var(--glass-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer,
+  .working-status.run-strip .run-strip-stop {
+    transition: none;
+  }
+}
+
+/* Reduced transparency & high contrast: crisp opaque fallbacks preserving WCAG legibility. */
+@media (prefers-reduced-transparency: reduce) {
+  .working-status.run-strip,
+  .workspace-switcher,
+  .split-pane-header,
+  .chat-view-surface > .workspace-header,
+  .artifact,
+  .ui-popover,
+  .project-overview-popover,
+  .docked-summary,
+  .ui-modal,
+  dialog.ui-modal,
+  .settings-dialog > .ui-modal-header,
+  .settings-dialog .settings-layout,
+  .split-float-header {
+    background: var(--surface);
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: var(--border);
+  }
+
+  .composer,
+  .working-status.run-strip .run-strip-stop {
+    background: var(--surface);
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: var(--control-border);
+  }
+}
+
+:is(:root[data-contrast="more"], :root[data-contrast="high"], [data-contrast="high"]) :is(
+  .working-status.run-strip,
+  .workspace-switcher,
+  .split-pane-header,
+  .chat-view-surface > .workspace-header,
+  .artifact,
+  .ui-popover,
+  .project-overview-popover,
+  .docked-summary,
+  .ui-modal,
+  dialog.ui-modal,
+  .settings-dialog > .ui-modal-header,
+  .settings-dialog .settings-layout,
+  .split-float-header
+) {
+  background: var(--surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--border);
+}
+
+:is(:root[data-contrast="more"], :root[data-contrast="high"], [data-contrast="high"]) :is(
+  .composer:not(:focus-within),
+  .working-status.run-strip .run-strip-stop
+) {
+  background: var(--surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--control-border);
+}
+
+:is(:root[data-contrast="more"], :root[data-contrast="high"], [data-contrast="high"]) .composer:focus-within {
+  background: var(--surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--ui-focus-ring, var(--text));
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .composer,
+  .working-status.run-strip,
+  .workspace-switcher,
+  .split-pane-header,
+  .chat-view-surface > .workspace-header,
+  .artifact,
+  .ui-popover,
+  .project-overview-popover,
+  .docked-summary,
+  .ui-modal,
+  dialog.ui-modal,
+  .settings-dialog > .ui-modal-header,
+  .settings-dialog .settings-layout,
+  .split-float-header {
+    background: Canvas;
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border-color: ButtonBorder;
+  }
+
+  .working-status.run-strip .run-strip-stop {
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+    border-color: ButtonBorder;
+  }
+
+}

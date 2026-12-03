@@ -1,0 +1,68 @@
+{
+  "passed": true,
+  "observation": {
+    "iteration": 1,
+    "step": "post-exit-storage",
+    "installedHostMode": "enabled",
+    "samePhysicalProfile": true,
+    "available": false,
+    "enabled": true,
+    "accountCount": 0,
+    "activeRunCount": 0,
+    "usageOwners": 1,
+    "recordCounts": {
+      "outbox": 1,
+      "modelRequest": 0,
+      "projectMemoryAuxiliaryUsage": 6,
+      "projectMemoryRequestUsage": 1,
+      "projectMemoryExtraction": 1,
+      "projectMemoryDerived": 2
+    },
+    "auxiliaryUsage": {
+      "scope": {
+        "projectId": "installed-memory-project",
+        "projectIdentity": "1dd4e27d5fe0fde3e8e9bb74bdfd6a9cf4e973e59db7796414710e9c61c6051a",
+        "threadId": "installed-memory-thread",
+        "accountId": null,
+        "bindingDigest": "e771af6fa10408a323f6c83cb237aae55813594f01d49ccb728e57fe16f42829"
+      },
+      "extraction": {
+        "modelCalls": 1,
+        "inputTokens": 1164,
+        "outputTokens": 455,
+        "cost": 0,
+        "pending": 0
+      },
+      "consolidation": {
+        "modelCalls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": 0,
+        "pending": 0
+      },
+      "retrieval": {
+        "requests": 1,
+        "injectedBytes": 1158,
+        "latencyMs": 11.448300000003655
+      }
+    },
+    "liveMemory": {
+      "providerId": "local-openai",
+      "extractionRecords": 2,
+      "retrievalRequests": [
+        {
+          "requestId": "request:263a21ad-0f12-41ca-9b13-b956c8cbbb0f",
+          "latencyMs": 11.448300000003655,
+          "injectedBytes": 1158
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "memory-checkpoint:af819b50-9322-4266-a981-efaf3db02c10",
+          "digest": "85941e355a9bc5e898bd6ca2dfca3c03a17a1d0a54cc1a21013b9649f7cfaade"
+        }
+      ]
+    },
+    "providerNetworkCalls": null
+  }
+}

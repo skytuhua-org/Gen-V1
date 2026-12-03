@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import {panelBindingSchema} from '../../packages/contracts/workspace';
 import {splitWorkspaceLayoutSchema,type SplitWorkspaceLayout} from '../../packages/contracts/split-workspace';
-import type { ArtifactRecord, HostCommand, Snapshot } from '../../packages/contracts';
+import type { ArtifactRecord, HostCommand, Snapshot, WorkspaceEvent } from '../../packages/contracts';
 import {applySplitWorkspaceCommand, createSplitWorkspaceLayout} from '../../packages/core/split-workspace-layout';
 
 export type TaskSpec = NonNullable<ArtifactRecord['spec']>;
@@ -51,15 +51,43 @@ function taskSplitCommand(layout: SplitWorkspaceLayout, command: HostCommand, sn
 export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: (command: HostCommand) => Promise<unknown>) {
   const commands: HostCommand[] = [];
   let splitLayout = taskSplitLayout(snapshot);
+  // A settings event invalidates the snapshot without assuming which projection a test changed.
+  const settingsEvent = (): WorkspaceEvent => ({
+    seq: snapshot.seq, id: `fixture-event-${snapshot.seq}`, type: 'settings.update', threadId: null,
+    payload: { result: snapshot.settings }, occurredAt: now,
+  });
+  const broadcast = (event: WorkspaceEvent) => page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent('task-fixture-update', { detail }));
+  }, event);
   await page.addInitScript(() => {
-    class Source {
-      onopen: (() => void) | null = null;
-      onerror = null;
-      onmessage: ((event: { data: string }) => void) | null = null;
-      receive = (event: Event) => this.onmessage?.({ data: JSON.stringify({ seq: (event as CustomEvent<number>).detail, type: 'fixture.changed' }) });
-      constructor() { window.addEventListener('task-fixture-update', this.receive); queueMicrotask(() => this.onopen?.()); }
-      addEventListener() {}
-      close() { window.removeEventListener('task-fixture-update', this.receive); }
+    class Source extends EventTarget {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      private readonly subscription = new AbortController();
+
+      constructor() {
+        super();
+        const { signal } = this.subscription;
+        window.addEventListener('task-fixture-update', event => {
+          const record = (event as CustomEvent<WorkspaceEvent>).detail;
+          this.dispatchEvent(new MessageEvent('workspace', {
+            data: JSON.stringify(record), lastEventId: String(record.seq),
+          }));
+        }, { signal });
+        window.addEventListener('task-fixture-disconnect', () => {
+          const error = new Event('error');
+          this.dispatchEvent(error);
+          this.onerror?.(error);
+        }, { signal });
+        queueMicrotask(() => {
+          if (signal.aborted) return;
+          const open = new Event('open');
+          this.dispatchEvent(open);
+          this.onopen?.(open);
+        });
+      }
+
+      close() { this.subscription.abort(); }
     }
     Object.defineProperty(window, 'EventSource', { value: Source });
   });
@@ -83,21 +111,37 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
       return route.fulfill({json: {commandId: command.id, eventSeq: snapshot.seq, result: splitLayout}});
     }
     if (path === '/api/workspace') return route.fulfill({json: {projects: [], state: {version: 1, revision: 0, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}}});
+    const workbench = path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
+    if (workbench) {
+      const ownerThread = snapshot.threads.find(thread => thread.id === decodeURIComponent(workbench[1]!));
+      const logicalOwner = {threadId: decodeURIComponent(workbench[1]!), projectId: ownerThread?.projectId ?? null, workspaceId: ownerThread?.workspaceId ?? null};
+      return route.fulfill({json: workbench[2] ? {logicalOwner, inputs: []} : {logicalOwner, enabled: false, sources: [], sourceCapabilities: []}});
+    }
+    if (path.startsWith('/api/session-branches/')) return route.fulfill({json: {enabled: {branch: false, import: false}, capabilities: {inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: []}, captures: [], branch: null, children: [], imports: []}});
     if (path !== '/api/commands') return route.fulfill({ status: 404 });
-    const command = route.request().postDataJSON() as HostCommand; commands.push(command);
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type !== 'settings.update') commands.push(command);
     let result: unknown = {};
     if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}};
+    if (command.type === 'thread.mode') snapshot.threads[0].mode = command.payload.mode as typeof snapshot.threads[number]['mode'];
     if (command.type === 'state.save') { snapshot.userStates[0].values = command.payload.values as Record<string, unknown>; snapshot.userStates[0].revision++; result = snapshot.userStates[0]; }
-    if (command.type === 'action.submit') result = await action?.(command) ?? {};
+    if (command.type === 'action.submit') {
+      try { result = await action?.(command) ?? {}; }
+      catch (cause) {
+        return route.fulfill({ status: 500, json: { error: { code: 'ACTION_REJECTED', message: cause instanceof Error ? cause.message : 'The action was rejected.' } } });
+      }
+    }
     snapshot.seq++;
+    const event = command.type === 'settings.update' ? settingsEvent() : undefined;
+    // The real host can deliver an accepted settings event before the command
+    // response settles. Publish fixture observability only after that event
+    // dispatch completes so a test cannot finish while it is still in flight.
+    if (event) { await broadcast(event); commands.push(command); }
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result } });
-    // The real host broadcasts accepted settings writes to every snapshot subscriber
-    // (embedded conversations included); mirror that so tests see the same propagation.
-    if (command.type === 'settings.update') await page.evaluate(seq => window.dispatchEvent(new CustomEvent('task-fixture-update', { detail: seq })), snapshot.seq);
   });
   return {
     commands, snapshot,
-    async publish() { snapshot.seq++; await page.evaluate(seq => window.dispatchEvent(new CustomEvent('task-fixture-update', { detail: seq })), snapshot.seq); },
+    async publish() { snapshot.seq++; await broadcast(settingsEvent()); },
     setInput(name: string, value: unknown) { const data = snapshot.data.find(row => row.id === `input-${name}`)!; data.value = value; data.revision++; },
   };
 }

@@ -21,7 +21,7 @@ afterEach(async()=>{
 async function scratch(brokenRuntime=false){
   const directory=await mkdtemp(join(tmpdir(),'gen-dev-plugin-runtime-'));directories.push(directory);
   await mkdir(join(directory,'scripts'));
-  for(const name of ['dev.mjs','build-widgets.mjs','build-plugin-runtime.mjs'])await cp(join(repository,'scripts',name),join(directory,'scripts',name));
+  for(const name of ['dev.mjs','build-widgets.mjs','build-plugin-runtime.mjs','build-plugin-worker.mjs'])await cp(join(repository,'scripts',name),join(directory,'scripts',name));
   await cp(join(repository,'package.json'),join(directory,'package.json'));
   for(const name of ['node_modules','packages'])await symlink(join(repository,name),join(directory,name),'junction');
   if(brokenRuntime){
