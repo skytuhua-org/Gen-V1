@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
 import { Store, digest } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
@@ -36,6 +37,68 @@ export interface ExternalIntakeOptions {
   pollMs?: number;
 }
 
+const intakeDecisionSchema = z.strictObject({ commandId: z.string().min(1), at: z.string().min(1), threadId: z.string().min(1).nullable() });
+const intakeRecordSchema = intakeV1Schema.extend({
+  issueUpdatedAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  rejectionReason: z.string().max(200).nullable(),
+  decision: intakeDecisionSchema.nullable(),
+});
+const intakeConfigSchema = z.strictObject({ repositoryId: z.number().int().positive(), enabled: z.boolean(), projectId: z.string().min(1).nullable(), sourceInstallation: z.string().min(1).nullable(), updatedAt: z.string().min(1) });
+const intakeApprovalClaimSchema = z.strictObject({ intakeId: z.string().min(1), modelId: z.string().min(1), projectId: z.string().min(1).nullable(), threadCommandId: z.string().min(1), messageCommandId: z.string().min(1), createdAt: z.string().min(1) });
+const intakeDeliverySchema = z.strictObject({ repositoryId: z.number().int().positive(), eventId: z.string().min(1), updatedAt: z.string().min(1), capturedAt: z.string().min(1) });
+function invalidIntakeState(): never { throw new HarnessError('INTAKE_STORE_INVALID', 'Durable external intake state is invalid.'); }
+function checkedIntakeState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidIntakeState();
+  return parsed.data;
+}
+function intakeValue(store: Store, kind: string, id: string): unknown | null {
+  const row = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get(kind, id) as {body: string} | undefined;
+  if (row === undefined) return null;
+  try { return JSON.parse(row.body); }
+  catch { invalidIntakeState(); }
+}
+function intakeRows(store: Store, kind: string): {id: string; value: unknown}[] {
+  return (store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; body: string}[])
+    .map(row => {
+      try { return {id: row.id, value: JSON.parse(row.body) as unknown}; }
+      catch { return invalidIntakeState(); }
+    });
+}
+function storedIntakeConfig(store: Store): IntakeConfig | null {
+  const value = intakeValue(store, 'intakeConfig', 'global');
+  return value === null ? null : checkedIntakeState(intakeConfigSchema, value);
+}
+function storedIntakeRecord(store: Store, intakeId: string): IntakeRecord | null {
+  const value = intakeValue(store, 'intakeRecord', intakeId);
+  if (value === null) return null;
+  const record = checkedIntakeState(intakeRecordSchema, value);
+  if (record.intakeId !== intakeId) invalidIntakeState();
+  return record;
+}
+function storedIntakeRecords(store: Store): IntakeRecord[] {
+  return intakeRows(store, 'intakeRecord').map(({id, value}) => {
+    const record = checkedIntakeState(intakeRecordSchema, value);
+    if (record.intakeId !== id) invalidIntakeState();
+    return record;
+  });
+}
+function storedIntakeApprovalClaim(store: Store, claimKey: string): IntakeApprovalClaim | null {
+  const value = intakeValue(store, 'intakeApprovalClaim', claimKey);
+  if (value === null) return null;
+  const claim = checkedIntakeState(intakeApprovalClaimSchema, value);
+  if (claimKey !== `approve:${claim.intakeId}`) invalidIntakeState();
+  return claim;
+}
+function storedIntakeDelivery(store: Store, deliveryKey: string): z.infer<typeof intakeDeliverySchema> | null {
+  const value = intakeValue(store, 'intakeDelivery', deliveryKey);
+  if (value === null) return null;
+  const delivery = checkedIntakeState(intakeDeliverySchema, value);
+  if (deliveryKey !== JSON.stringify([delivery.repositoryId, delivery.eventId, delivery.updatedAt])) invalidIntakeState();
+  return delivery;
+}
+
 const iso = (ms: number) => new Date(ms).toISOString();
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -71,7 +134,7 @@ export class ExternalIntakeCoordinator {
     if (!Number.isSafeInteger(input.repositoryId) || input.repositoryId <= 0)
       throw new HarnessError("INVALID_INPUT", "Configure the numeric GitHub repository ID.");
     return this.store.command(command, () => {
-      const previous = this.store.get<IntakeConfig>("intakeConfig", "global");
+      const previous = storedIntakeConfig(this.store);
       const config: IntakeConfig = {
         repositoryId: input.repositoryId, enabled: input.enabled === true,
         projectId: input.projectId === undefined ? previous?.projectId ?? null : input.projectId,
@@ -82,7 +145,7 @@ export class ExternalIntakeCoordinator {
     }).result as IntakeConfig;
   }
 
-  config(): IntakeConfig | null { return this.store.get<IntakeConfig>("intakeConfig", "global"); }
+  config(): IntakeConfig | null { return storedIntakeConfig(this.store); }
 
   start(): void {
     if (this.timer || this.stopped) return;
@@ -263,7 +326,7 @@ export class ExternalIntakeCoordinator {
         }
         if (record.pull_request) continue; // issue records only
         const deliveryKey = JSON.stringify([config.repositoryId, record.node_id, record.updated_at]);
-        if (this.store.get("intakeDelivery", deliveryKey)) { duplicates++; continue; }
+        if (storedIntakeDelivery(this.store, deliveryKey)) { duplicates++; continue; }
         // Indeterminate provenance defers the record to a later poll without
         // a dedup key or a rejection record — it is neither seen nor decided.
         if (indeterminateRepositories.has(record.repository_url)) continue;
@@ -308,7 +371,7 @@ export class ExternalIntakeCoordinator {
    * repository write access or issue content. The approved task enters the
    * same project/role/execution gates as a manual task. */
   async approve(command: HostCommand, input: { intakeId: string; modelId: string; projectId?: string | null }): Promise<IntakeRecord> {
-    const record = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+    const record = storedIntakeRecord(this.store, input.intakeId);
     if (!record) throw new HarnessError("NOT_FOUND", "Intake record unavailable.");
     const duplicate = this.store.receipt(command);
     if (duplicate) return duplicate.result as IntakeRecord;
@@ -322,7 +385,7 @@ export class ExternalIntakeCoordinator {
     const config = this.config();
     const projectId = input.projectId ?? config?.projectId ?? null;
     const claimKey = `approve:${input.intakeId}`;
-    let claim = this.store.get<IntakeApprovalClaim>("intakeApprovalClaim", claimKey);
+    let claim = storedIntakeApprovalClaim(this.store, claimKey);
     if (claim && (claim.modelId !== input.modelId || claim.projectId !== projectId))
       throw new HarnessError("STALE_REVISION", "A conflicting approval for this proposal is already in flight.");
     if (!claim) {
@@ -330,9 +393,9 @@ export class ExternalIntakeCoordinator {
       // The claim commits inside one transaction with the proposal re-check, so
       // a second host sharing this Store cannot slip an approval between them.
       this.store.internal("intake.approvalClaim", null, () => {
-        const current = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+        const current = storedIntakeRecord(this.store, input.intakeId);
         if (!current || current.disposition !== "PROPOSED") throw new HarnessError("STALE_REVISION", "This proposal is no longer awaiting a decision.");
-        if (this.store.get<IntakeApprovalClaim>("intakeApprovalClaim", claimKey)) throw new HarnessError("STALE_REVISION", "An approval for this proposal is already in flight.");
+        if (storedIntakeApprovalClaim(this.store, claimKey)) throw new HarnessError("STALE_REVISION", "An approval for this proposal is already in flight.");
         this.store.put("intakeApprovalClaim", claimKey, null, intent);
       });
       claim = intent;
@@ -354,13 +417,13 @@ export class ExternalIntakeCoordinator {
         this.store.internal("intake.approvalClaim.release", null, () => {
           const receiptExists = (id: string) => this.store.db.prepare("SELECT 1 FROM receipts WHERE id=?").get(id);
           if (receiptExists(claim!.threadCommandId) || receiptExists(claim!.messageCommandId)) return;
-          const current = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+          const current = storedIntakeRecord(this.store, input.intakeId);
           if (current?.disposition === "PROPOSED") this.store.remove("intakeApprovalClaim", claimKey);
         });
         throw error;
       }
       return this.store.command(command, () => {
-        const current = this.store.get<IntakeRecord>("intakeRecord", input.intakeId)!;
+        const current = storedIntakeRecord(this.store, input.intakeId)!;
         if (current.disposition === "APPROVED") { this.store.remove("intakeApprovalClaim", claimKey); return current; }
         if (current.disposition !== "PROPOSED") {
           // A rejection landed while task creation was in flight; that decision
@@ -383,7 +446,7 @@ export class ExternalIntakeCoordinator {
 
   reject(command: HostCommand, input: { intakeId: string; reason?: string }): IntakeRecord {
     return this.store.command(command, () => {
-      const record = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+      const record = storedIntakeRecord(this.store, input.intakeId);
       if (!record) throw new HarnessError("NOT_FOUND", "Intake record unavailable.");
       if (record.disposition === "APPROVED") throw new HarnessError("STALE_REVISION", "Approved work cannot be rejected here; stop the task instead.");
       const next: IntakeRecord = { ...record, disposition: "REJECTED", rejectionReason: input.reason?.slice(0, 200) ?? "USER_REJECTED", updatedAt: iso(this.now()) };
@@ -393,7 +456,7 @@ export class ExternalIntakeCoordinator {
   }
 
   records(): IntakeRecord[] {
-    return this.store.all<IntakeRecord>("intakeRecord").sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, 200);
+    return storedIntakeRecords(this.store).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, 200);
   }
   status(): { enabled: boolean; available: boolean; config: IntakeConfig | null; lastPollAt: string | null; lastError: string | null } {
     const config = this.config();
