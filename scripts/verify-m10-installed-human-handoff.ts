@@ -101,7 +101,9 @@ async function runInstalledHumanScenario(page:Page,directory:string,iteration:nu
   await expect(declineCard.locator('.background-outcome')).toHaveText('Cancelled',{timeout:30000});
   if(posts.filter(type=>type==='background.human.decline').length!==1)throw Error('Installed decline command was not observed exactly once.');
   const shot=await screenshot(page,directory,'m10-human-iteration1.png');
-  return {kind:'m10-installed-human-handoff',status:'PASS',iteration,compositionGuard:'PASS',answerAccepted:'PASS',declineCancelled:'PASS',commands:posts.filter(type=>type.startsWith('background.human.')),screenshot:shot,limitation:'Renderer CompositionEvent contract only; no operating-system IME product automation is claimed.'};
+  await page.getByRole('tab',{name:THREAD_TITLE,exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:30000});
+  return {kind:'m10-installed-human-handoff',status:'PASS',iteration,compositionGuard:'PASS',answerAccepted:'PASS',declineCancelled:'PASS',threadEditorRestored:'PASS',commands:posts.filter(type=>type.startsWith('background.human.')),screenshot:shot,limitation:'Renderer CompositionEvent contract only; no operating-system IME product automation is claimed.'};
  }
  await expect(answerCard.locator('.background-human')).toHaveCount(0,{timeout:30000});
  await expect(declineCard.locator('.background-outcome')).toHaveText('Cancelled',{timeout:30000});
