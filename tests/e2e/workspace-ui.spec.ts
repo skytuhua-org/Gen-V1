@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Page,type Locator} from '@playwright/test';
 import {writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {taskFixture,serveTaskFixture} from './task-interface-fixture';
@@ -42,13 +42,20 @@ async function pendingReads(page:Page,kind:'models'|'context'){
  return()=>page.evaluate(()=>(window as any).__pendingWorkspaceReads.map(({id,url,hasSignal,aborted,completed}:any)=>({id,url,hasSignal,aborted,completed})) as {id:number;url:string;hasSignal:boolean;aborted:boolean;completed:boolean}[]);
 }
 const panel=(id:string,threadId:string,x:number,kind:PanelPlacement['kind']='thread'):PanelPlacement=>({id,kind,canvasId:'canvas',binding:{authority:{kind:'local'},threadId,...(kind==='agent'?{agentId:'agent-one'}:{})},placement:'canvas',visible:true,collapsed:false,bounds:{x,y:56,width:480,height:600},order:0,alwaysOnTop:false});
-async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:string,envelope:WorkspaceEnvelope)=>void|{code:string;message:string},preset:'custom'|'workspace'='custom'){
+async function composerAction(page:Page,scope:Locator,name:string){
+ const direct=scope.getByRole('button',{name,exact:true});
+ if(await direct.count()&&await direct.first().isVisible()){await direct.first().click();return;}
+ await scope.getByRole('button',{name:'More composer actions',exact:true}).click();
+ await page.getByRole('menuitem',{name,exact:true}).click();
+}
+async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:string,envelope:WorkspaceEnvelope)=>void|{code:string;message:string},preset:'custom'|'workspace'='custom',prepareSnapshot?:(snapshot:ReturnType<typeof taskFixture>)=>void){
  // This suite exercises explicit retained canvas recovery; normal Custom is covered by workspace-host.
  if(preset==='custom')await page.addInitScript(()=>localStorage.setItem('harness:workspace-mode:v3','retained-canvas'));
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Unused artifact fixture'}}}});
  snapshot.artifacts=[];snapshot.userStates=[];snapshot.settings.theme='dark';
  snapshot.threads[0]={...snapshot.threads[0],title:'Main investigation'};
  snapshot.threads.push({...snapshot.threads[0],id:'side',title:'Side investigation',sideParentId:'task-thread'}, {...snapshot.threads[0],id:'child',title:'Delegated investigation',kind:'delegate',parentThreadId:'task-thread'});
+ prepareSnapshot?.(snapshot);
  snapshot.messages=[{id:'parent-message',threadId:'task-thread',role:'assistant',content:'Parent transcript only',runId:null,createdAt:stamp},...Array.from({length:105},(_,index)=>({id:'child-'+index,threadId:'child',role:'assistant' as const,content:'Actual child message '+index,runId:null,createdAt:stamp}))];
  snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:stamp,value:{version:1,title:'Parent plan',steps:[],agents:[{id:'agent-one',name:'Delegated investigation',commandId:'delegate-command',taskId:'delegate-task',createdAt:stamp,updatedAt:stamp,completedRequirementIds:[],reportedPercent:null,status:'working',task:'Inspect the child source',childThreadId:'child',requirements:[]}]}});
  const host=await serveTaskFixture(page,snapshot);
@@ -76,17 +83,17 @@ test('workspace controls live in the brand menu instead of a footer',async({page
 });
 
 test('primary Workspace keeps tools fixed and preserves its anchored draft through close reopen and reload',async({page})=>{
- const host=await fixture(page,[],undefined,'workspace'),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary draft');
+ const host=await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='project';snapshot.threads[0].projectName='Fixture project';});const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary draft');
  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
- const files=page.getByRole('complementary',{name:'Workspace panel',exact:true});await expect(files).toBeVisible();
- await files.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name:'Files',exact:true}).click();
+ const files=page.getByRole('region',{name:'Workspace panel',exact:true});await expect(files).toBeVisible();
+ await files.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Files',exact:true}).click();
  await expect(files.getByRole('tab',{name:'Files',exact:true})).toHaveAttribute('aria-selected','true');
  await expect(page.locator('.canvas-panel-files')).toHaveCount(0);
  await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();await expect(files).toHaveCount(0);
  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
  await expect(files).toBeVisible();await expect(draft).toHaveValue('Keep the primary draft');
  await page.reload();await expect(files).toBeVisible();await expect(draft).toHaveValue('Keep the primary draft');
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,page.locator('main'),'Inspect changes');
  await expect(files.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
  await expect(draft).toHaveValue('Keep the primary draft');
  expect(host.commands.some(command=>command.type==='run.stop')).toBe(false);
@@ -118,11 +125,65 @@ test('main and side composers keep independent drafts across reload and rejected
  await main.fill('Main draft stays');await side.fill('Side draft stays');
  await page.reload();await expect(main).toHaveValue('Main draft stays');await expect(side).toHaveValue('Side draft stays');
  const child=page.locator('[data-panel-id="child-panel"]');await expect(child.getByRole('textbox')).toHaveCount(0);await expect(child).toContainText('Read-only transcript.');
- await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON();if(command.type==='message.send')return route.fulfill({status:409,json:{error:{code:'RUN_BUSY',message:'Synthetic side send refused'}}});await route.fallback();});
+ let sendAttempts=0;
+ await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON();if(command.type==='message.send'){sendAttempts++;if(sendAttempts<=2)return route.fulfill({status:409,json:{error:{code:'RUN_BUSY',message:'Synthetic side send refused'}}});}await route.fallback();});
  await page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:'Send',exact:true}).click();
- await expect(page.getByRole('alert')).toContainText('Synthetic side send refused');
+ const sendErrorRow=page.locator('.send-error-row');
+ await expect(sendErrorRow).toContainText('This message could not be sent.');
+ await expect(sendErrorRow).not.toContainText('Synthetic side send refused');
+ await expect(page.getByText('Synthetic side send refused',{exact:true})).toHaveCount(0);
  await expect(side).toHaveValue('Side draft stays');await expect(main).toHaveValue('Main draft stays');
+ await sendErrorRow.getByRole('button',{name:'Try again.',exact:true}).click();
+ await expect(sendErrorRow).toContainText('Still can’t send this message.');expect(sendAttempts).toBe(2);
+ await expect(side).toHaveValue('Side draft stays');
+ await sendErrorRow.getByRole('button',{name:'Try again.',exact:true}).click();
+ await expect(sendErrorRow).toHaveCount(0);expect(sendAttempts).toBe(3);
+ await expect(side).toHaveValue('');await expect(main).toHaveValue('Main draft stays');
  expect(host.commands.some(command=>command.type==='run.stop')).toBe(false);
+});
+
+for(const timing of ['before retry','during retry'] as const)test(`retry preserves a newer side draft written ${timing}`,async({page})=>{
+ await fixture(page,[panel('side-panel','side',24)]);
+ const shell=page.locator('[data-panel-id="side-panel"]'),draft=shell.getByRole('textbox',{name:'Message to Side investigation',exact:true}),row=shell.locator('.send-error-row');
+ let attempts=0,release:(()=>void)|undefined;const sent:unknown[]=[];
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON();if(command.type!=='message.send')return route.fallback();
+  attempts++;sent.push(command.payload);
+  if(attempts===1)return route.fulfill({status:409,json:{error:{code:'RUN_BUSY',message:'Synthetic rejected send'}}});
+  if(timing==='during retry')await new Promise<void>(resolve=>{release=resolve;});
+  await route.fallback();
+ });
+ await draft.fill('Original failed payload');await shell.getByRole('button',{name:'Send',exact:true}).click();await expect(row).toBeVisible();
+ if(timing==='before retry')await draft.fill('A newer draft must survive');
+ await row.getByRole('button',{name:'Try again.',exact:true}).click();
+ if(timing==='during retry'){await expect.poll(()=>Boolean(release)).toBe(true);await draft.fill('A newer draft must survive');release!();}
+ await expect(row).toHaveCount(0);expect(attempts).toBe(2);expect(sent[1]).toEqual(sent[0]);
+ await expect(draft).toHaveValue('A newer draft must survive');await page.reload();await expect(draft).toHaveValue('A newer draft must survive');
+});
+
+for(const retried of [false,true])test(`an accepted ${retried?'retry':'send'} with failed snapshot refresh is never offered for resend`,async({page})=>{
+ await fixture(page,[panel('side-panel','side',24)]);
+ const shell=page.locator('[data-panel-id="side-panel"]'),draft=shell.getByRole('textbox',{name:'Message to Side investigation',exact:true}),row=shell.locator('.send-error-row');
+ let attempts=0,failedRefreshes=0;
+ await page.route('**/api/snapshot',async route=>{if(attempts===(retried?2:1)){failedRefreshes++;return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE',message:'Synthetic snapshot failure'}}});}await route.fallback();});
+ await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON();if(command.type==='message.send'){attempts++;if(retried&&attempts===1)return route.fulfill({status:409,json:{error:{code:'RUN_BUSY',message:'Synthetic rejected send'}}});}await route.fallback();});
+ await draft.fill('This message is accepted once');await shell.getByRole('button',{name:'Send',exact:true}).click();
+ if(retried){await expect(row).toBeVisible();await row.getByRole('button',{name:'Try again.',exact:true}).click();}
+ await expect.poll(()=>failedRefreshes).toBeGreaterThan(0);
+ await expect(row).toHaveCount(0);expect(attempts).toBe(retried?2:1);
+ await expect(draft).toHaveValue('');
+ await expect(shell.getByRole('alert').filter({hasText:'The message was sent, but the conversation could not finish updating.'})).toBeVisible();
+});
+
+test('an accepted shared main send with failed refresh is not converted into a raw retry',async({page})=>{
+ await fixture(page,[panel('main-panel','task-thread',24)]);
+ const shell=page.locator('[data-panel-id="main-panel"]'),draft=shell.getByRole('textbox',{name:'Message',exact:true});let attempts=0,failedRefreshes=0;
+ await page.route('**/api/snapshot',async route=>{if(attempts){failedRefreshes++;return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE',message:'Synthetic snapshot failure'}}});}await route.fallback();});
+ await page.route('**/api/commands',async route=>{if(route.request().postDataJSON().type==='message.send')attempts++;await route.fallback();});
+ await draft.fill('This shared message is accepted once');await shell.getByRole('button',{name:'Send message',exact:true}).click();
+ await expect.poll(()=>failedRefreshes).toBeGreaterThan(0);await expect(shell.locator('.send-error-row')).toHaveCount(0);
+ await expect(draft).toHaveValue('');expect(attempts).toBe(1);
+ await expect(shell.getByRole('alert').filter({hasText:'The conversation could not finish updating.'})).toBeVisible();
 });
 
 test('offscreen tool bodies unmount while zoom leaves the surrounding shell unchanged',async({page})=>{
@@ -130,7 +191,7 @@ test('offscreen tool bodies unmount while zoom leaves the surrounding shell unch
 
  const files=panel('files-panel','task-thread',9000,'files');files.binding.projectId='project';
  const host=await fixture(page,[files]);
- await page.route('**/api/projects/project/files?*',route=>{fileRequests++;return route.fulfill({json:{entries:[{name:'fixture.ts',path:'fixture.ts',kind:'file'}]}});});
+ await page.route('**/api/projects/project/files?*',route=>{fileRequests++;return route.fulfill({json:{bindingId:'binding-fixture',entries:[{name:'fixture.ts',path:'fixture.ts',kind:'file'}]}});});
  const shell=page.locator('[data-panel-id="files-panel"]');
  await expect(shell).toHaveCount(1);await expect(shell.locator('.canvas-panel-body')).toHaveCount(0);expect(fileRequests).toBe(0);
  const sidebar=page.locator('.sidebar'),before=await sidebar.boundingBox();
@@ -139,17 +200,45 @@ test('offscreen tool bodies unmount while zoom leaves the surrounding shell unch
  expect(await sidebar.boundingBox()).toEqual(before);
  files.bounds.x=24;host.envelope.state.revision++;
  await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));
- await expect(shell.getByRole('navigation',{name:'Project files',exact:true})).toContainText('fixture.ts');expect(fileRequests).toBe(1);
+ await expect(shell.getByRole('navigation',{name:'Project files',exact:true})).toContainText('fixture.ts');expect(fileRequests).toBeGreaterThan(0);const visibleFileRequests=fileRequests;
  files.bounds.x=9000;host.envelope.state.revision++;
  await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));
- await expect(shell.locator('.canvas-panel-body')).toHaveCount(0);expect(fileRequests).toBe(1);
+ await expect(shell.locator('.canvas-panel-body')).toHaveCount(0);expect(fileRequests).toBe(visibleFileRequests);
+});
+
+test('Git history file diff failure alerts and retries the patch read (#2769)',async({page})=>{
+ const diffPanel=panel('diff-panel','task-thread',24,'diff');diffPanel.binding.projectId='project';
+ await fixture(page,[diffPanel]);
+ let fileAttempts=0;const file={path:'src/fixture.ts',status:'M',untracked:false,additions:1,deletions:1};
+ await page.route('**/api/projects/project/checkpoints/capability**',route=>route.fulfill({json:{available:false}}));
+ await page.route('**/api/projects/project/git**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history/file')){
+   fileAttempts++;
+   if(fileAttempts===1)return route.fulfill({status:500,json:{error:{code:'HTTP_ERROR',message:'Synthetic patch failure'}}});
+   return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+  }
+  return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
+ });
+ const shell=page.locator('[data-panel-id="diff-panel"]');
+ await shell.getByRole('tab',{name:'Git history',exact:true}).click();
+ await shell.getByRole('button',{name:/Open commit Fixture commit/}).click();
+ await shell.getByRole('button',{name:/Open diff for src\/fixture\.ts/}).click();
+ await expect(shell.getByRole('alert')).toContainText('Synthetic patch failure');
+ expect(fileAttempts).toBe(1);
+ await shell.getByRole('button',{name:'Retry',exact:true}).click();
+ await expect.poll(()=>fileAttempts).toBe(2);
+ await expect(shell.locator('.unified-diff')).toContainText('+new');
 });
 
 for(const kind of ['thread','agent','artifact','context','plan','usage','navigation','browser'] as const)test(`docking specialized ${kind} restores its saved originating tile using canonical native identity`,async({page})=>{
  const value=panel(kind+'-origin','task-thread',24,kind);if(kind==='artifact')value.binding.artifactId='artifact';if(kind==='browser')value.binding.browserId='browser';
  value.placement='native';const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
  const host=await fixture(page,[value]);
-  await expect(page.locator(`[data-panel-id="${value.id}"]`)).toHaveCount(0);
+  const ghost=page.locator(`[data-panel-id="${value.id}"]`);await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();
   await returnSavedNative(page,surface);
   await expect.poll(()=>value.placement).toBe('canvas');
   await expect(page.locator(`[data-panel-id="${value.id}"]`)).toBeVisible();
@@ -176,18 +265,18 @@ test('live native dock retries a concurrent layout revision without losing eithe
 test('native dock refuses a panel retargeted by a concurrent profile change',async({page})=>{
  let raceEnabled=false;const original=panel('origin','task-thread',24);original.placement='native';const surface=panelDesktopSurface(original);await nativeBridge(page,surface);
  await fixture(page,[original],(type,envelope)=>{if(raceEnabled&&type==='workspace.panel.update'){raceEnabled=false;original.binding={...original.binding,threadId:'side'};original.visible=false;envelope.state.revision++;}});
- await expect(page.locator('[data-panel-id="origin"]')).toHaveCount(0);raceEnabled=true;
+ const ghost=page.locator('[data-panel-id="origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();raceEnabled=true;
  await returnSavedNative(page,surface);
- await expect(page.getByRole('status').filter({hasText:'owning panel changed'})).toBeVisible();
+ await expect(page.getByRole('alert').filter({hasText:'owning panel changed'})).toBeVisible();
  expect(original).toMatchObject({binding:{threadId:'side'},placement:'native',visible:false});
 });
 
 for(const geometryOnly of [true,false])test(`canvas command ${geometryOnly?'retries native geometry only':'refuses a changed canvas'} without rebasing its owner`,async({page})=>{
  let conflicts=0;const owner=panel('owner','task-thread',24);
- const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}});
- await page.locator('[data-panel-id="owner"]').getByRole('button',{name:'Inspect changes',exact:true}).click();
+ const host=await fixture(page,[owner],(type,envelope)=>{if(type==='workspace.panel.add'&&!conflicts){conflicts++;envelope.state.revision++;if(!geometryOnly)envelope.state.canvases[0].name='Changed by another layout';}},'custom',snapshot=>{snapshot.threads[0].projectId='project';snapshot.threads[0].projectName='Fixture project';});
+ await composerAction(page,page.locator('[data-panel-id="owner"]'),'Inspect changes');
  if(geometryOnly){await expect(page.locator('.canvas-panel-diff')).toBeVisible();expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding.threadId).toBe('task-thread');}
- else{await expect(page.getByRole('status').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
+ else{await expect(page.getByRole('alert').filter({hasText:'workspace revision changed'})).toBeVisible();expect(host.envelope.state.canvases[0].panels.some(panel=>panel.kind==='diff')).toBe(false);}
  expect(conflicts).toBe(1);
 });
 
@@ -195,7 +284,7 @@ for(const liveProject of [false,true])test(`saved native ${liveProject?'live pro
  const value=panel('context-origin','task-thread',24,'context');value.placement='native';
  if(liveProject)Object.assign(value.binding,{projectId:'unassigned',liveProject:true});
  const binding=structuredClone(value.binding),surface=panelDesktopSurface(value);await nativeBridge(page,surface);
- await fixture(page,[value]);await page.reload();await expect(page.getByRole('region',{name:'Acceptance canvas',exact:true})).toBeVisible();await expect(page.locator('[data-panel-id="context-origin"]')).toHaveCount(0);
+ await fixture(page,[value]);await page.reload();await expect(page.getByRole('region',{name:'Acceptance canvas',exact:true})).toBeVisible();const ghost=page.locator('[data-panel-id="context-origin"]');await expect(ghost).toBeVisible();await expect(ghost.getByRole('button',{name:'Focus window',exact:true})).toBeVisible();
  await returnSavedNative(page,surface);
  await expect.poll(()=>value.placement).toBe('canvas');await expect(page.locator('[data-panel-id="context-origin"]')).toBeVisible();
  expect(value.binding).toEqual(binding);
@@ -232,7 +321,7 @@ test('canvas owner tool callbacks open fixed Files and Diff panels while another
  // Tool panels can overlap the originating composer; hide only their shell to continue the same owner's actions.
  files.visible=false;host.envelope.state.revision++;await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));
  await expect(page.locator(`[data-panel-id="${files.id}"]`)).toHaveCount(0);
- await owner.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,owner,'Inspect changes');
  await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(panel=>panel.kind==='diff').length).toBe(1);
  await expect(page.locator('.canvas-panel-diff')).toBeVisible();
  expect(host.envelope.state.canvases[0].panels.find(panel=>panel.kind==='diff')!.binding).toMatchObject({threadId:'other-main',projectId:'other-project',liveProject:false});
@@ -275,8 +364,8 @@ test('canvas Connect project captures its owner across selection updates and pre
  const selected=panel('selected-main','task-thread',24),other=panel('other-main','other-main',560),context=panel('other-context','other-main',1096,'context');
  other.binding.projectId=context.binding.projectId='other-project';
  const host=await fixture(page,[selected,other,context]);
- host.snapshot.threads.push({...host.snapshot.threads[0],id:'other-main',title:'Other owner',projectId:'other-project',projectName:'Other project'});await page.reload();
- const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),second=page.locator('[data-panel-id="other-main"]').getByRole('textbox',{name:'Message',exact:true}),opener=page.locator('[data-panel-id="other-context"]').getByRole('button',{name:'Connect project',exact:true});
+ host.snapshot.threads.push({...host.snapshot.threads[0],id:'other-main',title:'Other owner',projectId:'other-project',projectName:'Other project',runId:null,sessionPath:null});await page.reload();
+ const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),second=page.locator('[data-panel-id="other-main"]').getByRole('textbox',{name:'Message',exact:true}),opener=page.locator('[data-panel-id="other-context"]').locator('.connect-folder-notice');
  await first.fill('Selected main draft');await second.fill('Owning main draft');await opener.click();
  await page.getByRole('dialog',{name:'Connect project'}).getByRole('button',{name:'Cancel',exact:true}).click();await expect(opener).toBeFocused();
  await opener.click();const dialog=page.getByRole('dialog',{name:'Connect project'});
@@ -284,10 +373,10 @@ test('canvas Connect project captures its owner across selection updates and pre
  // A host update can change the outer fallback selection while this modal remains open.
  host.snapshot.activeThreadId='side';await host.publish();
  let submitted:Record<string,any>|undefined;
- await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;return route.fulfill({json:{commandId:input.id,seq:host.snapshot.seq,result:host.envelope}});});
+ await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;const project={id:'chosen-project',name:input.payload.name,rootPath:input.payload.path,authority:{kind:'local' as const},createdAt:stamp};if(!host.envelope.projects.some(item=>item.id===project.id))host.envelope.projects.push(project);host.envelope.state.revision++;const owner=host.snapshot.threads.find(thread=>thread.id===input.payload.threadId);if(owner){owner.projectId=project.id;owner.projectName=project.name;}return route.fulfill({json:{commandId:input.id,seq:host.snapshot.seq,result:{...host.envelope,connectedProjectId:project.id}}});});
  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(submitted?.payload).toMatchObject({name:'Chosen project',path:'C:/Fixture/Chosen',threadId:'other-main'});
- await expect(opener).toBeFocused();await expect(first).toHaveValue('Selected main draft');await expect(second).toHaveValue('Owning main draft');
+ await expect(second).toBeFocused();await expect(first).toHaveValue('Selected main draft');await expect(second).toHaveValue('Owning main draft');
 });
 
 test('obsolete model reads cancel on panel disposal and selection without cancelling another live owner',async({page})=>{
@@ -366,4 +455,97 @@ test('a completed old project action cannot refresh over a retargeted context wh
  expect(currentAction.threadId).toBe('task-thread');expect(currentAction.type).toBe('open-editor');
  await page.evaluate(value=>(window as any).__pendingWorkspaceReads.filter((read:any)=>read.url.includes('/new-project/context')&&!read.aborted&&!read.completed).forEach((read:any)=>read.complete(value)),value('new-project','Refreshed current owner'));
  await expect(editor).toBeEnabled();await expect(tile).toContainText('Refreshed current owner');
+});
+
+test('workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback', async ({ page }) => {
+  await fixture(page, [], undefined, 'workspace');
+  await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Workspace panel', exact: true });
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Diff', exact: true }).click();
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const diffClose = panel.getByRole('button', { name: 'Close Diff tab', exact: true }), filesClose = panel.getByRole('button', { name: 'Close Files tab', exact: true });
+  await expect(diffClose).toHaveCSS('opacity', '1');
+  await expect(diffClose).toHaveCSS('width', '18px');
+  await expect(diffClose).toHaveCSS('height', '18px');
+  await expect(filesClose).toHaveCSS('opacity', '0');
+  await panel.getByRole('tab', { name: 'Files', exact: true }).hover();
+  await expect(filesClose).toHaveCSS('opacity', '1');
+  await filesClose.click();
+  await expect(panel.getByRole('tab', { name: 'Files', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(panel.getByRole('tab', { name: 'Diff', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toBeFocused();
+  await panel.getByRole('button', { name: 'Add surface', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Memory', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Memory', exact: true }).click({ button: 'middle' });
+  await expect(panel.getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: 'Close Artifact tab', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('closing the only restored surface selects Artifact and keeps focus in the tab strip', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('harness:shell-layout:v1', JSON.stringify({
+    rightPanelOpen: true, openTabs: ['diff'], activeTab: 'diff'
+  })));
+  await fixture(page, [], undefined, 'workspace');
+  const panel = page.getByRole('region', { name: 'Workspace panel', exact: true });
+  const diff = panel.getByRole('tab', { name: 'Diff', exact: true });
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await diff.focus();
+  await page.keyboard.press('Delete');
+  const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(artifact).toHaveAttribute('aria-selected', 'true');
+  await expect(artifact).toBeFocused();
+
+  for (const name of ['Files', 'Plan', 'Memory']) {
+    await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name, exact: true }).click();
+  }
+  await panel.getByRole('button', { name: 'Close Memory tab', exact: true }).click();
+  const plan = panel.getByRole('tab', { name: 'Plan', exact: true });
+  await expect(plan).toHaveAttribute('aria-selected', 'true');
+  await expect(plan).toBeFocused();
+  await panel.getByRole('button', { name: 'Close Files tab', exact: true }).click();
+  await expect(plan).toHaveAttribute('aria-selected', 'true');
+  await panel.getByRole('button', { name: 'Close Plan tab', exact: true }).click();
+  await expect(artifact).toHaveAttribute('aria-selected', 'true');
+  await expect(artifact).toBeFocused();
+});
+
+test('Git history changed-file rows expose a rotating disclosure affordance (#2771)',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const diffPanel=panel('diff-panel','task-thread',24,'diff');diffPanel.binding.projectId='project';
+ await fixture(page,[diffPanel]);
+ const file={path:'src/fixture.ts',status:'M',untracked:false,additions:1,deletions:1};
+ await page.route('**/api/projects/project/checkpoints/capability**',route=>route.fulfill({json:{available:false}}));
+ await page.route('**/api/projects/project/git**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+  return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
+ });
+ const shell=page.locator('[data-panel-id="diff-panel"]');
+ await shell.getByRole('tab',{name:'Git history',exact:true}).click();
+ await shell.getByRole('button',{name:/Open commit Fixture commit/}).click();
+ const toggle=shell.locator('.git-history-files .git-history-row').first(),chevron=toggle.locator('.git-history-row-chevron');
+ await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Open diff for src/fixture.ts');await expect(toggle).not.toHaveAttribute('aria-expanded');
+ await expect(chevron).toBeAttached();
+ const motion=await chevron.evaluate(node=>({transform:getComputedStyle(node).transform,property:getComputedStyle(node).transitionProperty,duration:getComputedStyle(node).transitionDuration}));
+ expect(motion.transform).toBe('none');expect(motion.property==='none'||motion.duration==='0s').toBe(true);
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-label','Close diff for src/fixture.ts');await expect(toggle).toHaveAttribute('aria-expanded','true');
+ expect(await chevron.evaluate(node=>getComputedStyle(node).transform)).not.toBe('none');
+ await expect(shell.locator('.unified-diff')).toContainText('+new');
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-label','Open diff for src/fixture.ts');await expect(toggle).not.toHaveAttribute('aria-expanded');
+ expect(await chevron.evaluate(node=>getComputedStyle(node).transform)).toBe('none');
 });

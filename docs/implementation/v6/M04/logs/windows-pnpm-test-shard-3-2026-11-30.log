@@ -1,0 +1,827 @@
+
+> gen-v1@0.6.5 test C:\Users\Administrator\repos\Gen-V1-m04
+> pnpm build:credential-lease && pnpm build:widgets && vitest run "--maxWorkers=1" "--shard=3/4" "--reporter=default"
+
+
+> gen-v1@0.6.5 build:credential-lease C:\Users\Administrator\repos\Gen-V1-m04
+> node --import tsx scripts/build-windows-credential-lease.ts
+
+Windows credential lease built.
+
+> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-m04
+> node scripts/build-widgets.mjs
+
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m04
+
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+ ✓ tests/github-workspace.test.ts (47 tests) 242824ms
+   ✓ reads legacy GitHub credentials and migrates when storage is success 7363ms
+   ✓ reads legacy GitHub credentials and migrates when storage is unavailable 2652ms
+   ✓ rejects tampered GitHub ciphertext 2379ms
+   ✓ rejects empty GitHub ciphertext 2625ms
+   ✓ does not undo clear while a legacy GitHub migration temp write is in flight 5715ms
+   ✓ does not undo sign-in while a legacy GitHub migration temp write is in flight 9961ms
+   ✓ keeps device authorization tokens private and requires a Gen V1 credential before CLI use 5208ms
+   ✓ refuses to create a PR when the GitHub branch differs from the reviewed local commit 7275ms
+   ✓ returns a created PR only after its actual head matches the reviewed commit 7639ms
+   ✓ retains the created PR URL when its actual head differs from the reviewed commit 7665ms
+   ✓ retains the already-created PR URL after failed read without creating it again 7253ms
+   ✓ retains the already-created PR URL after malformed JSON without creating it again 7665ms
+   ✓ retains the already-created PR URL after missing head without creating it again 7110ms
+   ✓ denies an untrackable short token before credential-bearing push 7368ms
+   ✓ denies an untrackable 1234567 token before credential-bearing push 7364ms
+   ✓ redacts supported-token variants from a failed credential-bearing push 7112ms
+   ✓ redacts a synthetic token echoed through the real managed-Git/nativeGit boundary 44636ms
+   ✓ rechecks writable authority after remote validation before draft creation 7020ms
+   ✓ submits a writable exact-head review against its reviewed commit 7660ms
+   ✓ writes long Unicode PR text exactly to a private file before push and removes it after success 7367ms
+   ✓ uses file-backed review JSON without changing newlines, Unicode or literal backslashes 7572ms
+   ✓ rejects changed capability while preparing a private review input 7614ms
+   ✓ rejects changed head while preparing a private review input 7177ms
+   ✓ rejects changed revision while preparing a private review input 7336ms
+   ✓ cleans private create input while preserving a remote failure 7150ms
+   ✓ cleans private review input while preserving a remote failure 7501ms
+   ✓ retains publication state after success even when exact directory cleanup is refused 7126ms
+   ✓ retains publication state after verification failure even when exact directory cleanup is refused 7230ms
+   ✓ fences cancel during private credential writing before rename and preserves the prior token 2266ms
+   ✓ fences replace during private credential writing before rename and preserves the prior token 2379ms
+   ✓ fences expire during private credential writing before rename and preserves the prior token 2804ms
+   ✓ serializes polling per flow and treats cancellation of an older flow as harmless 2577ms
+   ✓ reports a completed sign-in when credential commit wins the cancellation race 4657ms
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'other.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'sub', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'elsewhere.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+ ❯ tests/git-sync.test.ts (9 tests | 1 failed) 167706ms
+   ✓ reports no-upstream before the thread branch exists on origin 8702ms
+   ✓ counts ahead and behind against the upstream ref 15435ms
+   ✓ prefers the configured branch upstream over the same-name ref (R2) 8606ms
+   ✓ flags DIRTY_OVERLAP only when an uncommitted path changes in the pull range 11976ms
+   ✓ flags DIRTY_OVERLAP when upstream replaces a directory that holds only ignored files 9010ms
+   ✓ does not flag DIRTY_OVERLAP for ignored files outside the pull range 10098ms
+   ✓ blocks Pull while the thread has an active run and reports detached/no-remote states 20382ms
+   ✓ fetch moves only refs/remotes/origin/* and pull fast-forwards a clean behind branch 21249ms
+   × pull refuses non-behind states and dirty overlap without changing the tree 62247ms
+ ❯ tests/hermes-service.test.ts (19 tests | 2 failed) 107361ms
+   ✓ retries the held Hermes owner through Stop after foreground settlement 265ms
+   ✓ acknowledges the exact failed Stop receipt after the Hermes owner confirms cleanup 118ms
+   ✓ does not retry another thread’s held Hermes review when stopping an unrelated thread 191ms
+   ✓ stops only the owning thread’s explicit Hermes consolidation and waits for cleanup 293ms
+   ✓ initializes the canonical source library and routes explicit UI writes to it 54ms
+   ✓ carries an actual approved replacement privately to the next idle source turn, never prepare or steering 4970ms
+   × bounds hook admission while preserving every successful write and ordinary receipt 60051ms
+   ✓ does not reauthorize an approved write hook after stop 5661ms
+   ✓ does not reauthorize an approved write hook after rebind 4917ms
+   ✓ does not reauthorize an approved write hook after revision 5260ms
+   ✓ does not reauthorize an approved write hook after recovery 5525ms
+   × never supplies completed-write custody for unapproved or failed effects 4877ms
+   ✓ retains an unknown callback claim across stop/resume without replaying its write 5218ms
+   ✓ does not infer missing legacy write authority from current selection 4842ms
+   ✓ does not infer missing no_project write authority from current selection 4836ms
+   ✓ uses the original learn prompt without injecting a second custom skill catalog 67ms
+   ✓ projects source review events after foreground UI settlement and cancels source reviews explicitly 86ms
+   ✓ requires source foreground settlement before acknowledging a new learning policy 63ms
+   ✓ expands a learn follow-up and delivers it without interrupting the active run 66ms
+ ✓ tests/integration-host.test.ts (9 tests) 3563ms
+   ✓ captures profile defaults for an active run and explicit disable revokes those grants 505ms
+   ✓ drains an ended run child and releases its captured preferences 1101ms
+   ✓ drains the previous private Context7 child before committing a changed key and starts replacement lazily 1425ms
+ ✓ tests/checkpoint-restore-v3.test.ts (26 tests) 270892ms
+   ✓ captures approved files and keeps excluded files visible as outside coverage 5202ms
+   ✓ reviews a checkpoint with bounded side-by-side diffs 9879ms
+   ✓ restores selected paths exactly with a recorded pre-restore checkpoint 19568ms
+   ✓ rolls written files back on a conflict and reports CONFLICT 31698ms
+   ✓ recreates a file the working copy deleted 16207ms
+   ✓ conflicts rather than overwrite content the recovery checkpoint cannot hold 31602ms
+   ✓ requires the exact approval for a restore plan 4749ms
+   ✓ refuses restore of a checkpoint whose blobs expired and reports MISSING blobs 2608ms
+   ✓ collects unreferenced blobs only 2605ms
+   ✓ provisions only manifest-pinned non-secret files 4992ms
+   ✓ stops on cancellation after the first write and reports PARTIAL_RECOVERY_REQUIRED 18582ms
+   ✓ preserves both versions and reports PARTIAL_RECOVERY_REQUIRED when a write is edited during rollback 28891ms
+   ✓ refuses to re-apply a plan left APPLYING by a killed process 5131ms
+   ✓ preserves a destination created between preview and apply instead of clobbering it 13604ms
+   ✓ reports a conflict when a selected path disappears between preview and apply 13006ms
+   ✓ lets at most one of two outstanding restores write the same paths 31167ms
+   ✓ refuses a restore plan under a different scope 4952ms
+   ✓ keeps recorded file identities durable across a store reopen 5883ms
+   ✓ reuses a natively pinned blob and atomically repairs corrupt prior-format bytes 13025ms
+   ✓ demotes a blob rejected by native hardlink custody before its read callback 7387ms
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+ ✓ tests/private-git-family.test.ts (24 tests) 208581ms
+   ✓ imports once into protected private bare storage and creates three independent native worktrees 29780ms
+   ✓ does not consume original metadata after private import and ignores dependency bulk for managed status 18790ms
+   ✓ keeps original bindings in place, reports tracked-only coverage and rejects legacy mutations 14194ms
+   ✓ refuses stored identity substitution before managed Git starts 5579ms
+   ✓ refuses stored gitDirectoryIdentity substitution before managed Git starts 7807ms
+   ✓ refuses stored commonDirectoryIdentity substitution before managed Git starts 5367ms
+   ✓ refuses untrusted metadata include during import without publishing a usable family 5552ms
+   ✓ refuses untrusted metadata alternates during import without publishing a usable family 5377ms
+   ✓ refuses untrusted metadata hardlink during import without publishing a usable family 5082ms
+   ✓ streams metadata beyond the unchanged ordinary snapshot budget with a bounded buffer 5436ms
+   ✓ imports safe author and GitHub origin scalars and drops arbitrary source configuration 8218ms
+   ✓ keeps a failed import unavailable and supports ordinary non-Git project sessions 5250ms
+   ✓ refuses a legacy scratch view inside a broad source grant 7880ms
+   ✓ keeps incremental legacy objects out of the authoritative managed family 18919ms
+   ✓ rejects side conversations at the canonical project-tool binding 1494ms
+   ✓ reports each admitted managed copy rather than the original repository root in hover context 19249ms
+   ✓ rejects a context read when the admitted model changes during its Git read 10636ms
+   ✓ does not turn a rejected side context into project facts after catching Git denial 303ms
+   ✓ returns a stable opaque bindingId on folder and file reads per admitted copy 21719ms
+   ✓ retries a recorded interrupted import without requiring or consuming its partial bytes 10359ms
+   ✓ holds an ambiguous legacy import intact without publishing it 482ms
+   ✓ bounds retained retries and holds an import whose recorded directory has changed 345ms
+   ✓ declines a noncanonical local project identifier before creating private import state 471ms
+ ✓ tests/selective-commit-v3.test.ts (13 tests) 141054ms
+   ✓ commits only the selected hunks and leaves the rest uncommitted 11523ms
+   ✓ commits one hunk of a file and leaves the sibling hunk behind 11167ms
+   ✓ refuses a stale expected head and records nothing 10097ms
+   ✓ commits a brand-new untracked file as a single proven hunk 10745ms
+   ✓ labels hunk attribution from the provenance journal and requires explicit selection for unproven edits 7956ms
+   ✓ keeps a path unattributed when its live bytes no longer match the proven receipt 8589ms
+   ✓ never offers an untracked non-UTF-8 file as a commit candidate 8207ms
+   ✓ commits an untracked UTF-8 file without dropping its BOM 11410ms
+   ✓ rejects a hunk whose digest no longer matches the live postimage 9801ms
+   ✓ never uses blanket staging: an unselected file is absent from the commit 17642ms
+   ✓ requires a managed working copy 7311ms
+   ✓ records the commit and observed head when the branch update is uncertain 14415ms
+   ✓ retains a dirty managed worktree when its operation is cancelled 12188ms
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+ ✓ tests/manual-edit-host.test.ts (15 tests) 112042ms
+   ✓ flag off: file() response has no edit key and the baseline shape is unchanged 14114ms
+   ✓ flag on: file() reports editable state, BOM and line separators 28828ms
+   ✓ saveFile round trip keeps CRLF and BOM bytes and returns the new SHA 15120ms
+   ✓ saveFile keeps the file mode on POSIX 5651ms
+   ✓ saveFile with a stale SHA fails PRECONDITION_FAILED with the disk SHA and writes nothing 10221ms
+   ✓ saveFile denies traversal, .git, absolute, NUL, symlink, hard-linked, directory and secret paths; leaves no temp 17495ms
+   ✓ saveFile rejects NUL text and text over the 1 MiB cap 5911ms
+   ✓ saveFile on a side thread is denied 10605ms
+   ✓ edit-capability route: flag off returns flag_off without touching the project 461ms
+   ✓ save route: checkpoint capture records the manual-edit preimage 3216ms
+ ✓ tests/path-access.test.ts (32 tests) 86362ms
+   ✓ denies resource content when its parent becomes a protected junction after resolveResource 807ms
+   ✓ denies native gemini-cli storage both directly and through an ancestor grant 325ms
+   ✓ denies a hardlink alias of a protected temporary file 1022ms
+   ✓ serves approved ordinary bytes and holds every directory ancestor through final access 4820ms
+   ✓ allows ordinary child replacement while its parent directory is guarded 2491ms
+   ✓ rejects a substituted replacement source and preserves a nonowned cleanup inode 4855ms
+   ✓ denies an approved replacement after the resolved parent is swapped to protected storage 4881ms
+   ✓ domain text reads do not follow a parent swap after the host resolver returns 2623ms
+   ✓ keeps the original database parent and journal inode pinned through actual COMMIT 5040ms
+   ✓ denies preexisting SQLite journal aliases without changing their temporary sentinel 2521ms
+   ✓ performs approved ordinary replacement and PDF export under native guards 12366ms
+   ✓ retains a user save made after the final capability read but before replacement 4917ms
+   ✓ does not bypass another read-only destination lease during conditional replacement 2755ms
+   ✓ rejects Git metadata redirect git-junction before launching Git 2548ms
+   ✓ rejects Git metadata redirect metadata-junction before launching Git 2641ms
+   ✓ rejects Git metadata redirect metadata-hardlink before launching Git 2425ms
+   ✓ rejects Git metadata redirect commondir before launching Git 2684ms
+   ✓ rejects Git metadata redirect alternates before launching Git 2493ms
+   ✓ rejects Git metadata redirect include before launching Git 2683ms
+   ✓ rejects Git metadata redirect includeIf before launching Git 2586ms
+   ✓ rejects Git metadata redirect filter before launching Git 2547ms
+   ✓ does not consume a protected temporary ignore file configured by a selected repository 2805ms
+   ✓ does not expose a protected sentinel through a tracked working-directory junction in a whole-repository diff 2941ms
+   ✓ diffs the acquired deletion when a protected junction is inserted immediately before real Git launch 3950ms
+   ✓ ignores metadata paths inserted after acquisition immediately before real Git status 2782ms
+   ✓ does not let repository config redirect snapshot Git to a post-acquisition metadata file 3127ms
+ ✓ tests/hermes-client.test.ts (13 tests) 29441ms
+   ✓ preserves Unicode through chunked replies and resolves concurrent request IDs independently 2847ms
+   ✓ uses an isolated home and does not pass provider credentials to Python 3374ms
+   ✓ awaits owned host callbacks and returns their results over the private channel 3119ms
+   ✓ forwards source events without inventing entry or settlement events 2513ms
+   ✓ fails pending requests safely on malformed worker output 2584ms
+   ✓ closes its worker and revokes unanswered requests when disposed 2554ms
+   ✓ rejects redirected or multiply linked source storage: home 2378ms
+   ✓ rejects redirected or multiply linked source storage: nested 2468ms
+   ✓ rejects redirected or multiply linked source storage: hardlink 2296ms
+   ✓ drains owned host callbacks even when process cancellation fails 2554ms
+   ✓ treats a denied host callback as an ordinary tool result during teardown 2613ms
+fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-8ngBm3/worktree/.git/index.lock': File exists.
+
+Another git process seems to be running in this repository, e.g.
+an editor opened by 'git commit'. Please make sure all processes
+are terminated then try again. If it still fails, a git process
+may have crashed in this repository earlier:
+remove the file manually to continue.
+ ✓ tests/selective-commit-staged-v3.test.ts (10 tests) 16809ms
+   ✓ preserves unrelated staged entries across a selective commit 2924ms
+   ✓ refuses a commit when the branch moved since the preview, even at equal HEAD 489ms
+   ✓ preserves an unrelated staged hunk inside a partly selected file 1277ms
+   ✓ refuses a commit when only the caller index changed after preview 539ms
+   ✓ still commits cleanly for the unambiguous single-branch flow (control) 1020ms
+   ✓ rejects a caller index edit during Git preparation before moving the branch 1486ms
+   ✓ blocks a standard Git writer while publishing the protected caller index 1356ms
+   ✓ preserves unrelated caller index flags 2250ms
+   ✓ keeps a same-size unselected edit visible when it races the caller index and updates the private index 3271ms
+   ✓ keeps a same-size unselected edit visible when it races the caller index and reuses the prepared index bytes 2195ms
+ ✓ tests/conversation-read-models.test.ts (30 tests) 3397ms
+   ✓ requires resync after an unobserved external commit or an expired update checkpoint 1473ms
+   ✓ reads no Snapshot, broad entities or event payloads even for multi-megabyte messages and progress 355ms
+ ✓ tests/background-work-v3.test.ts (79 tests) 48769ms
+   ✓ M10 review regressions (14)
+     ✓ recovery never executes a held firing while the feature is disabled 463ms
+     ✓ an auto-resumed schedule keeps an operator pause 451ms
+     ✓ a scheduled firing during an in-flight manual start waits instead of blocking 314ms
+     ✓ a direct start on a revoked owner blocks instead of launching 998ms
+   ✓ M10 v6 completeness regressions (20)
+     ✓ S01: one tick inspects at most 50 due records across wakeups and expired claims 1374ms
+     ✓ does not spend the recovery batch on expired claims whose schedules are paused 1410ms
+     ✓ accounts for all skipped slots after a 100002 interval jump with bounded projection writes 14186ms
+     ✓ accounts for all skipped slots after a 100005 interval jump with bounded projection writes 19038ms
+     ✓ retains a legacy skipped-count shortfall without creating historical admissions or guessed rows 333ms
+     ✓ rotates unfinished skipped ranges after admitting a newly due live schedule 303ms
+   ✓ M10-T01 canonical output custody reproduction (#2014) (8)
+     ✓ issues a canonical M04 handle that context_result_read accepts and custody resolves 410ms
+     ✓ preserves multi-byte scalars split across chunk boundaries with interleaved stderr 707ms
+     ✓ mints the published digest over the final close-tail bytes 381ms
+   ✓ M10-T04 composed verification (#2014) (4)
+     ✓ approved process → bounded byte drawer window → canonical handle → context_result_read range 551ms
+     ✓ delays first publication until close inside a later authorized parent turn 322ms
+ ✓ tests/source-workbench-host-v3.test.ts (62 tests | 1 skipped) 34750ms
+   ✓ admits first-account source custody for a truly empty task (host artifact fixture, M04 false) 313ms
+   ✓ rolls back initial source-account custody with a failed input commit and retries the same identity 523ms
+   ✓ retries the same explicit M04 preparation after initial source-account persistence rolls back 414ms
+   ✓ rejects a selected-account change during first-source admission without creating a custody witness 355ms
+   ✓ denies captured source reuse after a settled account is replaced, even when captured bytes are retained 472ms
+   ✓ preserves initial source custody when the admitted account is the default profile 449ms
+   ✓ requires recapture for legacy sources without proof of initial unbound account custody 572ms
+   ✓ captures exact UTF16 text once, rejects forged revisions and prevents surrogate splitting 315ms
+   ✓ reauthorizes retained file bytes after grant revocation and never grants source context [Windows required] 5216ms
+   ✓ reads an uploaded attachment through its own conversation grant and never through a profile grant [Windows required] 2446ms
+   ✓ admits the first captured file under its selected account [Windows native guard, runtime fixture] 12480ms
+   ✓ preserves artifact source custody through retained legacy layout apply/select and rejects new retired presets [Service/Store, runtime fixture] 423ms
+   ✓ queues AFTER_CURRENT and starts the next native epoch after settlement (context custody false) 356ms
+   ✓ queues AFTER_CURRENT and starts the next native epoch after settlement (context custody true) 514ms
+   ✓ blocks dispatch if a source mutates during the M04 finalize boundary 326ms
+   ✓ reads complete authorized activity beyond the mounted window and rejects stale or foreign rows 469ms
+   ✓ rejects missing, duplicate and oversized full activity reads rather than returning partial copy data 648ms
+   ✓ reads only request receipts bound to the current logical owner and account 325ms
+   ✓ uses the existing authenticated host and CSRF boundaries for captures and source reads 631ms
+   ✓ explicitly retains a blocked accepted input without automatic resume (M04 true) 430ms
+   ✓ does not verify a legacy declaration outside the current attested project 863ms
+   ✓ blocks workbench verification from 1 current unresolved effects instead of a saved empty list 735ms
+   ✓ blocks workbench verification from 65 current unresolved effects instead of a saved empty list 327ms
+ ✓ tests/plan-extension-v3.test.ts (17 tests) 4608ms
+   ✓ progress and report watermark (7)
+     ✓ reaches task events beyond a page of unrelated events 2147ms
+   ✓ returns no plan extension when the canonical record is stale, missing, or not a plan 374ms
+   ✓ agent work rows and output evidence expose reported outcome and per-ref freshness without calling it acceptance 964ms
+ ✓ tests/tool-effect-rollback-v3.test.mjs (15 tests) 2427ms
+   ✓ does not replay a protected pending write after restart with authority off with audit retained 410ms
+ ✓ tests/skills.test.ts (35 tests) 1973ms
+ ✓ tests/learning-service.test.ts (17 tests) 2633ms
+ ✓ tests/project-instructions-custody.test.ts (4 tests | 1 skipped) 16288ms
+   ✓ holds the actual native file guard until instruction admission finishes 2328ms
+   ✓ rejects revoked source custody before dispatch under actual native file protection 2345ms
+   ✓ retains actual read-only selected-file custody before and after the private Service commit 11614ms
+ ✓ tests/plan-timeline.test.ts (34 tests) 1639ms
+ ✓ tests/pr-check-retry.test.ts (8 tests) 7627ms
+   ✓ bounds provider calls with a persisted check observation and backoff 387ms
+   ✓ check observations name their exact tested head and go stale on head change 374ms
+   ✓ revalidates the provider head before a review inside the read backoff window 367ms
+   ✓ never authorizes a review from stored checks when a fresh read is unavailable 460ms
+   ✓ never authorizes a review from stored checks when a fresh read is malformed 391ms
+   ✓ allows one exact-head review after a fresh provider read while retaining read backoff 4899ms
+   ✓ pending, unavailable and billing-blocked provider states are never PASS 369ms
+   ✓ returns the persisted retry attempt immediately while preserving stale evidence 379ms
+(node:2756) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
+Timeout duration was set to 1.
+(Use `node --trace-warnings ...` to show where the warning was created)
+X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-iELQPy\\install\\resources\\host\\packages\\core\\host-flags.ts"
+
+    <stdin>:1:218:
+      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+        ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+ ✓ tests/rc-review.test.ts (46 tests) 11998ms
+   ✓ removes a previous phase success before a failed retry can reuse it 468ms
+   ✓ checks installed registry custody, rejects ambient activation and registry drift, and fails missing registries 1008ms
+   ✓ rejects installed flags-off registry byte drift even when the keys and defaults still match 314ms
+   ✓ runs Windows corepack without shell interpolation and handles stdin/empty/error exits 521ms
+   ✓ hashes a sparse file above the 2 GiB whole-read limit without an allocation error 7776ms
+ ✓ tests/shell-read-models.test.ts (14 tests) 3690ms
+   ✓ pages real Personal navigation including empty drafts without session paths, source bodies or Company records 467ms
+   ✓ keeps valid shell rows usable when stored projections contain legacy or malformed records 300ms
+ ✓ tests/repository-map-host.test.ts (20 tests | 1 skipped) 1975ms
+   ✓ returns verified import edges and export lines through the actual Service tool with held custody 397ms
+ ✓ tests/store-backed-helpers.test.ts (36 tests) 1562ms
+ ✓ tests/memory-source-reuse-v3.test.ts (14 tests) 1639ms
+ ✓ tests/context-measurement.test.ts (6 tests) 9685ms
+   ✓ measures the HTML-referenced entry rather than a retained older bundle 1383ms
+   ✓ removes only owned measurement scratch on Store open failure 1396ms
+   ✓ removes only owned measurement scratch on Store close failure 1588ms
+   ✓ writes a new requested receipt without replacing historical or existing output 2803ms
+   ✓ rejects an empty HTML-selected entry in dist/desktop-release-0.2.0/win-unpacked/resources/host/dist/web without a receipt 1241ms
+   ✓ rejects an empty HTML-selected entry in dist/web without a receipt 1272ms
+ ✓ tests/composer-prediction-service.test.ts (10 tests) 1948ms
+ ✓ tests/agent-input-v3.test.ts (14 tests) 1429ms
+   ✓ AgentMessageV1 board (4)
+     ✓ rejects spoofed senders, unknown recipients, oversized text and cap overflow 423ms
+     ✓ releases the active-message cap once earlier messages expire 360ms
+ ✓ tests/export-research-evidence.test.ts (51 tests) 903ms
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+ ✓ tests/plugin-frame-custody.test.ts (9 tests) 11607ms
+   ✓ restricts parent frames to installed plug-in documents and the explicit widget destination 1208ms
+   ✓ never gives a replacement document the bridge, pending results or a successful flush, even with the old session 704ms
+   ✓ revokes an unexpected same-URL reload and recovers only through a fresh parent remount 907ms
+   ✓ keeps ready callbacks and visibility with the committed render during a suspended transition 642ms
+   ✓ keeps the same document bridge usable after urgent Suspense hide and reveal 933ms
+   ✓ closes the document port when an already-hidden Suspense tree is unmounted 580ms
+   ✓ lets the workspace close a plug-in view that failed before connecting 2643ms
+   ✓ rejects a redirected replacement before the initial trusted bootstrap can connect 2602ms
+ ✓ tests/task-memory.test.ts (9 tests) 8792ms
+   ✓ MemoryNote age ticking (2)
+     ✓ flips the visible age from "just now" to "1m ago" at the minute boundary without any other render 4373ms
+     ✓ clears the per-note minute interval when the note unmounts 393ms
+   ✓ TaskMemory structural announcements (3)
+     ✓ announces "added" through a persistent live region after a fresh note saves 631ms
+     ✓ announces "forgotten" through the same region after a saved note is deleted 508ms
+     ✓ clears the announcement when a subsequent add starts 580ms
+ ✓ tests/read-sync-v3.test.ts (19 tests) 1226ms
+ ✓ tests/doc-links.test.ts (18 tests) 4047ms
+   ✓ documentation link check (13)
+     ✓ leaves the repository itself clean 582ms
+ ✓ tests/context-request-observation.test.ts (81 tests) 9962ms
+   ✓ retains owned compaction model observations after an applied result and bounded M11 eviction 620ms
+   ✓ retains owned compaction model observations after an refused result and bounded M11 eviction 562ms
+   ✓ counts every recorded admitted compaction candidate beyond eight and across host restart 435ms
+   ✓ returns the same admitted compaction through authenticated HTTP and exposes its measured result 507ms
+ ✓ tests/operation-reconciliation-race-v3.test.mjs (13 tests) 982ms
+ ✓ tests/attention.test.ts (12 tests) 1090ms
+ ✓ tests/background-contract-decisions-v6.test.ts (16 tests) 1393ms
+ ✓ tests/core-units-1014.test.ts (28 tests) 516ms
+ ✓ tests/host-operation-hooks-v3.test.mjs (10 tests) 1704ms
+   ✓ host integration operation preparation and dispatch (10)
+     ✓ retains the original-owner check before a custom executor is entered 603ms
+ ✓ tests/event-growth-measurement.test.ts (6 tests) 3901ms
+   ✓ closes the owned SQLite store before cleaning up a failed measurement 634ms
+   ✓ measures the compacted event database after vacuumed pages are checkpointed 1357ms
+   ✓ rejects invalid benchmark arguments ["7","typo"] before emitting any evidence 410ms
+   ✓ rejects invalid benchmark arguments ["7","--swep=2"] before emitting any evidence 393ms
+   ✓ rejects invalid benchmark arguments ["7","--sweep=2","--sweep=3"] before emitting any evidence 418ms
+   ✓ preserves the order of multiple valid sizes and one sweep option 687ms
+ ✓ tests/update-readiness.test.ts (13 tests) 970ms
+ ✓ tests/operation-evidence.test.ts (7 tests) 711ms
+ ✓ tests/toast-composer-clearance.test.ts (8 tests) 5639ms
+   ✓ keeps the toast above the composer at 1440px width 633ms
+   ✓ keeps the toast above the composer at 768px width 588ms
+   ✓ keeps the toast above the composer at 560px width 600ms
+   ✓ keeps the toast above the composer at 360px width 582ms
+   ✓ tracks the clearance as the composer grows 669ms
+   ✓ tracks the clearance when the composer moves with its layout 629ms
+   ✓ falls back to the bottom edge when the composer unmounts 865ms
+   ✓ treats a hidden composer as absent 575ms
+ ✓ tests/integration-context7-unit.test.ts (17 tests) 4479ms
+   ✓ context7 execution binding (3)
+     ✓ dispatches inside the unchanged approved binding 2196ms
+     ✓ fails closed when a file changed after approval and honours cancellation 2162ms
+ ✓ tests/context7-launch-errors.test.ts (3 tests) 4336ms
+   ✓ context7 launch error contract (3)
+     ✓ reports PRECONDITION_FAILED when an approved file changes before dispatch 4271ms
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+ ✓ tests/pull-requests-body.test.ts (3 tests) 3733ms
+   ✓ states each surface's own purpose above the toolbar notices 1080ms
+   ✓ shows distinct empty-state copy instead of an empty list 1040ms
+   ✓ still renders the list when pull requests exist 519ms
+Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be confirmed.
+ ✓ tests/git-snapshot-cleanup.test.ts (8 tests) 3556ms
+   ✓ removes the workspace cost benchmark fixture even when Git startup fails 469ms
+   ✓ still measures a successful workspace fixture and removes it 1432ms
+ ✓ tests/tool-effect-replay-authority-v3.test.ts (12 tests) 602ms
+ ✓ tests/project-memory-v3.test.ts (10 tests) 992ms
+ ✓ tests/overlay-motion.test.ts (17 tests) 3614ms
+ ✓ tests/account-auth-http.test.ts (4 tests) 2126ms
+   ✓ awaits prediction teardown before exclusive local signout and never accepts credentials 1285ms
+   ✓ aborts a disconnected readiness response while leaving normally completed responses alone 323ms
+ ✓ tests/account-auth.test.ts (10 tests) 1281ms
+ ✓ tests/verification-evidence-owner-v3.test.ts (8 tests) 1395ms
+ ✓ tests/workspace-layout.test.ts (10 tests) 668ms
+ ✓ tests/widget-checkpoint-revision.test.ts (5 tests) 2841ms
+   ✓ widget checkpoint revision binding (#1980) (5)
+     ✓ accepts an ordinary checkpoint and releases the lease 429ms
+     ✓ keeps the draft bound to the observed revision when a delayed lease resolves 366ms
+     ✓ does not regress mounted canonical state on a stale accepted receipt 345ms
+     ✓ does not publish prop updates whose saved state fails the schema 354ms
+     ✓ releases the lease on request and remounts on a new artifact revision 373ms
+ ✓ tests/content-motion.test.ts (6 tests) 4739ms
+   ✓ content motion (6)
+     ✓ animates attachment chips out before unmounting 620ms
+     ✓ does not resurrect an attachment removed while motion was reduced 387ms
+     ✓ animates native details disclosure via ::details-content 471ms
+     ✓ gives tab panels and arriving messages an entrance 676ms
+     ✓ animates the welcome empty state once and stays still under reduced motion 482ms
+     ✓ plays the workspace panel exit before unmount 550ms
+ ✓ tests/read-sync-decisions-v6.test.ts (6 tests) 4826ms
+   ✓ M17-D01 pair consumption: approving one challenge twice creates one grant; expired or changed-scope confirmation creates none 1862ms
+   ✓ M17-D02 cursor binding: changing owner, filters, generation or signature rejects without leaking another project's rows 1733ms
+   ✓ M17-D03 filtered versus missing: skipped foreign-owner sequences still page; deleted retained history requires resync 1026ms
+ ✓ tests/project-action-owner.test.ts (4 tests) 3628ms
+   ✓ project action owner (4)
+     ✓ does not apply an old project action success after A-B 616ms
+     ✓ does not apply an old project action success after A-B-A 590ms
+     ✓ does not apply an old project action error after A-B 671ms
+     ✓ does not apply an old project action error after A-B-A 569ms
+ ✓ tests/plan-timeline-review-regressions.test.ts (8 tests) 6507ms
+   ✓ model proposals must not attach an unassigned canonical job through a newly introduced step 933ms
+   ✓ an old source run must not override the result of a current run that has no matching jobs 1099ms
+   ✓ host-confirmed run failure remains failed with a working child lane 1187ms
+   ✓ host-confirmed run failure remains failed with a cancelled child lane 1323ms
+   ✓ does not replace current completed work with cancelled because of an old active job 1215ms
+   ✓ does not replace current completed work with interrupted because of an old active job 647ms
+ ✓ tests/code-review-reader.test.ts (16 tests) 2245ms
+   ✓ bounds complete local hashing before reading an oversized sparse file 2229ms
+ ✓ tests/error-action.test.ts (3 tests) 1930ms
+   ✓ error-action link (3)
+     ✓ shows a focus ring and no underline on hover 310ms
+ ✓ tests/plan-service-lifecycle-integration.test.ts (5 tests) 406ms
+ ✓ tests/operation-queue.test.ts (6 tests) 546ms
+ ✓ tests/composer-commands-keys.test.ts (3 tests) 3036ms
+   ✓ slash-command palette list navigation keys (3)
+     ✓ End loads the next page before moving selection, and Home selects the first option 765ms
+     ✓ PageDown and PageUp move by the rendered page size without wrapping 644ms
+     ✓ Shift+End is left to the textarea and does not move the palette selection 734ms
+ ✓ tests/source-selection-dom-v3.test.ts (5 tests) 1762ms
+   ✓ source selection keyboard affordances (1)
+     ✓ exposes the keyboard contract, hint, active-range marker and live announcements 371ms
+ ✓ tests/widget-committed-owner.test.ts (3 tests) 7877ms
+   ✓ widget committed render ownership (3)
+     ✓ uses new inputs and callbacks after the replacement commits 421ms
+     ✓ dispatches an action to the committed callback while a replacement render suspends 321ms
+     ✓ sends the committed inputs to the receiver while a replacement render suspends 348ms
+ ✓ tests/workspace-tabstrip.test.ts (3 tests) 2421ms
+ ✓ tests/skills-http.test.ts (3 tests) 493ms
+ ✓ tests/server-project-memory.test.ts (3 tests) 415ms
+ ✓ tests/compaction-model-requests.test.ts (28 tests) 2694ms
+   ✓ pages older retained observations after bounded ordinary M11 records have gone 310ms
+ ✓ tests/table-overflow.test.ts (1 test) 1675ms
+   ✓ useTableOverflow (1)
+     ✓ detects overflow when a wide table mounts after the container 345ms
+ ✓ tests/project-trust-v3.test.ts (9 tests) 2204ms
+   ✓ reading an ordinary granted text file still works while execution approval stays distinct 2078ms
+ ✓ tests/official-runtime-claude.test.ts (25 tests) 2587ms
+   ✓ official Claude SDK runtime (25)
+     ✓ settles a completed turn when optional context usage never arrives 1065ms
+ ✓ tests/lsp-revisions-v3.test.ts (19 tests) 2506ms
+   ✓ a failed observation retires its server instead of reusing a wedged adapter 315ms
+ ✓ tests/human-handoff-v3.test.ts (11 tests) 803ms
+ ✓ tests/project-trust-persistence-v3.test.ts (4 tests) 438ms
+ ✓ tests/server-operation-project-trust.test.ts (3 tests) 714ms
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":142,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":11,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":12,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+ ✓ tests/desktop-restart-quit.test.ts (9 tests) 2248ms
+   ✓ resumes host layout persistence after a transient save failure 970ms
+   ✓ keeps newer geometry behind an older in-flight host save 682ms
+   ✓ does not overwrite invalid saved host layout silently 465ms
+ ✓ tests/cursor-sdk-mcp-metadata.test.ts (4 tests) 1875ms
+   ✓ self-tests child transport denial and parent broker rejection without importing the SDK 677ms
+   ✓ observes actual SDK send metadata through production gate and HostMcp with no tool execution or auth transport 1175ms
+ ✓ tests/store-transactions.test.ts (8 tests) 918ms
+ ✓ tests/bootstrap-launch-token.test.ts (2 tests) 354ms
+ ✓ tests/shell-settings-bootstrap.test.ts (2 tests) 684ms
+   ✓ loads safe shell presentation without reading a global snapshot or transcript 386ms
+ ✓ tests/plugin-journal.test.ts (12 tests) 1443ms
+ ✓ tests/hermes-acp-server.test.ts (6 tests) 1338ms
+   ✓ rejects native MCP/client filesystem surfaces and refuses a substituted model 306ms
+   ✓ rejects a broker response whose ACP wrapper would exceed the wire bound without truncating content 378ms
+ ✓ tests/hermes-broker.test.ts (15 tests) 1058ms
+ ✓ tests/tool-effect-admission-owner-race-v3.test.mjs (2 tests) 232ms
+ ✓ tests/memory-extraction-native-v3.test.ts (8 tests) 1126ms
+   ✓ keeps the actual native extraction transcript in memory with no session artifact 1089ms
+ ✓ tests/repository-map-packaging.test.ts (4 tests) 538ms
+   ✓ executes the repository map after relocating only the pinned parser closure without ambient module resolution 414ms
+ ✓ tests/cursor-worker.test.ts (24 tests) 990ms
+ ✓ tests/cursor-git-boundary.test.ts (4 tests) 1079ms
+   ✓ reestablishes the actual worker cwd boundary before importing the SDK 889ms
+ ✓ tests/hermes-desktop-assets.test.ts (9 tests) 787ms
+ ✓ tests/learning.test.ts (18 tests) 879ms
+ ✓ tests/capture-ui/recording-failure.test.ts (1 test) 656ms
+   ✓ returns a missing encoder error to the recording caller even if it stops later 654ms
+ ✓ tests/network-proxy-inventory.test.ts (6 tests) 535ms
+ ✓ tests/official-runtime-service.test.ts (1 test) 446ms
+   ✓ continues a durable host decision in the same official session through real Service callbacks and authenticated MCP 445ms
+ ✓ tests/official-history-ownership.test.ts (3 tests) 436ms
+   ✓ routes the real Claude history helper through the owned spawn and waits for its completion 326ms
+ ✓ tests/source-draft-transfer-v3.test.ts (21 tests) 311ms
+ ✓ tests/attention-boundaries.test.ts (4 tests) 185ms
+ ✓ tests/activity-output-v3.test.ts (4 tests) 157ms
+ ✓ tests/source-handoff-v3.test.ts (28 tests) 308ms
+ ✓ tests/ci-queue-verified.test.ts (27 tests) 257ms
+ ✓ tests/context-discovery-v3.test.ts (8 tests) 253ms
+ ✓ tests/baseline-evidence-redaction-v3.test.ts (23 tests) 206ms
+ ✓ tests/plugin-visuals-retirement.test.ts (1 test) 243ms
+ ✓ tests/plugin-protocol-decisions-v6.test.ts (5 tests) 209ms
+ ✓ tests/memory-export-client-v3.test.ts (12 tests) 215ms
+ ✓ tests/desktop-updater.test.ts (27 tests) 172ms
+ ✓ tests/event-stream-projection-v3.test.ts (10 tests) 169ms
+ ✓ tests/skill-catalog-paging-v3.test.ts (11 tests) 81ms
+ ✓ tests/saved-drafts.test.ts (45 tests) 159ms
+ ✓ tests/memory-storage-boundary-v3.test.ts (11 tests | 2 skipped) 151ms
+ ✓ tests/command-outcome.test.ts (5 tests) 140ms
+ ✓ tests/api-response-cap.test.ts (2 tests) 112ms
+ ✓ tests/agents-workspace-transport.test.ts (3 tests) 132ms
+ ✓ tests/frontend-schema-validator.test.ts (6 tests) 132ms
+ ✓ tests/environment-settings.test.ts (12 tests) 114ms
+ ✓ tests/lsp-stdio-lifecycle.test.ts (1 test) 81ms
+ ✓ tests/ci-failures-workspace.test.ts (13 tests) 76ms
+ ✓ tests/event-stream-fairness.test.ts (7 tests) 64ms
+ ✓ tests/workspace-host-agents.test.ts (1 test) 71ms
+ ✓ tests/capture-ui/helpers.test.ts (45 tests | 6 skipped) 57ms
+ ✓ tests/split-workspace-layout.test.ts (15 tests) 49ms
+ ✓ tests/settings-supported.test.ts (6 tests) 44ms
+ ✓ tests/task-interface-fixture.test.ts (19 tests) 39ms
+ ✓ tests/pi-plan-keys.test.ts (29 tests) 39ms
+ ✓ tests/preferences-presentation.test.ts (6 tests) 32ms
+ ✓ tests/skill-catalog-api.test.ts (7 tests) 38ms
+ ✓ tests/ui-catalog-documents.test.ts (16 tests) 37ms
+ ✓ tests/official-manifest-save.test.ts (1 test) 33ms
+ ✓ tests/ui-shell-toast.test.ts (9 tests) 34ms
+ ✓ tests/task-interface.test.ts (8 tests) 26ms
+ ✓ tests/capture-ui/helpers-edges.test.ts (31 tests) 27ms
+ ✓ tests/composer-polish.test.ts (6 tests) 21ms
+ ✓ tests/portable-verification.test.ts (2 tests) 19ms
+ ✓ tests/exploration-catalog.test.ts (4 tests) 25ms
+ ✓ tests/audit-1081-pi.test.ts (2 tests) 26ms
+ ✓ tests/repository-test-binding-check.test.ts (1 test) 13ms
+ ✓ tests/shared-schema-boundaries.test.ts (21 tests) 21ms
+ ✓ tests/conversation-scroll.test.ts (23 tests) 19ms
+ ✓ tests/time-format.test.ts (4 tests) 19ms
+ ✓ tests/interactions-catalog.test.ts (6 tests) 19ms
+ ✓ tests/database-contracts.test.ts (14 tests) 18ms
+ ✓ tests/context-draft-sources.test.ts (2 tests) 12ms
+ ✓ tests/work-objects.test.ts (7 tests) 17ms
+ ✓ tests/use-polling.test.ts (10 tests) 16ms
+ ✓ tests/reply-sections.test.ts (3 tests) 16ms
+ ✓ tests/task-table-controls.test.ts (14 tests) 15ms
+ ✓ tests/ui-numeric-children.test.ts (2 tests) 14ms
+ ✓ tests/m01-m02-compatibility.test.ts (2 tests) 17ms
+ ✓ tests/shared-ui-lifecycle-v3.test.ts (4 tests) 15ms
+ ✓ tests/browser-action.test.ts (3 tests) 14ms
+ ✓ tests/notes-save-feedback.test.ts (2 tests) 13ms
+ ✓ tests/thread-messages-owner.test.ts (4 tests) 15ms
+ ✓ tests/workspace-native-transaction.test.ts (9 tests) 13ms
+ ✓ tests/workspace-native-panels.test.ts (6 tests) 12ms
+ ✓ tests/session-branch-menu.test.ts (4 tests) 14ms
+ ✓ tests/m04-verification-evidence.test.ts (4 tests) 13ms
+ ✓ tests/native-persistence.test.ts (6 tests) 12ms
+ ✓ tests/secret-resolution-races-v3.test.ts (6 tests) 12ms
+ ✓ tests/capture-ui/recording-cursor.test.ts (4 tests) 12ms
+ ✓ tests/desktop-plugin-catalog.test.ts (3 tests) 12ms
+ ✓ tests/docked-browser-open.test.ts (9 tests) 10ms
+ ✓ tests/conversation-find.test.ts (6 tests) 17ms
+ ✓ tests/plugin-workspaces.test.ts (2 tests) 11ms
+ ✓ tests/split-layout-profile-actions.test.ts (8 tests) 11ms
+ ✓ tests/manual-edit-contracts.test.ts (4 tests) 11ms
+ ✓ tests/native-browser-bounds.test.ts (8 tests) 9ms
+ ✓ tests/motion-policy.test.ts (11 tests) 11ms
+ ✓ tests/capture-ui/browser-cleanup.test.ts (4 tests) 9ms
+ ✓ tests/desktop-display-layout.test.ts (10 tests) 8ms
+ ✓ tests/workspace-native-layout.test.ts (5 tests) 8ms
+ ✓ tests/floating-order.test.ts (5 tests) 7ms
+ ✓ tests/skill-catalog-display-metadata.test.ts (7 tests) 7ms
+ ✓ tests/composer-evidence.test.ts (1 test) 4ms
+ ✓ tests/floating-layout.test.ts (4 tests) 6ms
+ ✓ tests/appearance-draft.test.ts (4 tests) 5ms
+ ✓ tests/agents-project-catalog.test.ts (4 tests) 5ms
+ ✓ tests/motion-spring.test.ts (2 tests) 5ms
+ ✓ tests/motion-timing.test.ts (3 tests) 5ms
+ ✓ tests/shell-shortcut-roundtrip.test.ts (2 tests) 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/git-sync.test.ts > pull refuses non-behind states and dirty overlap without changing the tree
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/git-sync.test.ts:123:1
+    121|  remote.restore();
+    122| },60000);
+    123| it('pull refuses non-behind states and dirty overlap without changing …
+       | ^
+    124|  const f=await fixture(),{GitHubTools}=await import('../packages/works…
+    125|  const bare=join(f.root,'remote.git');execFileSync('git',['init','--ba…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/hermes-service.test.ts > bounds hook admission while preserving every successful write and ordinary receipt
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/hermes-service.test.ts:171:1
+    169|  expect(x.store.get('data',op.id)).toMatchObject({value:{postEditHook:…
+    170| });
+    171| it('bounds hook admission while preserving every successful write and …
+       | ^
+    172|  const x=await preparedWrite(),operations=[x.op],resourceId=x.store.ge…
+    173|  for(let index=0;index<33;index++){
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/hermes-service.test.ts > never supplies completed-write custody for unapproved or failed effects
+AssertionError: expected { …(11) } to match object { status: 'failed' }
+(14 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "status": "failed",
++   "status": "running",
+  }
+
+ ❯ tests/hermes-service.test.ts:201:197
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  2 failed | 179 passed (181)
+      Tests  3 failed | 2139 passed | 11 skipped (2153)
+   Start at  00:01:12
+   Duration  1775.95s (tests 97%, import 2%)
+
+    Isolate  181 workers spawned · ~130ms startup each (spawn + environment, per file)
+             at least ~23.33s faster with isolate: false — reuses workers across files instead of one per file
+
+ ELIFECYCLE  Test failed. See above for more details.

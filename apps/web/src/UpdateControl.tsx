@@ -12,6 +12,9 @@ export function useUpdateControl(){
 }
 export function UpdateControl({compact=false}: {compact?:boolean}){
  const {status,message,ready,disabled,run}=useUpdateControl();
- if(compact)return <button type="button" title={message} disabled={disabled} onClick={()=>void run()}><Download size={16}/><span>{ready?'Restart to update':'Update'}</span></button>;
+ if(compact){
+  // aria-disabled keeps the control tabbable so keyboard users reach its explanation.
+  return <button type="button" title={message} aria-disabled={disabled||undefined} aria-describedby="update-control-reason" onClick={()=>{if(!disabled)void run();}}><Download size={16}/><span>{ready?'Restart to update':'Update'}</span><span id="update-control-reason" className="sr-only">{message}</span></button>;
+ }
  return <section className="settings-row" aria-label="Gen updates"><div className="settings-row-copy"><h2>Updates</h2><p role="status">{message}{status?.state==='downloading'&&status.percent!==undefined?` ${Math.round(status.percent)}%`:''}</p></div><div className="settings-row-control"><button className="secondary" disabled={disabled} onClick={()=>void run()}>{ready?'Restart to update':'Check for updates'}</button></div></section>;
 }

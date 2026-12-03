@@ -2,7 +2,9 @@ import { createRequire } from 'node:module';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isOfficialRuntimeProviderId, type OfficialRuntimeProviderId } from '../contracts/connections.ts';
+import { networkProxyChildEnv } from '../core/network-proxy-transport.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from '../core/trusted-module-resolution.ts';
 
 export type OfficialProvider = OfficialRuntimeProviderId;
 const require = createRequire(import.meta.url);
@@ -10,7 +12,7 @@ const require = createRequire(import.meta.url);
 /** Resolve the pinned, published distribution. Never discover a command through PATH. */
 export function officialRuntimeCommand(provider: OfficialProvider): { file: string; args: string[] } {
   if (provider === 'gemini-cli') return { file: process.execPath, args: [join(dirname(require.resolve('@google/gemini-cli/package.json')), 'bundle', 'gemini.js')] };
-  if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
+  if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, ...TRUSTED_MODULE_PRELOAD_ARGUMENTS, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
   if (provider === 'claude-code') {
     const sdkRequire = createRequire(require.resolve('@anthropic-ai/claude-agent-sdk'));
     const platform = `${process.platform}-${process.arch}`;
@@ -44,5 +46,8 @@ export function officialRuntimeEnvironment(dataDir: string, provider: OfficialPr
     if (ceiling.includes(delimiter)) throw new HarnessError('OFFICIAL_WORKSPACE_UNSUPPORTED', `Cursor storage path cannot contain "${delimiter}". Choose another storage folder.`);
     Object.assign(env, { GIT_CEILING_DIRECTORIES: ceiling, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: nullFile, GIT_CONFIG_SYSTEM: nullFile });
   } else throw new Error('Unsupported official runtime provider.');
+  // #1531 T03: profile proxy policy reaches CLIs via env (never argv); a set
+  // policy overrides inherited ambient vars, an unset policy leaves env clean.
+  Object.assign(env, networkProxyChildEnv());
   return env;
 }

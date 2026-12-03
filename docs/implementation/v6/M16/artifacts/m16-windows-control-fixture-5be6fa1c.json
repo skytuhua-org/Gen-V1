@@ -1,0 +1,127 @@
+{
+  "kind": "m16-windows-control-fixture",
+  "startedAt": "2026-12-02T21:02:16.720Z",
+  "addon": {
+    "path": "<packaged windows-control-bridge.node>",
+    "sha256": "c0f4d2f92412be60cca966263e5c8ad86820e539b84aa3aa6ffa092d7b6106ff"
+  },
+  "platform": {
+    "system": "win32",
+    "arch": "x64",
+    "monitorCount": 1
+  },
+  "cases": {
+    "enumeration": {
+      "status": "PASS",
+      "bindingId": "wgc-8",
+      "processId": 2060,
+      "bounds": {
+        "x": 234,
+        "y": 234,
+        "width": 1200,
+        "height": 849
+      },
+      "dpiScale": 1,
+      "ownedTitleObserved": false
+    },
+    "initialCapture": {
+      "status": "PASS",
+      "capture": {
+        "status": "captured",
+        "bytes": 11793,
+        "width": 1186,
+        "height": 842,
+        "sha256": "99cf288df8c59a2b8c2316cd0cabc8106e564c58f3281163f7e824cda9ea407d"
+      }
+    },
+    "focusStealing": {
+      "status": "PASS",
+      "captureAfterFocusChange": {
+        "status": "captured",
+        "bytes": 12135,
+        "width": 1186,
+        "height": 842,
+        "sha256": "785997ddaabdfa09641c53b76bbb500609f6c02bfce47146ca67efbe4e9d6a2f"
+      },
+      "note": "capture remained bound to the selected owned window; native input is unsupported by design"
+    },
+    "minimized": {
+      "status": "RECORDED",
+      "captureWhileMinimized": {
+        "status": "refused",
+        "code": "ERROR",
+        "message": "The selected window binding is closed; the target no longer exists or cannot be re-proven."
+      },
+      "restoredBindingId": "wgc-16",
+      "originalBindingAfterRestore": null,
+      "meaning": "minimization may close the original capture item; restoration requires a fresh exact chooser binding"
+    },
+    "geometryDrift": {
+      "status": "PASS",
+      "before": {
+        "x": 234,
+        "y": 234,
+        "width": 1200,
+        "height": 849
+      },
+      "after": {
+        "x": 271,
+        "y": 263,
+        "width": 1200,
+        "height": 849
+      },
+      "meaning": "session identity changes, so queued coordinates must fail closed"
+    },
+    "multiMonitor": {
+      "status": "UNSUPPORTED",
+      "reason": "verifier session exposes one monitor; no virtual second monitor was invented"
+    },
+    "targetDestroyed": {
+      "status": "PASS",
+      "oldIdentity": null,
+      "captureAfterDestroy": {
+        "status": "refused",
+        "code": "ERROR",
+        "message": "The selected window binding is closed; the target no longer exists or cannot be re-proven."
+      }
+    },
+    "permissionLoss": {
+      "status": "EXPLICITLY_UNSUPPORTED",
+      "reason": "no separate OS session or revocable window permission exists in this verifier; destroyed/closed bindings are the tested loss boundary"
+    },
+    "processReplacement": {
+      "status": "PASS",
+      "oldBindingId": "wgc-16",
+      "replacementBindingId": "wgc-1e",
+      "oldCapture": {
+        "status": "refused",
+        "code": "ERROR",
+        "message": "The selected window binding is closed; the target no longer exists or cannot be re-proven."
+      },
+      "meaning": "the replacement is a distinct owned process/window and never inherits the destroyed binding"
+    },
+    "stopRelease": {
+      "status": "PASS",
+      "captureAfterDrop": {
+        "status": "refused",
+        "code": "ERROR",
+        "message": "The selected window binding is closed; the target no longer exists or cannot be re-proven."
+      }
+    },
+    "systemPicker": {
+      "status": "PASS",
+      "refusal": {
+        "status": "refused",
+        "code": "ERROR",
+        "message": "CONTROL_PICKER_BINDING_UNSUPPORTED: the capture picker cannot return an authoritative window identity; selected-window control is held."
+      }
+    }
+  },
+  "unsupported": [
+    "multi-monitor coordinate proof requires a Windows host with at least two monitors",
+    "separate OS-session permission-loss proof is unsupported by this single-session fixture"
+  ],
+  "status": "PASS",
+  "finishedAt": "2026-12-02T21:02:20.732Z",
+  "reachedEnd": true
+}

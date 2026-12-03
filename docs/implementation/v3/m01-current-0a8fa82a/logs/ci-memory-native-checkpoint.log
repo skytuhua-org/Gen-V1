@@ -1,0 +1,72 @@
+##[group]Run python -B tests/memory_native_checkpoint_v3.py -v
+2026-12-02T01:09:32.1101924Z [36;1mpython -B tests/memory_native_checkpoint_v3.py -v[0m
+2026-12-02T01:09:32.1102298Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-02T01:09:32.1102687Z [36;1mpython -B tests/memory_native_checkpoint_worker_v3.py -v[0m
+2026-12-02T01:09:32.1134085Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T01:09:32.1134425Z env:
+2026-12-02T01:09:32.1134614Z   GIT_CONFIG_COUNT: 1
+2026-12-02T01:09:32.1134824Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T01:09:32.1135071Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T01:09:32.1135358Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T01:09:32.1135717Z   npm_config_package_import_method: copy
+2026-12-02T01:09:32.1136059Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:09:32.1136546Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T01:09:32.1136983Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:09:32.1137376Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:09:32.1137752Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:09:32.1138188Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T01:09:32.1138550Z ##[endgroup]
+2026-12-02T01:09:32.5691074Z test_capability_probes_the_actual_pinned_facade_and_api (__main__.NativeCheckpoint.test_capability_probes_the_actual_pinned_facade_and_api) ... ok
+2026-12-02T01:09:32.5692894Z test_receipt_failure_blocks_the_actual_native_facade_before_it_can_run (__main__.NativeCheckpoint.test_receipt_failure_blocks_the_actual_native_facade_before_it_can_run) ... ok
+2026-12-02T01:09:32.5694923Z test_success_preserves_original_native_arguments_result_and_order (__main__.NativeCheckpoint.test_success_preserves_original_native_arguments_result_and_order) ... ok
+2026-12-02T01:09:32.5695841Z test_unopted_source_uses_the_unchanged_native_method (__main__.NativeCheckpoint.test_unopted_source_uses_the_unchanged_native_method) ... ok
+2026-12-02T01:09:32.5699384Z test_unsupported_missing_malformed_or_stale_receipts_never_call_native (__main__.NativeCheckpoint.test_unsupported_missing_malformed_or_stale_receipts_never_call_native) ... ok
+2026-12-02T01:09:32.5700104Z 
+2026-12-02T01:09:32.5700284Z ----------------------------------------------------------------------
+2026-12-02T01:09:32.5700589Z Ran 5 tests in 0.002s
+2026-12-02T01:09:32.5700714Z 
+2026-12-02T01:09:32.5700792Z OK
+2026-12-02T01:09:37.5353999Z test_actual_native_summary_runs_after_the_matching_host_receipt (__main__.NativeCheckpointWorker.test_actual_native_summary_runs_after_the_matching_host_receipt) ... ok
+2026-12-02T01:09:42.1949297Z test_cancellation_while_persistence_is_pending_blocks_native_compaction (__main__.NativeCheckpointWorker.test_cancellation_while_persistence_is_pending_blocks_native_compaction) ... ok
+2026-12-02T01:09:46.6026159Z test_persistence_failure_prevents_native_inference_and_preserves_exact_history (__main__.NativeCheckpointWorker.test_persistence_failure_prevents_native_inference_and_preserves_exact_history) ... ok
+2026-12-02T01:09:46.6027193Z 
+2026-12-02T01:09:46.6027489Z ----------------------------------------------------------------------
+2026-12-02T01:09:46.6027964Z Ran 3 tests in 13.885s
+2026-12-02T01:09:46.6028154Z 
+2026-12-02T01:09:46.6028273Z OK
+2026-12-02T01:09:46.7140053Z Post job cleanup.
+2026-12-02T01:09:46.7145257Z ##[start-action display=Cache pinned Python test dependencies;id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.python-deps]
+2026-12-02T01:09:46.8131410Z Post job cleanup.
+2026-12-02T01:09:46.9214509Z Cache hit occurred on the primary key python-deps-Windows-f9b7df50b101ad45727a3f9d86de28dcba48e79b1f3cc748a7136baa64cbb7b3, not saving cache.
+2026-12-02T01:09:46.9216086Z (node:5292) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-02T01:09:46.9217060Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-02T01:09:46.9340332Z ##[end-action id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.python-deps;outcome=success;conclusion=success;duration_ms=219]
+2026-12-02T01:09:46.9342491Z ##[start-action display=Install Python;id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.__actions_setup-python]
+2026-12-02T01:09:46.9452931Z Post job cleanup.
+2026-12-02T01:09:47.0662958Z Cache hit occurred on the primary key setup-python-Windows-x64-python-3.14.10-pip-a8e36e868cde4dbf6db59ca8bf48ae894cd0c25bd0ed230fea4bc5618a032ef6, not saving cache.
+2026-12-02T01:09:47.0747962Z ##[end-action id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.__actions_setup-python;outcome=success;conclusion=success;duration_ms=140]
+2026-12-02T01:09:47.0750242Z ##[start-action display=Install Node.js;id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.__actions_setup-node]
+2026-12-02T01:09:47.0860877Z Post job cleanup.
+2026-12-02T01:09:47.2045644Z Cache hit occurred on the primary key node-cache-Windows-x64-pnpm-7a483e3480f71a3b97397fa31aec6f9de844d2b68be98d2c0513e93e3ac1e355, not saving cache.
+2026-12-02T01:09:47.2132719Z ##[end-action id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.__actions_setup-node;outcome=success;conclusion=success;duration_ms=138]
+2026-12-02T01:09:47.2134990Z ##[start-action display=Install pnpm;id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.__pnpm_action-setup]
+2026-12-02T01:09:47.2241606Z Post job cleanup.
+2026-12-02T01:09:47.3696426Z Pruning is unnecessary.
+2026-12-02T01:09:47.3798100Z ##[end-action id=__25b66fe6-c3e5-4e50-b077-e495bd374d63.__pnpm_action-setup;outcome=success;conclusion=success;duration_ms=166]
+2026-12-02T01:09:47.3936350Z Post job cleanup.
+2026-12-02T01:09:47.5361423Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-02T01:09:47.5595154Z git version 2.56.1.windows.1
+2026-12-02T01:09:47.5652217Z Temporarily overriding HOME='D:\a\_temp\48086727-08da-485b-aeb1-4a03885b9b78' before making global git config changes
+2026-12-02T01:09:47.5653260Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-02T01:09:47.5661656Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Gen-V1\Gen-V1
+2026-12-02T01:09:47.5918653Z Removing SSH command configuration
+2026-12-02T01:09:47.5928194Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-02T01:09:47.6186678Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-02T01:09:48.0396109Z Removing HTTP extra header
+2026-12-02T01:09:48.0404754Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-02T01:09:48.0665710Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-02T01:09:48.5127045Z Removing includeIf entries pointing to credentials config files
+2026-12-02T01:09:48.5136719Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-02T01:09:48.5392758Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-02T01:09:48.9806307Z Cleaning up orphan processes
+2026-12-02T01:09:49.0135929Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
