@@ -6,7 +6,7 @@ describe('shell layout persistence',()=>{
   vi.useFakeTimers();try{
    const writes:unknown[]=[];
    const writer=createShellLayoutWriter(value=>writes.push(value));
-   const layout={sidebarCollapsed:false,sidebarWidth:218,rightPanelOpen:true,rightPanelWidth:500,rightPanelMaximized:false,activeTab:'artifact' as const,openTabs:['artifact' as const],pinnedTabs:['artifact' as const],activeArtifactId:null,folded:{}};
+   const layout={sidebarCollapsed:false,sidebarWidth:218,rightPanelOpen:true,rightPanelWidth:500,activeTab:'artifact' as const,openTabs:['artifact' as const],pinnedTabs:['artifact' as const],activeArtifactId:null,folded:{}};
    writer.queue(layout);expect(writes).toHaveLength(1);
    for(const width of [501,502,503])writer.queue({...layout,rightPanelWidth:width});
    expect(writes).toHaveLength(1);

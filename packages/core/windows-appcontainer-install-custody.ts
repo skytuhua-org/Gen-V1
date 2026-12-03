@@ -1,8 +1,7 @@
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {homedir} from 'node:os';
 import {win32} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {fileSha256} from './security.ts';
 import {DESCRIBE_SECURED_OBJECT_PS, FILE_ADD_FILE, FILE_READ_MASK, runPowerShellJson, runPowerShellJsonAsync, securedObjectProblem, type SecuredObject} from './windows-appcontainer-approval-host.ts';
 
 /** Install custody for windows-appcontainer-v1 (verifier design R3-1).
@@ -140,7 +139,7 @@ export const defaultInstallCustodyIo: InstallCustodyIo = {
   moduleGlobalFolders: () => [win32.join(homedir(), '.node_modules'), win32.join(homedir(), '.node_libraries'), win32.join(win32.dirname(process.execPath), 'lib', 'node')],
   describe: paths => asObjects(runPowerShellJson(describeScript(paths))),
   describeAsync: async paths => asObjects(await runPowerShellJsonAsync(describeScript(paths))),
-  sha256Async: async path => { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer); return hash.digest('hex'); },
+  sha256Async: fileSha256,
 };
 
 const allPaths = (plan: InstallCustodyPlan) => [...plan.custody, ...plan.ancestors, ...plan.moduleLookup];
