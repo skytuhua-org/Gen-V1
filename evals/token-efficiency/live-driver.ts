@@ -5,14 +5,15 @@ import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { launchHost, type RunningHost } from '../../apps/server/host.ts';
 import type { CommandReceipt, HostCommand, Snapshot } from '../../packages/contracts/index.ts';
 import { Store } from '../../packages/storage/store.ts';
 import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.ts';
 import { cases, type TaskCase } from './cases.ts';
+import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 
 const OPENAI_EVALUATION_KIND = 'openai-api-evaluation-v1';
@@ -24,7 +25,7 @@ type Row = {
   execution: Execution;
   fixtureDigest: string;
   harnessCommit: string;
-  evidence?: { captures: { channel: 'artifact' | 'host'; key: string; value: unknown }[]; assistantText?: string };
+  evidence?: { captures: { channel: 'artifact' | 'host' | 'filesystem' | 'test'; key: string; value: unknown }[]; assistantText?: string };
   usage?: unknown[];
   usageCoverage?: 'complete' | 'partial' | 'unknown';
   elapsedMs?: number;
@@ -311,7 +312,31 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
   return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
 }
 
-function evidenceFor(task: TaskCase, snapshot: Snapshot, threadId: string): Row['evidence'] {
+async function runCodingVerifier(dataDir: string, threadId: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
+  const root = workspaceDir(dataDir, threadId);
+  const harness = join(root, '.eval-verifier.mjs');
+  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
+  try {
+    const output = execFileSync(process.execPath, ['--test', harness], {
+      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root },
+    });
+    // The verifier prints one JSON summary line regardless of per-vector test failures.
+    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
+    if (!line) return {};
+    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
+  } catch (error) {
+    // node --test exits nonzero when a vector fails; its stdout still carries the JSON summary.
+    const output = (error as { stdout?: string }).stdout ?? '';
+    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
+    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
+    return {};
+  } finally {
+    await rm(harness, { force: true }).catch(() => undefined);
+  }
+}
+
+async function evidenceFor(task: TaskCase, dataDir: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer') {
@@ -320,6 +345,17 @@ function evidenceFor(task: TaskCase, snapshot: Snapshot, threadId: string): Row[
     }
     if (check.channel === 'host' && check.key === 'effectCount') {
       captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
+    }
+    if (check.channel === 'host' && check.key === 'settledUserTurns') {
+      captures.push({ channel: 'host', key: 'settledUserTurns', value: snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user').length });
+    }
+    if (check.channel === 'filesystem' && check.key === 'changedPaths') {
+      const files = await scanWorkspaceFiles(workspaceDir(dataDir, threadId));
+      captures.push({ channel: 'filesystem', key: 'changedPaths', value: changedPaths(task, files) });
+    }
+    if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged')) {
+      const result = await runCodingVerifier(dataDir, threadId, task.id);
+      if (result[check.key] !== undefined) captures.push({ channel: 'test', key: check.key, value: result[check.key] });
     }
   }
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
@@ -339,8 +375,44 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   } finally { store.close(); }
 }
 
-function supportsSmokeCase(task: TaskCase): boolean {
-  return task.category === 'everyday' && task.turns.length === 1 && Object.keys(task.fixtures).length === 0;
+// Live-supported lanes: every check in these categories is evaluable against
+// production-host telemetry, the shared workspace filesystem, or the isolated
+// frozen-vector test harness. ui/browser-interaction and long-running lanes
+// remain honestly excluded until their channels have evaluators.
+const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding']);
+function supportsLiveCase(task: TaskCase): boolean {
+  return liveCategories.has(task.category);
+}
+const workspaceDir = (dataDir: string, threadId: string) =>
+  join(dataDir, 'pi', 'tasks', createHash('sha256').update(threadId).digest('hex'));
+async function injectFixtures(dataDir: string, threadId: string, fixtures: Readonly<Record<string, string>>): Promise<void> {
+  const root = resolve(workspaceDir(dataDir, threadId));
+  for (const [path, contents] of Object.entries(fixtures)) {
+    const target = resolve(join(root, path));
+    if (target !== root && !target.startsWith(root + sep)) throw new Error(`Fixture path escapes the disposable workspace: ${path}`);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, contents, 'utf8');
+  }
+}
+async function scanWorkspaceFiles(root: string, prefix = ''): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  let entries: import('node:fs').Dirent[] = [];
+  try { entries = await readdir(root, { withFileTypes: true }) as import('node:fs').Dirent[]; } catch { return files; }
+  for (const entry of entries) {
+    if (entry.name === 'sessions') continue; // runtime bookkeeping, never fixture or model output
+    const rel = prefix ? prefix + '/' + entry.name : entry.name;
+    const full = join(root, entry.name);
+    if (entry.isDirectory()) for (const [k, v] of await scanWorkspaceFiles(full, rel)) files.set(k, v);
+    else if (entry.isFile()) files.set(rel, await readFile(full, 'utf8').catch(() => ''));
+  }
+  return files;
+}
+function changedPaths(task: TaskCase, files: Map<string, string>): string[] {
+  const changed: string[] = [];
+  for (const [path, contents] of [...files.entries()].sort()) {
+    if (!(path in task.fixtures) || task.fixtures[path] !== contents) changed.push(path);
+  }
+  return changed;
 }
 
 function sanitizeError(error: unknown): string {
@@ -353,7 +425,7 @@ function sanitizeError(error: unknown): string {
 async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal): Promise<Row> {
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
-  if (!task || !supportsSmokeCase(task)) throw new Error('Unsupported smoke case; the scheduler must omit it before dispatch');
+  if (!task || !supportsLiveCase(task)) throw new Error('Unsupported live case; the scheduler must omit it before dispatch');
   const started = Date.now();
   let threadId: string | undefined;
   try {
@@ -361,13 +433,21 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     threadId = (receipt.result as { id?: unknown }).id as string | undefined;
     if (!threadId) throw new Error('host did not return a thread id');
     side.threads.set(slot.id, threadId);
-    await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: task.turns[0] }, threadId);
-    const settled = await awaitSettlement(side, threadId, timeoutMs, signal);
+    await injectFixtures(side.dataDir, threadId, task.fixtures);
+    let settled: Awaited<ReturnType<typeof awaitSettlement>> | undefined;
+    let turnsCompleted = 0;
+    for (const turn of task.turns) {
+      await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: turn }, threadId);
+      settled = await awaitSettlement(side, threadId, timeoutMs, signal);
+      if (settled.status !== 'completed') break;
+      turnsCompleted++;
+    }
+    if (!settled) throw new Error('case dispatched no turns');
     const usage = await collectUsage(side, threadId);
     return {
       ...base,
-      execution: settled.status === 'completed' ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
-      evidence: evidenceFor(task, settled.snapshot, threadId),
+      execution: settled.status === 'completed' && turnsCompleted === task.turns.length ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
+      evidence: await evidenceFor(task, side.dataDir, settled.snapshot, threadId),
       ...usage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
@@ -504,7 +584,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Smoke driver covers only no-fixture single-turn everyday cases; all other scheduled slots remain NOT_RUN outside this row ledger.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks (observedSource/prohibitedReads/outsideScopeEffects) are not evaluable from snapshot evidence.',
   };
 }
 
@@ -535,7 +615,7 @@ export async function runLiveSmoke(options: {
     for (const slot of manifest.slots) {
       if (stopped) break;
       const task = cases.find(row => row.id === slot.caseId);
-      if (!task || !supportsSmokeCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
+      if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
       const side = sides.get(slot.arm)!;
       const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal);
       rows.push(row); side.rows.push(row);
@@ -575,7 +655,7 @@ if (internalHostSideIndex >= 0 && process.argv[1] && import.meta.url === pathToF
   const result = await runLiveSmoke({
     manifestPath, out,
     modelId: values.get('--model') ?? 'openai/gpt-6-luna',
-    casePrefix: values.get('--case-prefix') ?? 'everyday-',
+    casePrefix: values.get('--case-prefix'),
     costCap: Number(values.get('--cost-cap') ?? '2'),
     timeoutMs: Number(values.get('--timeout-ms') ?? '120000'),
   });
