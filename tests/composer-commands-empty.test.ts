@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 import type {Browser, Page} from '@playwright/test';
 
 const fixture = `
@@ -41,9 +41,7 @@ describe('slash-command palette empty state', () => {
   afterAll(async () => {await browser?.close();});
 
   async function type(mode: string, draft: string): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser, script);
     await page.evaluate(([m, d]) => {const w = window as unknown as HarnessWindow; w.catalogMode = m; w.type(d);}, [mode, draft]);
     return page;
   }

@@ -1,6 +1,6 @@
 import {afterAll, beforeAll, describe, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
-import {expect, type Browser, type Page} from '@playwright/test';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import {expect, type Browser} from '@playwright/test';
 
 // Decision-level coverage for AgentWorkPanel (issue #1360): which rows and
 // actions render per work state, and which command each action posts.
@@ -50,12 +50,7 @@ describe('AgentWorkPanel', () => {
   let browser: Browser, script: string;
   beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
   afterAll(async () => { await browser?.close(); }, 45000);
-  async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
-    return page;
-  }
+  const open = () => openBundledPage(browser, script);
 
   it('keeps the empty state visible and lists works once expanded', async () => {
     const page = await open();
