@@ -17,6 +17,7 @@
     "typecheck": "bun check --no-script",
     "lint:ui": "tsx scripts/lint-ui.ts",
     "lint": "tsx scripts/lint-ui.ts --check && bun lint --no-script",
+    "audit:dead-code": "knip --config knip.json",
     "check:docs-links": "node scripts/check-doc-links.mjs",
     "test:ui-guard": "vitest run tests/ui-guard.test.ts tests/ui-numeric-children.test.ts --maxWorkers=1",
     "test": "pnpm build:credential-lease && pnpm build:widgets && vitest run",
@@ -92,6 +93,7 @@
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
+    "knip": "6.49.0",
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vitest": "5.1.2"
