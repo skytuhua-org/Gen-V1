@@ -53,16 +53,18 @@ export interface AgentWorkChildUsageSink {
 }
 
 interface CodeWorktreeProof { worktreeId: string; path: string; profileDigest: string; allocationId?: string; backendProofRef?: string }
-interface QaProof { verifierId: string }
+export interface QaProof { verifierId: string }
 
 export interface AgentWorkHooks {
   store: Store;
   assertRun: (ctx: RunContext) => void;
   isEnabled: (key: CapabilityFlagKey) => boolean;
+  qaEnabled?: () => boolean;
+  observedUsage?: (work: AgentWorkV1) => {tokens: number | null; ms: number | null} | null;
   /** Registered host capabilities proving a role may run. Absent => ROLE_UNAVAILABLE. */
   roleProofs?: {
     codeWorktree?: (ctx: RunContext, target: {workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string; provisionManifest?: ProvisionManifestV1; repositoryGroup?: RepositoryGroupV1}) => Promise<CodeWorktreeProof | null> | CodeWorktreeProof | null;
-    qa?: (ctx: RunContext) => Promise<QaProof> | QaProof;
+    qa?: (ctx: RunContext, admission: AgentWorkAdmissionV1) => Promise<QaProof> | QaProof;
   };
   /** Effect entry points scoped to each gated role. Read roles never reach these. */
   roleHandlers?: {
@@ -170,7 +172,7 @@ export class AgentWorkCoordinator {
     this.attemptEvidence = new TaskAttemptEvidenceLog(hooks.store);
   }
 
-  private enabled(): boolean { return this.hooks.isEnabled('agents.workV1'); }
+  private enabled(role?: AgentWorkRole): boolean { return this.hooks.isEnabled('agents.workV1') || role === 'QA' && this.hooks.qaEnabled?.() === true; }
   private assertOpen(): void { if (this.closed) throw new HarnessError('RUNTIME_DISPOSED', 'The agent work coordinator has closed.'); }
 
   private parent(ctx: RunContext): Thread {
@@ -182,7 +184,7 @@ export class AgentWorkCoordinator {
   }
 
   roleAvailability(_ctx: RunContext, role: AgentWorkRole): {available: boolean; reason?: string} {
-    if (!this.enabled()) return {available: false, reason: 'agents.workV1 disabled'};
+    if (!this.enabled(role)) return {available: false, reason: 'agents.workV1 disabled'};
     switch (role) {
       case 'PLAN_READ':
       case 'RESEARCH_READ': return {available: true};
@@ -265,8 +267,10 @@ export class AgentWorkCoordinator {
     ledger.spentMs += work.budget.ms ?? 0;
     const usage = this.usageEpoch(work.workId, work.childOwner.epoch);
     if (!usage) {
-      // Records created before this sidecar retain their original conservative charge.
-      ledger.spentTokens += work.budget.tokens ?? 0;
+      // Records created before this sidecar retain their original conservative
+      // charge; a host-observed QA/native total can only raise that floor.
+      const observed = this.hooks.observedUsage?.(work);
+      ledger.spentTokens += Math.max(work.budget.tokens ?? 0, observed?.tokens ?? 0);
       return;
     }
     usage.settlement = settlement;
@@ -348,7 +352,7 @@ export class AgentWorkCoordinator {
     if (spec.role === 'CODE_WORKTREE' && worktreeProof === null) throw new HarnessError('ROLE_UNAVAILABLE', 'Role CODE_WORKTREE is unavailable: no managed-worktree profile proof');
     if (worktreeProof) proofMeta.worktree = worktreeProof;
     if (spec.role === 'QA') {
-      const qaProof = await this.hooks.roleProofs?.qa?.(ctx) ?? null;
+      const qaProof = await this.hooks.roleProofs?.qa?.(ctx, spec as AgentWorkAdmissionV1) ?? null;
       if (qaProof === null) throw new HarnessError('ROLE_UNAVAILABLE', 'Role QA is unavailable: no verification capability proof');
       proofMeta.qa = qaProof;
     }
@@ -359,10 +363,10 @@ export class AgentWorkCoordinator {
 
   async admit(ctx: RunContext, raw: unknown, signal: AbortSignal): Promise<AgentWorkV1> {
     this.assertOpen();
-    if (!this.enabled()) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
     this.hooks.assertRun(ctx);
     const parent = this.parent(ctx);
     const spec = AgentWorkAdmissionV1Schema.parse(raw);
+    if (!this.enabled(spec.role)) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
     const availability = this.roleAvailability(ctx, spec.role);
     if (!availability.available) throw new HarnessError('ROLE_UNAVAILABLE', `Role ${spec.role} is unavailable: ${availability.reason}`);
     const priorAdmission = this.hooks.store.get<AdmissionRecord>(ADMISSION_KIND, spec.workId);
@@ -380,6 +384,7 @@ export class AgentWorkCoordinator {
     // never reach the child. Role proofs are bound into the admission.
     const {grants: effectiveGrants, proofMeta, worktreeProof: admittedWorktreeProof} = await this.admittedAuthority(ctx, spec, 'CAPABILITY_DENIED');
     this.assertOpen();
+    if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Admission was cancelled');
     this.hooks.assertRun(ctx);
 
     // Global budget reservation; completed, failed and cancelled work all
@@ -896,9 +901,9 @@ export class AgentWorkCoordinator {
    * all re-verify against the current parent. */
   async resume(ctx: RunContext, workId: string): Promise<AgentWorkV1> {
     this.assertOpen();
-    if (!this.enabled()) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
-    this.hooks.assertRun(ctx);
     const work = this.stored(workId);
+    if (!this.enabled(work?.role)) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
+    this.hooks.assertRun(ctx);
     if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
     if (work.state === 'COMPLETED_REPORTED' || work.state === 'VERIFIED') throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} already reported`);
     if (!AGENT_WORK_TERMINAL_STATES.has(work.state)) throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} is still ${work.state}`);

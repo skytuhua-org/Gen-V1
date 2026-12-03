@@ -16,8 +16,8 @@ const appendTransition = (effect: ToolEffectRecord, to: EffectState, note: strin
  * explicitly uncertain — the external outcome may or may not have happened.
  * PREPARED effects never left the host and stay durable; their owner was
  * revoked by recovery, so they fail closed rather than being replayable. */
-export function recoverEffects(store: Store, ledger?: ToolEffectLedger): { uncertain: string[]; interrupted: string[] } {
-  const uncertain: string[] = [], interrupted: string[] = [];
+export function recoverEffects(store: Store, ledger?: ToolEffectLedger | readonly ToolEffectLedger[]): { uncertain: string[]; interrupted: string[] } {
+  const uncertain: string[] = [], interrupted: string[] = [], ledgers = ledger ? Array.isArray(ledger) ? ledger as readonly ToolEffectLedger[] : [ledger as ToolEffectLedger] : []; 
   for (const effect of store.all<ToolEffectRecord>("toolEffect")) {
     if (effect.state === "DISPATCHED") {
       // An operation dispatch that committed its own record before the crash is
@@ -29,8 +29,8 @@ export function recoverEffects(store: Store, ledger?: ToolEffectLedger): { uncer
       const operation = opMatch ? store.get<Operation>("operation", opMatch[1]) : null;
       // Recompute the exact authenticated dispatch and consumed approval.
       // Without host custody, a matching name/precondition string is not proof.
-      const bound = Boolean(operation && ledger?.matchesRecoveredOperationDispatch(
-        effect, operation, store.get<Thread>("thread", operation.threadId) ?? null));
+      const bound = Boolean(operation && ledgers.some(item => item.matchesRecoveredOperationDispatch(
+        effect, operation, store.get<Thread>("thread", operation.threadId) ?? null)));
       const recorded = bound && ["succeeded", "failed", "cancelled"].includes(operation!.status)
         ? ({ succeeded: "SUCCEEDED", failed: "FAILED", cancelled: "CANCELLED" } as const)[operation!.status as "succeeded" | "failed" | "cancelled"]
         : null;

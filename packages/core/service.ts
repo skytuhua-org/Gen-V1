@@ -53,6 +53,11 @@ import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
 import { computeAssessment, observationMatchesThreadOwner, SecurityFindingLedger } from "./verification-gate.ts";
 import { assertVerificationSourceRoot, readVerificationSourceCut } from "./project-verification.ts";
+import { VerificationWorkflow, isVerificationOperation, type VerificationReadBasis } from "./verification-workflow.ts";
+import { VerificationQa, type VerificationQaRuntimeFactory } from "./verification-qa.ts";
+import { VerificationRepair, type PreparedRepair } from "./verification-repair.ts";
+import { verificationPanelModel, type VerificationPanelModel } from "./verification-read-models.ts";
+import type { VerificationExecutorFactory } from "./verification-executor.ts";
 import { verificationDeclarationV1Schema, securityFindingV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1, type VisualObservationV1 } from "../contracts/verification.ts";
 const securityFindingInput = securityFindingV1Schema.omit({ updatedAt: true });
 const modelResultSelections: ReadonlyMap<string, ModelResultSelection> = new Map<string, ModelResultSelection>([
@@ -174,6 +179,9 @@ export interface ServiceOptions {
   contextAuxiliaryRuntimeFactory?:(job:Readonly<ContextAuxiliaryJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
   contextAuxiliaryAdmission?:(job:Readonly<ContextAuxiliaryJob>,signal:AbortSignal)=>Promise<()=>void>;
   additionalTool?:(call:ToolCall,ctx:RunContext,host:HostToolContext)=>Promise<unknown>;
+  /** Trusted host composition only. Never accepted from model or UI input. */
+  verificationExecutor?:VerificationExecutorFactory;
+  verificationQaRuntimeFactory?:VerificationQaRuntimeFactory;
   /** Constructor-owned integration bindings; ordinary capability kinds cannot be replaced. */
   hostOperationExecutors?:Readonly<Record<string,HostOperationExecutor>>;
   /** Trusted host injection for M10 background work; absent gates stay off. */
@@ -327,6 +335,10 @@ export class Service {
   private readonly authority:ToolAuthority;
   private readonly hostToolRegistryDigest:string;
   private readonly effects:ToolEffectLedger;
+  private readonly verificationEffects:ToolEffectLedger;
+  private readonly verification:VerificationWorkflow;
+  private readonly verificationQa:VerificationQa;
+  private readonly verificationRepair:VerificationRepair;
   private readonly effectFlags:ReturnType<typeof createToolEffectFlags>;
   private readonly programHost: ToolProgramHost;
   private readonly contextResultsHost: ServiceContextResults;
@@ -367,6 +379,7 @@ export class Service {
     } });
     this.sourceWorkbench = new SourceWorkbench(store, requestId => this.requestCustody.release(requestId, 'cancelled'), {
       requestContextEnabled: () => this.requestContextEnabled(),
+      readVerificationCurrent: async threadId => this.readVerificationBasis(threadId),
       readMemoryModule: async owner => {
         const memory = this.projectMemory, access = await memory.access(owner.projectId, owner.threadId), view = memory.read(access);
         return {state: !view.available ? 'DISABLED' : view.items.length || view.tombstones.length ? 'AVAILABLE' : 'EMPTY', reason: view.available ? null : view.disabledReason,
@@ -387,6 +400,10 @@ export class Service {
     this.contextResultsHost=new ServiceContextResults({store,hostToolRegistryDigest:this.hostToolRegistryDigest,
       isClosed:()=>this.closed,binding:(t,p)=>this.binding(t,p)});
     this.authority=new ToolAuthority(registry);this.effects=new ToolEffectLedger(store,this.authority,this.effectFlags,options.toolEffectAuthenticator);
+    this.verificationEffects=new ToolEffectLedger(store,this.authority,createToolEffectFlags({"audit.effectsV1":true,"security.authorityV1":true}),options.toolEffectAuthenticator);
+    this.verification=new VerificationWorkflow(store,options.verificationExecutor,undefined,this.verificationEffects);
+    this.verificationRepair=new VerificationRepair(store,this.verification,this.verificationEffects);
+    this.verificationQa=new VerificationQa({store,work:()=>this.agentWork,runtimeFactory:options.verificationQaRuntimeFactory});
     this.programHost = new ToolProgramHost(store, { authority: this.authority, effects: this.effects,
       currentOwner: id => this.programOwner(id), retainedOwner: owner => this.assertRetainedProgramOwner(owner),
       executeRead: (call, owner, signal) => this.executeProgramRead(call, owner, signal) }, options.toolPrograms);
@@ -401,7 +418,9 @@ export class Service {
     this.planExtensions=new PlanExtensionStore({store});
     this.agentWork=new AgentWorkCoordinator({store,assertRun:ctx=>this.assertRun(ctx),isEnabled:capabilityEnabled,
       resourceResolver:async(_grant,_write,call)=>{const domain=await import('../capabilities/index.ts');return domain.handleDomainTool(call.name,call.args,this.agentReadDomain(_grant.threadId));},
-      roleProofs:options.agentWorkRoleProofs,roleHandlers:options.agentWorkRoleHandlers,
+      qaEnabled:()=>this.verificationQa.available(),
+      roleProofs:{qa:(ctx,admission)=>this.verificationQa.proof(ctx,admission),...options.agentWorkRoleProofs},roleHandlers:{qa:(call,work)=>this.verificationQa.handle(call,work),...options.agentWorkRoleHandlers},
+      observedUsage:work=>this.verificationQa.observedUsage(work),
       newTaskProfile:async role=>{
         if(!capabilityEnabled('models.newTaskProfilesV1'))return null;
         const mapping=this.preferences.taskModelProfiles,profile=mapping[role];
@@ -413,7 +432,7 @@ export class Service {
           throw new HarnessError('MODEL_PROFILE_UNAVAILABLE',`The approved reasoning level for ${role} is unavailable; choose a supported new-task profile explicitly.`);
         return {...resolved,...(profile.thinkingLevel!==undefined?{thinkingLevel:profile.thinkingLevel}:{})};
       },
-      runtimeFactory:options.agentWorkRuntimeFactory});
+      runtimeFactory:(work,spec)=>work.role==='QA'?this.verificationQa.child(work,spec):options.agentWorkRuntimeFactory?.(work,spec)??{supportsLiveSteer:false,send:async()=>{throw new HarnessError('RUNTIME_FAILURE','No typed agent-work runtime is registered on this host.');},cancel:async()=>{},dispose:async()=>{}}});
     if(options.captureModelAttemptUsage===true)this.modelAttemptEvidence=new TaskAttemptEvidenceLog(store);
     runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
@@ -1635,6 +1654,7 @@ export class Service {
   remoteExactOperationApprovalAvailable(): boolean { return this.effectFlags.enabled('security.authorityV1') && this.effects.authenticatedAdmissionsAvailable(); }
 
   async command(command: HostCommand): Promise<CommandReceipt> {
+    if (command.type === 'verification.prepare' || command.type === 'verification.rerun' || command.type.startsWith('verification.repair.')) return this.commandAdmitted(structuredClone(command));
     if (command.type !== 'message.send') return this.commandAdmitted(command);
     const accepted = this.store.receipt(command); if (accepted) return accepted;
     const commitment = digest(command), pending = this.messageAdmissions.get(command.id);
@@ -1769,6 +1789,19 @@ export class Service {
       if (command.type === 'historyImport.cancel')
         return this.store.command(command, () => cancelImport(this.store, owner, text(p, 'importId', 200)));
       throw new HarnessError('UNKNOWN_COMMAND', 'Unknown command: ' + command.type);
+    }
+    if (command.type === 'verification.repair.stop') {
+      const receipt=this.store.command(command,()=>this.verificationRepair.stop(thread.id,p));
+      this.verificationRepair.cancelOwned((receipt.result as {planId:string}).planId);return receipt;
+    }
+    if (command.type === 'verification.repair.start' || command.type === 'verification.repair.next') {
+      const repair=this.verificationRepair.prepare(ownerFor(thread),command.type==='verification.repair.start'?'start':'next',p);
+      await this.prepareVerification(thread.id,repair.input,undefined,command,repair);return this.store.receipt(command)!;
+    }
+    if (command.type === 'verification.prepare' || command.type === 'verification.rerun') {
+      const input = command.type === 'verification.rerun' ? this.verification.rerunInput(ownerFor(thread), p) : p;
+      await this.prepareVerification(thread.id, input, undefined, command);
+      return this.store.receipt(command)!;
     }
     if (command.type.startsWith('agentWork.')) {
       const ctx: RunContext = { threadId: thread.id, runId: thread.runId ?? '', epoch: thread.epoch };
@@ -2052,14 +2085,16 @@ export class Service {
         if (!op || op.threadId !== thread.id) throw new HarnessError("NOT_FOUND", "Operation not found");
         if (op.revision !== p.revision || op.status !== "prepared") throw new HarnessError("STALE_REVISION", "Operation has changed; review it again");
         this.projectTrust.assertApproval(op, thread);
+        if (isVerificationOperation(op)) {const intent=this.verification.assertApproval(op);this.verificationRepair.assertApproval(op,intent);}
         const next = { ...op, approved: true }; this.store.put("operation", op.id, thread.id, next);
-        if (this.effectFlags.enabled("security.authorityV1")) { const approval = this.effects.issueApproval(next, thread); this.store.put("approval", approval.approvalId, thread.id, approval); }
+        if (isVerificationOperation(op) || this.effectFlags.enabled("security.authorityV1")) { const approval = (isVerificationOperation(op) ? this.verificationEffects : this.effects).issueApproval(next, thread); this.store.put("approval", approval.approvalId, thread.id, approval); }
         return next;
       }
       case "operation.reject": {
         const op = this.store.get<Operation>("operation", text(p, "operationId", 200));
         if (!op || op.threadId !== thread.id || op.status !== "prepared" || op.revision !== p.revision) throw new HarnessError("STALE_REVISION", "This prepared operation is no longer available");
         const next: Operation = { ...op, status: "cancelled", approved: false };
+        if(isVerificationOperation(next))this.verificationRepair.rejected(next);
         this.store.put("operation", op.id, thread.id, next); this.operationData(next); this.publishTerminalOperation(next);
         const input: Outbox = { id: command.id, threadId: thread.id, content: "The user declined prepared operation " + op.id + ": " + op.description, status: "persisted", runId: null };
         this.enqueueInput(input); return next;
@@ -2767,7 +2802,8 @@ export class Service {
     };
     let result: unknown;
     try {
-      result = await (audited ? this.effects.invoke({call,ctx,thread:owningThread,role},execute) : execute());
+      const ledger = call.name === 'verification_prepare' ? this.verificationEffects : this.effects;
+      result = await (audited || call.name === 'verification_prepare' ? ledger.invoke({call,ctx,thread:owningThread,role},execute) : execute());
     } catch (error) {
       if (observeLoop && target && definition && basis && entered && error === executorError
         && error instanceof HarnessError && error.code === 'STALE_REVISION') {
@@ -2859,6 +2895,7 @@ export class Service {
     if (call.name === "ui_discover") return discoverCapabilities(args);
     if (call.name === "ui_inspect") return inspectTask(this.store, this.thread(ctx.threadId), this.planning.inspect(ctx.threadId), args);
     if (call.name.startsWith("ui_") || call.name === "task_finish" || call.name === "verification_declare" || call.name === "security_finding_record") return this.uiTool(call, ctx, controller?.signal);
+    if (call.name === "verification_prepare") return this.prepareVerification(ctx.threadId, args, ctx);
     if (call.name === "operation_execute") {
       this.assertMutation(ctx.threadId); const op = this.store.get<Operation>("operation", text(args, "operationId", 200));
       if (!op || op.threadId !== ctx.threadId || !op.approved) throw new HarnessError("APPROVAL_REQUIRED", "The user must approve the exact prepared operation");
@@ -2990,6 +3027,9 @@ export class Service {
     try {
       signal?.throwIfAborted();
       this.assertRun(ctx);
+      // A managed verification completion depends on the current approved
+      // executor/environment/recipe seal, not only byte-identical source files.
+      if (this.store.get('verificationManaged', ctx.threadId) && !(await this.readVerificationBasis(ctx.threadId))) return { declarationDigest, cut: null, failure: 'invalid' };
       const cut = await readVerificationSourceCut(this.store, ctx.threadId, declaration, signal);
       this.assertRun(ctx);
       return { declarationDigest, cut, failure: null };
@@ -3079,6 +3119,76 @@ export class Service {
     if (!thread || thread.mode === "plan" || ["stopped", "interrupted"].includes(thread.status) || this.store.get("archivedThread", threadId) || this.hasGate(threadId) || this.effects.admissionsDisabled()) return;
     for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared" && o.kind!==managedChildAllocationOperationKind)) this.background(this.dispatchOperation(op.id));
   }
+  private async readVerificationBasis(threadId: string): Promise<VerificationReadBasis | null> {
+    const signal = this.aborts.get(threadId)?.signal ?? new AbortController().signal;
+    return this.verification.readBasis(threadId, signal, () => {if (this.closed || this.updateClosing) throw new HarnessError('HOST_CLOSING', 'Verification evidence is unavailable while the host closes.');});
+  }
+  async verificationPanel(threadId: string): Promise<VerificationPanelModel> {
+    const basis = await this.readVerificationBasis(threadId);
+    return {...(await verificationPanelModel(this.store, threadId, basis)), workflow: this.verificationRepair.view(threadId, this.verificationQa.available())};
+  }
+  async prepareVerification(threadId: string, input: unknown, ctx?: RunContext, command?: HostCommand, repair?: PreparedRepair): Promise<Operation> {
+    const duplicate = command && this.store.receipt(command); if (duplicate) return duplicate.result as Operation;
+    if (!this.options.verificationExecutor) throw new HarnessError('VERIFICATION_BACKEND_UNAVAILABLE', 'This host has no approved verification executor.');
+    this.assertMutation(threadId);
+    const assertPreparation = () => {
+      this.assertMutation(threadId); if (ctx) this.assertRun(ctx);
+      if (command && this.store.all<Operation>('operation', threadId).some(operation => isVerificationOperation(operation) && ['prepared', 'running', 'unknown'].includes(operation.status))) throw new HarnessError('VERIFICATION_BUSY', 'Resolve the outstanding verification operation before preparing another.');
+    };
+    assertPreparation();
+    const thread=ctx?this.assertRun(ctx):this.thread(threadId),owner=ownerFor(thread,ctx),control=this.aborts.get(threadId)??new AbortController();
+    this.aborts.set(threadId,control);this.retainController(control);
+    const assertCurrent=()=>{if(this.closed||this.updateClosing||control.signal.aborted||digest(ownerFor(this.thread(threadId)))!==digest(owner))throw new HarnessError('CANCELLED_RUN','Verification preparation lost its current owner.');};
+    try {
+      let args=await this.verification.prepare(owner,input,control.signal,assertCurrent);assertCurrent();
+      const existing = command && this.store.receipt(command); if (existing) return existing.result as Operation;
+      if(args.intent.qa)this.verificationQa.assertAvailable();
+      if(repair)args={intent:this.verificationRepair.bind(repair,args.intent)};
+      const intent=args.intent,description=`Run verification recipe ${intent.recipe.recipeId} revision ${intent.recipe.revision}: ${intent.recipe.phases.map(phase=>phase.name).join(', ')}. Each START timeout is the total approved server lifetime through readiness and browser checks. Review exact commands, source inputs, profile, environment and requirement checks below.${intent.qa?' The QA token budget stops further actions after measured usage reaches its threshold; an in-flight model response may exceed the remaining amount. Its wall-time deadline and 32-tool-call bound are enforced by the host.':''}${intent.repair?` Repair attempt ${intent.repair.attempt} of at most 3, ending no later than ${intent.repair.deadline}; total QA token allocation ${intent.repair.budget.tokens}. Source edits require their own approval.`:''}`;
+      const operation:Operation={id:randomUUID(),threadId,revision:1,kind:'verification.run',args,resourceIds:[],preconditions:{intentDigest:digest(intent),sourceDigest:intent.sourceCut.codeDigest,dependencyDigest:intent.sourceCut.dependencyDigest,environmentId:intent.binding.environmentId},description,status:'prepared',approved:false,createdAt:now()};
+      const persist=()=>{assertCurrent();assertPreparation();this.store.put('operation',operation.id,threadId,operation);if(repair)this.verificationRepair.prepared(repair,operation);this.operationData(operation);return operation;};
+      return command?(this.store.command(command,persist).result as Operation):this.store.internal('operation.prepared',threadId,persist) as Operation;
+    } catch(error) {
+      const committed=command&&this.store.receipt(command);if(committed)return committed.result as Operation;if(repair)this.verificationRepair.preparationFailed(repair,error);throw error;
+    } finally {this.releaseController(threadId,control);}
+  }
+  private async executeVerificationOperation(op:Operation,control:AbortController):Promise<unknown> {
+    let admitted=false;
+    const invocationId='operation:'+op.id+'@'+op.revision;
+    const assertHost=()=>{if(this.closed||this.updateClosing||control.signal.aborted)throw new HarnessError('CANCELLED_RUN','Verification execution was stopped.');};
+    try {
+      const prepared=await this.verification.preflight(op,control.signal,assertHost);assertHost();
+      this.verificationRepair.assertApproval(op,prepared.intent);
+      if(prepared.intent.qa)this.verificationQa.assertAvailable();
+      const thread=this.thread(op.threadId),approval=this.verificationEffects.approvalFor(op.id);
+      if(!approval||digest(approval.owner)!==digest(prepared.intent.owner))throw new HarnessError('APPROVAL_REQUIRED','The exact verification approval belongs to another owner.');
+      this.verificationEffects.verifyOperationApproval(op,thread);
+      this.verificationEffects.admitOperationDispatch(op,thread,()=>{
+        this.verificationRepair.admit(op,prepared.intent);
+        this.verification.admit(op,prepared);
+        const started:Operation={...op,status:'running'};this.store.put('operation',op.id,op.threadId,started);this.operationData(started);
+      });
+      admitted=true;
+      const current=()=>{
+        assertHost();const operation=this.store.get<Operation>('operation',op.id),effect=this.verificationEffects.get(invocationId),grant=this.store.get<import('../contracts/tool-effects.ts').ApprovalV1>('approval',approval.approvalId);
+        if(!operation||operation.status!=='running'||operation.revision!==op.revision||!operation.approved||digest(operation.args)!==digest(op.args)||effect?.state!=='DISPATCHED'||!grant||grant.remainingUses!==0||digest(grant.owner)!==digest(prepared.intent.owner))throw new HarnessError('APPROVAL_REQUIRED','Verification operation authority changed after dispatch.');
+      };
+      const result=await this.verificationRepair.run(op,prepared.intent,control.signal,current,(signal,fence)=>prepared.intent.qa?this.verificationQa.run(op.id,prepared.intent,signal,fence,(qaSignal,qaFence)=>this.verification.run(prepared,qaSignal,qaFence)):this.verification.run(prepared,signal,fence));
+      const status:Operation['status']=result.cleanupFailures.length?'unknown':result.outcome==='PASS'?'succeeded':result.outcome==='CANCELLED'?'cancelled':'failed';
+      const state=status==='unknown'?'UNKNOWN_EXTERNAL_OUTCOME':status==='succeeded'?'SUCCEEDED':status==='cancelled'?'CANCELLED':'FAILED';
+      this.verificationEffects.settle(invocationId,{value:result},state);
+      if(!this.closed)this.store.internal('verification.operation.settled',op.threadId,()=>{
+        const ended:Operation={...op,status,result,...(status==='succeeded'?{}:{error:result.cleanupFailures.length?'Owned verification cleanup could not be confirmed.':'Verification finished with '+result.outcome.toLowerCase()+'.'})};
+        this.store.put('operation',op.id,op.threadId,ended);this.verification.recordResult(ended,prepared,result);this.verificationRepair.settled(ended,prepared.intent,result);this.operationData(ended);this.enqueueOperationResult(ended);return{operationId:op.id,status};
+      });
+      this.background(this.deliverOutbox(op.threadId));return result;
+    } catch(error) {
+      const status:Operation['status']=admitted?'unknown':'failed',message=error instanceof Error?error.message.slice(0,2000):'Verification execution was unavailable.';
+      if(!this.closed)this.store.internal('verification.operation.failed',op.threadId,()=>{const latest=this.store.get<Operation>('operation',op.id);if(!latest||latest.revision!==op.revision||digest(latest.args)!==digest(op.args)||!['prepared','running'].includes(latest.status))return{operationId:op.id,status:latest?.status??status};const ended:Operation={...op,status,error:message,errorCode:error instanceof HarnessError?error.code:undefined};this.store.put('operation',op.id,op.threadId,ended);this.verification.recordFailure(ended);this.verificationRepair.failed(ended,error);this.operationData(ended);this.enqueueOperationResult(ended);return{operationId:op.id,status};});
+      if(admitted&&this.verificationEffects.get(invocationId))this.verificationEffects.settle(invocationId,{error:message},'UNKNOWN_EXTERNAL_OUTCOME');
+      this.background(this.deliverOutbox(op.threadId));throw error;
+    }
+  }
   async dispatchOperation(id: string): Promise<unknown> {
     const requested = this.store.get<Operation>('operation', id);
     if (!requested) throw new HarnessError('NOT_FOUND', 'Operation unavailable');
@@ -3099,10 +3209,26 @@ export class Service {
   private async executeOperation(id: string, control: AbortController): Promise<unknown> {
     const op = this.store.get<Operation>("operation", id);
     if (!op) throw new HarnessError("NOT_FOUND", "Operation unavailable");
+    if (op.status === "failed" && op.result === undefined && isVerificationOperation(op) && (op.args.intent as {repair?: unknown} | undefined)?.repair) throw new HarnessError(op.errorCode ?? "OPERATION_FAILED", op.error ?? "Operation failed");
     if (["succeeded", "failed", "cancelled"].includes(op.status)) return op;
-    if (op.status !== "prepared") throw new HarnessError("RECONCILIATION_REQUIRED", "An operation is already running or has an uncertain outcome");
+    if (op.status !== "prepared") {
+      if (!isVerificationOperation(op) || op.status !== "running") {
+      if (isVerificationOperation(op) && op.status === "unknown" && (control.signal.aborted || this.store.get<Thread>('thread', op.threadId)?.status === 'stopped')) throw new HarnessError('CANCELLED_RUN', op.error ?? 'Verification execution was stopped.');
+      throw new HarnessError("RECONCILIATION_REQUIRED", "An operation is already running or has an uncertain outcome");
+    }
+      // Approval admission may already have started this exact verification.
+      // A duplicate caller joins that owned execution; it never dispatches again.
+      for (;;) {
+        if (control.signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Verification execution was stopped.');
+        const current = this.store.get<Operation>("operation", id);
+        if (!current || current.revision !== op.revision || digest(current.args) !== digest(op.args) || !['running', 'succeeded', 'failed', 'cancelled', 'unknown'].includes(current.status)) throw new HarnessError("RECONCILIATION_REQUIRED", "The running verification operation changed");
+        if (current.status !== 'running') return current.result !== undefined ? current.result : current;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    }
     this.assertMutation(op.threadId);
     if (!op.approved) throw new HarnessError("APPROVAL_REQUIRED", "Approve this prepared operation first");
+    if (isVerificationOperation(op)) return this.executeVerificationOperation(op, control);
     const markStarted = () => { const started: Operation = { ...op, status: "running" }; this.store.put("operation", id, op.threadId, started); this.operationData(started); return { operationId: id }; };
     if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) {
       try {
@@ -3260,7 +3386,14 @@ export class Service {
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.
     if (this.effects.admissionsDisabled()) disableEffects(this.store);
-    else if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) recoverEffects(this.store, this.effects);
+    else {
+      const verification = this.store.all<ToolEffectRecord>("toolEffect").some(effect => effect.toolId === "operation:verification.run" || effect.toolId === "verification_prepare");
+      if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1") || verification) recoverEffects(this.store, [this.effects, this.verificationEffects]);
+    }
+    // Verification repair reconciliation is durable accounting only; it never
+    // inherits dispatch authority and must run even when legacy global effects
+    // are disabled for this protected profile.
+    this.verificationRepair.recover();
     this.store.internal("workspace.recovered", null, () => {
       // A former host can no longer publish, but its unconfirmed native cleanup
       // and cost are not converted into successful teardown or zero spend.
@@ -3311,7 +3444,7 @@ export class Service {
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
     this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
-    const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
+    const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);
     this.compactionModelOwners.clear();
