@@ -1,0 +1,65 @@
+[
+  {
+    "key": "source-worker",
+    "cmd": "py -3.14 tests/hermes_source_worker.py",
+    "startedAt": "2026-12-02T04:11:38.592Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-source-worker.log",
+    "digest": "62138a1d426165b07f7e0eb04fe84803748dc83814c0803ed308833182b00231"
+  },
+  {
+    "key": "source-contract",
+    "cmd": "py -3.14 tests/hermes_source_contract.py",
+    "startedAt": "2026-12-02T04:14:36.489Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-source-contract.log",
+    "digest": "f96d34ec135b91c8f1dc036e255821335cc225b4ec1ba0742613655db7c62981"
+  },
+  {
+    "key": "required-vitest",
+    "cmd": "pnpm exec vitest run tests/model-transport-v3.test.ts tests/model-scheduling-v3.test.ts tests/usage-accounting-v3.test.ts --maxWorkers=1",
+    "startedAt": "2026-12-02T04:14:39.536Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-required-vitest.log",
+    "digest": "9bb73505204d56ed1a03d5bcec1bdd7f207ff7ba993bdc424970261649803574"
+  },
+  {
+    "key": "focused-vitest",
+    "cmd": "pnpm exec vitest run tests/model-transport-v3.test.ts tests/model-scheduling-v3.test.ts tests/usage-accounting-v3.test.ts tests/model-profiles-v3.test.ts tests/hermes-runtime.test.ts tests/hermes-acp-server.test.ts tests/agent-work-v3.test.ts --maxWorkers=1",
+    "startedAt": "2026-12-02T04:14:42.253Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-focused-vitest.log",
+    "digest": "332273bfc6ce8c1539eabbc7cd8069ecfa01ca5c0c1c16b81430160e3e3a47b4"
+  },
+  {
+    "key": "typecheck",
+    "cmd": "pnpm exec tsc --noEmit --pretty false",
+    "startedAt": "2026-12-02T04:15:01.721Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-typecheck.log",
+    "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "key": "lint",
+    "cmd": "pnpm lint",
+    "startedAt": "2026-12-02T04:15:38.451Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-lint.log",
+    "digest": "ba90f832290bb2b53a717cce38b1cdc2ab3018451f023d407413bc7e76af09ef"
+  },
+  {
+    "key": "build",
+    "cmd": "pnpm build",
+    "startedAt": "2026-12-02T04:16:06.409Z",
+    "endedAt": "2026-12-02T04:27:49.809Z",
+    "exitCode": 0,
+    "log": "docs/implementation/v3/logs/m11-measured-build.log",
+    "digest": "15161846231c66fa7eff8497a4fff57b8533c2b76b90332b6e599952f051496a"
+  }
+]

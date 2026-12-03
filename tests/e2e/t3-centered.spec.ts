@@ -20,6 +20,15 @@ async function centered(page:Page){
   }).toBeLessThan(1);
 }
 
+async function narrowComposerFollowsContent(page:Page){
+  await expect.poll(()=>page.evaluate(()=>{
+    const composer=document.querySelector('.composer-dock')?.getBoundingClientRect(),scroll=document.querySelector('.conversation-scroll');
+    if(!composer||!scroll)return Infinity;
+    const contentStart=scroll.getBoundingClientRect().left+parseFloat(getComputedStyle(scroll).paddingLeft);
+    return Math.abs(composer.left-contentStart);
+  })).toBeLessThan(1);
+}
+
 async function matchesComposer(page:Page){
   await expect.poll(()=>page.evaluate(()=>{
     const composer=document.querySelector('.composer')!.getBoundingClientRect();
@@ -64,24 +73,25 @@ test('default shell uses all space after navigation and centers artifact and com
   expect(artifact!.x+artifact!.width/2).toBeCloseTo(main!.x+main!.width/2,0);
   await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeHidden();
   await expect(page.getByRole('button',{name:'Show live usage',exact:true})).toBeVisible();
-  await expect(page.locator('.summary-dock [data-summary-id="plan"]')).toHaveAttribute('data-collapsed','true');
+  await expect(page.locator('.summary-dock')).toBeHidden();await expect(page.getByRole('region',{name:'Workspace panel',exact:true})).toHaveCount(0);
 });
 
 test('automatic Plan summary reserves task space while telemetry preserves the mounted conversation',async({page})=>{
   await page.setViewportSize({width:1600,height:1100});const snapshot=fixture();snapshot.usage['task-thread']={...EMPTY_USAGE,inputTokens:14210,outputTokens:960};await serveTaskFixture(page,snapshot);await page.goto('/');
   const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Keep the current review');const original=await input.elementHandle();
   await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep my next message');
-  const overview=page.getByRole('region',{name:'Project overview window',exact:true});await overview.getByRole('button',{name:'Expand Project overview',exact:true}).click();await expect(overview).toHaveAttribute('data-collapsed','false');
-  const summary=overview.getByRole('region',{name:'Plan summary',exact:true});await expect(summary).toBeVisible();
-  const layout=await page.locator('.summary-layout').boundingBox(),dock=await page.locator('.summary-dock').boundingBox(),workspace=await page.locator('main.workspace').boundingBox();
-  expect(dock!.width).toBeGreaterThanOrEqual(270);expect(dock!.width).toBeLessThanOrEqual(310);
-  expect(workspace!.width).toBeCloseTo(layout!.width-dock!.width-6,0);await centered(page);
-  const body=await summary.elementHandle();
-  await page.getByRole('button',{name:'Show live usage',exact:true}).click();await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
-  await overview.getByRole('button',{name:'Collapse Project overview',exact:true}).click();await expect(overview).toHaveAttribute('data-collapsed','true');
-  await expect.poll(async()=>(await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(layout!.width,0);
-  await overview.getByRole('button',{name:'Expand Project overview',exact:true}).click();await expect(overview).toHaveAttribute('data-collapsed','false');
-  expect(await summary.evaluate((node,old)=>node===old,body)).toBe(true);
+  await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();const overview=page.getByRole('region',{name:'Project overview window',exact:true});await expect(overview).toHaveAttribute('data-state','open');
+  const summary=overview.getByRole('region',{name:'Plan summary',exact:true});await expect(summary).toContainText('Review the delivery');
+  const planPane=page.getByRole('region',{name:'Task plan',exact:true});await expect(planPane).toBeVisible();
+  const splitBefore=(await page.locator('.split-workspace').boundingBox())!,planBox=(await planPane.boundingBox())!,workspaceBefore=(await page.locator('main.workspace').boundingBox())!;
+  expect(planBox.width).toBeGreaterThan(250);expect(planBox.x).toBeGreaterThanOrEqual(workspaceBefore.x+workspaceBefore.width);expect(planBox.x+planBox.width).toBeLessThanOrEqual(1600);
+  await page.getByRole('button',{name:'Show live usage',exact:true}).click();await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
+  const dock=(await page.locator('.summary-dock').boundingBox())!;expect(dock.width).toBeGreaterThanOrEqual(270);expect(dock.width).toBeLessThanOrEqual(310);
+  await expect.poll(async()=>(await page.locator('.split-workspace').boundingBox())!.width).toBeLessThan(splitBefore.width);
+  const collapsed=page.getByRole('button',{name:'Expand Project overview',exact:true});await expect(collapsed).toHaveAttribute('aria-expanded','false');await collapsed.click();await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Review the delivery');
+  const widthBeforeCollapse=(await page.locator('.split-workspace').boundingBox())!.width;await page.getByRole('button',{name:'Collapse Project overview',exact:true}).click();await expect(collapsed).toHaveAttribute('aria-expanded','false');
+  await expect.poll(async()=>(await page.locator('.split-workspace').boundingBox())!.width).toBeCloseTo(widthBeforeCollapse,0);
+  await collapsed.click();await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Review the delivery');
   expect(await input.evaluate((node,old)=>node===old,original)).toBe(true);await expect(input).toHaveValue('Keep the current review');
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep my next message');
 });
@@ -89,10 +99,10 @@ test('automatic Plan summary reserves task space while telemetry preserves the m
 test('explicit workspace panels claim only their own width and closing restores the full centered surface',async({page})=>{
   await page.setViewportSize({width:1920,height:1080});await serveTaskFixture(page,fixture(false));await page.goto('/');await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toBeVisible();
   const input=await page.getByRole('textbox',{name:'Review name',exact:true}).elementHandle(),before=await page.locator('main.workspace').boundingBox();
-  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();await expect(page.getByRole('complementary',{name:'Workspace panel',exact:true})).toBeVisible();await centered(page);
-  await expect.poll(()=>page.getByRole('complementary',{name:'Workspace panel',exact:true}).evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
-  const main=await page.locator('main.workspace').boundingBox(),panel=await page.getByRole('complementary',{name:'Workspace panel',exact:true}).boundingBox();
-  expect(panel!.x-(main!.x+main!.width)).toBeCloseTo(6,0);expect(panel!.x+panel!.width).toBeCloseTo(1920,0);
+  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();await expect(page.getByRole('region',{name:'Workspace panel',exact:true})).toBeVisible();await centered(page);
+  await expect.poll(()=>page.getByRole('region',{name:'Workspace panel',exact:true}).evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
+  const main=await page.locator('main.workspace').boundingBox(),panel=await page.getByRole('region',{name:'Workspace panel',exact:true}).boundingBox();
+  expect(panel!.x-(main!.x+main!.width)).toBeCloseTo(0,0);expect(panel!.x+panel!.width).toBeCloseTo(1920,0);
   await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();await expect.poll(async()=>(await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(before!.width,0);await centered(page);
   expect(await page.getByRole('textbox',{name:'Review name',exact:true}).evaluate((node,old)=>node===old,input)).toBe(true);
 });
@@ -101,7 +111,7 @@ test('narrow default layout has no empty tool strip and sidebar collapse centers
   await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});await serveTaskFixture(page,fixture(false));await page.goto('/');
   await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toBeVisible();
   const main=await page.locator('main.workspace').boundingBox(),dock=await page.locator('.summary-dock').boundingBox();
-  expect(main!.width).toBeCloseTo(390,0);expect(main!.y+main!.height+6).toBeCloseTo(dock!.y,0);expect(dock!.y+dock!.height).toBeCloseTo(844,0);await centered(page);
+  expect(main!.width).toBeCloseTo(390,0);expect(dock).toBeNull();expect(await page.locator('.floating-rail').count()).toBe(0);await narrowComposerFollowsContent(page);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
   await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'Collapse sidebar',exact:true}).click();
   await expect.poll(async()=>(await page.locator('main.workspace').boundingBox())!.x).toBe(0);await centered(page);expect((await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(1440,0);
@@ -111,4 +121,36 @@ const captures=process.env.T3_CENTERED_CAPTURE_DIR;
 if(captures)for(const variant of [{name:'dark',width:1920,height:1080,theme:'dark'},{name:'light',width:1920,height:1080,theme:'light'},{name:'narrow',width:390,height:844,theme:'dark'}])test(`capture centered T3 shell ${variant.name}`,async({page})=>{
   await page.setViewportSize(variant);const snapshot=taskFixture(branchGraphSpec('vertical'),{graph:{...branchGraphData,summary:{label:'Review two conflicts',status:'pending'}}});snapshot.settings.theme=variant.theme as 'dark'|'light';snapshot.threads[0].title='Review session refresh';snapshot.threads[0].projectName='Generative Harness';snapshot.artifacts[0].title='Session refresh';snapshot.messages[0].content='Two overlapping changes need review.';await serveTaskFixture(page,snapshot);await page.goto('/');
   await expect(page.getByText('Keep retries ordered',{exact:true})).toBeVisible();await centered(page);await mkdir(captures,{recursive:true});await page.screenshot({path:resolve(captures,`${variant.name}.png`)});
+});
+
+for (const width of [1500, 375]) test(`workspace panel keyboard focus follows the standard shell at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width, height: 900});
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.addInitScript(() => localStorage.setItem('harness:workspace-mode:v3', 'chat'));
+  await serveTaskFixture(page, fixture(false));
+  await page.goto('/');
+  const open = page.getByRole('button', {name: 'Open workspace panel', exact: true});
+  const close = page.getByRole('button', {name: 'Hide workspace panel', exact: true});
+  const panel = page.getByRole('region', {name: 'Workspace panel', exact: true});
+  const composer = page.getByRole('textbox', {name: 'Message', exact: true});
+  await expect(composer).toBeEnabled();
+  await expect(open).toBeVisible();
+  await composer.focus();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(panel).toBeFocused();
+  await expect(panel).toHaveCSS('outline-style', 'none');
+  await test.info().attach(`Workspace panel at ${width}px with synthetic content`, {body: await page.screenshot(), contentType: 'image/png'});
+  await panel.getByRole('tab', {name: 'Artifact', exact: true}).focus();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(open).toBeFocused();
+  await expect(panel).toHaveCount(0);
+  await open.click();
+  await expect(close).toBeFocused();
+  await composer.focus();
+  await page.keyboard.press('Control+Shift+B');
+  await expect(open).toBeVisible();
+  await expect(composer).toBeFocused();
+  await open.click();
+  await close.click();
+  await expect(open).toBeFocused();
 });

@@ -185,7 +185,7 @@ it('M17-D06 offline replay: saved unsent text never executes; TLS failure has no
   const before = store.sequence;
   expect(await client.sync(online)).toBe('SYNCED');   // reconnect with the saved draft
   expect(client.drafts.get('t1')).toBe('ship it now');
-  expect(client.submitDraft('t1').submitted).toBe(false);
+  expect((await client.submitDraft('t1', { modelId: 'test/model' })).submitted).toBe(false);
   // Nothing durable was admitted by reconnect or by the draft itself.
   expect(store.sequence).toBe(before);
   // A transport that cannot prove TLS+client-auth is never built as plain HTTP.

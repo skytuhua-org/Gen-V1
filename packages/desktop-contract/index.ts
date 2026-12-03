@@ -25,7 +25,24 @@ export type QuickAskRegistration='off'|'ready'|'in-use'|'invalid';
 export interface QuickAskConfig {enabled:boolean;shortcut:string}
 export interface QuickAskContext {currentThreadId:string|null;currentThreadTitle:string|null;currentThreadSendable:boolean;currentProjectId:string|null;currentProjectName:string|null}
 export interface QuickAskOpen extends QuickAskContext {target:'new'|'current'}
-export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number}};
+export type DesktopBrowserWidthPreset = 'fit' | 390 | 768;
+/** Typed acknowledgement returned for `bounds` commands that opt in with
+ * `widthPreset`. `effective` is 'fit' when the requested preset cannot fit the
+ * validated slot; `fallback` explains why. Widths are viewport CSS pixels after
+ * owner/content zoom quantization, not requested labels. */
+export interface DesktopBrowserBoundsResult {
+  kind:'bounds';
+  requested:DesktopBrowserWidthPreset;
+  effective:DesktopBrowserWidthPreset;
+  /** Applied native rectangle in owner CSS coordinates (gutter decoration only). */
+  bounds:DesktopBounds;
+  actualWidth:number;
+  availableWidth:number;
+  availability:{390:boolean;768:boolean};
+  hidden:boolean;
+  fallback?:'insufficient-space';
+}
+export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number};widthPreset?:DesktopBrowserWidthPreset};
 export interface DesktopMemoryExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
 export interface DesktopBridge {
   exportProjectMemory?(serializedExport:string):Promise<DesktopMemoryExportResult>;
@@ -48,7 +65,7 @@ export interface DesktopBridge {
   control?(command:DesktopWindowControl):Promise<void>;
   captureLayout?():Promise<DesktopLayout>;
   applyLayout?(layout:DesktopLayout):Promise<void>;
-  browser(command:DesktopBrowserCommand):Promise<void>;
+  browser(command:DesktopBrowserCommand):Promise<void | DesktopBrowserBoundsResult>;
   onState(listener:(state:DesktopState)=>void):()=>void;
   onCloseRequested(handler:()=>Promise<boolean>):()=>void;
   onWorkspaceChanged?(listener:(change:DesktopWorkspaceChange)=>void):()=>void;

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { ArtifactRecord, HostCommand, Snapshot } from '../../packages/contracts';
 import { validateSurface } from '../../packages/ui-catalog';
+import { catalogSpec } from '../../scripts/review-fixtures';
 import { createSigningPdfFixture, SIGNING_FIELD_STATE_KEYS, SIGNING_SIGNATURE_BOX } from './document-preview-fixture';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { serveTaskSplitLayout } from './task-interface-fixture';
@@ -101,7 +102,7 @@ for (const width of [1440, 960]) test(`long email choices retain readable width 
   expect(await choice.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   const content=await page.locator('.task-step-content').boundingBox(),navigation=await page.locator('.task-step-navigation').boundingBox();
   expect(navigation!.y-content!.y-content!.height).toBeLessThan(36);
-  await page.getByRole('radio',{name:/legal@studio.example/}).check();
+  await choice.click();
   await expect.poll(()=>state.snapshot.userStates[0].values.email).toBe('legal@studio.example');
   await reloadApp(page);await expect(page.getByRole('radio',{name:/legal@studio.example/})).toBeChecked();
 });
@@ -188,6 +189,239 @@ test('bound relationships expose source status and map the selected stable node 
   await expect(page.locator('.artifact-source')).toContainText('Immutable source');
 });
 
+test('artifact source disclosure is the next keyboard region and scoped Escape only closes source', async ({ page }) => {
+  const sourceSpec: Spec = { root: 'root', elements: {
+    root: { type: 'Stack', props: { gap: 'sm' }, children: ['copy', 'action'] },
+    copy: { type: 'Text', props: { text: 'Source order fixture' } },
+    action: { type: 'Button', props: { label: 'Artifact body action', actionId: 'inspect' } },
+  } };
+  const state = await host(page, fixture(sourceSpec, 'Source order'));
+  await openApp(page);
+  const trigger = page.locator('.artifact-secondary-tools button').first();
+  await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('Hide artifact source');
+  await expect(trigger).toHaveAttribute('aria-controls', 'artifact-source-task-object');
+  const region = page.getByRole('region', { name: 'Immutable source for Source order, revision 1' });
+  await expect(region).toBeVisible();
+  expect(await region.evaluate(element => element.previousElementSibling?.classList.contains('artifact-header') === true && element.nextElementSibling?.classList.contains('artifact-body') === true)).toBe(true);
+  const sourceStyles = await region.evaluate(element => {
+    const regionStyle = getComputedStyle(element), heading = getComputedStyle(element.firstElementChild!), pre = getComputedStyle(element.querySelector('pre')!);
+    return { borderTop: regionStyle.borderTopWidth, borderBottom: regionStyle.borderBottomWidth, padding: regionStyle.padding, animationName: regionStyle.animationName, animationDuration: regionStyle.animationDuration, animationTimingFunction: regionStyle.animationTimingFunction, headingMinHeight: heading.minHeight, headingPadding: heading.padding, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight, preMargin: pre.margin, prePadding: pre.padding, preFontSize: pre.fontSize, preLineHeight: pre.lineHeight, preWhiteSpace: pre.whiteSpace, preOverflowX: pre.overflowX, preMaxHeight: pre.maxHeight };
+  });
+  expect(sourceStyles).toMatchObject({ borderTop: '0px', borderBottom: '1px', padding: '0px', animationName: 'artifact-source-open', animationDuration: '0.12s', animationTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)', headingMinHeight: '32px', headingPadding: '6px 16px', headingFontSize: '11px', headingLineHeight: '16px', preMargin: '0px', prePadding: '0px 16px 12px', preFontSize: '11px', preLineHeight: '16px', preWhiteSpace: 'pre', preOverflowX: 'auto', preMaxHeight: '320px' });
+  expect(await page.getByLabel('Artifact source text', { exact: true }).textContent()).toBe(JSON.stringify(sourceSpec, null, 2));
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Close source', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Artifact source text', { exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.closest('.artifact-body') !== null)).toBe(true);
+  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Source order' })).toBeVisible();
+  expect(await page.getByLabel('Artifact source text', { exact: true }).evaluate(element => getComputedStyle(element).maxHeight)).toBe('240px');
+  await page.getByLabel('Artifact source text', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(region).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Source order' })).toBeVisible();
+  expect(state.snapshot.artifacts[0].placement).toBe('expanded');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('View artifact source');
+});
+
+for (const width of [320, 360]) test(`artifact source horizontal scrolling stays inside the pre at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 720 });
+  const long = 'artifact-source-horizontal-'.repeat(12);
+  const sourceSpec: Spec = { root: 'root', elements: {
+    root: { type: 'Stack', props: { gap: 'sm' }, children: ['action'] },
+    action: { type: 'Button', props: { label: 'Artifact body action', actionId: 'inspect', payload: { token: long } } },
+  } };
+  await host(page, fixture(sourceSpec, 'Narrow source'));
+  await openApp(page);
+  await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
+  await page.getByRole('button', { name: 'View artifact source' }).click();
+  const pre = page.getByLabel('Artifact source text', { exact: true });
+  await expect(pre).toBeVisible();
+  expect(await pre.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.locator('.artifact').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+});
+
+test('workspace artifact source pre height follows the artifact body allowance', async ({ page }) => {
+  const lines = Array.from({ length: 80 }, (_, index) => `workspace source line ${index}`);
+  const sourceSpec: Spec = { root: 'root', elements: {
+    root: { type: 'Stack', props: { gap: 'sm' }, children: ['copy'] },
+    copy: { type: 'Text', props: { text: lines.join('\n') } },
+  } };
+  await host(page, fixture(sourceSpec, 'Workspace source'));
+  await openApp(page);
+  await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
+  await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
+  const artifact = page.locator('.artifact-in-workspace');
+  await expect(artifact).toBeVisible();
+  await artifact.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const pre = artifact.getByLabel('Artifact source text', { exact: true });
+  await expect(pre).toBeVisible();
+  await expect.poll(async () => artifact.evaluate(element => {
+    const body = element.querySelector('.artifact-body')!, preElement = element.querySelector('.artifact-source pre')!;
+    const expected = Math.min(280, Math.max(160, (body as HTMLElement).offsetHeight * .35));
+    return Math.abs(Number.parseFloat(getComputedStyle(preElement).maxHeight) - expected);
+  })).toBeLessThanOrEqual(2);
+});
+
+test('artifact source preserves exact widget HTML characters', async ({ page }) => {
+  const html = '<section data-widget="source"><h2>Widget exact &amp; immutable</h2><button id="continue">Continue</button><script>console.log("widget source");</script></section>';
+  const snapshot = fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: 'unused' } } } }, 'Widget source');
+  const artifact = snapshot.artifacts[0];
+  artifact.kind = 'widget';
+  artifact.spec = null;
+  artifact.bindings = {};
+  artifact.widget = { hash: 'source-widget', html, inputSchema: { type: 'object' }, eventSchema: { type: 'object' }, stateSchema: { type: 'object' }, stateSchemaVersion: 1 };
+  await host(page, snapshot);
+  await openApp(page);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const pre = page.getByLabel('Artifact source text', { exact: true });
+  await expect(pre).toBeVisible();
+  expect(await pre.textContent()).toBe(html);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) test(`artifact source uses ${colorScheme} theme surface colors`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
+  await host(page, fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: `${colorScheme} theme` } } } }, `${colorScheme} source`));
+  await openApp(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const colors = await page.getByRole('region', { name: `Immutable source for ${colorScheme} source, revision 1` }).evaluate(element => {
+    const region = getComputedStyle(element), pre = getComputedStyle(element.querySelector('pre')!);
+    return { background: region.backgroundColor, border: region.borderBottomColor, text: pre.color };
+  });
+  expect(colors).toEqual(colorScheme === 'light'
+    ? { background: 'rgb(245, 245, 245)', border: 'rgb(229, 229, 229)', text: 'rgb(32, 32, 32)' }
+    : { background: 'rgb(23, 23, 23)', border: 'rgb(40, 40, 40)', text: 'rgb(230, 230, 230)' });
+});
+
+for (const motion of ['reduced', 'off'] as const) test(`artifact source honors ${motion} motion`, async ({ page }) => {
+  const snapshot = fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: `${motion} motion` } } } }, `${motion} source`);
+  snapshot.settings.preferences = { motion };
+  await host(page, snapshot);
+  await openApp(page);
+  await expect(page.locator('html')).toHaveAttribute('data-motion', motion);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  const region = page.getByRole('region', { name: `Immutable source for ${motion} source, revision 1` });
+  await expect(region).toBeVisible();
+  const animation = await region.evaluate(element => ({ name: getComputedStyle(element).animationName, duration: getComputedStyle(element).animationDuration }));
+  expect(animation).toEqual(motion === 'reduced' ? { name: 'artifact-source-open', duration: '0.001s' } : { name: 'none', duration: '0s' });
+  await page.getByLabel('Artifact source text', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(region).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'View artifact source', exact: true })).toBeFocused();
+});
+
+test('artifact source keeps the expanded artifact focus containment intact', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await host(page, fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: 'Expanded source focus fixture' } } } }, 'Expanded source'));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  expect(await page.locator('.artifact').evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Immutable source for Expanded source, revision 1' })).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  expect(await page.locator('.artifact').evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await page.getByLabel('Artifact source text', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Expanded source' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View artifact source', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Expand artifact', exact: true })).toBeFocused();
+});
+
+test('tall inline artifact chrome stays within its own scroll bounds', async ({ page }) => {
+  const lines = Array.from({ length: 38 }, (_, index) => 'line-' + index);
+  const elements: Spec['elements'] = {
+    root: { type: 'Tabs', props: { labels: ['Details', 'Summary'], stateKey: 'view' }, children: ['details', 'summary'] },
+    details: { type: 'Stack', props: { gap: 'md' }, children: lines },
+    summary: { type: 'Text', props: { text: 'Short summary' } },
+  };
+  for (const [index, line] of lines.entries()) elements[line] = { type: 'Text', props: { text: 'Long artifact details, row ' + index } };
+  const snapshot = fixture({ root: 'root', elements }, 'First inline report');
+  snapshot.messages.push({ ...snapshot.messages[0], id: 'second-assistant', content: 'Second artifact follows.', createdAt: '2026-10-29T23:01:00.000Z' });
+  snapshot.artifacts.push({ ...snapshot.artifacts[0], id: 'second-object', messageId: 'second-assistant', stateId: 'second-state', title: 'Second inline report' });
+  snapshot.userStates.push({ ...snapshot.userStates[0], id: 'second-state' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await host(page, snapshot);
+  await openApp(page);
+  const conversation = page.locator('.conversation-scroll:visible').first();
+  const first = page.locator('[data-artifact-id="task-object"]');
+  const second = page.locator('[data-artifact-id="second-object"]');
+  const header = first.locator('.artifact-header'), views = first.getByRole('tablist', { name: 'Views', exact: true });
+  const move = async (id: string, offset: number) => conversation.evaluate((scroll, { id, offset }) => {
+    const target = scroll.querySelector(`[data-artifact-id="${id}"]`)!;
+    scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top + offset;
+  }, { id, offset });
+  for (const width of [960, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(views).toBeVisible();
+    await move('task-object', 340);
+    await expect.poll(async () => {
+      const top = await conversation.evaluate(node => node.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(node).paddingTop));
+      const box = (await header.boundingBox())!;
+      return Math.abs(box.y - top);
+    }).toBeLessThan(3);
+    await expect.poll(async () => {
+      const title = (await header.boundingBox())!, strip = (await views.boundingBox())!;
+      return Math.abs(strip.y - title.y - title.height);
+    }).toBeLessThan(3);
+    expect(await header.getByRole('button', { name: 'Expand artifact', exact: true }).evaluate(node => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })).toBe(true);
+    const firstTab = views.getByRole('tab').first();
+    await firstTab.focus();
+    await expect(firstTab).toBeFocused();
+    expect(await firstTab.evaluate(node => getComputedStyle(node).outlineOffset)).toBe('-2px');
+    await expect(firstTab).toBeVisible();
+  }
+  await move('second-object', 300);
+  const viewport = (await conversation.boundingBox())!, outgoing = (await header.boundingBox())!;
+  expect(outgoing.y + outgoing.height).toBeLessThanOrEqual(viewport.y + 2);
+  await expect(second.getByRole('tablist', { name: 'Views', exact: true })).toBeVisible();
+  await move('task-object', 340);
+  await header.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  const expanded = page.getByRole('dialog', { name: 'First inline report', exact: true });
+  await expect(expanded).toBeVisible();
+  await expect(expanded.locator('.artifact-header')).toHaveCSS('position', 'static');
+  await expect(expanded.getByRole('tablist', { name: 'Views', exact: true })).toBeVisible();
+});
+
+test('artifact view tabs stay on one keyboard- and wheel-scrollable row', async ({ page }) => {
+  const wide = structuredClone(operational), labels = ['Controls', 'Data & visuals', 'Documents', 'Content', 'Development', 'Everyday', 'Interactions', 'Explore', 'Work objects'];
+  labels.forEach((label, index) => { if (index > 1) wide.elements[`tab-${index}`] = { type: 'Text', props: { text: `${label} synthetic panel` } }; });
+  wide.elements.tabs.props.labels = labels;
+  wide.elements.tabs.children = labels.map((_, index) => index === 0 ? 'files' : index === 1 ? 'changes' : `tab-${index}`);
+  await host(page, fixture(wide, 'Wide artifact views')); await openApp(page);
+  const strip = page.locator('.surface-tabs').first();
+  for (const width of [800, 480, 360, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(strip).toBeVisible();
+    const metrics = await strip.evaluate(node => ({ rows: new Set([...node.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().top))).size, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth, overflows: node.getAttribute('data-overflows') }));
+    expect(metrics.rows).toBe(1);
+    if (width === 320) { expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth); expect(metrics.overflows).toBe('true'); }
+  }
+  // Keep the strip above the floating jump-to-latest control before sending a real wheel.
+  await strip.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await expect.poll(() => strip.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(1);
+  await strip.hover(); await page.mouse.wheel(0, 240);
+  await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await page.getByRole('tab', { name: 'Controls', exact: true }).focus(); await page.keyboard.press('End');
+  await expect(page.getByRole('tab', { name: 'Work objects', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Work objects', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => strip.evaluate(node => node.scrollLeft + node.clientWidth >= node.scrollWidth - 1)).toBe(true);
+});
+
 test('status reads actual host operation states and keeps receipt details available', async ({ page }) => {
   const initial = fixture(operational, 'Delivery dependencies');
   initial.artifacts[0].spec!.elements.status.props.label = 'Fixture checks';
@@ -210,6 +444,15 @@ test('status reads actual host operation states and keeps receipt details availa
   await expect(page.getByRole('status').filter({ hasText: 'Fixture checks' })).toContainText('Exit code 0');
   record.value = { operationId: 'fixture-operation', kind: 'command.run', approved: true, result: { exitCode: 0 } };
   await reloadApp(page); await expect(page.getByText('Status is unavailable from the connected source.')).toBeVisible();
+});
+
+test('catalog Delivery heading and choice group have distinct accessible names',async({page})=>{
+  await host(page,fixture(catalogSpec('catalog-pdf','catalog-image'),'Component catalog'));
+  await openApp(page);
+  await expect(page.getByRole('heading',{name:'Delivery',exact:true})).toBeVisible();
+  const options=page.getByRole('group',{name:'Delivery options',exact:true});
+  await expect(options.getByRole('radio',{name:/^Download/})).toBeVisible();
+  await expect(page.getByRole('group',{name:'Delivery',exact:true})).toHaveCount(0);
 });
 
 test('connected FAQ branches and follow-up draft retain independent state', async ({ page }) => {

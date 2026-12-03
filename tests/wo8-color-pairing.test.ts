@@ -101,7 +101,7 @@ describe('T14 agents work-state stopped and needs-input semantics',()=>{
   expect(match![1],'needs-input must use the fixed amber').toContain('var(--warning-fg)');
  });
  it('working agent status uses the fixed running blue',()=>{
-  const match=css().match(/\.agents-agent-state\[data-state="working"\]\s*\{([^}]+)\}/);
+  const match=css().match(/(?:^|[,}])\s*\.agents-agent-state\[data-state="working"\](?=\s*(?:,|\{))[^{]*\{([^}]+)\}/);
   expect(match,'working agent-state rule exists').not.toBeNull();
   expect(match![1],'working must use the fixed running blue').toContain('var(--accent-fg)');
  });
