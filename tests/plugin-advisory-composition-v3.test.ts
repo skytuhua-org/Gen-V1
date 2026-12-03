@@ -10,6 +10,8 @@ import { createStoreScreeningCache } from '../packages/plugins/screening-cache.t
 import { installPluginPackage, readPluginIndex } from '../packages/plugins/installation.ts';
 
 const identity = { name: 'example-plugin', version: '1.0.0', digest: 'a'.repeat(64) };
+// This advisory snapshot must stay fresh relative to the test run: screening
+// correctly treats a clean answer older than 24 hours as unavailable.
 const responseDate = new Date().toUTCString();
 const responseIso = new Date(responseDate).toISOString();
 

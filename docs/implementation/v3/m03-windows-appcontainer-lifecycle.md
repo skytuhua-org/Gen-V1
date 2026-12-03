@@ -44,38 +44,38 @@ transport.
 | Non-Windows host | `HOLD_PLATFORM_PROOF`; zero launches | PASS on Linux CI only (skipped on Windows) |
 | Native kill, natural exit and stdin transport | no `gen-m03-*` staging left | PASS natively in `windows-appcontainer-host-wiring.test.ts` |
 | Native lifecycle under the packaged launcher | — | **BLOCKED**: needs #3201 merged, then a packaged build |
-| Revocation while running | — | **HOLD**: config is read once at startup, so revocation takes effect on restart only. Live revocation needs the approval verifier (V1-V3). |
+| Revocation while running | owned generations revoked; no revival without full recomposition | Live revocation was added in host composition by #3224 (trust-anchor poll) and is tested synthetically in `windows-appcontainer-host-wiring.test.ts`; #3247 adds custody and digest drift. Not exercised by the native or packaged proof. |
 
 ## Native proof regeneration
 
-The proof was regenerated after #3195 merged, in #3207 (not merged):
-- **Source:** `main` at `2ca58bd67`.
-- **Account:** a temporary account in `Users` only, at Medium integrity, not
-  elevated and not an administrator.
-- **Result:** 31/31 PASS.
-- **Launcher:** `a750d673…`, reproduced by an Administrator rebuild.
+#3207 regenerated the earlier schema v2 proof (31/31 PASS at `main`
+`2ca58bd67`, launcher `a750d673…`). Schema v3 (proof-hardening plan H01-H04)
+supersedes it: host composition now requires the 39 cases of
+`REQUIRED_NATIVE_PROOF_CASE_IDS` and rejects schema v2 artifacts.
 
-That run followed this procedure. Repeat it whenever the launcher, backend or
-proof-script source changes.
+Repeat this procedure whenever the launcher, backend, host-config or
+proof-script source changes:
 
-1. On `main` after the merge, with a clean worktree, run
-   `pnpm exec tsx scripts/build-windows-appcontainer-launcher.ts`. Record the
-   digest.
-2. Create a temporary local account that is in `Users` only and not in
-   `Administrators`. Start a Medium-integrity, non-elevated process as that
-   account, for example via `seclogon`.
-3. As that account, run
-   `pnpm exec tsx scripts/prove-windows-appcontainer-backend.ts`. Pass
-   `M03_SECOND_USER_FILE` for the `true-second-user` row.
-4. Require all of the following:
-   - 31/31 canonical rows `PASS`
+1. Check out the head under test in a clean worktree, with `node_modules`
+   installed.
+2. As an Administrator, run
+   `pnpm exec tsx scripts/prove-windows-appcontainer-backend.ts --two-user`.
+   The driver itself proves nothing. It does the following:
+   - creates two temporary accounts in `Users` only;
+   - runs both `--pair` halves concurrently through `seclogon`
+     (`Start-Process -Credential -LoadUserProfile`), once for each kill order;
+   - runs the full matrix as account A, with that pair evidence and a file
+     restricted to account B (`M03_SECOND_USER_FILE`);
+   - copies the artifact to `docs/implementation/v3/m03-windows-appcontainer-native-proof.json`;
+   - deletes both accounts and their profiles, and restores `seclogon`.
+3. Require all of the following:
+   - `schemaVersion: 3`, and every required row `PASS`
+   - network rows with an unconfined control that reached its target
    - `hostTokenContext` is `Medium`, `elevated:false` and
      `administratorsGroupMember:false`
    - `worktreeCleanBeforeProof:true`
-   - the launcher digest equals the step 1 digest
-5. Delete the temporary accounts and profiles, and stop `seclogon` if it was
-   started.
-6. Commit only the artifact in a focused PR. It remains candidate evidence:
+   - the driver summary reports `accountsLeft:0` and `profilesLeft:0`
+4. Commit only the artifact in a focused PR. It remains candidate evidence:
    `candidateOnly:true`, `reviewerApproval:false`.
 
 The proof is evidence for independent review only. It does not compose a
