@@ -422,8 +422,6 @@ export function ShellSidebar({
                 return;
               }
             }
-              }
-            }
             if (reorder.key(item, event)) return;
             trigger.onKeyDown?.(event);
           }}
