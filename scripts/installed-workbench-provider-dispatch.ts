@@ -160,9 +160,9 @@ export async function seedInstalledWorkbenchProfile(directory: string, scenario:
   await mkdir(join(accountProfileRoot(profile.path, account), 'pi'), {recursive: true});
   if (scenario.authCopyPath) {
     if (!isAbsolute(scenario.authCopyPath)) throw Error('The hosted OAuth verification credential path must be absolute.');
-    const stored = JSON.parse(await readFile(scenario.authCopyPath, 'utf8')) as Record<string, {type?: unknown; expires?: unknown}>;
+    const stored = JSON.parse(await readFile(scenario.authCopyPath, 'utf8')) as Record<string, {type?: unknown; expires?: unknown; refresh?: unknown}>;
     const credential = stored[scenario.providerId];
-    if (credential?.type !== 'oauth' || typeof credential.expires !== 'number' || credential.expires < Date.now()) throw Error('The copied hosted provider credential is not a current OAuth credential.');
+    if (credential?.type !== 'oauth' || typeof credential.expires !== 'number' || typeof credential.refresh !== 'string' || credential.refresh.length === 0) throw Error('The copied hosted provider credential is not a renewable OAuth credential.');
     await writeFile(authPath, await readFile(scenario.authCopyPath), {mode: 0o600});
   } else {
     await writeFile(authPath, JSON.stringify({'opencode-go': {type: 'api_key', key: 'owned-verification-key', env: {HARNESS_CONNECTION_KIND: 'opencode-go-v1'}}}, null, 2), {mode: 0o600});
