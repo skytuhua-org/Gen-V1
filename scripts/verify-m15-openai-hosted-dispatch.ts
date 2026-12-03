@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {readFile, realpath, writeFile} from 'node:fs/promises';
+import {readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {packageContentManifest, verifyInstalledDesktop, type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
@@ -111,6 +111,7 @@ export async function runM15OpenAIHostedDispatchVerification(input: {setup: stri
     await writeFile(join(result.directory, 'm15-openai-hosted-dispatch-evidence.json'), serializedEvidence);
     return {evidence, verification: result};
   } finally {
+    if (seed?.authPath) await rm(seed.authPath, {force: true}).catch(() => {});
     await fixture.close();
   }
 }
