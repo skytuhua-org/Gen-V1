@@ -1695,5 +1695,62 @@ test('sidebar thread search completes a keyboard loop without leaking Escape', a
   await clear.click();
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
+
+  await input.fill('task');
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    dialog.open = true;
+    dialog.textContent = 'Dialog guard fixture';
+    document.body.append(dialog);
+  });
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await input.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  await expect(second).toHaveAttribute('aria-current', 'page');
+  await input.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  await expect(input).toHaveValue('task');
+  await first.evaluate(element => element.focus());
+  await expect(first).toBeFocused();
+  await first.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+  await expect(first).toBeFocused();
+});
+
+test('sidebar thread search keyboard loop stays usable at narrow width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(input).toBeFocused();
+  await second.click();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  const geometry = await page.locator('.sidebar').evaluate(sidebar => {
+    const side = sidebar.getBoundingClientRect();
+    const clearBox = sidebar.querySelector('.sidebar-search-clear')!.getBoundingClientRect();
+    return { sideRight: side.right, clearRight: clearBox.right, overflow: sidebar.scrollWidth - sidebar.clientWidth };
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(0);
+  expect(geometry.clearRight).toBeLessThanOrEqual(geometry.sideRight + 1);
+
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
 });
 
