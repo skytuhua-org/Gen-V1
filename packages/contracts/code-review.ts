@@ -89,7 +89,7 @@ export const GIT_HISTORY_LIMITS = {
   idleMs: 15 * 60 * 1000,
   unpushedDepth: 10001,
 } as const;
-export const gitHistoryOid = z.string().regex(/^[a-f0-9]{40}$/);
+const gitHistoryOid = z.string().regex(/^[a-f0-9]{40}$/);
 export const GitHistoryQuerySchema = z.strictObject({
   threadId: z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/).optional(),
   cursor: z.string().min(1).max(200).optional(),
