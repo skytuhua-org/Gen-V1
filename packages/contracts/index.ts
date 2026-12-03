@@ -65,6 +65,7 @@ export interface RuntimeAdapter {
 }
 export interface Capability { name: string; category: string; description: string; props: Record<string, unknown>; example?: unknown }
 export const EMPTY_USAGE: RuntimeUsage = { contextTokens: null, contextWindow: null, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null, activity: "idle", sessionPercent: null, weeklyPercent: null };
+export const CONTEXT_AUXILIARY_MAX_PROMPT_BYTES = 80 * 1024;
 export class HarnessError extends Error { constructor(public code: string, message: string, public details?: unknown) { super(message); this.name = "HarnessError"; } }
 export * from "./tool-effects.ts";
 export type * from "./request-context.ts";

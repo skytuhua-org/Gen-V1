@@ -21,7 +21,7 @@ beforeAll(async()=>{
   ];
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[search,setSearch]=useState(''),[rows,setRows]=useState(initial);
-   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
    const matching=rows.filter(row=>row.title.toLowerCase().includes(search.trim().toLowerCase()));
    const presentation=async(item,patch)=>{
     setRows(current=>current.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row)
