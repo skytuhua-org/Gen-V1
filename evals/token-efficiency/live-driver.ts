@@ -230,14 +230,39 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
   }
 }
 
+type RedactedAttempt = {
+  dispatch?: string;
+  normalized?: { logicalInput?: number | null; totalOutput?: number | null };
+  cost?: { derived?: number | null; derivedCurrency?: string | null };
+};
+
 function numericCost(row: Row): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
-  for (const attempt of (row.usage ?? []) as { cost?: { derived?: number | null } }[]) {
-    if (typeof attempt.cost?.derived !== 'number') return null;
+  let billable = 0;
+  for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
+    if (attempt.dispatch === 'not_dispatched') continue;
+    billable++;
+    if (typeof attempt.cost?.derived !== 'number' || attempt.cost.derivedCurrency !== 'USD') return null;
     sum += attempt.cost.derived;
   }
-  return sum;
+  return billable ? sum : 0;
+}
+
+function usageTotals(rows: readonly Row[]) {
+  const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unknown: false };
+  for (const row of rows) for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
+    if (attempt.dispatch === 'not_dispatched') continue;
+    total.attempts++;
+    const input = attempt.normalized?.logicalInput, output = attempt.normalized?.totalOutput;
+    if (typeof input !== 'number' || !Number.isSafeInteger(input) || typeof output !== 'number' || !Number.isSafeInteger(output)) total.unknown = true;
+    else {
+      total.inputTokens += input;
+      total.outputTokens += output;
+    }
+  }
+  if (!Number.isSafeInteger(total.inputTokens) || !Number.isSafeInteger(total.outputTokens)) total.unknown = true;
+  return total;
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -293,6 +318,11 @@ export async function runLiveSmoke(options: {
         spent += cost;
         if (spent > options.costCap) stopped = 'COST_CAP_EXCEEDED';
       }
+      const totals = usageTotals(rows), budget = manifest.options.config!.budget;
+      if (totals.unknown) stopped ??= 'USAGE_PROVENANCE_UNKNOWN';
+      if (totals.attempts > budget.attempts) stopped ??= 'ATTEMPT_CAP_EXCEEDED';
+      if (totals.inputTokens > budget.inputTokens) stopped ??= 'INPUT_TOKEN_CAP_EXCEEDED';
+      if (totals.outputTokens > budget.outputTokens) stopped ??= 'OUTPUT_TOKEN_CAP_EXCEEDED';
     }
     const output = {
       schemaVersion: 1 as const,
@@ -304,6 +334,7 @@ export async function runLiveSmoke(options: {
       rows,
       stopped,
       cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
+      usageTotals: usageTotals(rows),
       limitations: 'Smoke driver covers only no-fixture single-turn everyday cases; all other scheduled slots remain NOT_RUN outside this row ledger.',
     };
     await writeFile(join(out, 'live-rows.json'), JSON.stringify(output, null, 2));
