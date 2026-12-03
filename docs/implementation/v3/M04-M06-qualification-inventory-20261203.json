@@ -263,8 +263,8 @@
     {
       "id": "Q23",
       "requirement": "M04-C04 pilot limits",
-      "testSources": ["tests/source-selection-v3.test.ts", "tests/context-draft-sources.test.ts", "tests/context-result-host.test.ts", "tests/context-results-v3.test.ts", "tests/context-contract-preservation-v6.test.ts"],
-      "namedCases": ["limits drafts to eight distinct source identities belonging to the same owner", "caps references and combined preview bytes, and rejects a lost owner even when keeping", "admits at most four actual context reads with deferred schemas %s", "releases a context-read admission after a guarded read fails", "keeps the fixed first and last 8 KiB windows, not marker-derived bounds", "D02: only the authorized live owner reads bytes, including when ownership changes while the read awaits"],
+      "testSources": ["tests/source-selection-v3.test.ts", "tests/context-draft-sources.test.ts", "tests/context-result-host.test.ts", "tests/context-results-v3.test.ts", "tests/context-contract-preservation-v6.test.ts", "tests/source-workbench-host-v3.test.ts", "tests/runtime-request-helpers.test.ts"],
+      "namedCases": ["limits drafts to eight distinct source identities belonging to the same owner", "caps references and combined preview bytes, and rejects a lost owner even when keeping", "admits at most four actual context reads with deferred schemas %s", "releases a context-read admission after a guarded read fails", "keeps the fixed first and last 8 KiB windows, not marker-derived bounds", "admits eight distinct source references and denies a ninth before sending", "qualifies raw and framed selected-source UTF-8 byte boundaries separately", "rejects oversized or non-string instruction text", "releases a context-read admission after successful physical settlement", "holds a cancelled context-read admission until physical work settles", "revokes an owner during an awaited context read without late bytes and releases after settlement", "D02: only the authorized live owner reads bytes, including when ownership changes while the read awaits"],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
       "platform": "Windows/Linux evidence as recorded in artifact",
@@ -274,7 +274,7 @@
   ],
   "issueEvidence": {
     "M05": "#1026 and #2051 closed after merged #2948; seven-day elapsed retention remains explicitly NOT_RUN under user waiver and the measured local live study outcome is negative rather than beneficial.",
-    "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; the remaining focused security/evidence supplements are tracked in #3372/#3373 and must be merged before final umbrella closure.",
+    "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; focused supplements #3372/#3373 merged at 17585d1940908289760d71ef7b3af8aa20df2c48/57a001cbf4d7743cf8bba6b575e3d4c31f6b718b, and #2054/#1030 are closed with explicit platform and activation boundaries.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed."
   },
   "outcome": "PARTIAL_WITH_PENDING_Q23_MERGE_AND_EXPLICIT_HOLDS"
