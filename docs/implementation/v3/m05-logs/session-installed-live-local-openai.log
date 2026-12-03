@@ -1,0 +1,14 @@
+{"directory":"C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-packaged-providers\\run-1796111968208-7a497322-a0b4-4691-90d5-9fbf780d7ab4","passed":true}
+{"directory":"C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-06d0b6506d33","passed":false}
+C:\Users\Administrator\repos\Gen-V1-m05\scripts\verify-installed-desktop.ts:398
+  if(Date.now()>=deadline)throw Error('Installed application did not exit after closing its last window.');
+                                ^
+
+Error: Installed application did not exit after closing its last window.
+    at closeInstalledApplication (C:\Users\Administrator\repos\Gen-V1-m05\scripts\verify-installed-desktop.ts:398:33)
+    at async launchInstalled (C:\Users\Administrator\repos\Gen-V1-m05\scripts\verify-installed-desktop.ts:534:3)
+    at async runScenario (C:\Users\Administrator\repos\Gen-V1-m05\scripts\verify-installed-desktop.ts:637:5)
+    at async verifyInstalledDesktop (C:\Users\Administrator\repos\Gen-V1-m05\scripts\verify-installed-desktop.ts:670:4)
+    at async <anonymous> (C:\Users\Administrator\repos\Gen-V1-m05\scripts\verify-installed-desktop.ts:694:2)
+
+Node.js v24.22.2

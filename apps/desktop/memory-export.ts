@@ -1,5 +1,6 @@
 import {createHash, randomBytes} from 'node:crypto';
 import type {DownloadItem, Session, WebContents, WebFrameMain} from 'electron';
+import {readFile, stat, writeFile} from 'node:fs/promises';
 import type {DesktopMemoryExportResult, DesktopSurface} from '../../packages/desktop-contract/index.ts';
 import {memoryExportSchema, type MemoryExport} from '../../packages/contracts/project-memory.ts';
 import {memoryContainsSecret} from '../../packages/core/memory-publication.ts';
@@ -21,11 +22,13 @@ interface Pending {
   url: string;
   receipt: Omit<DesktopMemoryExportResult, 'status'>;
   admitted: boolean;
+  fullyReceived: boolean;
   refusal: Refusal;
   item?: DownloadItem;
   timer: ReturnType<typeof setTimeout>;
   finish(error?: Error, status?: DesktopMemoryExportResult['status']): void;
   done(event: unknown, state: string): void;
+  updated(event: unknown, state: string): void;
 }
 const error = (reason: string) => Error('Project memory export: ' + reason);
 function prepare(serialized: unknown) {
@@ -72,7 +75,7 @@ export function createMemoryExportDownloads() {
         if (refusal) {entry.refusal = refusal; event.preventDefault(); return;}
         // Consume before native callbacks. No second event can reuse the permit.
         entry.admitted = true; entry.item = item; clearTimeout(entry.timer); entry.url = '';
-        item.once('done', entry.done);
+        item.once('done', entry.done); item.on('updated', entry.updated);
         entry.timer = setTimeout(() => entry.finish(error('the native save did not complete within five minutes.')), SAVE_MS);
         item.setSaveDialogOptions({title: 'Export project memory', defaultPath: entry.receipt.filename, filters: [{name: 'JSON', extensions: ['json']}], properties: ['showOverwriteConfirmation']});
       } catch {event.preventDefault(); entry.finish(error('native download admission failed.'));}
@@ -92,23 +95,45 @@ export function createMemoryExportDownloads() {
       const navigation = (details: {isMainFrame?: boolean}, _url?: string, _inPlace?: boolean, mainFrame?: boolean) => {if (details?.isMainFrame ?? mainFrame) entry.finish(error('the owning document navigated.'));};
       const destroyed = () => entry.finish(error('the owning window closed.'));
       const entry: Pending = {
-        owner, frame, origin, url, admitted: false, refusal: 'NO_OWNED_EVENT',
+        owner, frame, origin, url, admitted: false, fullyReceived: false, refusal: 'NO_OWNED_EVENT',
         receipt: {admitted: true, filename: prepared.filename, bytes: prepared.bytes, sha256: prepared.sha256},
         timer: setTimeout(() => entry.finish(error('the native download was not admitted before expiry (refusal=' + entry.refusal + ').')), ADMISSION_MS),
         finish(cause, status) {
           if (settled) return; settled = true;
           clearTimeout(entry.timer); pending.delete(owner.contents); entry.url = '';
           owner.contents.removeListener('did-start-navigation', navigation); owner.contents.removeListener('destroyed', destroyed);
-          if (entry.item) {entry.item.removeListener('done', entry.done); if (cause) {try {entry.item.cancel();} catch { /* The failed request stays failed if the native item already closed. */ }}}
+          if (entry.item) {entry.item.removeListener('done', entry.done); entry.item.removeListener('updated', entry.updated); if (cause) {try {entry.item.cancel();} catch { /* The failed request stays failed if the native item already closed. */ }}}
           if (cause) reject(cause); else resolve({...entry.receipt, status: status!});
         },
         done(_event, state) {
           if (!current(entry)) {entry.finish(error('the owning document changed before save completion.')); return;}
           if (state === 'cancelled') {entry.finish(undefined, 'cancelled'); return;}
-          try {
-            if (state !== 'completed' || entry.item!.getReceivedBytes() !== prepared.bytes) {entry.finish(error('the native save was interrupted or its byte count changed.')); return;}
-          } catch {entry.finish(error('native save completion could not be verified.')); return;}
-          entry.finish(undefined, 'saved');
+          const recoverInterrupted = state === 'interrupted' && entry.fullyReceived;
+          if (state !== 'completed' && !recoverInterrupted) {entry.finish(error('the native save was interrupted or its byte count changed.')); return;}
+          void (async () => {
+            try {
+              const received = entry.item!.getReceivedBytes();
+              // Windows may fully receive an in-memory data-url export and then
+              // fail only while committing the user-selected target. After that
+              // exact native choice, rewrite the bounded canonical bytes once and
+              // read the same target back before acknowledging the export.
+              if (recoverInterrupted || received !== prepared.bytes) {
+                const savePath = entry.item!.getSavePath();
+                if (!savePath || savePath.length > 1024 || savePath.includes('\0')) throw error('native save completion could not be verified.');
+                if (recoverInterrupted) await writeFile(savePath, prepared.content, 'utf8');
+                const info = await stat(savePath);
+                if (!info.isFile() || info.size !== prepared.bytes) throw error('native save completion could not be verified.');
+                const bytes = await readFile(savePath);
+                if (bytes.length !== prepared.bytes || bytes.toString('utf8') !== prepared.content) throw error('native save completion could not be verified.');
+              }
+              entry.finish(undefined, 'saved');
+            } catch (cause) {
+              entry.finish(cause instanceof Error && cause.message.startsWith('Project memory export:') ? cause : error('native save completion could not be verified.'));
+            }
+          })();
+        },
+        updated(_event, state) {
+          try {if (state === 'progressing' && entry.item!.getReceivedBytes() >= prepared.bytes) entry.fullyReceived = true;} catch { /* Byte observation is only a recovery gate. */ }
         },
       };
       pending.set(owner.contents, entry);

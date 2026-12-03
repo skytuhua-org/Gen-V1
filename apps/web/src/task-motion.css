@@ -58,4 +58,27 @@
 @keyframes task-pane-in { from { opacity:.25; } to { opacity:1; } }
 @keyframes task-status-in { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }
 @keyframes task-branch-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
-@media(prefers-reduced-motion:reduce) { .task-step-content>[role="group"],.task-tab-panel,.task-status-block,.disclosure-children>.disclosure-node { animation-duration:1ms!important; animation-delay:0ms!important; } .disclosure-loading-mark,.disclosure-skeleton-line { animation:none; opacity:.65; } }
+@keyframes workspace-surface-in { from { opacity:0; transform:translateY(4px) scale(.988); } to { opacity:1; transform:none; } }
+@keyframes workspace-pill-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+/* Unified token-driven workspace micro-interactions */
+.message-user:not([data-arrival="true"]) { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
+.split-surface-float { animation:workspace-surface-in var(--ui-motion-panel-enter) var(--ui-ease-enter) both; }
+.jump-latest { animation:workspace-pill-in var(--ui-motion-tab) var(--ui-ease-enter) both; }
+.composer { transition:border-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }
+.send-button { transition:transform var(--ui-motion-press) var(--ui-ease-spring),background-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move); }
+.send-button:active:not(:disabled) { transform:scale(.95); }
+.thread-item,.workspace-overview-trigger,.composer .pill { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move); }
+
+@media(prefers-reduced-motion:reduce) {
+ .task-step-content>[role="group"],.task-tab-panel,.task-status-block,.disclosure-children>.disclosure-node,.message-user,.split-surface-float,.jump-latest { animation-duration:1ms!important; animation-delay:0ms!important; }
+ .composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill { transition:none!important; }
+ .send-button:active:not(:disabled) { transform:none; }
+ .disclosure-loading-mark,.disclosure-skeleton-line { animation:none; opacity:.65; }
+}
+:root:is([data-motion="reduced"],[data-motion="off"]) :is(.message-user,.split-surface-float,.jump-latest),
+.app-shell[data-panel-animations="false"] :is(.message-user,.split-surface-float,.jump-latest) { animation:none!important; }
+:root:is([data-motion="reduced"],[data-motion="off"]) :is(.composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill),
+.app-shell[data-panel-animations="false"] :is(.composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill) { transition:none!important; }
+:root:is([data-motion="reduced"],[data-motion="off"]) .send-button:active:not(:disabled),
+.app-shell[data-panel-animations="false"] .send-button:active:not(:disabled) { transform:none; }

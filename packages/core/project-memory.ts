@@ -1,5 +1,6 @@
-import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, writeSync } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, writeSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { HarnessError, type HostCommand, type Message, type ResourceGrant, type RunContext, type Thread } from '../contracts/index.ts';
@@ -15,7 +16,6 @@ import { memoryUsageReportSchema, type MemoryUsageReport } from '../contracts/pr
 import { validateMemoryExtraction, type MemoryCheckpointV1, type MemoryConsolidationSnapshot, type MemoryExtractionCut, type MemoryExtractionResult } from './memory-consolidation.ts';
 import { sourceRefsV1Schema, type LogicalOwnerV1, type SourceRefV1 } from '../contracts/source-selection.ts';
 import type { RetainedFileSource } from './source-workbench.ts';
-export { memoryContainsSecret } from './memory-publication.ts';
 
 export interface ProjectMemoryOptions {
   enabled?: () => boolean;
@@ -27,7 +27,6 @@ interface PhysicalRoot { path: string; identity: { dev: string; ino: string } }
 interface Derived { id: string; projectIdentity: string; accountId: string | null; refs: { itemId: string; revision: number }[]; valid: boolean }
 interface LedgerIdentity { path: string; dev: string; ino: string }
 const stamp = () => new Date().toISOString();
-const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 function fail(message: string, code = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
 
 function checkedText(text: string): string {
@@ -129,26 +128,55 @@ export class ProjectMemory {
     for (const entry of this.deletions.values()) this.writeDeletion(this.fencePath, entry, this.fenceIdentity);
     this.store.internal('project.memory.ledger.enrolled', null, () => { this.store.put('projectMemoryLedger', this.profileId, null, this.fenceIdentity); return { enrolled: true }; });
   }
-  private loadDeletions(): void {
-    for (const path of [this.deletionPath, this.fencePath]) {
-    if (!existsSync(path)) continue;
+  private readDeletionLedger(path: string): { entries: Deletion[]; corrupt: boolean } {
     this.ordinaryLedger(path);
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     let data: string;
     try { this.ledgerIdentity(path, fd); data = readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
+    const entries: Deletion[] = [];
     for (const line of data.split('\n').filter(Boolean)) {
-      let entry: Deletion;
-      try { entry = z.strictObject({ profileId: z.string(), projectId: z.string(), accountId: z.string().nullable(), tombstone: memoryTombstoneV1Schema }).parse(JSON.parse(line)); }
-      catch { fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER'); }
-      const old = this.deletions.get(entry!.tombstone.itemId);
-      if (!old || old.tombstone.deletionRevision < entry!.tombstone.deletionRevision) this.deletions.set(entry!.tombstone.itemId, entry!);
-      else if (old.tombstone.deletionRevision === entry!.tombstone.deletionRevision) this.deletions.set(entry!.tombstone.itemId, { ...old, tombstone: memoryTombstoneV1Schema.parse({ ...old.tombstone,
-        sourceExclusions: [...new Map([...old.tombstone.sourceExclusions, ...entry!.tombstone.sourceExclusions].map(ref => [digest(ref), ref])).values()],
-        affectedDerivedArtifacts: [...new Set([...old.tombstone.affectedDerivedArtifacts, ...entry!.tombstone.affectedDerivedArtifacts])],
-        purgeStatus: old.tombstone.purgeStatus === 'COMPLETE' || entry!.tombstone.purgeStatus === 'COMPLETE' ? 'COMPLETE' : 'PENDING',
-      }) });
+      try { entries.push(z.strictObject({ profileId: z.string(), projectId: z.string(), accountId: z.string().nullable(), tombstone: memoryTombstoneV1Schema }).parse(JSON.parse(line))); }
+      catch { return { entries, corrupt: true }; }
     }
+    return { entries, corrupt: false };
+  }
+  private mergeDeletion(entry: Deletion): void {
+    const old = this.deletions.get(entry.tombstone.itemId);
+    if (!old || old.tombstone.deletionRevision < entry.tombstone.deletionRevision) this.deletions.set(entry.tombstone.itemId, entry);
+    else if (old.tombstone.deletionRevision === entry.tombstone.deletionRevision) this.deletions.set(entry.tombstone.itemId, { ...old, tombstone: memoryTombstoneV1Schema.parse({ ...old.tombstone,
+      sourceExclusions: [...new Map([...old.tombstone.sourceExclusions, ...entry.tombstone.sourceExclusions].map(ref => [digest(ref), ref])).values()],
+      affectedDerivedArtifacts: [...new Set([...old.tombstone.affectedDerivedArtifacts, ...entry.tombstone.affectedDerivedArtifacts])],
+      purgeStatus: old.tombstone.purgeStatus === 'COMPLETE' || entry.tombstone.purgeStatus === 'COMPLETE' ? 'COMPLETE' : 'PENDING',
+    }) });
+  }
+  private quarantineDamagedDeletionMirror(): void {
+    const suffix = `${stamp().replace(/[:.]/g, '-')}-${randomUUID()}`;
+    renameSync(this.deletionPath, `${this.deletionPath}.damaged-${suffix}`);
+    this.syncLedgerDirectory(this.deletionPath);
+  }
+  private deletionFenceEnrolled(): boolean {
+    return Boolean(this.fenceIdentity && digest(this.store.get('projectMemoryLedger', this.profileId)) === digest(this.fenceIdentity));
+  }
+  private loadDeletions(): void {
+    const fence = existsSync(this.fencePath) ? this.readDeletionLedger(this.fencePath) : { entries: [], corrupt: false };
+    // The sibling fence is authoritative. If it cannot be parsed, the local
+    // mirror cannot prove that the externally acknowledged history is complete.
+    if (fence.corrupt) fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER');
+    let mirrorEntries: Deletion[] = [], recoverMirror = false;
+    if (existsSync(this.deletionPath)) {
+      const mirror = this.readDeletionLedger(this.deletionPath);
+      if (mirror.corrupt) {
+        if (!this.deletionFenceEnrolled()) fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER');
+        this.quarantineDamagedDeletionMirror();
+        recoverMirror = true;
+      } else mirrorEntries = mirror.entries;
+    } else if (fence.entries.length && this.deletionFenceEnrolled()) {
+      // A restart after quarantine can observe no mirror at all. Rebuild only
+      // from the already validated, enrolled fence, without touching the fence.
+      recoverMirror = true;
     }
+    for (const entry of [...mirrorEntries, ...fence.entries]) this.mergeDeletion(entry);
+    if (recoverMirror) for (const entry of fence.entries) this.writeDeletion(this.deletionPath, entry);
     // The sibling fence survives SQLite-only and in-place whole-profile restoration.
     const missing = [...this.deletions.values()].filter(entry => entry.profileId === this.profileId).map(entry => this.reconcileArtifacts(entry));
     if (missing.length) this.store.internal('project.memory.deletions.reconciled', null, () => {
@@ -234,7 +262,7 @@ export class ProjectMemory {
         const grant = source?.fileGrant && this.store.get<ResourceGrant>('resource', source.fileGrant.resourceId);
         if (!grant || grant.threadId !== ref.ownerThreadId || !['project', 'file'].includes(grant.kind) || !grant.identity || !physicalMatches({path: grant.path, identity: grant.identity}, grant.kind === 'file' ? 'file' : 'directory') || digest(grant) !== source!.fileGrant!.grantDigest) return false;
       }
-      return !!source && digest(source.ref) === digest(ref) && source.projectIdentity === access.projectIdentity && source.accountId === access.accountId && sha256(source.content) === ref.digest;
+      return !!source && digest(source.ref) === digest(ref) && source.projectIdentity === access.projectIdentity && source.accountId === access.accountId && sha256Hex(source.content) === ref.digest;
     } catch { return false; }
   }
   private saveSource(access: MemoryAccess, source: MemorySourceSnapshot): MemorySourceRefV1 {
@@ -264,7 +292,7 @@ export class ProjectMemory {
     this.requireEnabled(access); const message = this.store.get<Message>('message', messageId);
     if (!message || message.role === 'activity') fail('This exact source message is unavailable.', 'NOT_FOUND');
     this.settled(access, message!.threadId);
-    const ref = memorySourceRefV1Schema.parse({ ownerThreadId: message!.threadId, sourceKind: 'MESSAGE', sourceId: message!.id, sourceRevision: digest({ role: message!.role, createdAt: message!.createdAt, content: message!.content }), capturedSeq: this.store.sequence, digest: sha256(message!.content), observedStatus: message!.role === 'assistant' ? 'PROPOSED' : 'REPORTED' });
+    const ref = memorySourceRefV1Schema.parse({ ownerThreadId: message!.threadId, sourceKind: 'MESSAGE', sourceId: message!.id, sourceRevision: digest({ role: message!.role, createdAt: message!.createdAt, content: message!.content }), capturedSeq: this.store.sequence, digest: sha256Hex(message!.content), observedStatus: message!.role === 'assistant' ? 'PROPOSED' : 'REPORTED' });
     return this.saveSource(access, { ref, projectIdentity: access.projectIdentity, accountId: access.accountId, content: message!.content, label: `${message!.role} message ${message!.id}` });
   }
   async captureFile(access: MemoryAccess, resourceId: string, relativePath?: string): Promise<MemorySourceRefV1> {
@@ -275,7 +303,7 @@ export class ProjectMemory {
     this.assertAccess(access); this.settled(access, access.threadId);
     if (digest(resource) !== digest(this.store.get('resource', resourceId))) fail('The file grant changed.', 'CAPABILITY_DENIED');
     let content: string; try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { fail('Only UTF-8 source files can be retained.'); }
-    const ref = memorySourceRefV1Schema.parse({ ownerThreadId: access.threadId, sourceKind: 'FILE', sourceId: `${resourceId}:${relativePath ?? ''}`, sourceRevision: sha256(content!), capturedSeq: this.store.sequence, digest: sha256(content!), observedStatus: 'OBSERVED' });
+    const ref = memorySourceRefV1Schema.parse({ ownerThreadId: access.threadId, sourceKind: 'FILE', sourceId: `${resourceId}:${relativePath ?? ''}`, sourceRevision: sha256Hex(content!), capturedSeq: this.store.sequence, digest: sha256Hex(content!), observedStatus: 'OBSERVED' });
     return this.saveSource(access, { ref, projectIdentity: access.projectIdentity, accountId: access.accountId, content: content!, label: relativePath ?? resource!.label, fileGrant: { resourceId, grantDigest: digest(resource) } });
   }
   propose(access: MemoryAccess, input: { kind: MemoryItemV1['kind']; text: string; sourceRefs: MemorySourceRefV1[]; expiresAt?: string | null; sensitivity?: MemoryItemV1['sensitivity'] }, assertedBy: MemoryItemV1['assertedBy']): MemoryItemV1 {
@@ -375,7 +403,7 @@ export class ProjectMemory {
         const content = captured.text;
         if (!content.trim() || memoryContainsSecret(content) || Buffer.byteLength(content) > LIMITS.sourceBytes) continue;
         const ref = memorySourceRefV1Schema.parse({ownerThreadId: access.threadId, sourceKind: 'FILE', sourceId: 'source-capture:' + captured.captureId,
-          sourceRevision: captured.source.sourceRevision, capturedSeq: this.store.sequence, digest: sha256(content), observedStatus: 'OBSERVED'});
+          sourceRevision: captured.source.sourceRevision, capturedSeq: this.store.sequence, digest: sha256Hex(content), observedStatus: 'OBSERVED'});
         if (this.sourceExcluded(access, ref)) continue;
         const snapshot = {ref, projectIdentity: access.projectIdentity, accountId: access.accountId, content,
           label: `${captured.label} (lines ${captured.source.range.startLine}-${captured.source.range.endLine})`};
@@ -404,7 +432,7 @@ export class ProjectMemory {
   publishExtraction(cut: MemoryExtractionCut, candidates: unknown, modelId: string): MemoryExtractionResult {
     this.assertExtractionCut(cut);
     const key = digest({projectIdentity: cut.access.projectIdentity, accountId: cut.access.accountId, sourceRunId: cut.sourceRunId});
-    const result = validateMemoryExtraction({...cut, tombstones: this.tombstones(cut.access)}, candidates, {assertedBy: 'model:' + sha256(modelId).slice(0, 32), observedAt: stamp()});
+    const result = validateMemoryExtraction({...cut, tombstones: this.tombstones(cut.access)}, candidates, {assertedBy: 'model:' + sha256Hex(modelId).slice(0, 32), observedAt: stamp()});
     if (this.store.get('projectMemoryExtraction', key)) return {...result, items: [], unresolvedWork: []};
     if (result.items.some(item => item.kind === 'PREFERENCE')) fail('Reusable preferences require an authenticated user confirmation.', 'MEMORY_PREFERENCE_CONFIRMATION_REQUIRED');
     if (this.rows(cut.access).length + this.tombstones(cut.access).length + result.items.length > LIMITS.items) fail('Project memory is full.');

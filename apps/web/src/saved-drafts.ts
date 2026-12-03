@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
 import {skillReferenceSchema,type SkillReference} from '../../../packages/contracts/skill-catalog';
 import {terminalExcerptSchema,type TerminalExcerpt,excerptDraftKey} from './terminal-excerpts';
 import {journalCompareAndSwapMany,journalReadRecord,journalEntries,journalSubscribeEntries,type JournalRecord} from './journal';
@@ -6,11 +7,10 @@ import {skillDraftKey,readSkillBindings} from './composer-skill-drafts';
 import {SAVED_DRAFT_MAX_COUNT,SAVED_DRAFT_MAX_BYTES,SAVED_DRAFT_IDLE_MS,TERMINAL_EXCERPT_MAX_BYTES,TERMINAL_EXCERPT_MAX_COUNT} from './draft-limits';
 import {logicalOwnerV1Schema,sameLogicalOwner,type LogicalOwnerV1} from '../../../packages/contracts/source-selection';
 import {parseSourceDraftMetadata,sourceDraftKey,type SourceDraftState} from './workbench-recovery';
-export {SAVED_DRAFT_MAX_COUNT,SAVED_DRAFT_MAX_BYTES} from './draft-limits';
 const id=z.string().min(1).max(240),encoder=new TextEncoder();
 const savedDraftOwnerSchema=z.object({profileId:id,accountId:id.nullable(),threadId:id,projectId:id.nullable(),workingCopyId:id.nullable()}).strict();
 export type SavedDraftOwner=z.infer<typeof savedDraftOwnerSchema>;
-const referenceId=z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/),binding=z.string().regex(/^[a-f0-9]{64}$/);
+const referenceId=z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/),binding=Sha256Hex;
 const draftResourceRefSchema=z.strictObject({resourceId:referenceId,binding});
 // Legacy hints remain inspectable; only the distinct host-issued binding can enter validation.
 const resourceRefSchema=z.union([draftResourceRefSchema,z.strictObject({resourceId:id,identity:z.string().max(2048).optional()})]);
@@ -25,6 +25,15 @@ const savedDraftSchema=z.object({version:z.literal(1),id:z.string().uuid(),name:
 export type SavedDraft=z.infer<typeof savedDraftSchema>;
 export interface SavedDraftLibrary {version:1;owner:SavedDraftOwner;records:SavedDraft[]}
 export const savedDraftOwnerKey=(owner:SavedDraftOwner)=>{const o=savedDraftOwnerSchema.parse(owner);return JSON.stringify([o.profileId,o.accountId,o.threadId,o.projectId,o.workingCopyId]);};
+export type SavedDraftSlotState='no-thread'|'loading'|'retry'|'ready';
+export interface SavedDraftSlotContext {loading:boolean;error:string;context:{project:{id:string};workingCopy?:{id:string};threadId?:string}|null}
+export function savedDraftSlotState(thread:{id:string;projectId?:string|null;workspaceId?:string|null}|undefined,project:SavedDraftSlotContext):SavedDraftSlotState{
+ if(!thread)return 'no-thread';
+ if(!thread.projectId)return 'ready';
+ if(project.loading)return 'loading';
+ if(project.error||project.context?.project.id!==thread.projectId||project.context.threadId!==thread.id||(project.context.workingCopy?.id??null)!==(thread.workspaceId??null))return 'retry';
+ return 'ready';
+}
 export const savedDraftLibraryKey=(owner:SavedDraftOwner)=>'saved-drafts:'+savedDraftOwnerKey(owner);
 export function readSavedDraftLibrary(value:unknown,owner:SavedDraftOwner):SavedDraftLibrary{
  const parsed=value===undefined?{version:1 as const,owner:savedDraftOwnerSchema.parse(owner),records:[]}:z.object({version:z.literal(1),owner:savedDraftOwnerSchema,records:z.array(savedDraftSchema)}).strict().parse(value);

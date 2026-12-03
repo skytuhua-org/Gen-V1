@@ -3,7 +3,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DEFAULT_PREFERENCES, getPreferences} from '../packages/contracts/preferences';
-import {KEYBOARD_BINDINGS, KEYBOARD_SCOPES, PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, ariaKeyShortcuts, ariaShortcut, bindingChords, chordFor, chordNeedsModifier, findChordConflict, readChord, shortcutKeys, shortcutPlatform, type KeyboardBinding} from '../apps/web/src/keyboard-bindings';
+import {KEYBOARD_BINDINGS, KEYBOARD_SCOPES, PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, RESERVED_CHORDS, ariaKeyShortcuts, ariaShortcut, bindingChords, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, readChord, shortcutKeys, shortcutPlatform, type KeyboardBinding} from '../apps/web/src/keyboard-bindings';
 import {KeyboardReference} from '../apps/web/src/KeyboardReference';
 import {SettingsView} from '../apps/web/src/Settings';
 import type {SettingsData} from '../apps/web/src/settings-data';
@@ -47,8 +47,10 @@ function unregistered(binding: KeyboardBinding, text: string): string | null {
 /** Native control behavior rather than an app chord: these keys move focus or are recorded, never dispatched as a shortcut. */
 const NATIVE_KEYS: Record<string, readonly string[]> = {
   'apps/web/src/App.tsx': ['enter', 'tab', 'arrowup', 'arrowdown'],
-  'apps/web/src/TerminalBody.tsx': ['tab'],
-  'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift'],
+  'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup'],
+  'apps/web/src/TerminalBody.tsx': ['tab', 'enter', 'escape'],
+  'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift', 'backspace', 'delete', 'enter', ' '],
+  'packages/ui-shell/Toast.tsx': ['escape'],
 };
 
 /** Every key literal and preference id the scanned modules register, so a chord no binding declares is reported. */
@@ -132,6 +134,8 @@ describe('keyboard binding registry', () => {
     expect(shortcutKeys('Ctrl+Shift+O', 'mac')).toBe('⌘⇧O');
     expect(shortcutKeys('Shift+ArrowUp', 'mac')).toBe('⇧↑');
     expect(shortcutKeys('Alt+ArrowDown', 'other')).toBe('Alt+↓');
+    expect(shortcutKeys('Alt+Enter', 'other')).toBe('Alt+↩');
+    expect(shortcutKeys('Alt+Enter', 'mac')).toBe('⌥↩');
     expect(shortcutKeys('Ctrl+Comma', 'other')).toBe('Ctrl+,');
     expect(shortcutKeys('Escape', 'other')).toBe('Esc');
     expect(shortcutKeys('Home', 'other')).toBe('Home');
@@ -149,6 +153,7 @@ describe('keyboard binding registry', () => {
     expect(shortcutPlatform({userAgent: 'Mozilla/5.0 (iPhone)'})).toBe('mac');
   });
   it('keeps the sidebar announcement derived from the registry', () => {
+    expect(source('apps/web/src/ShellSidebar.tsx')).not.toContain('Alt Enter');
     expect(ariaKeyShortcuts(['thread-place', 'thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+Enter Alt+ArrowUp Alt+ArrowDown');
     expect(ariaKeyShortcuts(['thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+ArrowUp Alt+ArrowDown');
   });
@@ -217,5 +222,22 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(findChordConflict('Ctrl+7', 'threadSidebar3')).toBe('Sidebar thread 7');
     expect(findChordConflict('Alt+7', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('Ctrl+K', 'threadSidebar3')).toBe('Search threads');
+  });
+});
+
+describe('isReservedChord', () => {
+  it('rejects every chord the browser keeps for itself', () => {
+    for (const chord of RESERVED_CHORDS) expect(isReservedChord(chord), chord).toBe(true);
+    for (const chord of ['F5', 'Ctrl+W', 'Ctrl+3', 'Meta+9', 'Ctrl+Tab', 'Alt+ArrowLeft', 'Ctrl+Shift+R']) expect(isReservedChord(chord), chord).toBe(true);
+    expect(RESERVED_CHORDS).toContain('Ctrl+1');
+    expect(RESERVED_CHORDS).toContain('Meta+9');
+  });
+  it('normalizes modifier order and case before comparing', () => {
+    expect(isReservedChord('Shift+Ctrl+W')).toBe(true);
+    expect(isReservedChord('ctrl+w')).toBe(true);
+    expect(isReservedChord('META+r')).toBe(true);
+  });
+  it('keeps deliverable chords bindable', () => {
+    for (const chord of ['Ctrl+K', 'Alt+Enter', 'Shift+F5', 'Ctrl+Shift+P', 'Alt+K', 'Ctrl+,']) expect(isReservedChord(chord), chord).toBe(false);
   });
 });

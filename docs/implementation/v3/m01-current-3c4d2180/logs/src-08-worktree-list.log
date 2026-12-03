@@ -1,0 +1,17 @@
+argv: ["git", "worktree", "list", "--porcelain"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: git
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+worktree C:/Users/Administrator/repos/Gen-V1
+HEAD 55b5e407f0545820a520a82478b3d497ebe043a3
+branch refs/heads/main
+
+worktree C:/Users/Administrator/repos/Gen-V1-m01-current
+HEAD 3c4d2180edbea46e18d4bbf919309563ea5db24f
+branch refs/heads/agent/m01-current-evidence
+
+
+--- stderr ---

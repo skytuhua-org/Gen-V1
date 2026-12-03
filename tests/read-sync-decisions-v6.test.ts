@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -15,9 +16,6 @@ import { HarnessError } from '../packages/contracts/index.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const ISO = new Date(1_700_000_000_000).toISOString();
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -185,7 +183,7 @@ it('M17-D06 offline replay: saved unsent text never executes; TLS failure has no
   const before = store.sequence;
   expect(await client.sync(online)).toBe('SYNCED');   // reconnect with the saved draft
   expect(client.drafts.get('t1')).toBe('ship it now');
-  expect(client.submitDraft('t1').submitted).toBe(false);
+  expect((await client.submitDraft('t1', { modelId: 'test/model' })).submitted).toBe(false);
   // Nothing durable was admitted by reconnect or by the draft itself.
   expect(store.sequence).toBe(before);
   // A transport that cannot prove TLS+client-auth is never built as plain HTTP.

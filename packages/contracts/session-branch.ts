@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 /** M14 contracts: branchable sessions and inert history imports.
  * A branch action never mutates source history, files, approvals, native
  * sessions or remote effects. ArchiveV1 is the only admitted import format;
  * imported content is inert historical data and grants no authority. */
 
-const branchIntentSchema = z.enum(['INSPECT', 'START_NEW_WITH_QUOTE', 'FORK_CONVERSATION']);
-export type BranchIntent = z.infer<typeof branchIntentSchema>;
+const branchIntentV1Schema = z.enum(['INSPECT', 'START_NEW_WITH_QUOTE', 'FORK_CONVERSATION']);
+export type BranchIntent = z.infer<typeof branchIntentV1Schema>;
 
 export const branchModelBindingV1Schema = z.strictObject({
   modelId: z.string().min(1).max(200),
@@ -17,12 +18,53 @@ export type BranchModelBindingV1 = z.infer<typeof branchModelBindingV1Schema>;
 /** Host-captured immutable cut. `sequence` is the host event-log position at
  * capture time; `revisionDigest` binds the ordered [id:revision] message set.
  * It never claims a native engine checkpoint. */
-export const sourceCutV1Schema = z.strictObject({
+const sourceCutV1Schema = z.strictObject({
   sequence: z.number().int().nonnegative(),
   messageCount: z.number().int().nonnegative(),
-  revisionDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  revisionDigest: Sha256Hex,
 });
 export type SourceCutV1 = z.infer<typeof sourceCutV1Schema>;
+
+/** BranchRequestV1 is host-constructed from the authoritative command owner
+ * and immutable host cut. Clients never invent the cut or source identity. */
+const branchRequestIntentV1Schema = z.enum(['INSPECT', 'FORK_CONVERSATION']);
+export const branchRequestV1Schema = z.strictObject({
+  version: z.literal(1),
+  sourceThreadId: z.string().min(1).max(200),
+  sourceCut: sourceCutV1Schema,
+  nativeCheckpointRef: z.string().max(512).nullable(),
+  requestedModelBinding: branchModelBindingV1Schema.nullable(),
+  intent: branchRequestIntentV1Schema,
+});
+export type BranchRequestV1 = z.infer<typeof branchRequestV1Schema>;
+
+const historicalCursorOwnerV1Schema = z.strictObject({
+  threadId: z.string().min(1).max(200),
+  projectId: z.string().max(200).nullable(),
+  accountId: z.string().max(200).nullable().optional(),
+  kind: z.enum(['main', 'side']).optional(),
+  sideParentId: z.string().max(200).nullable().optional(),
+});
+
+const historicalCursorFiltersV1Schema = z.strictObject({
+  recordKind: z.enum(['capture', 'import']),
+  recordId: z.string().min(1).max(240),
+  roles: z.array(z.enum(['user', 'assistant', 'system', 'tool', 'activity'])).max(5).optional(),
+});
+
+/** HistoricalCursorV1. The complete tuple is inside the signed cursor payload:
+ * owner, source session, immutable snapshot upper sequence, query/filter
+ * identity, cursor position and schema version. A cursor minted for another
+ * owner, record, cut or filter is invalid even if its signature is valid. */
+export const historicalCursorV1Schema = z.strictObject({
+  schemaVersion: z.literal(1),
+  owner: historicalCursorOwnerV1Schema,
+  sourceSession: z.string().min(1).max(240),
+  snapshotUpperSequence: z.number().int().nonnegative(),
+  filters: historicalCursorFiltersV1Schema,
+  position: z.number().int().nonnegative(),
+});
+export type HistoricalCursorV1 = z.infer<typeof historicalCursorV1Schema>;
 
 
 /** A fork's native ability is SUPPORTED only with tested adapter runtime
@@ -57,6 +99,7 @@ export const ARCHIVE_V1_LIMITS = Object.freeze({
   maxAttachmentRefBytes: 512,
   maxImportWarnings: 256,
   maxProvenanceBytes: 64 * 1024,
+  maxProvenanceDepth: 256,
 });
 
 const archiveV1RoleSchema = z.enum(['user', 'assistant', 'system', 'tool']);
@@ -114,6 +157,7 @@ export const importedConversationV1Schema = z.strictObject({
   exportedAt: z.string().min(1).max(64),
   messages: z.array(importedMessageV1Schema),
   attachmentOmissions: z.number().int().nonnegative(),
+  commitSequence: z.number().int().nonnegative(),
   provenance: z.record(z.string().min(1).max(200), z.unknown()).optional(),
   importWarnings: z.array(z.string().max(1000)).max(ARCHIVE_V1_LIMITS.maxImportWarnings).optional(),
 });
@@ -129,10 +173,11 @@ export const importStagingV1Schema = z.strictObject({
     projectId: z.string().max(200).nullable(),
   }),
   ownerKey: z.string().min(1).max(200),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  digest: Sha256Hex,
   document: archiveV1DocumentSchema,
   secretFields: z.number().int().nonnegative(),
   blocked: z.boolean(),
+  scrubbed: z.boolean(),
   createdAt: z.string().min(1).max(64),
 });
 export type ImportStagingV1 = z.infer<typeof importStagingV1Schema>;
@@ -147,7 +192,7 @@ export const importReceiptV1Schema = z.strictObject({
   ownerKey: z.string().min(1).max(200),
   threadId: z.string().min(1).max(200),
   projectId: z.string().max(200).nullable(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  digest: Sha256Hex,
   conversations: z.number().int().nonnegative(),
   messageCount: z.number().int().nonnegative(),
   committedAt: z.string().min(1).max(64),
@@ -170,7 +215,7 @@ const sessionCaptureMessageV1Schema = z.strictObject({
   role: z.enum(['user', 'assistant', 'activity']),
   createdAt: z.string().min(1).max(64),
   runId: z.string().max(200).nullable(),
-  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  revision: Sha256Hex,
   content: z.string(),
 });
 export type SessionCaptureMessageV1 = z.infer<typeof sessionCaptureMessageV1Schema>;
@@ -208,7 +253,7 @@ export type SessionCaptureV1 = z.infer<typeof sessionCaptureV1Schema>;
 export const sessionBranchV1Schema = z.strictObject({
   version: z.literal(1),
   branchId: z.string().min(1).max(200),
-  intent: branchIntentSchema,
+  intent: branchIntentV1Schema,
   parentThreadId: z.string().min(1).max(200),
   childThreadId: z.string().min(1).max(200).nullable(),
   sourceCut: sourceCutV1Schema,
@@ -251,7 +296,7 @@ export const importPreviewV1Schema = z.strictObject({
   version: z.literal(1),
   format: z.literal('ArchiveV1'),
   importId: z.string().min(1).max(200),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  digest: Sha256Hex,
   source: z.strictObject({
     sourceProduct: z.string().max(200),
     exportedAt: z.string().max(64),

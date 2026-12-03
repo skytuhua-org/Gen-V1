@@ -111,18 +111,33 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
       return route.fulfill({json: {commandId: command.id, eventSeq: snapshot.seq, result: splitLayout}});
     }
     if (path === '/api/workspace') return route.fulfill({json: {projects: [], state: {version: 1, revision: 0, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}}});
+    const workbench = path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
+    if (workbench) {
+      const ownerThread = snapshot.threads.find(thread => thread.id === decodeURIComponent(workbench[1]!));
+      const logicalOwner = {threadId: decodeURIComponent(workbench[1]!), projectId: ownerThread?.projectId ?? null, workspaceId: ownerThread?.workspaceId ?? null};
+      return route.fulfill({json: workbench[2] ? {logicalOwner, inputs: []} : {logicalOwner, enabled: false, sources: [], sourceCapabilities: []}});
+    }
+    if (path.startsWith('/api/session-branches/')) return route.fulfill({json: {enabled: {branch: false, import: false}, capabilities: {inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: []}, captures: [], branch: null, children: [], imports: []}});
     if (path !== '/api/commands') return route.fulfill({ status: 404 });
-    const command = route.request().postDataJSON() as HostCommand; commands.push(command);
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type !== 'settings.update') commands.push(command);
     let result: unknown = {};
     if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}};
+    if (command.type === 'thread.mode') snapshot.threads[0].mode = command.payload.mode as typeof snapshot.threads[number]['mode'];
     if (command.type === 'state.save') { snapshot.userStates[0].values = command.payload.values as Record<string, unknown>; snapshot.userStates[0].revision++; result = snapshot.userStates[0]; }
-    if (command.type === 'action.submit') result = await action?.(command) ?? {};
+    if (command.type === 'action.submit') {
+      try { result = await action?.(command) ?? {}; }
+      catch (cause) {
+        return route.fulfill({ status: 500, json: { error: { code: 'ACTION_REJECTED', message: cause instanceof Error ? cause.message : 'The action was rejected.' } } });
+      }
+    }
     snapshot.seq++;
     const event = command.type === 'settings.update' ? settingsEvent() : undefined;
+    // The real host can deliver an accepted settings event before the command
+    // response settles. Publish fixture observability only after that event
+    // dispatch completes so a test cannot finish while it is still in flight.
+    if (event) { await broadcast(event); commands.push(command); }
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result } });
-    // The real host broadcasts accepted settings writes to every snapshot subscriber
-    // (embedded conversations included); mirror that so tests see the same propagation.
-    if (event) await broadcast(event);
   });
   return {
     commands, snapshot,

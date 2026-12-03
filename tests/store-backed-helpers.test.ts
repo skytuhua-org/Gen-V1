@@ -7,6 +7,7 @@ import { Store } from '../packages/storage/store.ts';
 import { MEMORY_LIMITS, changeTaskMemory, taskMemories, taskMemoryContext } from '../packages/core/task-memory.ts';
 import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
 import { SKILL_LEARNING_POLICY, learningReviewPrompt, searchSessions } from '../packages/core/learning-context.ts';
+import { memoryContainsSecret } from '../packages/core/memory-publication.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const fn of cleanups.splice(0)) fn(); });
@@ -25,6 +26,7 @@ const thread = (over: Partial<Thread> = {}): Thread => ({
 });
 const message = (id: string, content: string, role: Message['role'] = 'user', threadId = 'thread-a'): Message =>
   ({ id, threadId, role, content, createdAt: 't', runId: null });
+const credentialPlaceholder = 'access_token=synthetic-documentation-placeholder';
 
 describe('task memory', () => {
   it('saves, reads and contexts notes sorted by key', () => {
@@ -70,6 +72,27 @@ describe('task memory', () => {
       write('t', () => { expect(code(() => changeTaskMemory(store, 'thread-a', 'save', { key: 'k', content, baseRevision: 0 }, 'agent'))).toBe('INVALID_MEMORY'); });
     }
     write('t', () => { expect((changeTaskMemory(store, 'thread-a', 'save', { key: 'k', content: 'x'.repeat(MEMORY_LIMITS.entryBytes), baseRevision: 0 }, 'agent') as TaskMemory).key).toBe('k'); });
+  });
+  it('rejects notes matching the shared credential screen before persistence', () => {
+    const { store, write } = fixture();
+    expect(memoryContainsSecret(credentialPlaceholder)).toBe(true);
+    const save = () => write('t', () => changeTaskMemory(store, 'thread-a', 'save', {
+      key: 'k', content: credentialPlaceholder, baseRevision: 0,
+    }, 'agent'));
+    expect(code(save)).toBe('INVALID_MEMORY');
+    expect(taskMemories(store, 'thread-a')).toEqual([]);
+  });
+  it('redacts an older stored note in model context without changing the row', () => {
+    const { store, write } = fixture();
+    const content = 'Example uses ' + credentialPlaceholder;
+    const note: TaskMemory = {
+      id: 'thread-a:k', threadId: 'thread-a', key: 'k', content, revision: 1, author: 'user', updatedAt: 't',
+    };
+    write('legacy.fixture', () => store.put('taskMemory', note.id, note.threadId, note));
+    expect(JSON.parse(taskMemoryContext(store, 'thread-a')!)).toEqual([
+      { key: 'k', content: 'Example uses [redacted credential]' },
+    ]);
+    expect(taskMemories(store, 'thread-a')).toEqual([note]);
   });
   it('bounds the entry count and total byte budget', () => {
     const { store, write } = fixture();
@@ -190,6 +213,14 @@ describe('searchSessions', () => {
     expect(row.content).not.toContain(secret);
     expect(row.content).toContain('[redacted credential]');
   });
+  it('applies the shared credential screen to session excerpts', () => {
+    const { store, write } = fixture();
+    const text = 'Example uses ' + credentialPlaceholder + ' and ordinary notes.';
+    write('t', () => store.put('message', 'm1', 'thread-a', message('m1', text)));
+    const result = searchSessions(store, { query: 'example' });
+    expect(result.matches[0]?.content).toBe('Example uses [redacted credential] and ordinary notes.');
+    expect(store.get<Message>('message', 'm1')?.content).toBe(text);
+  });
   it('returns an empty match list for absent terms', () => {
     const { store, write } = fixture();
     seed(store, write);
@@ -197,7 +228,28 @@ describe('searchSessions', () => {
   });
 });
 
+  it('excludes malformed and nonconforming stored rows from recall matches', () => {
+    const { store, write } = fixture();
+    write('t', () => {
+      store.put('message', 'm1', 'thread-a', message('m1', 'valid fox evidence', 'user'));
+      store.put('message', 'bad-shape', 'thread-a', { threadId: 'thread-a', role: 'user', content: 'fox with missing id', createdAt: 't', runId: null });
+      store.put('message', 'bad-json', 'thread-a', message('bad-json', 'placeholder', 'user'));
+    });
+    store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-json'").run();
+    expect(searchSessions(store, { query: 'fox' }).matches.map(row => row.messageId)).toEqual(['m1']);
+    expect(store.get<Message>('message', 'm1')?.content).toBe('valid fox evidence');
+  });
+
 describe('learningReviewPrompt', () => {
+  it('applies the shared credential screen to the learning transcript', () => {
+    const { store, write } = fixture();
+    const text = 'Example uses ' + credentialPlaceholder + ' and ordinary notes.';
+    write('t', () => store.put('message', 'm1', 'thread-a', message('m1', text)));
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
+    expect(prompt).toContain('Example uses [redacted credential] and ordinary notes.');
+    expect(prompt).not.toContain(credentialPlaceholder);
+    expect(store.get<Message>('message', 'm1')?.content).toBe(text);
+  });
   it('quotes recent messages and operations with redaction', () => {
     const { store, write } = fixture();
     write('t', () => {
@@ -214,6 +266,24 @@ describe('learningReviewPrompt', () => {
     expect(prompt).not.toContain('heartbeat');
     expect(prompt).not.toContain('sk-' + 'b'.repeat(25));
     expect(prompt).toContain('[redacted credential]');
+  });
+  it('excludes malformed and nonconforming stored rows from review evidence', () => {
+    const { store, write } = fixture();
+    write('t', () => {
+      store.put('message', 'm1', 'thread-a', message('m1', 'valid review evidence', 'user'));
+      store.put('message', 'bad-message-shape', 'thread-a', { id: 'bad-message-shape', threadId: 'thread-a', role: 'user', content: 42, createdAt: 't', runId: null });
+      store.put('message', 'bad-message-json', 'thread-a', message('bad-message-json', 'placeholder', 'user'));
+      store.put('operation', 'o1', 'thread-a', { id: 'o1', kind: 'write', status: 'succeeded', description: 'valid operation evidence' });
+      store.put('operation', 'bad-operation-shape', 'thread-a', { id: 'bad-operation-shape', kind: 'write', description: 'nonconforming operation evidence' });
+      store.put('operation', 'bad-operation-json', 'thread-a', { id: 'bad-operation-json', kind: 'write', status: 'succeeded', description: 'placeholder' });
+    });
+    store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-message-json'").run();
+    store.db.prepare("UPDATE entities SET body='not json' WHERE kind='operation' AND id='bad-operation-json'").run();
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, '');
+    expect(prompt).toContain('valid review evidence');
+    expect(prompt).toContain('valid operation evidence');
+    expect(prompt).not.toContain('nonconforming operation evidence');
+    expect(store.get<Message>('message', 'm1')?.content).toBe('valid review evidence');
   });
   it('drops oldest messages until the packet fits the byte budget', () => {
     const { store, write } = fixture();

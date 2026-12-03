@@ -43,6 +43,7 @@ export interface WorkbenchModuleRead {
 export interface SourceWorkbenchHostReaders {
   readonly requestContextEnabled?: () => boolean;
   readonly readMemoryModule?: (owner: Readonly<LogicalOwnerV1 & {projectId: string}>) => Promise<WorkbenchModuleRead>;
+  readonly readVerificationCurrent?: (threadId: string) => Promise<{readonly environmentId: string; readonly recipeDigest: string} | null>;
 }
 const locatorOf = (source: SelectedSourceV1): SourceLocatorV1 => {
   if (source.kind === 'MESSAGE') return {kind: source.kind, sourceId: source.sourceId};
@@ -492,8 +493,10 @@ export class SourceWorkbench {
     // effect changes cannot leave an earlier green cut in the returned model.
     const currentThread = this.store.get<Thread>('thread', threadId), declaration = this.store.get<VerificationDeclarationV1>('verificationDeclaration', threadId);
     const verificationItems: WorkbenchEvidenceItemV1[] = [];
+    const managedVerification = this.store.get('verificationManaged', threadId);
+    const verificationBasis = declaration && managedVerification && this.hostReaders.readVerificationCurrent ? await this.hostReaders.readVerificationCurrent(threadId) : null;
     let current: {codeDigest: string; dependencyDigest: string; environmentId: string} | null = null;
-    if (declaration) try {assertVerificationSourceRoot(this.store, threadId, declaration.rootPath); current = {codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles), dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles), environmentId: declaration.environmentId};} catch {/* Unknown freshness remains unknown. */}
+    if (declaration && (!managedVerification || verificationBasis)) try {assertVerificationSourceRoot(this.store, threadId, declaration.rootPath); current = {codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles), dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles), environmentId: verificationBasis?.environmentId ?? declaration.environmentId};} catch {/* Unknown freshness remains unknown. */}
     const observations: CheckObservationV1[] = [], checkRows=latest('checkObservation',101), visualRows=latest('visualObservation',101);
     // One extra row proves whether the displayed cut is complete. A bound
     // failure outside that cut must never disappear into a Verified summary.

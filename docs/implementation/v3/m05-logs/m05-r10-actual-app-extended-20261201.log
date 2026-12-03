@@ -1,0 +1,17 @@
+
+Running 10 tests using 1 worker
+
+  ok  1 tests\e2e\project-memory-host.spec.ts:184:1 › R10-M05 empty review tabs, composition guard and composer draft use the actual App surface (28.1s)
+  ok  2 tests\e2e\project-memory-host.spec.ts:283:1 › R10-M05 denied mutation preserves a dirty source-selection draft without mutation (27.5s)
+  ok  3 tests\e2e\project-memory-host.spec.ts:358:1 › R10-M05 loading refresh keeps controls honest and invalidates the earlier read (27.6s)
+  ok  4 tests\e2e\project-memory-host.spec.ts:441:1 › R10-M05 closing during a held source detail cannot publish the late response (27.1s)
+  ok  5 tests\e2e\project-memory-host.spec.ts:494:1 › R10-M05 IME editor input and same-owner draft survive review navigation (33.6s)
+  ok  6 tests\e2e\project-memory-host.spec.ts:626:1 › R10-M05 offline retry preserves a same-owner unsent correction through the real host boundary (31.2s)
+  ok  7 tests\e2e\project-memory-host.spec.ts:704:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft (37.5s)
+  ok  8 tests\e2e\project-memory-host.spec.ts:806:3 › R10-M05 unavailable capability › default-off review keeps the disabled reason and permitted actions keyboard reachable (16.2s)
+  ok  9 tests\e2e\project-memory-host.spec.ts:1566:1 › real concurrent user corrections stay out of recall until explicitly resolved and expire immediately (51.7s)
+  ok 10 tests\e2e\project-memory-host.spec.ts:1756:1 › rejected proposals remain excluded from real submissions and survive host restart with their source intact (52.7s)
+
+  Slow test file: tests\e2e\project-memory-host.spec.ts (5.6m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  10 passed (5.6m)
