@@ -26,7 +26,7 @@ export function toElectronAccelerator(chord:string):string|null {
  if(!isFunction&&!modifiers.some(modifier=>modifier==='ctrl'||modifier==='alt'||modifier==='meta'))return null;
  return [...modifiers.map(modifier=>QUICK_ASK_MODIFIERS[modifier]),keyName].join('+');
 }
-export const QUICK_ASK_HEIGHT={min:72,max:280} as const;
+const QUICK_ASK_HEIGHT={min:72,max:280} as const;
 export function clampQuickAskHeight(value:unknown):number {
  if(!Number.isSafeInteger(value)||(value as number)<QUICK_ASK_HEIGHT.min||(value as number)>QUICK_ASK_HEIGHT.max)throw Error('Invalid quick-ask height.');
  return value as number;

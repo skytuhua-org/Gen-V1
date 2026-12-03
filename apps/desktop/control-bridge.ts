@@ -29,7 +29,7 @@ import {CONTROL_GRANT_TTL_MS} from '../../packages/contracts/interactive-control
  * dispatch stays UNSUPPORTED this milestone (no proven selected-target
  * delivery): only observation/capture register for 'native-window'. */
 
-export interface ControlBridgeError extends Error { code?: string }
+interface ControlBridgeError extends Error { code?: string }
 function fail(code: string, message: string): never {
   const error: ControlBridgeError = new Error(message);
   error.code = code;

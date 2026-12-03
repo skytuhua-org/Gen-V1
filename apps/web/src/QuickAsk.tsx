@@ -17,7 +17,7 @@ export interface QuickAskPending { commandId: string; content: string; target: Q
 
 export const quickAskDefaultTarget = (open: QuickAskOpen): QuickAskTarget => open.target === 'current' && open.currentThreadSendable ? 'current' : 'new';
 export const quickAskSendable = (open: QuickAskOpen | null | undefined, thread: Thread | undefined): boolean => Boolean(open?.currentThreadId && open.currentThreadSendable && thread);
-export const quickAskSubmitKey = (sendShortcut: string, event: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean =>
+const quickAskSubmitKey = (sendShortcut: string, event: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean =>
   event.key === 'Enter' && !event.shiftKey && (sendShortcut === 'enter' || event.ctrlKey || event.metaKey);
 export const quickAskKeyAction = (sendShortcut: string, event: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): 'hide' | 'send' | null =>
   event.key === 'Escape' ? 'hide' : quickAskSubmitKey(sendShortcut, event) ? 'send' : null;
