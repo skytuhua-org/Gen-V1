@@ -1,6 +1,8 @@
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { cpus, totalmem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -272,10 +274,22 @@ function usageTotals(rows: readonly Row[]) {
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
+function hardwareDigest(): string {
+  return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
+}
+
+function lunaPricingVersion(): string {
+  const inputRate = 0.1, outputRate = 0.5, cacheReadRate = 0.01, cacheWriteRate = 0.125;
+  return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
+}
+
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, key: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
-  if (config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized OpenAI low-effort target');
+  if (modelId !== 'openai/gpt-6-luna' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized OpenAI low-effort target');
+  if (config.currency !== 'USD' || config.pricingVersion !== lunaPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6 Luna catalog rates');
+  if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
+  if (!isDeepStrictEqual(config.cacheProtocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 })) throw new Error('Smoke dispatch requires an explicitly uncontrolled cache protocol declaration');
   if (config.accountScopeDigest !== sha256('openai-account-scope-v1:' + key)) throw new Error('Manifest account scope does not match the supplied evaluation credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
@@ -285,6 +299,8 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     if (arm.harness !== 'gen-v1' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     const expected = armName === 'candidate';
     if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+    if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
   if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Smoke ablation requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
