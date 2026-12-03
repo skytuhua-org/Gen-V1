@@ -6,7 +6,7 @@ import type {ArtifactRecord, Snapshot} from '../../../packages/contracts';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {useWorkspace,type WorkspaceTab} from './workspace-context';
 import type {ShellLayout} from './shell-layout';
-import {WorkspaceLauncher} from './WorkspacePanelBodies';
+import {WorkspaceLauncher,deviceUnavailableReason} from './WorkspacePanelBodies';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {ApiError, command} from './api';
@@ -227,6 +227,8 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const activeArtifact = artifacts.find(item => item.id === workspace.activeArtifactId);
   const [addOpen,setAddOpen]=useState(false);
   const addable: WorkspaceTab[] = (Object.keys(tabLabels) as WorkspaceTab[]).filter(tab => tab !== 'artifact');
+  const closedAddable = addable.filter(tab => tab === 'usage' && !standalone ? true : !openTabs.includes(tab));
+  const allSurfacesOpen = addable.every(tab => tab === 'usage' && !standalone ? true : openTabs.includes(tab));
   const addItems = [
     {id:'open-views-heading',label:'Open views',disabled:true,onSelect:()=>{}},
     ...openTabs.map(tab=>({
@@ -234,16 +236,17 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
       label:tabLabels[tab],
       title:workspace.activeTab===tab?'Current view':'Switch to this view',
       checked:workspace.activeTab===tab,
-      onSelect:()=>workspace.setActiveTab(tab),
+      onSelect:()=>{workspace.setActiveTab(tab);focusTabWhenReady(tab);},
     })),
     {id:'add-surfaces-heading',label:'Add surfaces',disabled:true,onSelect:()=>{}},
-    ...addable.map(tab => {
+    ...(allSurfacesOpen?[{id:'add-empty',label:'All surfaces open',disabled:true,onSelect:()=>{}}]:[]),
+    ...closedAddable.map(tab => {
       const usageDialog = tab === 'usage' && !standalone;
-      const checked = tab === 'usage' ? undefined : openTabs.includes(tab);
+      const checked = tab === 'usage' ? undefined : false;
       return {
         id: 'add-' + tab,
         label: usageDialog ? 'Usage (dialog)' : tabLabels[tab],
-        title: usageDialog ? 'Opens the Usage dialog' : checked ? 'Already open. Switches to its tab' : undefined,
+        title: usageDialog ? 'Opens the Usage dialog' : undefined,
         checked,
         onSelect: () => {
           workspace.openTab?.(tab);
@@ -251,6 +254,8 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
         },
       };
     }),
+    {id:'unavailable-heading',label:'Unavailable',disabled:true,onSelect:()=>{}},
+    {id:'unavailable-device',label:'Device',accessibleLabel:'Device',title:deviceUnavailableReason,disabled:true,onSelect:()=>{}},
   ];
   return <aside ref={regionRef} className="workspace-right" role={regionRef?'region':undefined} tabIndex={-1} inert={regionRef?leaving||undefined:undefined} aria-label="Workspace panel" data-state={leaving?"closed":undefined} onAnimationEnd={event=>{if(leaving&&event.target===event.currentTarget&&event.animationName==="panel-exit")onLeave?.();}}>
     {!standalone && !resizeBounds?.stacked && <ResizeHandle label="Resize workspace panel" value={resizeBounds?.width ?? layout.rightPanelWidth} minimum={resizeBounds?.minimum ?? 280} maximum={resizeBounds?.maximum ?? 720} side="right" change={setWidth} />}
