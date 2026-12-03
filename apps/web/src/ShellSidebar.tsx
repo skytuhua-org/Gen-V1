@@ -584,7 +584,7 @@ export function ShellSidebar({
               else event.currentTarget.blur();
             }}
           />
-          {search.trim().length > 0 && (
+          {search.length > 0 && (
             <button
               type="button"
               className="icon-button sidebar-search-clear"
