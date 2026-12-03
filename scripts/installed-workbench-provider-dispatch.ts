@@ -50,8 +50,8 @@ export const HOSTED_OPENAI_WORKBENCH_SCENARIO: InstalledWorkbenchScenario = {
   modelId: 'openai/gpt-6-luna',
   accountLabel: 'Hosted OpenAI OAuth verification',
   thinkingLevel: 'low',
-  firstText: 'Reply with exactly HOSTED_FIRST_OK and nothing else.',
-  queuedText: 'Reply with exactly HOSTED_WORKBENCH_OK and nothing else.',
+  firstText: 'Do not use tools or create UI. Reply with exactly HOSTED_FIRST_OK and nothing else.',
+  queuedText: 'Do not use tools or create UI. Reply with exactly HOSTED_WORKBENCH_OK and nothing else.',
   assistantEvidence: 'HOSTED_WORKBENCH_OK',
 };
 export type WorkbenchProviderRequest = OwnedProviderRequest | HostedOpenAIProviderRequest;
