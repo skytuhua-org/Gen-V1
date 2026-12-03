@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { relative, sep } from 'node:path';
 import { HarnessError, type Operation, type ResourceGrant, type Thread } from '../contracts/index.ts';
 import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
+import { sha256HexSchema } from '../contracts/execution-profile.ts';
 import { z } from 'zod';
 import {
   operationProjectTrustTargetSchema, operationProjectTrustDecisionSchema, operationProjectTrustRevokeSchema,
@@ -29,7 +30,7 @@ interface Publication {
   executionMode: 'TRUSTED_HOST' | null;
 }
 interface TrustRequirement { version: 1; operationId: string; operationRevision: number; operationCommitment: string }
-const digestHex = z.string().regex(/^[a-f0-9]{64}$/);
+const digestHex = sha256HexSchema;
 const trustRequirementSchema = z.strictObject({ version: z.literal(1), operationId: z.string().min(1), operationRevision: z.number().int().positive(), operationCommitment: digestHex });
 const publicationSchema = z.strictObject({
   version: z.literal(1), owner: toolOwnerSchema, operationCommitment: digestHex,
