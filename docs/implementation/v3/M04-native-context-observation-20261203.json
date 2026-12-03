@@ -19,7 +19,7 @@
   "artifacts": [
     {
       "path": "tests/hermes-native-context-observation.test.ts",
-      "sha256": "f5c9b1840b116873f62b036116c347289e8577587938790e2a6d6c53c9d6fad6",
+      "sha256": "27d358f4eed3b3adad78f4ad512d3f9c69057cffb8e0f4c6b3985c2e4c09b0c6",
       "role": "executable native observation proof"
     }
   ],
@@ -32,7 +32,8 @@
         "first request persisted Service usage.lastRequest with visibility OPAQUE_NATIVE_CONTEXT, source hermes, sequence 1, positive promptBytes, knownInputs 1, nativeSources source ORIGINAL_ACP_MESSAGES, measurement BYTE_ONLY, generation 1, change RESET, reusedSources 0, every native source carrying only category/id/revision/utf8Bytes/sha256",
         "second request persisted sequence 2 with change APPEND, reusedSources equal to the first sourceCount, positive compiledSources below sourceCount, and greater promptBytes",
         "the controlled loopback endpoint received at least two real local-openai chat-completions requests through the native transport",
-        "serialized observations did not contain the private marker input text"
+        "serialized observations did not contain the private marker input text",
+        "Linux full-suite runner evidence exposed only a loaded-runner startup wait: the first send remained processing at 60 seconds, so the proof now allows a bounded 180-second physical start/settlement window while retaining the same terminal handled state and exact observation assertions"
       ]
     },
     {

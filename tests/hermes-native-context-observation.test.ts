@@ -44,7 +44,7 @@ it('projects opaque native context through the real Service, Hermes worker and l
   const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
   const send=async(id:string,content:string)=>{
    await service.command({id,threadId:thread.id,type:'message.send',payload:{content,modelId:'local-openai/model.gguf'}});
-   await vi.waitFor(()=>expect(store.get<{status:string}>('outbox',id)?.status).toBe('handled'),{timeout:60000,interval:100});
+   await vi.waitFor(()=>expect(store.get<{status:string}>('outbox',id)?.status).toBe('handled'),{timeout:180000,interval:250});
    return structuredClone(store.get<{value:{lastRequest:ContextRequestObservationV1}}>('usage',thread.id)!.value.lastRequest);
   };
   const first=await send('native-observation-one','PRIVATE_NATIVE_INPUT_ONE');
@@ -68,4 +68,4 @@ it('projects opaque native context through the real Service, Hermes worker and l
   await service.dispose();store.close();await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});
   if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;
  }
-},90000);
+},240000);
