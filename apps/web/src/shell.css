@@ -99,6 +99,7 @@
 .sidebar-thread-row { position:relative; border:1px solid transparent; border-radius:8px; margin-bottom:3px; }
 .sidebar-thread-row.active { background:var(--hover); border-color:transparent; }
 .sidebar-thread-row .thread-item { padding-right:10px; margin:0; }
+.sidebar-thread-row .thread-item:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:1px; }
 .sidebar-thread-menu-button { position:absolute; right:4px; top:6px; width:23px; height:23px; opacity:0; }
 .sidebar-thread-row:hover .sidebar-thread-menu-button,.sidebar-thread-row:focus-within .sidebar-thread-menu-button,.sidebar-thread-menu-button[aria-expanded=true] { opacity:1; }
 .thread-group h2 { padding:0; }
