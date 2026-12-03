@@ -38,6 +38,7 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
  if(split){s.threads.push({...s.threads[0],id:'other',title:'Other synthetic owner'});s.usage.other={...s.usage['task-thread'],inputTokens:999};}
  s.memory=[{id:'note',threadId:'task-thread',key:'preserved',content:'Keep the existing source decision.',revision:3,author:'user',updatedAt:'2026-11-05T00:00:00.000Z'}];
  const h=await serveTaskFixture(page,s);
+ await page.route(/\/api\/threads\/[^/]+\/tool-programs$/,r=>r.fulfill({json:{programs:[],kernels:[],available:{javascript:false,python:false,replay:false},resetNotice:'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.'}}));
  await page.route('**/api/workspace',r=>r.fulfill({json:{state:{version:1,revision:1,activeCanvasId:'main',canvases:[{id:'main',version:1,name:'Workspace',preset:'workspace',viewport:{x:0,y:0,zoom:1},panels:[],filter:'all',projectIds:[]}],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}));
  if(split){
   await page.addInitScript(mode=>{localStorage.removeItem('harness:workspace-mode:v2');localStorage.removeItem('harness:workspace-mode:v3');if(mode!=='missing')localStorage.setItem(mode==='v2-chat'?'harness:workspace-mode:v2':'harness:workspace-mode:v3',mode==='split'?'split':'chat');},mode);
@@ -78,6 +79,7 @@ test('actual App Live usage preference controls the composer launcher without op
  h.snapshot.settings.preferences={...h.snapshot.settings.preferences,showUsageFooter:false};await h.publish();await expect(launcher).toHaveCount(0);await expect(summary).toBeHidden();
 });
 test('split conversation launchers control the shared summary for the active pane and restore shared open state after reload',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
  await host(page,{split:true});
  const first=page.locator('[data-split-view="thread:task-thread"]'),second=page.locator('[data-split-view="thread:other"]');
  const summary=page.getByRole('region',{name:'Live usage',exact:true}),launchers=page.locator('.composer-usage-launcher');
