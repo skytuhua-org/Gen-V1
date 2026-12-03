@@ -57,8 +57,6 @@
 .empty-workspace>.empty-workspace-setup { animation-delay:calc(var(--ui-motion-stagger) * 7); }
 @keyframes empty-workspace-arrive { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
 @keyframes empty-workspace-fade { from { opacity:0; } to { opacity:1; } }
-.app-shell .composer { border-color:var(--border); box-shadow:var(--elevation); transition:border-color var(--ui-motion-status) ease,box-shadow var(--ui-motion-status) ease; }
-.app-shell .composer:focus-within { border-color:var(--ui-focus-ring); box-shadow:var(--elevation),0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent); }
 .chat-view-surface:has(.conversation-scroll div:not([hidden])>.conversation-empty .empty-workspace-setup) .composer-caption:has(>button) { display:none; }
 @media(max-width:700px) {
   .empty-state.empty-workspace { padding:16px 0; }
