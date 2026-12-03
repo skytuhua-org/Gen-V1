@@ -79,7 +79,7 @@ export function assertExecutionFence(input: VerificationExecutionFence): void {
   input.assertCurrent();
   if (input.signal.aborted) throw executorDenied('CANCELLED', 'Verification was cancelled.');
 }
-export async function checkedExecution<T>(input: VerificationExecutionFence, action: () => Promise<T>): Promise<T> {
+async function checkedExecution<T>(input: VerificationExecutionFence, action: () => Promise<T>): Promise<T> {
   assertExecutionFence(input);
   const value = await action();
   assertExecutionFence(input);
