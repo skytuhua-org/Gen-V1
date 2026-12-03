@@ -9,8 +9,8 @@ export type TerminalExcerpt=z.infer<typeof terminalExcerptSchema>;
 export interface TerminalExcerptOwner {projectId:string;threadId:string}
 export const excerptDraftKey=(threadId:string)=>'draft-excerpts:'+threadId;
 export function captureTerminalExcerpt(input:TerminalExcerptOwner&{terminalId:string;selection:string}):TerminalExcerpt{
- const selection=input.selection.replace(/\r\n/g,'\n').replace(/\r/g,'\n');
- const originalBytes=encoder.encode(selection).length;let originalText='',bytes=0;
+ // HTML textareas and the serialized prompt canonicalize line endings; capture the same form on every OS.
+ const selection=input.selection.replace(/\r\n?/g,'\n'),originalBytes=encoder.encode(selection).length;let originalText='',bytes=0;
  for(const scalar of selection){const size=encoder.encode(scalar).length;if(bytes+size>TERMINAL_EXCERPT_MAX_BYTES)break;originalText+=scalar;bytes+=size;}
  return terminalExcerptSchema.parse({version:1,id:crypto.randomUUID(),terminalId:input.terminalId,projectId:input.projectId,threadId:input.threadId,capturedAt:new Date().toISOString(),originalText,text:originalText,truncated:bytes<originalBytes,originalBytes});
 }

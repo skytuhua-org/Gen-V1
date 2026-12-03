@@ -44,7 +44,9 @@ async function descendantDirectories(root:string):Promise<string[]> {
       if(++count>10000)throw new HarnessError('CAPABILITY_DENIED','The native account profile exceeds the entry limit.');
       const child=join(path,name),info=await lstat(child,{bigint:true});
       if(info.isSymbolicLink()||(!info.isDirectory()&&(!info.isFile()||info.nlink!==1n)))throw new HarnessError('CAPABILITY_DENIED','Redirected or multiply linked native account storage is unsupported.');
-      if(info.isDirectory()){directories.push(child);await inspect(child,depth+1);}
+      // proper-lockfile mutex directories must remain empty and removable.
+      // The host never reads their contents; pinning them would break OAuth renewal.
+      if(info.isDirectory()&&!name.endsWith('.lock')){directories.push(child);await inspect(child,depth+1);}
     }
   }
   await inspect(root,0);return directories;

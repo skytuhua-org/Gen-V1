@@ -215,6 +215,15 @@ describe('installed desktop verification custody',()=>{
   for(const value of ['-1','NaN','Infinity','60001','1.5','1 trailing-output'])expect(parse('HARNESS_INSTALL_PREFLIGHT_PHASE=script-start:'+value)).toEqual([]);
   expect(parse('HARNESS_INSTALL_PREFLIGHT_PHASE=script-start:0\n'+'UNTRUSTED_OUTPUT\n'.repeat(2000))).toEqual([]);
  });
+ it('retries only post-probe preflight process deadlines',()=>{
+  const retriable=installedVerification.installPreflightDeadlineRetriable,deadline=Error('Owned installation-preflight process exceeded its 60000 ms deadline.');
+  const phases=(names:string[])=>({status:'failed' as const,subphases:names.map((phase,observedElapsedMs)=>({phase:phase as 'script-start',scriptElapsedMs:observedElapsedMs,observedElapsedMs}))});
+  expect(retriable(deadline,phases(['script-start','processes-complete']))).toBe(true);
+  expect(retriable(deadline,phases(['script-start','processes-complete','result-complete']))).toBe(false);
+  expect(retriable(deadline,phases(['script-start','cache-complete']))).toBe(false);
+  expect(retriable(Error('Owned installation-preflight process exited 1.'),phases(['script-start','processes-complete']))).toBe(false);
+  expect(retriable(deadline,{status:'completed' as const,subphases:phases(['script-start','processes-complete']).subphases})).toBe(false);
+ });
  it('rejects a destination that exceeds the conservative Windows path budget',()=>{
   const file='resources\\host\\node_modules\\'+'x'.repeat(139);
   expect(()=>assertWindowsDestinationFits('C:\\Users\\user\\AppData\\Local\\Programs\\generative-harness-desktop',[file])).not.toThrow();
