@@ -268,14 +268,14 @@
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
       "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": "PENDING_EXACT_POSITIVE_CANCEL_REVOKE_AND_FRAMED_BYTE_MATRIX: current cases cover the eight-reference cap, 64 KiB aggregate cap boundary, four-read admission, failure release, 16 KiB preview windows and owner-change denial. The canonical Q23 row still requires an exact receipt matrix for raw versus framed 65536/65537 UTF-8 boundaries, 1048576/1048577 range boundaries, and success/cancel/revocation physical-settlement release before it can be counted complete.",
-      "remainingOwner": "OPEN_QUALIFICATION_CASE_GAP"
+      "explicitHold": "PENDING_MERGE_OF_EXACT_CASE_EVIDENCE: PR #3376 contains the corrective exact-case evidence for raw versus framed 65536/65537 UTF-8 boundaries, 1048576/1048577 range boundaries, eight/ninth reference behavior, and success/cancel/revocation physical-settlement release. This row remains partial until that evidence is merged and qualified on the exact current source cut.",
+      "remainingOwner": "PENDING_PR_3376_MERGE"
     }
   ],
   "issueEvidence": {
     "M05": "#1026 and #2051 closed after merged #2948; seven-day elapsed retention remains explicitly NOT_RUN under user waiver and the measured local live study outcome is negative rather than beneficial.",
-    "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; #3372 and #3373 carry the remaining focused security/evidence supplements while open.",
+    "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; the remaining focused security/evidence supplements are tracked in #3372/#3373 and must be merged before final umbrella closure.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed."
   },
-  "outcome": "PARTIAL_WITH_OPEN_Q23_CASE_GAP_AND_EXPLICIT_HOLDS"
+  "outcome": "PARTIAL_WITH_PENDING_Q23_MERGE_AND_EXPLICIT_HOLDS"
 }
