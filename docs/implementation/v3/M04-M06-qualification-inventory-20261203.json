@@ -3,7 +3,7 @@
   "bundleId": "M04-M06",
   "kind": "qualification-inventory",
   "generatedAt": "2026-12-03T09:58:00Z",
-  "scope": "Q01-Q22 exact evidence inventory and owner reconciliation for issue #1028. This artifact reconciles existing immutable evidence; it does not activate production flags, contact external providers, or convert held platform/provider lanes into passes.",
+  "scope": "Q01-Q23 exact evidence inventory and owner reconciliation for issue #1028. This artifact reconciles existing immutable evidence; it does not activate production flags, contact external providers, or convert held platform/provider lanes into passes.",
   "runnerReconciliation": {
     "status": "PASS_WITH_EXPLICIT_HOLDS",
     "evidence": [
@@ -259,6 +259,17 @@
       "platform": "Windows/Linux host and browser evidence as recorded in artifact",
       "explicitHold": "Generated-app execution remains disabled by policy; catalog and endurance evidence is PASS without activation.",
       "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q23",
+      "requirement": "M04-C04 pilot limits",
+      "testSources": ["tests/source-selection-v3.test.ts", "tests/context-draft-sources.test.ts", "tests/context-result-host.test.ts", "tests/context-results-v3.test.ts", "tests/context-contract-preservation-v6.test.ts"],
+      "namedCases": ["limits drafts to eight distinct source identities belonging to the same owner", "caps references and combined preview bytes, and rejects a lost owner even when keeping", "admits at most four actual context reads with deferred schemas %s", "releases a context-read admission after a guarded read fails", "keeps the fixed first and last 8 KiB windows, not marker-derived bounds", "D02: only the authorized live owner reads bytes, including when ownership changes while the read awaits"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": "PENDING_EXACT_POSITIVE_CANCEL_REVOKE_AND_FRAMED_BYTE_MATRIX: current cases cover the eight-reference cap, 64 KiB aggregate cap boundary, four-read admission, failure release, 16 KiB preview windows and owner-change denial. The canonical Q23 row still requires an exact receipt matrix for raw versus framed 65536/65537 UTF-8 boundaries, 1048576/1048577 range boundaries, and success/cancel/revocation physical-settlement release before it can be counted complete.",
+      "remainingOwner": "OPEN_QUALIFICATION_CASE_GAP"
     }
   ],
   "issueEvidence": {
@@ -266,5 +277,5 @@
     "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; #3372 and #3373 carry the remaining focused security/evidence supplements while open.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed."
   },
-  "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS"
+  "outcome": "PARTIAL_WITH_OPEN_Q23_CASE_GAP_AND_EXPLICIT_HOLDS"
 }
