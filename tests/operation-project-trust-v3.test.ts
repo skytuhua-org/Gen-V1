@@ -384,3 +384,19 @@ it.each(['no decision', 'failed publication'] as const)('retains the preparation
   await expect(f.approve()).rejects.toMatchObject({ code: 'PROJECT_TRUST_DISABLED' });
   expect(seam.launches).toBe(0);
 });
+
+
+it('fails closed on malformed requirement and publication rows', async () => {
+  const f = await fixture();
+  f.store.internal('fixture.corrupt-requirement', f.thread.id, () => f.store.put('operationProjectTrustRequirement', f.operation.id, f.thread.id,
+    { version: 1, operationId: f.operation.id, operationRevision: 'one', operationCommitment: '0'.repeat(64) }));
+  await expect(f.service.projectTrust.preview(f.target)).rejects.toMatchObject({ code: 'PROJECT_TRUST_STORE_INVALID' });
+});
+
+it('fails closed on a malformed publication after a valid trust decision', async () => {
+  const f = await fixture(), { decision } = await reviewed(f);
+  await f.service.projectTrust.decide(decision);
+  const publication = f.store.get<Record<string, unknown>>('operationProjectTrust', f.operation.id)!;
+  f.store.internal('fixture.corrupt-publication', f.thread.id, () => f.store.put('operationProjectTrust', f.operation.id, f.thread.id, { ...publication, executionMode: 'LEGACY_HOST' }));
+  expect(() => f.service.projectTrust.status(f.target)).toThrowError(expect.objectContaining({ code: 'PROJECT_TRUST_STORE_INVALID' }));
+});

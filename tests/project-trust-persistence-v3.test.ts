@@ -88,4 +88,16 @@ describe('M03 trust authority after a failed durable decision', () => {
     expect((await state.ledger.verify('subject', state.project)).status).toBe('CURRENT');
     expect(new ProjectTrustLedger(openStore(state.dataDir)).get('subject')).toEqual(state.ledger.get('subject'));
   });
+
+  it('ignores a malformed or key-inconsistent stored envelope as authority', async () => {
+    const state = await fixture();
+    await state.ledger.decide(state.decision);
+    const row = state.store.get<Record<string, unknown>>('projectTrust', 'subject')!;
+    state.store.internal('fixture.corrupt-envelope', null, () => state.store.put('projectTrust', 'subject', null,
+      { ...row, record: { ...(row.record as Record<string, unknown>), trustId: 'different-trust' } }));
+    expect(new ProjectTrustLedger(state.store).get('subject')).toBeNull();
+    expect(await new ProjectTrustLedger(state.store).verify('subject', state.project)).toEqual({
+      status: 'INVALIDATED', reasons: ['unknown-trust-record'],
+    });
+  });
 });
