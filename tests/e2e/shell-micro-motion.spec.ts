@@ -12,7 +12,7 @@ for(const policy of ['system','reduced','off'] as const)test(`sidebar keyboard c
   document.documentElement.dataset.motion=policy;const animate=Element.prototype.animate,records:Keyframe[][]=[];Object.assign(window,{sidebarMotionRecords:records});
   Element.prototype.animate=function(frames,options){if(this.closest('.sidebar-collapse-overlay'))records.push(frames as Keyframe[]);return animate.call(this,frames,options);};
  },policy);
- const collapse=page.getByRole('button',{name:'Collapse sidebar',exact:true}),open=page.getByRole('button',{name:'Open sidebar',exact:true});
+ const collapse=page.getByRole('button',{name:'Collapse sidebar',exact:true}),open=page.getByRole('button',{name:'Expand sidebar',exact:true});
  await collapse.focus();await collapse.press('Enter');await expect(open).toBeVisible();
  expect(await page.evaluate(()=>(window as unknown as {sidebarMotionRecords:Keyframe[][]}).sidebarMotionRecords.length)).toBe(0);
  await open.click();await expect(collapse).toBeVisible();
