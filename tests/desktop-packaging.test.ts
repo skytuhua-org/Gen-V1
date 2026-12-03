@@ -197,8 +197,8 @@ describe('desktop distribution custody',()=>{
   const source=readFileSync('build/nsis-login-cleanup.nsh','utf8');
   expect(source).toContain('customUnInstall');
   expect(source).toContain('HKCU');
-  expect(source).toContain('Software\Microsoft\Windows\CurrentVersion\Run');
-  expect(source).toContain('Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run');
+  expect(source).toContain('Software\\Microsoft\\Windows\\CurrentVersion\\Run');
+  expect(source).toContain('Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run');
  });
 });
 
