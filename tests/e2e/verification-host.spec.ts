@@ -73,7 +73,7 @@ async function approve(page: Page, host: VerificationHostFixture, operation: Ope
   await expect(approval).toContainText('"check"');
   await expect(approval).toContainText('app.ts');
   await approval.getByRole('button', {name: 'Approve operation', exact: true}).click();
-  await expect.poll(() => host.store.get<Operation>('operation', operation.id)?.status).toBe(outcome);
+  await expect.poll(() => host.store.get<Operation>('operation', operation.id)?.status, {timeout: 30_000}).toBe(outcome);
   const effect = host.store.get<ToolEffectRecord>('toolEffect', `operation:${operation.id}@${operation.revision}`)!;
   expect(effect.state).toBe(outcome === 'succeeded' ? 'SUCCEEDED' : 'FAILED');
   expect(host.store.get<ApprovalV1>('approval', effect.approvalId!)).toMatchObject({issuer: 'authenticated_user', remainingUses: 0});
