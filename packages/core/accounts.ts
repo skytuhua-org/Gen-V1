@@ -10,7 +10,7 @@ type LoginLease={id:string;nonce:string;expiresAt:number;ownerPid:number;shutdow
 type AccountUse=AccountUseLease&{providerId:ConnectionProviderId;accountId:string|null;ownerPid:number;shutdownUnconfirmed?:boolean};
 const uuid=z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i);
 const providerSchema=z.string().refine(isConnectionProviderId);
-const accountSchema=z.strictObject({id:uuid,providerId:providerSchema,label:z.string().min(1).max(80).refine(value=>Buffer.byteLength(value)<=80&&!/[\x00-\x1f\x7f]/.test(value)),enabled:z.boolean(),createdAt:z.string().datetime(),updatedAt:z.string().datetime()});
+const accountSchema=z.strictObject({id:uuid,providerId:providerSchema,label:z.string().min(1).max(80).refine(value=>Buffer.byteLength(value)<=80&&!/[\x00-\x1f\x7f]/.test(value)),enabled:z.boolean(),createdAt:z.string().min(1),updatedAt:z.string().min(1)});
 const leaseBase={nonce:uuid,ownerPid:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),shutdownUnconfirmed:z.boolean().optional()};
 const loginLeaseSchema=z.strictObject({id:z.string().min(1).max(300),...leaseBase,expiresAt:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)});
 const accountUseSchema=z.strictObject({id:uuid,...leaseBase,providerId:providerSchema,accountId:uuid.nullable()});
