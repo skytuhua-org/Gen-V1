@@ -61,6 +61,7 @@ class FixtureWindow extends EventEmitter {
   }
   getContentSize() { return [900, 700]; }
   show() {}
+  hide() {}
   destroy() { this.destroyed = true; this.emit('closed'); }
 }
 
@@ -282,6 +283,14 @@ it('preserves prior window visibility in the host layout after a hidden login la
     await eventually(() => expect(sidecar.layoutSaves.length).toBeGreaterThan(0));
     const layout = sidecar.layoutSaves.at(-1) as { windows: { visible?: boolean }[] };
     expect(layout.windows[0]?.visible).toBe(true);
+
+    const list = await fixture.invoke(channels.list) as { id: string }[];
+    const savesBeforeHide = sidecar.layoutSaves.length;
+    await fixture.invoke(channels.control, { windowId: list[0]!.id, type: 'visibility', visible: true });
+    await fixture.invoke(channels.control, { windowId: list[0]!.id, type: 'visibility', visible: false });
+    await eventually(() => expect(sidecar.layoutSaves.length).toBeGreaterThan(savesBeforeHide));
+    const hiddenLayout = sidecar.layoutSaves.at(-1) as { windows: { visible?: boolean }[] };
+    expect(hiddenLayout.windows[0]?.visible).toBe(false);
   } finally {
     process.argv = argv;
   }
