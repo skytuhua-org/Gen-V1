@@ -12,6 +12,10 @@ describe('terminal excerpts v1 frozen schema',()=>{
   const excerpt=editTerminalExcerpt(captureTerminalExcerpt({...owner,selection:'private-original'}),'reviewed');
   const text=serializeTerminalExcerpts('Question',[excerpt]);expect(text).toContain('Question');expect(text).toContain('reviewed');expect(text).toContain('Terminal excerpt');expect(text).not.toContain('private-original');
  });
+ it('normalizes terminal line endings so review editing can round-trip the same text',()=>{
+  const excerpt=captureTerminalExcerpt({...owner,selection:'FAIL\r\nExpected: 3 panels\r\n'});
+  expect(excerpt.text).toBe('FAIL\nExpected: 3 panels\n');expect(excerpt.originalBytes).toBe(new TextEncoder().encode(excerpt.text).length);
+ });
  it('rejects empty, wrong-owner, oversized and unknown persisted payloads',()=>{
   expect(()=>captureTerminalExcerpt({...owner,selection:''})).toThrow();const e=captureTerminalExcerpt({...owner,selection:'output'});
   expect(()=>readTerminalExcerpts([e],{projectId:'other',threadId:'t'})).toThrow();expect(()=>readTerminalExcerpts([{...e,version:2}],owner)).toThrow();expect(()=>readTerminalExcerpts([{...e,token:'secret'}],owner)).toThrow();expect(()=>editTerminalExcerpt(e,'a'.repeat(TERMINAL_EXCERPT_MAX_BYTES+1))).toThrow();
