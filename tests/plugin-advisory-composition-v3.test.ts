@@ -10,7 +10,7 @@ import { createStoreScreeningCache } from '../packages/plugins/screening-cache.t
 import { installPluginPackage, readPluginIndex } from '../packages/plugins/installation.ts';
 
 const identity = { name: 'example-plugin', version: '1.0.0', digest: 'a'.repeat(64) };
-const responseDate = new Date(Date.now() - 60_000).toUTCString();
+const responseDate = new Date().toUTCString();
 const responseIso = new Date(responseDate).toISOString();
 
 function response(body: unknown, init: { status?: number; date?: string | null } = {}) {

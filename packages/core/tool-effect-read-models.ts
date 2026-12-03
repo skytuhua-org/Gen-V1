@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from "../contracts/index.ts";
 import type { ApprovalV1, ToolEffectRecord } from "../contracts/tool-effects.ts";
-import { observationFreshness } from "./effect-recovery.ts";
+import { effectReadFreshness } from "./effect-recovery.ts";
 import { TOOL_COVERAGE_NOTES } from "./tool-authority.ts";
 import type { Store } from "../storage/store.ts";
 
@@ -186,7 +186,7 @@ export class ToolEffectReadModels {
       effects.push({ ...effect, lastSeq: row.lastSeq });
     }
     const nextCursor = position < found.rows.length ? this.encode({ scope: parsed.scopeKey, position, filter, limit: parsed.limit }) : null;
-    return { effects, nextCursor, freshness: observationFreshness(this.store, found.sequence), sequence: found.sequence };
+    return { effects, nextCursor, freshness: effectReadFreshness(this.store, found.sequence), sequence: found.sequence };
   }
 
   /** Returns one effect with its retained transitions and the approval that
@@ -205,7 +205,7 @@ export class ToolEffectReadModels {
       && approval.owner.epoch === effect.owner.epoch && approval.owner.accountBinding === effect.owner.accountBinding
       && approval.owner.projectId === effect.owner.projectId && approval.owner.workspaceId === effect.owner.workspaceId);
     const approval = ownsApproval(capturedApproval) && ownsApproval(currentApproval) ? capturedApproval : null;
-    return { effect, approval, freshness: observationFreshness(this.store, found.sequence) };
+    return { effect, approval, freshness: effectReadFreshness(this.store, found.sequence) };
   }
 
   dispose(): void { this.scopes.clear(); this.snapshotBytes = 0; }

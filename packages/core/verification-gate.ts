@@ -24,7 +24,7 @@ const MAX_REPAIR_ATTEMPTS = 3;
 /* stored outcome.                                                      */
 /* ------------------------------------------------------------------ */
 
-export function observationFreshness(observation: Pick<CheckObservationV1, 'codeDigest' | 'dependencyDigest' | 'environmentId'>, current: { codeDigest: string; dependencyDigest: string; environmentId: string }): ObservationFreshness {
+export function observationDigestFreshness(observation: Pick<CheckObservationV1, 'codeDigest' | 'dependencyDigest' | 'environmentId'>, current: { codeDigest: string; dependencyDigest: string; environmentId: string }): ObservationFreshness {
   if (observation.codeDigest === current.codeDigest && observation.dependencyDigest === current.dependencyDigest && observation.environmentId === current.environmentId) return 'CURRENT';
   if (!observation.codeDigest || !observation.dependencyDigest) return 'INDETERMINATE';
   return 'STALE';
@@ -307,9 +307,9 @@ export function computeAssessment(input: AssessmentInput): DeliverableAssessment
       if (!checks.length) missing.push(`no observation bound to ${ref} for ${req.id}`);
       else if (related.some(obs => missingArtifactCustody(obs)))
         missing.push(`${related.some(obs => missingArtifactCustody(obs) === 'screenshot') ? 'screenshot' : 'artifact'} custody is unavailable for ${req.id} (${ref})`);
-      else if (related.some(obs => observationFreshness(obs, current) === 'STALE'))
+      else if (related.some(obs => observationDigestFreshness(obs, current) === 'STALE'))
         missing.push(`evidence for ${req.id} (${ref}) is stale against the current source`);
-      else if (related.some(obs => observationFreshness(obs, current) !== 'CURRENT' || obs.outcome === 'UNKNOWN') ||
+      else if (related.some(obs => observationDigestFreshness(obs, current) !== 'CURRENT' || obs.outcome === 'UNKNOWN') ||
         !checks.some(obs => ['PASS', 'FAIL', 'BLOCKED', 'CANCELLED'].includes(obs.outcome) && canVerify(obs)))
         missing.push(`evidence for ${req.id} (${ref}) is indeterminate or missing`);
     }
