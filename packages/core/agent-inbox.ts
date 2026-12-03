@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import {Store} from '../storage/store.ts';
 import {HarnessError, type Thread} from '../contracts/index.ts';
 import {
@@ -35,6 +36,66 @@ const utf8 = (value: string) => new TextEncoder().encode(value).byteLength;
 const INPUT_KIND = 'agentInputV1';
 const TEXT_KIND = 'agentInputText';
 const MESSAGE_KIND = 'agentMessageV1';
+const inputTextSchema = z.strictObject({id: z.string().min(1), text: z.string().refine(value => utf8(value) <= AGENT_WORK_LIMITS.inputTextBytes)});
+function invalidInboxState(): never { throw new HarnessError('AGENT_INBOX_STORE_INVALID', 'Durable agent inbox state is invalid.'); }
+function checkedInboxState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidInboxState();
+  return parsed.data;
+}
+function parseInboxJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidInboxState(); }
+}
+function inboxRows(store: Store, kind: string): {id: string; threadId: string | null; value: unknown}[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; threadId: string | null; body: string}[])
+    .map(row => ({id: row.id, threadId: row.threadId, value: parseInboxJson(row.body)}));
+}
+function inboxValue(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: parseInboxJson(row.body)};
+}
+function checkedInput(value: unknown, inputId: string, threadId: string | null): AgentInputV1 {
+  const input = checkedInboxState(AgentInputV1Schema, value);
+  if (input.inputId !== inputId || input.textRef.id !== inputId || input.taskId !== threadId) invalidInboxState();
+  return input;
+}
+function checkedMessage(value: unknown, messageId: string, threadId: string | null): AgentMessageV1 {
+  const message = checkedInboxState(AgentMessageV1Schema, value);
+  if (message.messageId !== messageId || message.taskId !== threadId) invalidInboxState();
+  return message;
+}
+function checkedInputTextPresent(store: Store, input: AgentInputV1): void {
+  if (input.delivery !== 'REJECTED' && storedInputText(store, input.inputId, input.taskId) === null) invalidInboxState();
+}
+function storedInput(store: Store, inputId: string): AgentInputV1 | null {
+  const row = inboxValue(store, INPUT_KIND, inputId);
+  if (row === null) return null;
+  const input = checkedInput(row.value, inputId, row.threadId);
+  checkedInputTextPresent(store, input);
+  return input;
+}
+function storedInputs(store: Store): AgentInputV1[] {
+  return inboxRows(store, INPUT_KIND).map(({id, threadId, value}) => {
+    const input = checkedInput(value, id, threadId);
+    checkedInputTextPresent(store, input);
+    return input;
+  });
+}
+function storedInputText(store: Store, inputId: string, taskId?: string): {id: string; text: string} | null {
+  const row = inboxValue(store, TEXT_KIND, inputId);
+  if (row === null) return null;
+  const text = checkedInboxState(inputTextSchema, row.value);
+  if (text.id !== inputId || (taskId !== undefined && row.threadId !== taskId)) invalidInboxState();
+  return text;
+}
+function storedMessage(store: Store, messageId: string): AgentMessageV1 | null {
+  const row = inboxValue(store, MESSAGE_KIND, messageId);
+  return row === null ? null : checkedMessage(row.value, messageId, row.threadId);
+}
+function storedMessages(store: Store): AgentMessageV1[] {
+  return inboxRows(store, MESSAGE_KIND).map(({id, threadId, value}) => checkedMessage(value, id, threadId));
+}
 
 /** Ordered, durable agent input. Acceptance is a queue position, never a
  * delivery claim: only adapter acknowledgements move an input to
@@ -49,11 +110,11 @@ export class AgentInbox {
 
   admit(spec: AgentInputSpec, adapter: {liveSteer: boolean}): AgentInputV1 {
     const store = this.hooks.store;
-    const existing = store.all<AgentInputV1>(INPUT_KIND);
+    const existing = storedInputs(store);
     // One input identity survives retries: an identical resubmission replays.
     for (const record of existing) {
       if (record.dedupeKey !== spec.dedupeKey || record.taskId !== spec.taskId) continue;
-      const storedText = store.get<{text: string}>(TEXT_KIND, record.inputId)?.text;
+      const storedText = storedInputText(store, record.inputId, record.taskId)?.text;
       if (record.inputId === spec.inputId && storedText === spec.text && record.kind === spec.kind
         && record.targetOwner.threadId === spec.targetOwner.threadId) return record;
       if (storedText === spec.text && record.kind === spec.kind && record.targetOwner.threadId === spec.targetOwner.threadId) return record;
@@ -110,12 +171,12 @@ export class AgentInbox {
     // A rejection describes this resubmission only. It must never replace an
     // input identity that already holds a queued or delivered record, or the
     // rejected retry would silently delete the caller's pending input.
-    if (!this.hooks.store.get(INPUT_KIND, record.inputId)) this.hooks.store.internal('agentInput.reject', spec.taskId, () => this.hooks.store.put(INPUT_KIND, record.inputId, spec.taskId, record));
+    if (!storedInput(this.hooks.store, record.inputId)) this.hooks.store.internal('agentInput.reject', spec.taskId, () => this.hooks.store.put(INPUT_KIND, record.inputId, spec.taskId, record));
     return record;
   }
 
   private transition(inputId: string, from: AgentInputV1['delivery'][], to: AgentInputV1['delivery'], type: string, error?: string): AgentInputV1 {
-    const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+    const record = storedInput(this.hooks.store, inputId);
     if (!record) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
     if (record.delivery === to) return record;
     if (!from.includes(record.delivery)) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} is ${record.delivery}, not ${from.join('|')}`);
@@ -133,7 +194,7 @@ export class AgentInbox {
   markUnknown(inputId: string): AgentInputV1 { return this.transition(inputId, ['ACCEPTED', 'ENTERED_RUNTIME'], 'UNKNOWN', 'agentInput.unknown'); }
 
   reconcileUnknown(inputId: string, nativeReceipt: 'entered' | 'notDelivered'): AgentInputV1 {
-    const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+    const record = storedInput(this.hooks.store, inputId);
     if (!record) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
     if (record.delivery !== 'UNKNOWN') return record;
     return this.transition(inputId, ['UNKNOWN'], nativeReceipt === 'entered' ? 'ENTERED_RUNTIME' : 'ACCEPTED', 'agentInput.reconciled');
@@ -143,14 +204,14 @@ export class AgentInbox {
   /** Queue-only edit. The input identity and dedupe key survive unchanged;
    * the text reference revision and record revision advance together. */
   edit(targetThreadId: string, inputId: string, text: string, expectedRevision: number): AgentInputV1 {
-    const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+    const record = storedInput(this.hooks.store, inputId);
     if (!record || record.targetOwner.threadId !== targetThreadId) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
     if (record.revision !== expectedRevision) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} is at revision ${record.revision}, not ${expectedRevision}`);
     if (record.delivery !== 'ACCEPTED') throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} is ${record.delivery}, not editable`);
     if (utf8(text) > AGENT_WORK_LIMITS.inputTextBytes) throw new HarnessError('INVALID_AGENT_INPUT', `Input text must fit within ${AGENT_WORK_LIMITS.inputTextBytes} bytes`);
     const next: AgentInputV1 = {...record, textRef: {id: record.textRef.id, revision: record.textRef.revision + 1}, revision: record.revision + 1, updatedAt: new Date().toISOString()};
     this.hooks.store.internal('agentInput.edit', record.taskId, () => {
-      const current = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+      const current = storedInput(this.hooks.store, inputId);
       if (!current || current.revision !== expectedRevision || current.delivery !== 'ACCEPTED') throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} changed before edit`);
       this.hooks.store.put(INPUT_KIND, inputId, record.taskId, next);
       this.hooks.store.put(TEXT_KIND, inputId, record.taskId, {id: inputId, text});
@@ -165,18 +226,18 @@ export class AgentInbox {
   }
 
   cancel(targetThreadId: string, inputId: string): void {
-    const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId);
+    const record = storedInput(this.hooks.store, inputId);
     if (!record || record.targetOwner.threadId !== targetThreadId) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
     this.transition(inputId, ['ACCEPTED'], 'REJECTED', 'agentInput.cancelled', 'Cancelled while queued');
   }
 
   /** Reorder queued inputs; entries that already entered runtime keep order. */
   reorder(targetThreadId: string, orderedIds: string[]): void {
-    const taskId = this.hooks.store.all<AgentInputV1>(INPUT_KIND).find(record => record.targetOwner.threadId === targetThreadId)?.taskId ?? null;
+    const taskId = storedInputs(this.hooks.store).find(record => record.targetOwner.threadId === targetThreadId)?.taskId ?? null;
     this.hooks.store.internal('agentInput.reorder', taskId, () => {
       // Re-verify inside the write transaction so a concurrent adapter receipt
       // cannot make a pre-entry mutation land after entry.
-      const queued = this.hooks.store.all<AgentInputV1>(INPUT_KIND)
+      const queued = storedInputs(this.hooks.store)
         .filter(record => record.targetOwner.threadId === targetThreadId && record.delivery === 'ACCEPTED')
         .sort((a, b) => a.order - b.order);
       const wanted = new Set(orderedIds);
@@ -186,24 +247,28 @@ export class AgentInbox {
       // revisions or falsify a user mutation after a crash-before-receipt.
       if (queued.every((record, order) => record.inputId === orderedIds[order])) return;
       orderedIds.forEach((inputId, order) => {
-        const record = this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId)!;
+        const record = storedInput(this.hooks.store, inputId)!;
         if (record.order !== order) this.hooks.store.put(INPUT_KIND, inputId, record.taskId, {...record, order, revision: record.revision + 1, updatedAt: new Date().toISOString()});
       });
     });
   }
 
   queue(targetThreadId: string): AgentInputV1[] {
-    return this.hooks.store.all<AgentInputV1>(INPUT_KIND)
+    return storedInputs(this.hooks.store)
       .filter(record => record.targetOwner.threadId === targetThreadId && record.delivery === 'ACCEPTED')
       .sort((a, b) => a.order - b.order);
   }
 
-  inspect(inputId: string): AgentInputV1 | null { return this.hooks.store.get<AgentInputV1>(INPUT_KIND, inputId) ?? null; }
-  text(inputId: string): string | null { return this.hooks.store.get<{text: string}>(TEXT_KIND, inputId)?.text ?? null; }
+  inspect(inputId: string): AgentInputV1 | null { return storedInput(this.hooks.store, inputId) ?? null; }
+  text(inputId: string): string | null {
+    const input = storedInput(this.hooks.store, inputId);
+    if (!input && storedInputText(this.hooks.store, inputId) !== null) invalidInboxState();
+    return storedInputText(this.hooks.store, inputId, input?.taskId)?.text ?? null;
+  }
 
   /** Restart: undispatched inputs fail, dispatched-but-unacked go UNKNOWN. */
   recover(): void {
-    for (const record of this.hooks.store.all<AgentInputV1>(INPUT_KIND)) {
+    for (const record of storedInputs(this.hooks.store)) {
       if (record.delivery === 'ACCEPTED') this.transition(record.inputId, ['ACCEPTED'], 'REJECTED', 'agentInput.recovered', 'Input was never dispatched');
       else if (record.delivery === 'ENTERED_RUNTIME') this.transition(record.inputId, ['ENTERED_RUNTIME'], 'UNKNOWN', 'agentInput.recovered', 'Delivery was unacknowledged at restart');
     }
@@ -222,7 +287,7 @@ export class AgentInbox {
     const store = this.hooks.store;
     if (!this.ownerRegistered(spec.taskId, sender)) throw new HarnessError('INVALID_AGENT_MESSAGE', `Message sender ${sender.threadId} is not a registered owner of task ${spec.taskId}`);
     if (!this.ownerRegistered(spec.taskId, spec.recipientOwner)) throw new HarnessError('INVALID_AGENT_MESSAGE', `Message recipient ${spec.recipientOwner.threadId} is not a registered owner of task ${spec.taskId}`);
-    if (spec.replyTo && !store.get<AgentMessageV1>(MESSAGE_KIND, spec.replyTo)) throw new HarnessError('INVALID_AGENT_MESSAGE', `replyTo ${spec.replyTo} does not reference a posted message`);
+    if (spec.replyTo && !storedMessage(store, spec.replyTo)) throw new HarnessError('INVALID_AGENT_MESSAGE', `replyTo ${spec.replyTo} does not reference a posted message`);
     const now = new Date().toISOString();
     const record = AgentMessageV1Schema.parse({
       version: 1,
@@ -242,7 +307,7 @@ export class AgentInbox {
     // Mailboxes are data, not control: posting never creates grants or runs commands.
     // The cap bounds active messages, exactly as messages() reports them: an
     // expired message no longer holds a board slot.
-    const active = store.all<AgentMessageV1>(MESSAGE_KIND).filter(message => message.taskId === spec.taskId
+    const active = storedMessages(store).filter(message => message.taskId === spec.taskId
       && message.expiresAt > now
       && (message.receipt.status === 'POSTED' || message.receipt.status === 'DELIVERED'));
     if (active.length >= AGENT_WORK_LIMITS.activeMessagesPerTask) throw new HarnessError('INVALID_AGENT_MESSAGE', `Task ${spec.taskId} already has ${AGENT_WORK_LIMITS.activeMessagesPerTask} active messages`);
@@ -251,7 +316,7 @@ export class AgentInbox {
   }
 
   deliverMessage(messageId: string): AgentMessageV1 {
-    const record = this.hooks.store.get<AgentMessageV1>(MESSAGE_KIND, messageId);
+    const record = storedMessage(this.hooks.store, messageId);
     if (!record) throw new HarnessError('INVALID_AGENT_MESSAGE', `Unknown message ${messageId}`);
     if (record.receipt.status !== 'POSTED') return record;
     const next: AgentMessageV1 = {...record, receipt: {status: 'DELIVERED', at: new Date().toISOString()}};
@@ -262,7 +327,7 @@ export class AgentInbox {
   /** Active (not expired) messages for the task, oldest first. */
   messages(taskId: string): AgentMessageV1[] {
     const now = new Date().toISOString();
-    return this.hooks.store.all<AgentMessageV1>(MESSAGE_KIND)
+    return storedMessages(this.hooks.store)
       .filter(message => message.taskId === taskId && message.expiresAt > now
         && (message.receipt.status === 'POSTED' || message.receipt.status === 'DELIVERED'))
       .sort((a, b) => a.createdSeq - b.createdSeq);
