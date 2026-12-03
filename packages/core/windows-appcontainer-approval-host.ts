@@ -1,4 +1,5 @@
 import {execFile, spawnSync} from 'node:child_process';
+import {z} from 'zod';
 import {lstatSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {win32} from 'node:path';
@@ -39,8 +40,15 @@ export const FILE_READ_MASK = (0x1200a9 | GENERIC_READ | GENERIC_EXECUTE) >>> 0;
 /** FILE_ADD_FILE: create a file in a directory (no subdirectories, no deletes). */
 export const FILE_ADD_FILE = 0x2;
 
-export interface AclEntry {sid: string; allow: boolean; rights: number; inheritOnly: boolean; objectInherit: boolean}
+const aclEntrySchema = z.strictObject({sid: z.string(), allow: z.boolean(), rights: z.number().int(), inheritOnly: z.boolean(), objectInherit: z.boolean()});
+type AclEntry = z.infer<typeof aclEntrySchema>;
+const securedObjectSchema = z.strictObject({path: z.string(), exists: z.boolean(), ownerSid: z.string().nullable().optional(), protected: z.boolean().optional(), reparsePoint: z.boolean().optional(), entries: z.array(aclEntrySchema).optional()});
 export interface SecuredObject {path: string; exists: boolean; ownerSid?: string | null; protected?: boolean; reparsePoint?: boolean; entries?: AclEntry[]}
+function checkedPowerShellJson<T>(schema: z.ZodType<T>, value: unknown, label: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new Error(`${label} JSON shape is invalid.`);
+  return parsed.data;
+}
 
 /** Returns a problem, or null when only trusted principals can modify the object.
  * `extraThisObject` is extra rights untrusted principals may hold on the object
@@ -124,6 +132,15 @@ export interface TrustAnchorSnapshot {
   keys: {id: string; role: string | null; roleKind: string | null; publicKey: string | null; publicKeyKind: string | null}[];
   revocations: {statementIds: string[] | null; statementIdsKind: string | null; keyIds: string[] | null; keyIdsKind: string | null; minimumEpoch?: number | null; minimumEpochKind?: string | null} | null;
 }
+const trustAnchorSnapshotSchema = z.strictObject({
+  objects: z.array(securedObjectSchema),
+  keys: z.array(z.strictObject({id: z.string(), role: z.string().nullable(), roleKind: z.string().nullable(), publicKey: z.string().nullable(), publicKeyKind: z.string().nullable()})),
+  revocations: z.strictObject({
+    statementIds: z.array(z.string()).nullable(), statementIdsKind: z.string().nullable(),
+    keyIds: z.array(z.string()).nullable(), keyIdsKind: z.string().nullable(),
+    minimumEpoch: z.number().nullable().optional(), minimumEpochKind: z.string().nullable().optional(),
+  }).nullable(),
+});
 
 function trustAnchorSnapshotScript(): string {
   const p = APPROVAL_POLICY_PATHS;
@@ -137,8 +154,8 @@ $rev=$null; if(Test-Path -LiteralPath ${psQuote(p.revocations)}){ $k=Get-Item -L
   $rev=@{statementIds=@($k.GetValue('StatementIds'));statementIdsKind=(Kind $k 'StatementIds');keyIds=@($k.GetValue('KeyIds'));keyIdsKind=(Kind $k 'KeyIds');minimumEpoch=$k.GetValue('MinimumEpoch');minimumEpochKind=(Kind $k 'MinimumEpoch')} }
 ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`;
 }
-export const readTrustAnchorSnapshot = (): TrustAnchorSnapshot => runPowerShellJson(trustAnchorSnapshotScript()) as TrustAnchorSnapshot;
-export const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => await runPowerShellJsonAsync(trustAnchorSnapshotScript(), 30_000) as TrustAnchorSnapshot;
+const readTrustAnchorSnapshot = (): TrustAnchorSnapshot => checkedPowerShellJson(trustAnchorSnapshotSchema, runPowerShellJson(trustAnchorSnapshotScript()), 'Trust-anchor snapshot');
+const readTrustAnchorSnapshotAsync = async (): Promise<TrustAnchorSnapshot> => checkedPowerShellJson(trustAnchorSnapshotSchema, await runPowerShellJsonAsync(trustAnchorSnapshotScript(), 30_000), 'Trust-anchor snapshot');
 
 const STATEMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PUBLIC_KEY = /^[0-9a-f]{64}$/;
@@ -182,9 +199,9 @@ export interface TokenGroup {sid: string; attributes: string}
 /** Refuses SYSTEM, any Administrators/admin-account/domain-admin group
  * (including deny-only), and High or System integrity. Only Medium passes. */
 /** Operator groups that confer administrator-equivalent capability. */
-export const PRIVILEGED_GROUP_SIDS = new Set([ADMINISTRATORS, 'S-1-5-114', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551']);
+const PRIVILEGED_GROUP_SIDS = new Set([ADMINISTRATORS, 'S-1-5-114', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551']);
 /** Privileges that defeat file/registry DACLs or token isolation; present (even disabled) means PRIVILEGED. */
-export const DANGEROUS_PRIVILEGES = new Set(['SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeCreateTokenPrivilege', 'SeDebugPrivilege', 'SeImpersonatePrivilege', 'SeLoadDriverPrivilege', 'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeRestorePrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTakeOwnershipPrivilege', 'SeTcbPrivilege']);
+const DANGEROUS_PRIVILEGES = new Set(['SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeCreateTokenPrivilege', 'SeDebugPrivilege', 'SeImpersonatePrivilege', 'SeLoadDriverPrivilege', 'SeManageVolumePrivilege', 'SeRelabelPrivilege', 'SeRestorePrivilege', 'SeSecurityPrivilege', 'SeSystemEnvironmentPrivilege', 'SeTakeOwnershipPrivilege', 'SeTcbPrivilege']);
 export function evaluateHostToken(userSid: string, groups: readonly TokenGroup[], privileges: readonly string[]): HostTokenState {
   if (!/^S-1-[0-9-]+$/.test(userSid)) return {status: 'UNKNOWN', reason: 'The host user SID could not be read.'};
   if (userSid === SYSTEM) return {status: 'PRIVILEGED', reason: 'The host runs as SYSTEM.'};
@@ -206,7 +223,7 @@ function whoami(...args: string[]): string[][] {
   return result.stdout.split(/\r?\n/).filter(line => line.trim()).map(parseCsvLine);
 }
 
-export function inspectWindowsHostToken(): HostTokenState {
+function inspectWindowsHostToken(): HostTokenState {
   try {
     const user = whoami('/user')[0]?.[1] ?? '';
     const groups = whoami('/groups').map(row => ({sid: row[2] ?? '', attributes: row[3] ?? ''}));
@@ -222,7 +239,7 @@ const MACHINE_SID = /^S-1-5-21-[0-9]+-[0-9]+-[0-9]+$/;
 export function windowsHostBinding(): string | null {
   try {
     const user = whoami('/user')[0]?.[1] ?? '';
-    const machine = runPowerShellJson(`ConvertTo-Json -Compress @{sid=[string](Get-LocalUser | Where-Object { $_.SID.Value -match '-500$' } | Select-Object -First 1).SID.AccountDomainSid.Value}`) as {sid?: string};
+    const machine = checkedPowerShellJson(z.strictObject({sid: z.string().optional()}), runPowerShellJson(`ConvertTo-Json -Compress @{sid=[string](Get-LocalUser | Where-Object { $_.SID.Value -match '-500$' } | Select-Object -First 1).SID.AccountDomainSid.Value}`), 'Host-binding');
     if (!MACHINE_SID.test(machine.sid ?? '') || !/^S-1-[0-9-]+$/.test(user)) return null;
     return hostBindingSha256(machine.sid!, user);
   } catch { return null; }
@@ -242,8 +259,8 @@ export async function readWindowsTrustAnchorAsync(platform: NodeJS.Platform = pr
 export const defaultApprovalLedgerDir = () => win32.join('C:', win32.sep, 'ProgramData', 'Gen', 'M03', 'approval-ledger');
 
 function describe(paths: readonly string[]): SecuredObject[] {
-  return (runPowerShellJson(`${DESCRIBE_SECURED_OBJECT_PS}
-$o=@(); foreach($x in @(${paths.map(psQuote).join(',')})){ $o+=Describe $x }; ConvertTo-Json -Depth 6 -Compress @{objects=$o}`) as {objects: SecuredObject[]}).objects;
+  return checkedPowerShellJson(z.strictObject({objects: z.array(securedObjectSchema)}), runPowerShellJson(`${DESCRIBE_SECURED_OBJECT_PS}
+$o=@(); foreach($x in @(${paths.map(psQuote).join(',')})){ $o+=Describe $x }; ConvertTo-Json -Depth 6 -Compress @{objects=$o}`), 'Secured-object').objects;
 }
 
 /** Least-privileged ledger without a service. The administrator provisions

@@ -38,12 +38,12 @@ const FILE_ADD_SUBDIRECTORY = 0x4;
 const DRIVE_ABSOLUTE = /^[A-Za-z]:\\/;
 
 /** Files of the running host that decide what is launched. */
-export const HOST_RUNTIME_MODULES = [
+const HOST_RUNTIME_MODULES = [
   '../../apps/server/main.ts', '../../apps/server/host.ts', './windows-appcontainer-host-config.ts', './windows-appcontainer-backend.ts',
   './windows-appcontainer-approval-fence.ts', './windows-appcontainer-approval-host.ts', './windows-appcontainer-approval-verifier.ts',
   './windows-appcontainer-install-custody.ts', './windows-appcontainer-launcher.cs', '../../scripts/prove-windows-appcontainer-backend.ts',
 ].map(part => fileURLToPath(new URL(part, import.meta.url)));
-export const HOST_ROOT = win32.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const HOST_ROOT = win32.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 export interface InstallCustodyInput {launcherPath: string; workerEntryPath?: string; nodePath?: string; hostRuntime: readonly string[]; hostRoot?: string; moduleGlobalFolders?: readonly string[]}
 export interface InstallCustodyPlan {custody: string[]; ancestors: string[]; moduleLookup: string[]}
